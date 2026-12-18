@@ -163,8 +163,8 @@ open Computational.Proofs.E2E.Dsl.PrefixRedHalted (prefixHandlePostHalted prefix
 open Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind (onlineClampedBudget)
 open Computational.Proofs.E2E.Dsl.StartAndExtSmAux (drvSt)
 open Computational.Proofs.E2E.Dsl.TablesHonest (e2eCryptoOp)
-open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge (liftVar renComp renExpr
-  wk1Comp wk1Ren)
+open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge (liftCtx liftRen liftTy
+  liftVar renComp renExpr wk1Comp wk1Ren)
 open Computational.Proofs.MainSecurity.BitCodecProofs (encode_bitVec_length)
 open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork)
 open Computational.Proofs.ReductionDsl.OpQuery (Comp.inlR Iface.addRest OpQ OpQTbl SampQTbl TEmbed
@@ -1693,6 +1693,29 @@ private theorem hkdf96_rawDk_len_le {Pt : Type} [BitCodec Pt]
   rw [hdr, encode_bytes_len rawDk.1, encode_bytes_len rawDk.2.1, encode_bytes_len rawDk.2.2] at hShort
   omega
 
+private theorem opFreeExpr_renExpr {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
+    (e : Expr O Γ t) : ∀ {Δ : List (Ty S₀)} (f : ∀ {u}, Var Γ u → Var Δ u),
+    OpFreeExpr (renExpr f e) = OpFreeExpr e := by
+  induction e <;> intro Δ f <;> simp only [renExpr, OpFreeExpr, *]
+
+private theorem opFreeExpr_liftE2EExpr {ℓ : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {Γ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))}
+    {t : Ty (CryptoVerification.E2E.Costed.e2eSig ℓ)}
+    (e : Expr (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps
+      ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ t) (h : OpFreeExpr e = true) :
+    OpFreeExpr (liftE2EExpr (Pt := Pt) e) = true := by
+  induction e <;>
+    simp_all only [liftE2EExpr, OpFreeExpr, Bool.and_eq_true, Bool.false_eq_true, and_self]
+
+private theorem opFreeExpr_ren_liftE2E {ℓ : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {Γ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))} {Δ : List (Ty (atomicSig ℓ Pt))}
+    {t : Ty (CryptoVerification.E2E.Costed.e2eSig ℓ)}
+    (f : ∀ {u}, Var (liftCtx (Pt := Pt) Γ) u → Var Δ u)
+    (e : Expr (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps
+      ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ t) (h : OpFreeExpr e = true) :
+    OpFreeExpr (renExpr f (liftE2EExpr (Pt := Pt) e)) = true := by
+  rw [opFreeExpr_renExpr]; exact opFreeExpr_liftE2EExpr e h
+
 private theorem zeroLift_kiQueryOkE_roQuery {S : Setup} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
     [Zero Pt] [SampleableType Pt] [Inhabited Pt] {ℓ w capS : ℕ} {MP : ModelPrimArgs ℓ Pt}
     {hw0 : 0 < w} (qcs : PrefixLiftQueryCodecSpec ℓ MP w hw0 capS)
@@ -1783,20 +1806,81 @@ private theorem dynX_pqxdh1KeyRealStep_roQuery_le {Pt : Type} [BitCodec Pt] [Dec
   have hHkdf := prefixLiftQueryCode_XQ_hkdf96_le ℓ w (9 * ℓ + 2 ^ 23) (sessionIOBound ℓ qep n)
     Pt MP (hwPos hWin) (hwFour hWin) rfl sec
   have hLen := hkdf96_wire_len_le_roQuery_len S ℓ w Pt MP (hwPos hWin) rfl sec
-  dsimp only [pqxdh1KeyRealStepClampedC, pqxdh1KeyRealStepClampedG, pqxdh1KeyRealBodyClampedG,
-    liftSessionComp, liftE2EExpr, renComp, reSampC]
-  refine (dynX_liftC_bind_ret_opFree _ _ _ _ _ _ _ _ _ rfl).trans ?_
-  refine (dynX_liftC_bind_ret_opFree _ _ _ _ _ _ _ _ _ rfl).trans ?_
-  refine dynX_liftC_caseSum_le_inr _ _ _ _ _ _ _ _ _ _ rfl rfl ?_
-  refine dynX_liftC_caseSum_le_inr _ _ _ _ _ _ _ _ _ _ rfl rfl ?_
-  refine dynX_liftC_caseSum_le_inr _ _ _ _ _ _ _ _ _ _ rfl rfl ?_
-  refine dynX_liftC_caseSum_le_inr _ _ _ _ _ _ _ _ _ _ rfl rfl ?_
-  refine dynX_liftC_caseSum_le_inr _ _ _ _ _ _ _ _ _ _ rfl rfl ?_
-  refine dynX_liftC_caseSum_le_inr _ _ _ _ _ _ _ _ _ _ rfl rfl ?_
-  refine dynX_liftC_caseSum_le_inr _ _ _ _ _ _ _ _ _ _ rfl rfl ?_
-  refine dynX_liftC_caseSum_le_inr _ _ _ _ _ _ _ _ _ _ rfl rfl ?_
-  refine dynX_liftC_caseSum_le_inr _ _ _ _ _ _ _ _ _ _ rfl rfl ?_
-  refine dynX_liftC_caseSum_le_inl _ _ _ _ _ _ _ _ _ _ rfl rfl ?_
+  let I := e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin)
+  let E := modelE ℓ Pt (SessG ℓ)
+  let tbl := modelRawTbl ℓ Pt (SessG ℓ) MP
+  let stbl : SampQTbl I (unifSpec + (MPrimG ℓ Pt + SessG ℓ)) := noStbl I
+  let rs := e2eSessionReSampFn ℓ Pt w (hwPos hWin)
+  let O := Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps
+    ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT
+  let I₀ := Computational.Proofs.E2E.Dsl.PqxdhSimTypes.stepAIface ℓ
+    (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ)
+  have hPeelRo :
+      ∀ {tInit tSt t0 t1 t2 t3 t4 t5 t6 t7 t8 tRo tTail tOut : Ty (CryptoVerification.E2E.Costed.e2eSig ℓ)}
+        (stE : Expr O [tInit] tSt)
+        (qE : Expr O [tInit] (.sum t0 (.sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))))))
+        (c0 : Comp O I₀ (t0 :: tSt :: .prod tSt (.sum t0 (.sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))))) :: [tInit]) tOut)
+        (c1 : Comp O I₀ (t1 :: .sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))) :: tSt :: .prod tSt (.sum t0 (.sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))))) :: [tInit]) tOut)
+        (c2 : Comp O I₀ (t2 :: .sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))))))) :: .sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))) :: tSt :: .prod tSt (.sum t0 (.sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))))) :: [tInit]) tOut)
+        (c3 : Comp O I₀ (t3 :: .sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))) :: .sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))))))) :: .sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))) :: tSt :: .prod tSt (.sum t0 (.sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))))) :: [tInit]) tOut)
+        (c4 : Comp O I₀ (t4 :: .sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))))) :: .sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))) :: .sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))))))) :: .sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))) :: tSt :: .prod tSt (.sum t0 (.sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))))) :: [tInit]) tOut)
+        (c5 : Comp O I₀ (t5 :: .sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))) :: .sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))))) :: .sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))) :: .sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))))))) :: .sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))) :: tSt :: .prod tSt (.sum t0 (.sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))))) :: [tInit]) tOut)
+        (c6 : Comp O I₀ (t6 :: .sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))) :: .sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))) :: .sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))))) :: .sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))) :: .sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))))))) :: .sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))) :: tSt :: .prod tSt (.sum t0 (.sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))))) :: [tInit]) tOut)
+        (c7 : Comp O I₀ (t7 :: .sum t7 (.sum t8 (.sum tRo tTail)) :: .sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))) :: .sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))) :: .sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))))) :: .sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))) :: .sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))))))) :: .sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))) :: tSt :: .prod tSt (.sum t0 (.sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))))) :: [tInit]) tOut)
+        (c8 : Comp O I₀ (t8 :: .sum t8 (.sum tRo tTail) :: .sum t7 (.sum t8 (.sum tRo tTail)) :: .sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))) :: .sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))) :: .sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))))) :: .sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))) :: .sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))))))) :: .sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))) :: tSt :: .prod tSt (.sum t0 (.sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))))) :: [tInit]) tOut)
+        (cRo : Comp O I₀ (tRo :: .sum tRo tTail :: .sum t8 (.sum tRo tTail) :: .sum t7 (.sum t8 (.sum tRo tTail)) :: .sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))) :: .sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))) :: .sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))))) :: .sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))) :: .sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))))))) :: .sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))) :: tSt :: .prod tSt (.sum t0 (.sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))))) :: [tInit]) tOut)
+        (cTail : Comp O I₀ (tTail :: .sum tRo tTail :: .sum t8 (.sum tRo tTail) :: .sum t7 (.sum t8 (.sum tRo tTail)) :: .sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))) :: .sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))) :: .sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))))) :: .sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))) :: .sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail))))))) :: .sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))) :: tSt :: .prod tSt (.sum t0 (.sum t1 (.sum t2 (.sum t3 (.sum t4 (.sum t5 (.sum t6 (.sum t7 (.sum t8 (.sum tRo tTail)))))))))) :: [tInit]) tOut)
+        (ρ0 : Env (liftTy (Pt := Pt) tInit :: Γ))
+        {xRo : (liftTy (Pt := Pt) tRo).denote} {B : ℕ},
+        OpFreeExpr stE = true → OpFreeExpr qE = true →
+        (renExpr (wk1Ren (Γ := Γ)) (liftE2EExpr (Pt := Pt) qE)).eval ρ0 =
+          Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl xRo))))))))) →
+        dynX A0 W0 (liftC I E tbl stbl (reSampC rs (renComp
+          (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen (wk1Ren (Γ := Γ))))))))))))))
+          (liftSessionComp (Pt := Pt) cRo))))
+          (.cons xRo (.cons (Sum.inl xRo) (.cons (Sum.inr (Sum.inl xRo)) (.cons (Sum.inr (Sum.inr (Sum.inl xRo)))
+            (.cons (Sum.inr (Sum.inr (Sum.inr (Sum.inl xRo)))) (.cons (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl xRo)))))
+              (.cons (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl xRo)))))) (.cons (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl xRo)))))))
+                (.cons (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl xRo))))))))
+                  (.cons (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl xRo)))))))))
+                    (.cons ((renExpr (wk1Ren (Γ := Γ)) (liftE2EExpr (Pt := Pt) stE)).eval ρ0)
+                      (.cons (((renExpr (wk1Ren (Γ := Γ)) (liftE2EExpr (Pt := Pt) stE)).eval ρ0),
+                        Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl xRo)))))))))) ρ0)))))))))))) ≤ B →
+        dynX A0 W0 (liftC I E tbl stbl (reSampC rs (renComp (wk1Ren (Γ := Γ)) (liftSessionComp (Pt := Pt)
+          (.bind (.ret (.pair stE qE))
+            (.bind (.ret (.fst (.var .zero)))
+              (.caseSum (.snd (.var (.succ .zero))) c0
+                (.caseSum (.var .zero) c1
+                  (.caseSum (.var .zero) c2
+                    (.caseSum (.var .zero) c3
+                      (.caseSum (.var .zero) c4
+                        (.caseSum (.var .zero) c5
+                          (.caseSum (.var .zero) c6
+                            (.caseSum (.var .zero) c7
+                              (.caseSum (.var .zero) c8
+                                (.caseSum (.var .zero) cRo cTail)))))))))))))))) ρ0 ≤ B := by
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ stE qE c0 c1 c2 c3 c4 c5 c6 c7 c8 cRo cTail ρ0 xRo B hst hq hqEv hRo
+    have hPair : OpFreeExpr (Expr.pair stE qE) = true := by simp [OpFreeExpr, hst, hq]
+    dsimp only [liftSessionComp, renComp, reSampC]
+    refine (dynX_liftC_bind_ret_opFree I E tbl stbl A0 W0 _ _ ρ0 (opFreeExpr_ren_liftE2E _ _ hPair)).trans ?_
+    have hPairEv : (renExpr (wk1Ren (Γ := Γ)) (liftE2EExpr (Pt := Pt) (.pair stE qE))).eval ρ0 =
+        ((renExpr (wk1Ren (Γ := Γ)) (liftE2EExpr (Pt := Pt) stE)).eval ρ0,
+         Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl xRo)))))))))) := by
+      exact Prod.ext rfl hqEv
+    rw [hPairEv]
+    refine (dynX_liftC_bind_ret_opFree I E tbl stbl A0 W0 _ _ _ rfl).trans ?_
+    refine dynX_liftC_caseSum_le_inr I E tbl stbl A0 W0 _ _ _ _ rfl rfl ?_
+    refine dynX_liftC_caseSum_le_inr I E tbl stbl A0 W0 _ _ _ _ rfl rfl ?_
+    refine dynX_liftC_caseSum_le_inr I E tbl stbl A0 W0 _ _ _ _ rfl rfl ?_
+    refine dynX_liftC_caseSum_le_inr I E tbl stbl A0 W0 _ _ _ _ rfl rfl ?_
+    refine dynX_liftC_caseSum_le_inr I E tbl stbl A0 W0 _ _ _ _ rfl rfl ?_
+    refine dynX_liftC_caseSum_le_inr I E tbl stbl A0 W0 _ _ _ _ rfl rfl ?_
+    refine dynX_liftC_caseSum_le_inr I E tbl stbl A0 W0 _ _ _ _ rfl rfl ?_
+    refine dynX_liftC_caseSum_le_inr I E tbl stbl A0 W0 _ _ _ _ rfl rfl ?_
+    refine dynX_liftC_caseSum_le_inr I E tbl stbl A0 W0 _ _ _ _ rfl rfl ?_
+    exact dynX_liftC_caseSum_le_inl I E tbl stbl A0 W0 _ _ _ _ rfl rfl hRo
+  dsimp only [pqxdh1KeyRealStepClampedC, pqxdh1KeyRealStepClampedG, pqxdh1KeyRealBodyClampedG]
+  refine hPeelRo _ _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl ?_
   dsimp only [ro1KeyRealB, mkStepAPqxdhHooks, bindV, rsE, rDrKeyE, v, e2eCryptoOp,
     liftSessionComp, liftE2EExpr, renComp, reSampC]
   refine dynX_liftC_bind_tail_le_opFree _ _ _ _ _ _ _ _ _ rfl ?_
@@ -1809,20 +1893,6 @@ private theorem dynX_pqxdh1KeyRealStep_roQuery_le {Pt : Type} [BitCodec Pt] [Dec
   · intro rawDk hAns
     exact exprWork_hkdf96_postE_le ℓ w MP (hwPos hWin) qcs rfl rawDk _ _
       (hkdf96_rawDk_len_le ℓ w (9 * ℓ + 2 ^ 23) (sessionIOBound ℓ qep n) MP (hwPos hWin) rfl sec rawDk hAns)
-
-private theorem opFreeExpr_renExpr {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
-    (e : Expr O Γ t) : ∀ {Δ : List (Ty S₀)} (f : ∀ {u}, Var Γ u → Var Δ u),
-    OpFreeExpr (renExpr f e) = OpFreeExpr e := by
-  induction e <;> intro Δ f <;> simp only [renExpr, OpFreeExpr, *]
-
-private theorem opFreeExpr_liftE2EExpr {ℓ : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
-    {Γ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))}
-    {t : Ty (CryptoVerification.E2E.Costed.e2eSig ℓ)}
-    (e : Expr (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps
-      ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ t) (h : OpFreeExpr e = true) :
-    OpFreeExpr (liftE2EExpr (Pt := Pt) e) = true := by
-  induction e <;>
-    simp_all only [liftE2EExpr, OpFreeExpr, Bool.and_eq_true, Bool.false_eq_true, and_self]
 
 private theorem opFree_kiStepBody_tail {S : Setup} {ℓ : ℕ} {Pt : Type}
     {MP : ModelPrimArgs ℓ Pt} {Γ : List (Ty (atomicSig ℓ Pt))} :
@@ -1860,12 +1930,51 @@ private theorem dynX_kiStepBodyClampedC_roQuery_le {Pt : Type} [BitCodec Pt] [De
       (.cons (d, keyIndQenc (S := S) (ℓ := ℓ) (Pt := Pt) (.roQuery sec)) ρ) ≤
       98 * qlen + 10 * w + 1600000 := by
   intro qcs A0 W0 qlen
-  dsimp only [kiStepBodyClampedC, liftSessionComp, wk1Comp, renComp, reSampC]
-  refine dynX_liftC_ite_zeroLift_le _ _ _ _ _ _ _ _ _ _
-    (zeroLift_kiQueryOkE_roQuery qcs _ _ d sec ρ) ?_
-    (dynX_liftC_ret_le_of_opFree _ _ _ _ _ _ _ _ rfl)
-  refine dynX_liftC_bind_tail_le_opFree _ _ _ _ _ _ _ _ _
-    (opFree_kiStepBody_tail (S := S) (ℓ := ℓ) (Pt := Pt) (MP := MP)) ?_
+  have hIte : ∀ {Γ₀ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))}
+      {t : Ty (CryptoVerification.E2E.Costed.e2eSig ℓ)} {Δ : List (Ty (atomicSig ℓ Pt))}
+      (f : ∀ {u}, Var (liftCtx (Pt := Pt) Γ₀) u → Var Δ u)
+      (c : Expr (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps
+        ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ₀ .bool)
+      (ct cf : Comp (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps
+        ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
+        (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ) Γ₀ t)
+      (ρ' : Env Δ) {B : ℕ},
+      ZeroLift (e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin)) (modelE ℓ Pt (SessG ℓ))
+        (modelRawTbl ℓ Pt (SessG ℓ) MP) (noStbl _) A0 W0 (renExpr f (liftE2EExpr (Pt := Pt) c)) ρ' →
+      dynX A0 W0 (liftC (e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin)) (modelE ℓ Pt (SessG ℓ))
+        (modelRawTbl ℓ Pt (SessG ℓ) MP) (noStbl _)
+        (reSampC (e2eSessionReSampFn ℓ Pt w (hwPos hWin)) (renComp f (liftSessionComp (Pt := Pt) ct)))) ρ' ≤ B →
+      dynX A0 W0 (liftC (e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin)) (modelE ℓ Pt (SessG ℓ))
+        (modelRawTbl ℓ Pt (SessG ℓ) MP) (noStbl _)
+        (reSampC (e2eSessionReSampFn ℓ Pt w (hwPos hWin)) (renComp f (liftSessionComp (Pt := Pt) cf)))) ρ' ≤ B →
+      dynX A0 W0 (liftC (e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin)) (modelE ℓ Pt (SessG ℓ))
+        (modelRawTbl ℓ Pt (SessG ℓ) MP) (noStbl _)
+        (reSampC (e2eSessionReSampFn ℓ Pt w (hwPos hWin)) (renComp f (liftSessionComp (Pt := Pt) (.ite c ct cf))))) ρ' ≤ B := by
+    intro _ _ _ _ _ _ _ ρ' _ hc ht hf
+    exact dynX_liftC_ite_zeroLift_le _ _ _ _ _ _ _ _ _ ρ' hc ht hf
+  have hBindRetTail : ∀ {Γ₀ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))}
+      {a b : Ty (CryptoVerification.E2E.Costed.e2eSig ℓ)} {Δ : List (Ty (atomicSig ℓ Pt))}
+      (f : ∀ {u}, Var (liftCtx (Pt := Pt) Γ₀) u → Var Δ u)
+      (c : Comp (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps
+        ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
+        (CryptoVerification.E2E.Costed.e2eSessionTargetIface ℓ) Γ₀ a)
+      (e : Expr (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps
+        ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) (a :: Γ₀) b)
+      (ρ' : Env Δ) {B : ℕ},
+      OpFreeExpr (renExpr (fun {u} => liftRen f)
+        (liftE2EExpr (Pt := Pt) e)) = true →
+      dynX A0 W0 (liftC (e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin)) (modelE ℓ Pt (SessG ℓ))
+        (modelRawTbl ℓ Pt (SessG ℓ) MP) (noStbl _)
+        (reSampC (e2eSessionReSampFn ℓ Pt w (hwPos hWin)) (renComp f (liftSessionComp (Pt := Pt) c)))) ρ' ≤ B →
+      dynX A0 W0 (liftC (e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin)) (modelE ℓ Pt (SessG ℓ))
+        (modelRawTbl ℓ Pt (SessG ℓ) MP) (noStbl _)
+        (reSampC (e2eSessionReSampFn ℓ Pt w (hwPos hWin)) (renComp f (liftSessionComp (Pt := Pt) (.bind c (.ret e)))))) ρ' ≤ B := by
+    intro _ _ _ _ _ _ _ ρ' _ he hc
+    exact dynX_liftC_bind_tail_le_opFree _ _ _ _ _ _ _ _ ρ' he hc
+  unfold kiStepBodyClampedC wk1Comp
+  refine hIte (Γ₀ := [_]) wk1Ren _ _ _ _ (zeroLift_kiQueryOkE_roQuery qcs _ _ d sec ρ) ?_
+    (dynX_liftC_ret_le_of_opFree _ _ _ _ _ _ _ _ (opFreeExpr_ren_liftE2E (Γ := [_]) wk1Ren _ rfl))
+  refine hBindRetTail (Γ₀ := [_]) wk1Ren _ _ _ (opFree_kiStepBody_tail (S := S) (ℓ := ℓ) (Pt := Pt) (MP := MP)) ?_
   exact dynX_pqxdh1KeyRealStep_roQuery_le S ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ sec d ρ
 
 private theorem dynX_kiStepHaltedClampedC_roQuery_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
@@ -1931,17 +2040,55 @@ theorem prefix_XS1_XS2_roQuery_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Ze
   have hB := (exactX_liftPureRed2_le S ℓ qep w n MP hWin hLaw hPtW hP hSpqr
     ((redsHalted (Pt := Pt) S ℓ MP.P MP.sp.C MP.sp.K qep MP.sp.decT MP.sp.encT b qStart qDR qInst).prefixRed k)
     hAct).2.2.2
+  have hReInl : ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {a b c : Ty (atomicSig ℓ Pt)}
+      (e : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ (.sum a b))
+      (l : Comp (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
+        (e2eSessionTargetIface ℓ Pt) (a :: Γ) c)
+      (r : Comp (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
+        (e2eSessionTargetIface ℓ Pt) (b :: Γ) c)
+      (ρ : Env Γ) {x : a.denote} {B : ℕ},
+      OpFreeExpr e = true → e.eval ρ = .inl x →
+      dynX (fun g x y => (prefixLiftQueryCodecSpecInst ℓ qep w n MP hWin hLaw hPtW hP hSpqr).A (.inl g) x y)
+        (prefixLiftSiteD0 ℓ w MP (hwPos hWin) (prefixLiftQueryCodecSpecInst ℓ qep w n MP hWin hLaw hPtW hP hSpqr))
+        (liftC (e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin)) (modelE ℓ Pt (SessG ℓ))
+          (modelRawTbl ℓ Pt (SessG ℓ) MP) (noStbl _)
+          (reSampC (e2eSessionReSampFn ℓ Pt w (hwPos hWin)) l)) (.cons x ρ) ≤ B →
+      dynX (fun g x y => (prefixLiftQueryCodecSpecInst ℓ qep w n MP hWin hLaw hPtW hP hSpqr).A (.inl g) x y)
+        (prefixLiftSiteD0 ℓ w MP (hwPos hWin) (prefixLiftQueryCodecSpecInst ℓ qep w n MP hWin hLaw hPtW hP hSpqr))
+        (liftC (e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin)) (modelE ℓ Pt (SessG ℓ))
+          (modelRawTbl ℓ Pt (SessG ℓ) MP) (noStbl _)
+          (reSampC (e2eSessionReSampFn ℓ Pt w (hwPos hWin)) (.caseSum e l r))) ρ ≤ B := by
+    intro _ _ _ _ _ _ _ ρ _ _ he hev hl
+    exact dynX_liftC_caseSum_le_inl _ _ _ _ _ _ _ _ _ ρ he hev hl
+  have hReBindTail : ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {a b : Ty (atomicSig ℓ Pt)}
+      (c : Comp (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
+        (e2eSessionTargetIface ℓ Pt) Γ a)
+      (e : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) (a :: Γ) b)
+      (ρ : Env Γ) {B : ℕ},
+      OpFreeExpr e = true →
+      dynX (fun g x y => (prefixLiftQueryCodecSpecInst ℓ qep w n MP hWin hLaw hPtW hP hSpqr).A (.inl g) x y)
+        (prefixLiftSiteD0 ℓ w MP (hwPos hWin) (prefixLiftQueryCodecSpecInst ℓ qep w n MP hWin hLaw hPtW hP hSpqr))
+        (liftC (e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin)) (modelE ℓ Pt (SessG ℓ))
+          (modelRawTbl ℓ Pt (SessG ℓ) MP) (noStbl _)
+          (reSampC (e2eSessionReSampFn ℓ Pt w (hwPos hWin)) c)) ρ ≤ B →
+      dynX (fun g x y => (prefixLiftQueryCodecSpecInst ℓ qep w n MP hWin hLaw hPtW hP hSpqr).A (.inl g) x y)
+        (prefixLiftSiteD0 ℓ w MP (hwPos hWin) (prefixLiftQueryCodecSpecInst ℓ qep w n MP hWin hLaw hPtW hP hSpqr))
+        (liftC (e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin)) (modelE ℓ Pt (SessG ℓ))
+          (modelRawTbl ℓ Pt (SessG ℓ) MP) (noStbl _)
+          (reSampC (e2eSessionReSampFn ℓ Pt w (hwPos hWin)) (.bind c (.ret e)))) ρ ≤ B := by
+    intro _ _ _ _ _ ρ _ he hc
+    exact dynX_liftC_bind_tail_le_opFree _ _ _ _ _ _ _ _ ρ he hc
   constructor
   · refine hB.1 _ _ ?_
-    dsimp only [redsHalted, prefixRedHalted, prefixHandlePreHalted, e2eTargetGameCodec, reSampC]
-    refine dynX_liftC_caseSum_le_inl _ _ _ _ _ _ _ _ _ _ rfl rfl ?_
-    refine dynX_liftC_caseSum_le_inl _ _ _ _ _ _ _ _ _ _ rfl rfl ?_
-    refine dynX_liftC_bind_tail_le_opFree _ _ _ _ _ _ _ _ _ rfl ?_
+    dsimp only [redsHalted, prefixRedHalted, prefixHandlePreHalted, e2eTargetGameCodec]
+    refine hReInl _ _ _ _ rfl rfl ?_
+    refine hReInl _ _ _ _ rfl rfl ?_
+    refine hReBindTail _ _ _ rfl ?_
     exact dynX_kiStepHaltedClampedC_roQuery_le S ℓ MP qep w n hWin hLaw hPtW hP hSpqr b qStart sec _ rfl
   · refine hB.2 _ _ ?_
-    dsimp only [redsHalted, prefixRedHalted, prefixHandlePostHalted, e2eTargetGameCodec, reSampC]
-    refine dynX_liftC_caseSum_le_inl _ _ _ _ _ _ _ _ _ _ rfl rfl ?_
-    refine dynX_liftC_caseSum_le_inl _ _ _ _ _ _ _ _ _ _ rfl rfl ?_
+    dsimp only [redsHalted, prefixRedHalted, prefixHandlePostHalted, e2eTargetGameCodec]
+    refine hReInl _ _ _ _ rfl rfl ?_
+    refine hReInl _ _ _ _ rfl rfl ?_
     exact dynX_kiStepHaltedClampedC_roQuery_le S ℓ MP qep w n hWin hLaw hPtW hP hSpqr b qStart sec _ rfl
 
 end PhaseDynX

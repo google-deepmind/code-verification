@@ -153,12 +153,82 @@ theorem shcrKindChDone_fixed (sK : shcrKindStTy.denote) (aOut : Bool) :
   simp only [Expr.eval, Env.get, Expr.v0, Expr.v1, projVal_liftK, shcrChDoneLeg, Comp.eval,
     liftSc]
 
+private theorem findM_eval_congr {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {a : PT} (k : ℕ) (xs : Expr pqxdhOps Γ (.list a))
+    (p : Comp pqxdhOps I (a :: Γ) .bool) (env₁ env₂ : Env Γ)
+    (hxs : xs.eval env₁ = xs.eval env₂)
+    (hp : ∀ x, p.eval (.cons x env₁) = p.eval (.cons x env₂)) :
+    (Comp.findM k xs p).eval env₁ = (Comp.findM k xs p).eval env₂ := by
+  dsimp only [Comp.eval]; rw [hxs]; congr 1; funext x; exact hp x
+
+private theorem bind_eval_congr {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {a b : PT} (c : Comp pqxdhOps I Γ a) (k : Comp pqxdhOps I (a :: Γ) b)
+    (env₁ env₂ : Env Γ)
+    (hc : c.eval env₁ = c.eval env₂)
+    (hk : ∀ x, k.eval (.cons x env₁) = k.eval (.cons x env₂)) :
+    (Comp.bind c k).eval env₁ = (Comp.bind c k).eval env₂ := by
+  dsimp only [Comp.eval]; rw [hc]; congr 1; funext x; exact hk x
+
+private theorem query_eval_congr {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} (g : I.Tag) (e : Expr pqxdhOps Γ (I.dom g)) (env₁ env₂ : Env Γ)
+    (he : e.eval env₁ = e.eval env₂) :
+    (Comp.query g e).eval env₁ = (Comp.query g e).eval env₂ := by
+  dsimp only [Comp.eval]; rw [he]
+
+private theorem ret_eval_congr {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {a : PT} (e : Expr pqxdhOps Γ a) (env₁ env₂ : Env Γ)
+    (he : e.eval env₁ = e.eval env₂) :
+    (Comp.ret (I := I) e).eval env₁ = (Comp.ret (I := I) e).eval env₂ := by
+  dsimp only [Comp.eval]; rw [he]
+
+private theorem eqB_eval_congr {Γ : List PT} {n : PNat}
+    (a b : Expr pqxdhOps Γ (B n)) (env₁ env₂ : Env Γ)
+    (ha : a.eval env₁ = a.eval env₂) (hb : b.eval env₁ = b.eval env₂) :
+    (eqB a b).eval env₁ = (eqB a b).eval env₂ := by
+  dsimp only [eqB, Expr.eval]; rw [ha, hb]
+
+private theorem eCaseOpt_eval_congr {Γ : List PT} {a b : PT}
+    (e : Expr pqxdhOps Γ (.opt a)) (d : Expr pqxdhOps Γ b)
+    (f : Var (a :: Γ) a → Expr pqxdhOps (a :: Γ) b) (env₁ env₂ : Env Γ)
+    (he : e.eval env₁ = e.eval env₂)
+    (hd : d.eval env₁ = d.eval env₂)
+    (hf : ∀ x, (f .zero).eval (.cons x env₁) = (f .zero).eval (.cons x env₂)) :
+    (eCaseOpt e d f).eval env₁ = (eCaseOpt e d f).eval env₂ := by
+  dsimp only [eCaseOpt, Expr.eval]; rw [he]
+  cases e.eval env₂ with
+  | none => exact hd
+  | some x => exact hf x
+
+private theorem optBytesEq_eval_congr {Γ : List PT} {n : PNat}
+    (a b : Expr pqxdhOps Γ (.opt (B n))) (env₁ env₂ : Env Γ)
+    (ha : a.eval env₁ = a.eval env₂) (hb : b.eval env₁ = b.eval env₂) :
+    (optBytesEq a b).eval env₁ = (optBytesEq a b).eval env₂ := by
+  dsimp only [optBytesEq]
+  refine eCaseOpt_eval_congr _ _ _ _ _ ha
+    (eCaseOpt_eval_congr _ _ _ _ _ hb rfl fun _ => rfl) fun x =>
+    eCaseOpt_eval_congr _ _ _ _ _
+      (by dsimp only [Expr.eval, Env.get, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.v]; exact hb)
+      rfl fun y =>
+      eqB_eval_congr _ _ _ _ rfl rfl
+
 private theorem shcrExtractLeg_liftSc (K_on : ℕ) (s : shcrStTy.denote) (aOut : Bool)
     (sc : (Ty.prod (B 32) (B 1568)).denote) :
     (shcrExtractLeg K_on).eval (.cons (liftSc P s) (.cons aOut (.cons sc .nil))) =
       (shcrExtractLeg K_on).eval (.cons s (.cons aOut (.cons sc .nil))) := by
   rcases s with ⟨s1, s2⟩
-  rfl
+  dsimp only [shcrExtractLeg, shcrExtractC, bindV, findMV]
+  refine bind_eval_congr _ _ _ _ ?_ (fun f => ?_)
+  · refine findM_eval_congr _ _ _ _ _ rfl (fun r => ?_)
+    refine bind_eval_congr _ _ _ _
+      (query_eval_congr _ _ _ _ rfl) (fun dec => ?_)
+    refine ret_eval_congr _ _ _ ?_
+    dsimp only [Expr.eval, orE]
+    refine congrArg₂ and
+      (optBytesEq_eval_congr _ _ _ _ rfl rfl) ?_
+    refine congrArg₂ (fun b₁ b₂ => if b₁ = true then true else b₂)
+      (congrArg not (eqB_eval_congr _ _ _ _ rfl rfl))
+      (congrArg not (eqB_eval_congr _ _ _ _ rfl rfl))
+  · exact ret_eval_congr _ _ _ (eCaseOpt_eval_congr _ _ _ _ _ rfl rfl fun _ => rfl)
 
 /-- `shcrKindFinishC` runs `shcrExtractLeg`, which reads only `scRR`, `scTSk`, `scChosen`, and
 `scTPk` (all in `.2` of `shcrStTy`), so it is invariant under `liftK P`. -/

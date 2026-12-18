@@ -712,6 +712,129 @@ private theorem a1g2HandleDsl_eval_sendZero (S : Setup) (K : Nat) (hSend0 : S.N_
     a1g_sz_arm fgRegisterC_eval (S := S) (K := K) (U := U) (V := V) (useDh1 := false) (t := 0) (sIdx := sIdx)
       (st := st.sim) (hsim := rfl) (skv := sk) (hsk := rfl)
 
+private theorem eval_iteC_false_congr {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List (Ty pqSig)} {τ : Ty pqSig} (c : Expr pqxdhOps Γ .bool)
+    (t e : Comp pqxdhOps I Γ τ) (env₁ env₂ : Env Γ)
+    (hc₁ : c.eval env₁ = false) (hc₂ : c.eval env₂ = false)
+    (he : e.eval env₁ = e.eval env₂) :
+    (Comp.iteC c t e).eval env₁ = (Comp.iteC c t e).eval env₂ := by
+  simp only [Comp.eval, hc₁, hc₂, Bool.false_eq_true, ↓reduceIte, he]
+
+private theorem eval_bindV_congr {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List (Ty pqSig)} {τ₁ τ₂ : Ty pqSig}
+    (c : Comp pqxdhOps I Γ τ₁)
+    (k : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps I (τ₁ :: Γ) τ₂)
+    (env₁ env₂ : Env Γ)
+    (hc : c.eval env₁ = c.eval env₂)
+    (hk : ∀ x, (k .vz).eval (.cons x env₁) = (k .vz).eval (.cons x env₂)) :
+    (bindV c k).eval env₁ = (bindV c k).eval env₂ := by
+  simp only [bindV, Comp.eval, hc]
+  exact bind_congr hk
+
+private theorem eval_caseOptV_congr {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List (Ty pqSig)} {τ₁ τ₂ : Ty pqSig}
+    (e : Expr pqxdhOps Γ (.opt τ₁))
+    (n : Comp pqxdhOps I Γ τ₂)
+    (s : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps I (τ₁ :: Γ) τ₂)
+    (env₁ env₂ : Env Γ)
+    (he : e.eval env₁ = e.eval env₂)
+    (hn : n.eval env₁ = n.eval env₂)
+    (hs : ∀ x, (s .vz).eval (.cons x env₁) = (s .vz).eval (.cons x env₂)) :
+    (caseOptV e n s).eval env₁ = (caseOptV e n s).eval env₂ := by
+  simp only [caseOptV, Comp.eval, he]
+  cases e.eval env₂ with
+  | none => exact hn
+  | some x => exact hs x
+
+private theorem eval_findMV_congr {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List (Ty pqSig)} {τ : Ty pqSig} (K : Nat)
+    (xs : Expr pqxdhOps Γ (.list τ))
+    (p : Var (τ :: Γ) τ → Comp pqxdhOps I (τ :: Γ) .bool)
+    (env₁ env₂ : Env Γ)
+    (hxs : xs.eval env₁ = xs.eval env₂)
+    (hp : ∀ x, (p .vz).eval (.cons x env₁) = (p .vz).eval (.cons x env₂)) :
+    (findMV K xs p).eval env₁ = (findMV K xs p).eval env₂ := by
+  simp only [findMV, Comp.eval, hxs]
+  induction (xs.eval env₂).take K with
+  | nil => rfl
+  | cons a t ih =>
+    simp only [findML, hp a]
+    exact bind_congr fun b => by cases b <;> [exact ih; rfl]
+
+private theorem eval_foldMV_congr {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List (Ty pqSig)} {τ₁ τ₂ : Ty pqSig} (K : Nat)
+    (xs : Expr pqxdhOps Γ (.list τ₁))
+    (z : Expr pqxdhOps Γ τ₂)
+    (f : Var (τ₁ :: τ₂ :: Γ) τ₁ → Var (τ₁ :: τ₂ :: Γ) τ₂ → Comp pqxdhOps I (τ₁ :: τ₂ :: Γ) τ₂)
+    (env₁ env₂ : Env Γ)
+    (hxs : xs.eval env₁ = xs.eval env₂)
+    (hz : z.eval env₁ = z.eval env₂)
+    (hf : ∀ x acc, (f .vz (.vs .vz)).eval (.cons x (.cons acc env₁)) =
+      (f .vz (.vs .vz)).eval (.cons x (.cons acc env₂))) :
+    (foldMV K xs z f).eval env₁ = (foldMV K xs z f).eval env₂ := by
+  simp only [foldMV, Comp.eval, hxs, hz]
+  generalize z.eval env₂ = acc
+  induction (xs.eval env₂).take K generalizing acc with
+  | nil => rfl
+  | cons a t ih =>
+    simp only [foldML, hf a acc]
+    exact bind_congr fun acc' => ih acc'
+
+private theorem eval_findMap2C_pa_congr {Γ Δ : List (Ty pqSig)} {τ : Ty pqSig}
+    [h₁ : Ext Γ Δ]
+    (pa : Var Γ a1gParams2Ty) (N : Nat)
+    (xs : Expr pqxdhOps Δ (.list τ))
+    (f : (x : Var (τ :: .opt (B 32) :: Δ) τ) → CG (τ :: .opt (B 32) :: Δ) (B 32))
+    (env₁ env₂ : Env Δ)
+    (hU : (env₁.get (h₁.wk pa)).1 = (env₂.get (h₁.wk pa)).1)
+    (hV : (env₁.get (h₁.wk pa)).2.1 = (env₂.get (h₁.wk pa)).2.1)
+    (hxs : xs.eval env₁ = xs.eval env₂)
+    (hf : ∀ x acc, (f .vz).eval (.cons x (.cons acc env₁)) = (f .vz).eval (.cons x (.cons acc env₂))) :
+    (findMap2C pa N xs f).eval env₁ = (findMap2C pa N xs f).eval env₂ := by
+  refine eval_foldMV_congr N xs .noneE _ env₁ env₂ hxs rfl fun x acc => ?_
+  refine eval_caseOptV_congr _ _ _ _ _ rfl ?_ (fun _ => rfl)
+  refine eval_bindV_congr _ _ _ _ (hf x acc) fun z => ?_
+  refine eval_bindV_congr _ _ _ _ ?_ (fun _ => rfl)
+  simp only [pa2U, pa2V, v, eval_queryDdh, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs, hU, hV]
+
+private theorem eval_fgExtract2C_pa_false_congr (S : Setup) (K : Nat)
+    {Γ₁ Γ₂ Δ : List (Ty pqSig)} [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ]
+    (pa : Var Γ₁ a1gParams2Ty) (sim : Var Γ₂ fgSimTy)
+    (env₁ env₂ : Env Δ)
+    (hU : (env₁.get (h₁.wk pa)).1 = (env₂.get (h₁.wk pa)).1)
+    (hV : (env₁.get (h₁.wk pa)).2.1 = (env₂.get (h₁.wk pa)).2.1)
+    {r₁ r₂} (hr₁ : (env₁.get (h₁.wk pa)).2.2.1 = .inr r₁)
+    (hr₂ : (env₂.get (h₁.wk pa)).2.2.1 = .inr r₂)
+    (hsim : env₁.get (h₂.wk sim) = env₂.get (h₂.wk sim)) :
+    (fgExtract2C S K pa sim).eval env₁ = (fgExtract2C S K pa sim).eval env₂ := by
+  unfold fgExtract2C
+  refine eval_iteC_false_congr _ _ _ _ _
+    (by simp only [pa2Dh1, pa2Role, eCaseSum, v, Expr.eval, hr₁])
+    (by simp only [pa2Dh1, pa2Role, eCaseSum, v, Expr.eval, hr₂]) ?_
+  refine eval_bindV_congr _ _ _ _ ?_ fun f =>
+    eval_caseOptV_congr _ _ _ _ _ rfl ?_ (fun _ => rfl)
+  · unfold logScan2C
+    refine eval_findMV_congr K _ _ _ _ ?_ fun z => ?_
+    · simp only [eMap, fsLog, slice32, v, Expr.eval, Ext.refl_wk, Env.get_vz, Expr.eval_bytesTakeK,
+        Expr.eval_bytesDrop, hsim]
+    · simp only [pa2U, pa2V, v, eval_queryDdh, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs, hU, hV]
+  · refine eval_bindV_congr _ _ _ _ ?_ fun f2 =>
+      eval_caseOptV_congr _ _ _ _ _ rfl ?_ (fun _ => rfl)
+    · refine eval_findMap2C_pa_congr _ _ _ _ _ _ (by simpa [Ext.step_wk, Env.get_vs] using hU)
+        (by simpa [Ext.step_wk, Env.get_vs] using hV)
+        (by simp only [v, Expr.eval, Ext.step_wk, Env.get_vs, hsim]) fun s acc => ?_
+      simp only [bytesEmpty, seEkASk, sePeerSpk, zero32, v, Comp.eval, queryPrimC_x25519_eval, Expr.eval,
+        Ext.refl_wk, Env.get_vz, Expr.eval_litBytes]; rfl
+    · refine eval_bindV_congr _ _ _ _ ?_ fun f3 => ?_
+      · refine eval_findMap2C_pa_congr _ _ _ _ _ _ (by simpa [Ext.step_wk, Env.get_vs] using hU)
+          (by simpa [Ext.step_wk, Env.get_vs] using hV)
+          (by simp only [v, Expr.eval, Ext.step_wk, Env.get_vs, hsim]) fun r0 acc => ?_
+        simp only [respCand2C, eCaseOpt, eFind, stSpks, fsBase, nat2Eq, natEq, sbSpkSk, v,
+          queryPrimC_x25519_eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs,
+          Expr.eval_litBytes]
+        rw [hsim]; rfl
+      · simp only [eCaseOpt, zero32, v, Comp.eval, Expr.eval, Ext.refl_wk, Env.get_vz, Expr.eval_litBytes]
+
 private theorem a1g2FinishDsl_eval_sendZero (S : Setup) (K : Nat) (st : FgAuth1KeySimState S)
     (U V : Bytes) (sIdx : Nat) (hI : AgInv2 K 0 st) (a : Bool) :
     (a1g2FinishDsl S K).eval (.cons (a1g2StToVal S K (U,
@@ -724,14 +847,8 @@ private theorem a1g2FinishDsl_eval_sendZero (S : Setup) (K : Nat) (st : FgAuth1K
   have hEq : (fgFinish2Dsl S K).eval (.cons ((U, (V, (.inr (.inl (0, 0)), paSpkOpt S sIdx))),
     fgSimToVal st.sim) (.cons a .nil)) =
       (fgFinish2Dsl S K).eval (.cons (pa2Val S U V false 0 sIdx, fgSimToVal st.sim) (.cons a .nil)) := by
-    simp only [fgFinish2Dsl, fgExtract2C, letV, Comp.letC, Comp.iteC, bindV, caseOptV, logScan2C, findMap2C,
-      respCand2C, findMV, foldMV,
-      eMap, eCaseOpt, eCaseSum, eFind, pa2Dh1, pa2Role, pa2U, pa2V, fsLog, fsBase, fsResp, stSpks, stSess, sbSpkSk,
-        seEkASk, sePeerSpk,
-      slice32, zero32, bytesEmpty, nat2Eq, natEq, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vz,
-        Env.get_vs, v, pa2Val, hr,
-      queryPrimC_x25519_eval, eval_queryDdh, Expr.eval_litBytes, Expr.eval_bytesBeq, Expr.eval_bytesTakeK,
-        Expr.eval_bytesDrop, pure_bind, Bool.false_eq_true, ↓reduceIte]; rfl
+    simp only [fgFinish2Dsl, letV, Comp.eval_letC, Expr.eval, Env.get_vz, Env.get_vs]
+    exact eval_fgExtract2C_pa_false_congr S K _ _ _ _ rfl rfl rfl hr rfl
   simp only [a1g2FinishDsl, letV, Comp.eval_letC, renameComp_eval, pullEnv_twoVarRen, liftGdhComp_eval, Expr.eval,
     Env.get_vz, Env.get_vs, a1g2StToVal]
   rw [hEq, fgFinish2Dsl_eval S K st.sim U V false 0 sIdx hI.bnd (by have := hI.2.1; omega) a]

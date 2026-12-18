@@ -27,9 +27,11 @@ authenticated encryption with associated data; PRF-PRNG = ACD19 §4.3's two-inpu
 derivation function; PRG / PRF = pseudorandom generator / function; OT-CCA = one-time
 chosen-ciphertext security (Def. 2); AD = associated data; MAC = message authentication code;
 HKDF / HMAC = HMAC-based key derivation function / hash-based MAC; SPK = Bob's signed pre-key;
-SPQR = Sparse Post-Quantum Ratchet (libsignal's name; off in the verified image); PQXDH = Signal's
-name for its hybrid X25519 + Kyber1024 extended Diffie–Hellman handshake ("post-quantum" is part of
-the protocol's name only: every PQXDH result here is classical, see [DEV-PQ19](#dev-pq19)); KEM =
+SPQR = Sparse Post-Quantum Ratchet (libsignal's name; v1.6.0 active and verified in the image, see
+[DEV-SPQR1](#dev-spqr1)–[DEV-SPQR7](#dev-spqr7)); PQXDH = Signal's name for its hybrid X25519 +
+Kyber1024 extended Diffie–Hellman handshake ("post-quantum" is part of the protocol's name only:
+the promoted PQXDH headlines in `Computational/Theorems/` are classical, see
+[DEV-PQ19](#dev-pq19), while a companion Word-RAM HNDL proof lives under `Computational/Proofs/Hndl/`); KEM =
 key encapsulation mechanism; SH-CR = BJKS24 Def. 1 semi-honest collision resistance; KI = FG24's
 key-indistinguishability game (Fig. 8); KOSK = known-own-secret-key registration;
 `q`, `q_ep` = number of queries, of epochs; `t*`, `t*_L` = attacked epoch, last leak before it.

@@ -20,6 +20,7 @@ import GeneratedLean.CryptoAtoms
 import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs
 import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejKp
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
+import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768SubReloc
 import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSampleNttRules
 import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedKpMatch
 meta import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedKpMatch
@@ -51,6 +52,8 @@ open AtomSep (
 open AtomSep.ObjLink (CodeAtom LinkPlacement RelocSite CodeAtomLoaded relocSiteAt)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom
+  lanon_20fd3809e27370e8d94213001821c248_29AtomId
+  cst16_offbe0AtomId cst16_offbf0AtomId cst16_offc00AtomId cst16_offc10AtomId
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs (keccak2_72_06Atom)
 open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonSpec (
@@ -134,13 +137,31 @@ attribute [local irreducible] List.replicate sha3_512List
 local macro "kp_pull" p:term:max : tactic =>
   `(tactic| refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.rfl : _ ⊢ $p ∗ _) ?_)
 
+private theorem fast_call26_word {off : Nat}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off generateKeypairAtom.bytes) &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    Arm64.word32OfBytesLE generateKeypairAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true := by rfl) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
 local macro "kp_memset_at" hpl:term:max off:num hven:term:max dst:term:max len:num
     hsp:term:max hbnd:term:max : tactic =>
   `(tactic| (
     kp_pull (FromSeedLoadedCtx _ ∗ regsOwn _ ∗ StackBelow _ _ ∗ ptsToUninit $dst $len)
     simp only [AtomSep.sepConj_assoc]
     refine FromSeedSampleNttRules.step_kp_memset $hpl (off := $off) (len := $len) rfl $hven
-      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+      rfl rfl rfl fast_call26_word
       $hsp rfl rfl rfl $hbnd AtomSep.Entails.rfl (fun rbPost => ?_)
     rcases rbPost with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
       ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩⟩
@@ -152,7 +173,7 @@ local macro "kp_memcpy_at" hpl:term:max off:num hven:term:max dst:term:max src:t
     kp_pull (FromSeedLoadedCtx _ ∗ regsOwn _ ∗ StackBelow _ _ ∗ ptsToUninit $dst $len ∗ ptsTo $src .full _)
     simp only [AtomSep.sepConj_assoc]
     refine FromSeedSampleNttRules.step_kp_memcpy $hpl (off := $off) (len := $len) rfl $hven
-      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+      rfl rfl rfl fast_call26_word
       $hsp rfl rfl rfl $hlen $hdst $hsrc
       (by rw [← AtomSep.sepConj_assoc (ptsToUninit $dst $len)]; exact AtomSep.Entails.rfl)
       (fun rbPost => ?_)
@@ -527,7 +548,7 @@ private theorem step_kp_sha3_block {onExit : ProcessOutcome → Prop} {pl : Link
   kp_pull (CodeAtomLoaded generateKeypairAtom pl ∗ regsOwn rbZ)
   rw [AtomSep.sepConj_assoc]
   refine reaches_enter_named_subAtom (start := 0x01ac) (len := 0x0068)
-    sha3PrepSub rfl generateKeypairAtom_len (by decide +kernel)
+    sha3PrepSub rfl generateKeypairAtom_len fast_slice_eq
     fun pl' hlink => ?_
   rcases rbZ with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, x19Z, x20Z, _, x22Z, x23Z, x24Z, x25Z, x26Z, x27Z, _, fpZ, _, spZ, _, _,
     ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩⟩
@@ -589,7 +610,7 @@ private theorem step_kp_sha3_block {onExit : ProcessOutcome → Prop} {pl : Link
   refine step_kp_sha3_single hk (off := 0x0214)
     rfl hpl.ven_0214 rfl hsp16 (by omega) rfl rfl rfl (by omega)
     (by have := sp_off_bnd hsp_bnd 0x6cf0 33 (by decide); omega)
-    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (fun rbPost => ?_)
+    rfl rfl rfl fast_call26_word (fun rbPost => ?_)
   rcases rbPost with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
     ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩⟩
   dsimp only [csRegs]
@@ -604,6 +625,34 @@ private def postSha3Bytes : List (BitVec 8) :=
   slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x0218 0x0038
 
 private def postSha3Sub : CodeAtom := subAtom 208 postSha3Bytes
+
+private def postSha3RoBytes : List (BitVec 8) :=
+  slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x0250 0x0080
+
+private def postSha3RoRelocs : List RelocSite := [
+  { offset := 0x00, kind := .adrpHi21, target := .atom lanon_20fd3809e27370e8d94213001821c248_29AtomId 0, addend := 0 },
+  { offset := 0x04, kind := .addLo12, target := .atom lanon_20fd3809e27370e8d94213001821c248_29AtomId 0, addend := 0 },
+  { offset := 0x1c, kind := .adrpHi21, target := .atom cst16_offbe0AtomId 0, addend := 0 },
+  { offset := 0x24, kind := .adrpHi21, target := .atom cst16_offc00AtomId 0, addend := 0 },
+  { offset := 0x28, kind := .adrpHi21, target := .atom cst16_offc10AtomId 0, addend := 0 },
+  { offset := 0x3c, kind := .ldst128Lo12, target := .atom cst16_offbe0AtomId 0, addend := 0 },
+  { offset := 0x40, kind := .adrpHi21, target := .atom cst16_offbf0AtomId 0, addend := 0 },
+  { offset := 0x4c, kind := .ldst128Lo12, target := .atom cst16_offbf0AtomId 0, addend := 0 },
+  { offset := 0x58, kind := .ldst128Lo12, target := .atom cst16_offc00AtomId 0, addend := 0 },
+  { offset := 0x60, kind := .ldst128Lo12, target := .atom cst16_offc10AtomId 0, addend := 0 }
+]
+
+private def postSha3RoSub : CodeAtom :=
+  Decaps768SubReloc.subAtomRel 209 postSha3RoBytes postSha3RoRelocs
+
+private theorem postSha3Ro_sub (pl : LinkPlacement) :
+    CodeAtomLoaded generateKeypairAtom pl ⊢
+      CodeAtomLoaded postSha3RoSub
+        (Decaps768SubReloc.shiftPlSub pl (Decaps768SubReloc.subRelId 209) generateKeypairAtom.id 0x0250) :=
+  Decaps768SubReloc.codeAtomLoaded_subslice (idx := 209) (start := 0x0250) (len := 0x0080)
+    fast_slice_eq rfl (by decide) (by decide) (by decide)
+    (by rw [generateKeypairAtom_len]; omega)
+    (by decide) (by decide) (by decide) (by decide)
 
 private theorem rho_word64_16_24 {rho : List (BitVec 8)} (hrho : rho.length = 32) :
     word64OfBytesLE (List.drop 16 rho) 0 = word64OfBytesLE rho 16 ∧
@@ -693,7 +742,7 @@ private theorem step_kp_post_sha3 {onExit : ProcessOutcome → Prop} {pl : LinkP
   kp_pull (CodeAtomLoaded generateKeypairAtom pl ∗ regsOwn _)
   rw [AtomSep.sepConj_assoc]
   refine reaches_enter_named_subAtom (start := 0x0218) (len := 0x0038)
-    postSha3Sub rfl generateKeypairAtom_len (by decide +kernel) fun pl' hlink => ?_
+    postSha3Sub rfl generateKeypairAtom_len fast_slice_eq fun pl' hlink => ?_
   kp_sub_steps to 0x38
   refine reaches_exit_named_subAtom postSha3Sub rfl hlink (endOff := 0x0250) (by decide) ?_
   refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
@@ -706,8 +755,15 @@ private theorem step_kp_post_sha3 {onExit : ProcessOutcome → Prop} {pl : LinkP
     (hval := cstC00_bytes_eq) (hcont := fun _hcc00_al hcc00_bd => ?_)
   refine reaches_with_ro_cst16 ((ctx_sampleRo pl).trans ((AtomSep.sepConj_elim_right _ _).trans ((AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_right _ _))))
     (hval := cstC10_bytes_eq) (hcont := fun _hcc10_al hcc10_bd => ?_)
-  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (ctx_genKp pl)) ?_
-  kp_sub_steps to 0x2d0
+  let plSub := Decaps768SubReloc.shiftPlSub pl (Decaps768SubReloc.subRelId 209) generateKeypairAtom.id 0x0250
+  have hSubAddr : plSub.atomAddr postSha3RoSub.id = pl.atomAddr generateKeypairAtom.id + 0x0250#64 := by
+    simp only [plSub, postSha3RoSub, Decaps768SubReloc.subAtomRel, Decaps768SubReloc.shiftPlSub,
+      beq_self_eq_true, ↓reduceIte]
+  rw [← hSubAddr]
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ ((ctx_genKp pl).trans (postSha3Ro_sub pl))) ?_
+  kp_sub_steps to 0x80
+  rw [show plSub.atomAddr postSha3RoSub.id + 0x80#64 = pl.atomAddr generateKeypairAtom.id + 0x02d0#64 by
+    rw [hSubAddr, BitVec.add_assoc]; rfl]
   refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   have hadd_all2 : ∀ a b : BitVec 64, Add.add a b = a + b := fun _ _ => rfl
   have hadd_0ed0 : (sp + 0x08d0#64) + 1536#64 = sp + 0x0ed0#64 := by simp only [BitVec.add_assoc, BitVec.reduceAdd]

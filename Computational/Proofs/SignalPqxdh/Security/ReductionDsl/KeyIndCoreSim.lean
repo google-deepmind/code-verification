@@ -449,24 +449,85 @@ private theorem opt_map_ite {α β : Type} (f : α → β) (c : Prop) [Decidable
     Option.map f (if c then a else b) = if c then Option.map f a else Option.map f b := by
   split_ifs <;> rfl
 
+private theorem opt_guard_eq {α : Type} (p : Prop) [Decidable p] (m : Option α) :
+    (guard p >>= fun _ => m) = if p then m else none := by
+  by_cases hp : p <;> simp [guard, hp]
+
+private theorem opt_map_ite' {α β : Type} (f : α → β) (p : Prop) [Decidable p] (m : Option α) :
+    Option.map f (if p then m else none) = if p then Option.map f m else none := by
+  by_cases hp : p <;> simp [hp]
+
+private theorem acceptKeys_ite_tail (r canon : Bool) (h1 h2 dh1 dh2 dh3 : Bytes)
+    (innerL : Option drKeyT.denote) (innerR : Option DRKey)
+    (h : innerL = Option.map drKeyToVal innerR) :
+    (if r = true then
+      if (h1.length == 32) = true then
+        if (h2.length == 32) = true then
+          if canon = true then
+            if (!(dh1 == List.replicate 32 0)) = true then
+              if (!(dh2 == List.replicate 32 0)) = true then
+                if (!(dh3 == List.replicate 32 0)) = true then innerL else none
+              else none
+            else none
+          else none
+        else none
+      else none
+    else none) =
+    Option.map drKeyToVal (do
+      guard True
+      guard (r = true)
+      guard ((h1.length == 32) = true)
+      guard ((h2.length == 32) = true)
+      guard (canon = true)
+      guard ((dh1 != List.replicate 32 0) = true)
+      guard ((dh2 != List.replicate 32 0) = true)
+      guard ((dh3 != List.replicate 32 0) = true)
+      innerR) := by
+  simp only [opt_guard_eq, ↓reduceIte, opt_map_ite', bne]
+  refine if_congr Iff.rfl ?_ rfl
+  refine if_congr Iff.rfl ?_ rfl
+  refine if_congr Iff.rfl ?_ rfl
+  refine if_congr Iff.rfl ?_ rfl
+  refine if_congr Iff.rfl ?_ rfl
+  refine if_congr Iff.rfl ?_ rfl
+  exact if_congr Iff.rfl h rfl
+
+private theorem oc_bind_congr {α β : Type} {a : OracleComp PrimBaseSpec α}
+    {f g : α → OracleComp PrimBaseSpec β} (h : ∀ x, f x = g x) :
+    a >>= f = a >>= g :=
+  congrArg (Bind.bind a) (funext h)
+
 omit [Ext Γ Δ] in
-set_option maxHeartbeats 1000000 in
 @[simp] theorem acceptKeysC_eval (inp : Expr pqxdhOps Δ accInpTy) :
     (acceptKeysC inp).eval env =
       Option.map drKeyToVal <$> acceptKeysV (inp.eval env).1 (inp.eval env).2.1
         (inp.eval env).2.2.1 (inp.eval env).2.2.2.1 (inp.eval env).2.2.2.2.1
         (valToHandshakeHdr (inp.eval env).2.2.2.2.2) := by
   unfold acceptKeysC acceptKeysV acceptKeysPrim
-  core_simp [buildSecretsE_eval]
+  simp only [letV_eval, bindV, Comp.eval, qIsCanonical_eval, qX25519_eval, qKemDecaps_eval,
+    qHkdfDerive96_eval, getDBytes, aiIkSk, aiSpkSk, aiOpkSk, aiPqSk, aiReplay,
+    aiHdr, hdIkAPk, hdEkAPk, hdOpkId, hdKemCt, eCaseOpt, litB_eval, v, Expr.eval, Env.get_zero',
+    Env.get_succ', Ext.step_wk', Ext.refl_wk', valToHandshakeHdr, hdrOfV, map_eq_bind_pure_comp,
+    bind_assoc, pure_bind]
   generalize inp.eval env = i
-  rcases i with ⟨_, _, o, _, r, _, _, _, h4, _, _⟩
-  simp only [valToHandshakeHdr, hdrOfV, map_eq_bind_pure_comp, bind_assoc, pure_bind]
-  cases o <;> cases h4 <;>
-  · simp only [Option.getD_none, Option.getD_some]
-    refine bind_congr fun canon => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ =>
-      bind_congr fun ss => ?_
-    cases ss <;> cases r <;> cases canon <;>
-      simp [buildSecrets, _root_.guard, dhOptNonZero, ite_unit_bind, ite_none_unit_bind, opt_map_ite] <;> rfl
+  rcases i with ⟨ik, spk, o, pq, r, h1, h2, h3, h4, h5, h6⟩
+  dsimp only
+  refine oc_bind_congr fun canon => oc_bind_congr fun dh1 => oc_bind_congr fun dh2 => oc_bind_congr fun dh3 => ?_
+  refine bind_congr2 (by cases o <;> rfl) fun dh4r => oc_bind_congr fun ss => ?_
+  refine bind_congr2 (by
+    congr 2; rw [buildSecretsE_eval]
+    simp only [Expr.eval, Env.get_zero', Env.get_succ', litB_eval]
+    cases h4 <;> cases o <;> cases ss <;> rfl) fun hk => ?_
+  simp only [Function.comp_apply, pure_bind]
+  refine congrArg pure ?_
+  simp only [guardE, natEq_eval, lenB_eval, nonZero32, eqB_eval, litB_eval, dhOptNZ,
+    eCaseOpt, v, Expr.eval, Env.get_zero', Env.get_succ', Ext.refl_wk']
+  refine acceptKeys_ite_tail r canon h1 h2 dh1 dh2 dh3 _ _ ?_
+  cases h4 <;> cases o <;> cases ss <;>
+    simp only [dhOptNonZero, bne, guard, Option.bind_eq_bind, Option.bind_some, Option.bind_none,
+      Option.map_none, beq_iff_eq, Bool.not_eq_true', Bool.eq_false_iff, ne_eq]
+  all_goals (try rfl)
+  all_goals (split_ifs <;> rfl)
 
 @[expose] def checkProvK (S : Setup) (K : Nat) (principals : List (Nat × PrincipalEntry))
     (spkBundles : List ((Nat × Nat) × SpkBundleEntry))
@@ -520,6 +581,50 @@ set_option maxHeartbeats 1000000 in
   · rfl
 
 end Helpers
+
+private theorem partnerC_eval {S : Setup} {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
+    (sV : Var Γ₁ keyIndSessionEntryTy) (rV : Var Γ₂ keyIndRespEntryTy) (env : Env Δ)
+    (sE : KeyIndInitiatorEntry S) (rE : KeyIndRespEntry S)
+    (hs : env.get (Ext.wk sV) = keyIndSessionEntryToVal sE)
+    (hr : env.get (Ext.wk rV) = keyIndRespEntryToVal rE) :
+    (partnerC sV rV).eval env = keyIndPartnerPrim sE rE := by
+  unfold partnerC keyIndPartnerPrim
+  simp only [bindV, Comp.eval, qPow8_eval, getDBytes, seHdr, reHdr, sePeerIk, reRespIk,
+    sePeerSpk, reSpk, sePeerOpk, reOpk, sePeerPqspk, rePqspk, hdIkAPk, hdEkAPk, hdKemCt,
+    optBytesEq, eLet2, eLet, eCaseOpt, eqB_eval, litB_eval, v, Expr.eval, Env.get_zero',
+    Env.get_succ', Ext.step_wk', Ext.refl_wk']
+  erw [hs, hr]
+  simp only [keyIndSessionEntryToVal, keyIndRespEntryToVal, hdrV]
+  refine oc_bind_congr fun _ => oc_bind_congr fun _ => oc_bind_congr fun _ => oc_bind_congr fun _ =>
+    oc_bind_congr fun _ => oc_bind_congr fun _ => ?_
+  refine bind_congr2 (by cases sE.peerOpkPk? <;> rfl) fun pS =>
+    bind_congr2 (by cases rE.opkPk? <;> rfl) fun pR => congrArg pure ?_
+  cases sE.peerOpkPk? <;> cases rE.opkPk? <;> rfl
+
+private theorem recordRespC_eval {S : Setup} {K : Nat} {Δ : List PT}
+    (pE : Expr pqxdhOps Δ (.prod keyIndRespEntryTy keyIndStateTy)) (env : Env Δ)
+    (r : KeyIndRespEntry S) (st : KeyIndState S)
+    (hp : pE.eval env = (keyIndRespEntryToVal r, keyIndStateToVal st))
+    (hSess : st.sessions.length ≤ K) :
+    (recordRespC S K pE).eval env =
+      (fun x => keyIndStateToVal x.2) <$> (recordKeyIndRespPrim S r).run st := by
+  unfold recordRespC recordKeyIndRespPrim
+  simp only [letV_eval, bindV, caseOptV, findMV, Comp.eval, sDrKey96_eval, stSess, seDrRand,
+    stUpd, stSecb, stPrin, stSpks, stOpks, stResps, stUsedO, stUsedN, stKyb, stRo, stAdv,
+    reUpd, reSid, reRespIk, reSpk, reOpk, rePqspk, reHdr, reSenderHonest, reDrReal,
+    reTested, reRevealed, v, Expr.eval, Env.get_zero', Env.get_succ', Ext.step_wk', Ext.refl_wk', hp,
+    keyIndStateToVal, keyIndRespEntryToVal, findML_prim, take_minK,
+    List.take_of_length_le (by simpa only [List.length_map] using hSess),
+    ← List.map_take, findMPrim_map, StateT.run_bind, StateT.run_get, StateT.run_monadLift,
+    map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
+  refine bind_congr2 ?_ fun fd => ?_
+  · refine congrArg (fun p => findMPrim p _) (funext fun se => ?_)
+    exact partnerC_eval Var.zero (Var.zero : Var (keyIndRespEntryTy :: _) _) _ se r rfl rfl
+  · rcases fd with _ | se
+    · simp only [Option.map_none, bind_assoc]
+      exact oc_bind_congr fun _ => rfl
+    · simp only [Option.map_some, keyIndSessionEntryToVal, pure_bind]
+      rfl
 
 section
 variable (useRo : Bool) (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
@@ -621,13 +726,23 @@ theorem testB_eval (sidV : Var Γ₂ sessionIdTy) (sid : SessionId S)
   · rcases h2 : s.respSessions.find? (fun r => r.sid == sid) with _ | r
     · simp [h1, h2, encRS, keyIndRespToVal, keyIndRenc]
     · simp [h1, h2]
-      cases hf : r.senderHonest <;> cases ht : r.tested <;> cases hr : r.revealed <;>
-        simp [encRS, keyIndRespToVal, keyIndRenc, drKeyV]
-      all_goals (try (refine ⟨by split_ifs <;> rfl, fun _ _ => by split_ifs <;> rfl⟩))
+      cases hf : r.senderHonest
+      · simp [encRS, keyIndRespToVal, keyIndRenc]
+      cases ht : r.tested
+      · cases hr : r.revealed
+        · simp [encRS, keyIndRespToVal, keyIndRenc, drKeyV]
+          exact ⟨by split_ifs <;> rfl, fun _ _ => by split_ifs <;> rfl⟩
+        · simp [encRS, keyIndRespToVal, keyIndRenc]
+      · simp [encRS, keyIndRespToVal, keyIndRenc]
   · simp [h1]
-    cases hf : e.fresh <;> cases ht : e.tested <;> cases hr : e.revealed <;>
-      simp [encRS, keyIndRespToVal, keyIndRenc, drKeyV]
-    all_goals (try (refine ⟨by split_ifs <;> rfl, fun _ _ => by split_ifs <;> rfl⟩))
+    cases hf : e.fresh
+    · simp [encRS, keyIndRespToVal, keyIndRenc]
+    cases ht : e.tested
+    · cases hr : e.revealed
+      · simp [encRS, keyIndRespToVal, keyIndRenc, drKeyV]
+        exact ⟨by split_ifs <;> rfl, fun _ _ => by split_ifs <;> rfl⟩
+      · simp [encRS, keyIndRespToVal, keyIndRenc]
+    · simp [encRS, keyIndRespToVal, keyIndRenc]
 
 theorem revealB_eval (sidV : Var Γ₂ sessionIdTy) (sid : SessionId S)
     (hsid : env.get (Ext.wk sidV) = sessionIdToVal sid) :
@@ -639,223 +754,281 @@ theorem revealB_eval (sidV : Var Γ₂ sessionIdTy) (sid : SessionId S)
   · rcases h2 : s.respSessions.find? (fun r => r.sid == sid) with _ | r
     · simp [h1, h2, encRS, keyIndRespToVal, keyIndRenc]
     · simp [h1, h2]
-      cases ht : r.tested <;> simp [encRS, keyIndRespToVal, keyIndRenc, drKeyV]
-      all_goals (try (intro _ _; split_ifs <;> rfl))
+      cases ht : r.tested
+      · simp [encRS, keyIndRespToVal, keyIndRenc, drKeyV]
+        intro _ _; split_ifs <;> rfl
+      · simp [encRS, keyIndRespToVal, keyIndRenc]
   · simp [h1]
-    cases ht : e.tested <;> simp [encRS, keyIndRespToVal, keyIndRenc, drKeyV]
-    all_goals (try (intro _ _; split_ifs <;> rfl))
+    cases ht : e.tested
+    · simp [encRS, keyIndRespToVal, keyIndRenc, drKeyV]
+      intro _ _; split_ifs <;> rfl
+    · simp [encRS, keyIndRespToVal, keyIndRenc]
 
-set_option hygiene false in
-local macro "kcs_init_body" sidTerm:term : tactic => `(tactic| (
-  by_cases h1 : ∃ x ∈ s.sessions, x.sid = $sidTerm
-  · simp [hb, h1, runKeyIndInitiatePrim, encRS, keyIndRespToVal, keyIndRenc]
-  rcases hf : s.principals.find? (fun x => x.1 == u.val) with _ | ⟨_, _⟩
-  · simp [hb, h1, hf, runKeyIndInitiatePrim, encRS, keyIndRespToVal, keyIndRenc]
-  obtain ⟨_, _, _, _, _, _, _, _⟩ := b; simp only at hb; subst hb
-  simp [h1, hf, runKeyIndInitiatePrim, liftM, sampleScalar32, sampleCoins32, encodeEC, encodeKEM, keyIndPartnerPrim,
-    buildSecrets]
-  refine bind_congr fun v => ?_
-  cases v
-  · simp [encRS, keyIndRespToVal, keyIndRenc]
-  simp [StateT.run_bind, StateT.run_monadLift]
-  refine bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun a3 => bind_congr fun a4 => ?_
-  by_cases hc : a3 = false ∨ a4 = false
-  · simp [hc, encRS, keyIndRespToVal, keyIndRenc]
-  simp [hc]
-  refine bind_congr fun kr => ?_
-  rcases kr with _ | ⟨_, _⟩
-  · simp [encRS, keyIndRespToVal, keyIndRenc]
-  simp
-  refine bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ =>
-    bind_congr fun _ => bind_congr fun _ => bind_congr fun a11 => bind_congr fun _ => bind_congr2 ?_ fun a13 => ?_
-  · refine congrArg (fun p => findMPrim p _) (funext fun r => ?_)
-    refine bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ =>
-      bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => ?_
-    cases hr : r.opkPk? <;> simp [hdrV]
-  · rcases a13 with _ | r
-    · simp; refine bind_congr fun _ => ?_; rw [map_eq_bind_pure_comp]; refine bind_congr fun h => ?_
-      cases h <;> cases a11 <;> simp [encRS, keyIndRespToVal, keyIndRenc, drKeyV, hdrV, keyIndSessionEntryToVal, sidV]
-    · simp; rw [map_eq_bind_pure_comp]; refine bind_congr fun h => ?_
-      cases h <;> cases a11 <;> simp [encRS, keyIndRespToVal, keyIndRenc, drKeyV, hdrV, keyIndSessionEntryToVal,
-        sidV]))
+private theorem initiateC_eval (opk : Bool) (xV : Var Γ₂ initQTy) (u : Fin S.N_id) (iVal : Nat)
+    (sid : SessionId S) (b : PreKeyBundleInput)
+    (hx : env.get (Ext.wk xV) = (u.val, (iVal, preKeyBundleToVal b)))
+    (hsidEq : (if opk then (Sum.inl (u.val, iVal) : sessionIdTy.denote)
+        else Sum.inr (Sum.inl (u.val, iVal))) = sessionIdToVal sid) :
+    (initiateC useRo S K opk st xV).eval env =
+      encRS <$> (runKeyIndInitiatePrim useRo S sid u b).run s := by
+  unfold initiateC initFinishC
+  have hSidEval : (initSidE opk (Expr.var (Ext.wk xV).succ)).eval (.cons (preKeyBundleToVal b) env) =
+      sessionIdToVal sid := by
+    cases opk <;>
+      simp only [initSidE, ↓reduceIte, Bool.false_eq_true, Expr.eval, Env.get_succ', hx] at hsidEq ⊢ <;>
+      exact hsidEq
+  simp only [letV_eval, bindV, caseOptV, Comp.eval, koskBundleOkC_eval, resolveSigPkC_eval,
+    hkdfOrRoC_eval, honestPeerC_eval, checkProvC_eval, findHonestC_eval,
+    v, Expr.eval, Env.get_zero', Env.get_succ', Ext.step_wk', Ext.refl_wk', hs, hx]
+  simp only [hSidEval]
+  have hSidMap : ∀ (x : KeyIndInitiatorEntry S),
+      sidEqV (keyIndSessionEntryToVal x).1 (sessionIdToVal sid) = (x.sid == sid) :=
+    fun x => sidEqV_enc x.sid sid
+  simp only [eAny, eFind, stSess, stPrin, stSpks, stOpks, stResps, stAdv,
+    seSid, natEq_eval, sidEq_eval, buIkB, buSpkB, buSpkSig, buPqspkB, buPqspkSig,
+    buOpkB, optFst, optSnd, peSecIKA0, getDBytes, eCaseOpt, litB_eval,
+    sBytes32_eval, qSigVerify_eval, qKemEncaps_eval, qX25519Base_eval, qX25519_eval,
+    encEC_eval, encKEM_eval, buildSecretsE_eval,
+    v, Expr.eval, Env.get_zero', Env.get_succ', Ext.refl_wk', hs, hx,
+    keyIndStateToVal, List.take_of_length_le, hB.sessions_le, hB.principals_le,
+    hB.advKeys_le, List.length_map, List.any_map, List.find?_map, Function.comp_def, hSidMap]
+  rw [decPrin_enc, decSpks_enc, decOpks_enc', decRo_enc]
+  simp only [List.take_of_length_le hB.principals_le, List.take_of_length_le hB.spkBundles_le,
+    List.take_of_length_le hB.opkEntries_le,
+    evalHkdfOrRoK_eq _ _ _ _ hB.roCache_le,
+    checkProvK_eq _ _ _ _ _ _ hB.principals_le hB.spkBundles_le hB.opkEntries_le]
+  unfold runKeyIndInitiatePrim
+  simp only [StateT.run_bind, StateT.run_get, map_eq_bind_pure_comp, bind_assoc, pure_bind,
+    Function.comp_apply]
+  by_cases h1 : s.sessions.any (fun e => e.sid == sid) = true
+  · simp [h1, rs, rNone, Expr.eval, hs, encRS, keyIndRespToVal, keyIndRenc, keyIndStateToVal]
+  · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+    rcases hf : s.principals.find? (fun x => x.1 == u.val) with _ | ⟨_, uE⟩
+    · simp [hf, rs, rNone, Expr.eval, hs, encRS, keyIndRespToVal, keyIndRenc, keyIndStateToVal]
+    · rcases b with ⟨bik, bsid, bspk, bspksig, bopk, bpqid, bpqpk, bpqsig⟩
+      simp only [hf, Option.map_some, Prod.map, id, preKeyBundleToVal, bundleV, valToPreKeyBundle,
+        bundleOfV, principalEntryToVal, StateT.run_bind, StateT.run_monadLift, liftM,
+        sampleScalar32, sampleCoins32, bind_assoc, pure_bind]
+      refine oc_bind_congr fun ok => ?_
+      cases ok with
+      | false =>
+        simp [rs, rNone, Expr.eval, hs, encRS, keyIndRespToVal, keyIndRenc, keyIndStateToVal]
+      | true =>
+        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
+          StateT.run_monadLift, bind_assoc, pure_bind]
+        refine oc_bind_congr fun ekSk => oc_bind_congr fun coins => oc_bind_congr fun spk =>
+          oc_bind_congr fun v1 => oc_bind_congr fun v2 => ?_
+        by_cases hv : (v1 && v2) = true
+        swap
+        · simp only [Bool.not_eq_true] at hv
+          simp [hv, rs, rNone, Expr.eval, hs, encRS, keyIndRespToVal, keyIndRenc, keyIndStateToVal]
+        · simp only [hv, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
+            StateT.run_monadLift, bind_assoc, pure_bind]
+          refine oc_bind_congr fun kr => ?_
+          rcases kr with _ | ⟨ss, kemCt⟩
+          · simp [rs, rNone, Expr.eval, hs, encRS, keyIndRespToVal, keyIndRenc, keyIndStateToVal]
+          · simp only [StateT.run_bind, StateT.run_monadLift, bind_assoc, pure_bind]
+            refine oc_bind_congr fun ekPk => oc_bind_congr fun dh1 => oc_bind_congr fun dh2 =>
+              oc_bind_congr fun dh3 => ?_
+            refine bind_congr2 (by cases bopk <;> rfl) fun dh4r =>
+              bind_congr2 (by cases bopk <;> rfl) fun dr =>
+              oc_bind_congr fun hp => oc_bind_congr fun prov => ?_
+            simp only [findMV, Comp.eval, isSomeE, findML_prim, take_minK,
+              Expr.eval, Env.get_zero', Env.get_succ', hs, keyIndStateToVal,
+              ← List.map_take, findMPrim_map,
+              List.take_of_length_le hB.respSessions_le,
+              map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
+            refine bind_congr2 (m := OracleComp PrimBaseSpec) ?_ fun fd => ?_
+            · refine congrArg (fun p => findMPrim p _) (funext fun rE => ?_)
+              exact partnerC_eval (Var.zero : Var (keyIndSessionEntryTy :: _) _) Var.zero _ _ rE
+                (by cases bopk <;> cases hp <;> rfl) rfl
+            · rcases fd with _ | rE
+              · simp only [Option.map_none, sDrKey96_eval, StateT.run_bind, StateT.run_monadLift,
+                  StateT.run_set, map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
+                refine oc_bind_congr fun drr => oc_bind_congr fun fh => ?_
+                cases fh <;> cases bopk <;> cases hp <;>
+                  simp [rs, rInitUnfresh, rHdr, stUpd, stSecb, stUsedO, stUsedN, stKyb,
+                    seUpd, seHonestPeer, sePeerIk, sePeerSpk, sePeerOpk, sePeerPqspk, seSpkHon,
+                    seOpkHon, sePqspkHon, seEkASk, seFresh, seDrReal, seHdr, seTested, seRevealed,
+                    Expr.eval, hs, encRS, keyIndRespToVal, keyIndRenc, keyIndStateToVal,
+                    keyIndSessionEntryToVal, drKeyV, hdrV, sidV]
+              · simp only [Option.map_some, keyIndRespEntryToVal, StateT.run_bind,
+                  StateT.run_monadLift, StateT.run_set, bind_assoc, pure_bind]
+                refine oc_bind_congr fun fh => ?_
+                cases fh <;> cases bopk <;> cases hp <;>
+                  simp [rs, rInitUnfresh, rHdr, stUpd, stSecb, stUsedO, stUsedN, stKyb,
+                    seUpd, seHonestPeer, sePeerIk, sePeerSpk, sePeerOpk, sePeerPqspk, seSpkHon,
+                    seOpkHon, sePqspkHon, seEkASk, seFresh, seDrReal, seHdr, seTested, seRevealed,
+                    Expr.eval, hs, encRS, keyIndRespToVal, keyIndRenc, keyIndStateToVal,
+                    keyIndSessionEntryToVal, drKeyV, hdrV, sidV]
 
-set_option maxHeartbeats 1000000 in
 theorem initiateOpkB_eval (xV : Var Γ₂ initQTy) (u : Fin S.N_id) (i : Fin S.N_send_opk)
     (b : PreKeyBundleInput) (hx : env.get (Ext.wk xV) = (u.val, (i.val, preKeyBundleToVal b))) :
     (initiateOpkB useRo S K st xV).eval env = encRS <$> (pqxdhKeyIndImplPrim useRo S (.initiateOPK u i b)).run s := by
-  unfold initiateOpkB initiateC initFinishC
-  simp only [bindV, letV_eval, caseOptV, Comp.eval, koskBundleOkC_eval, resolveSigPkC_eval,
-    hkdfOrRoC_eval, honestPeerC_eval, checkProvC_eval, findHonestC_eval]
-  core_simp [hs, hx, take_minK, hB.opkEntries_le, hB.respSessions_le, List.take_of_length_le, hB.principals_le,
-    hB.sessions_le, hB.roCache_le,
-    hB.spkBundles_le, hB.advKeys_le, decPrin_enc, decSpks_enc, decOpks_enc, decRo_enc, evalHkdfOrRoK_eq,
-      checkProvK_eq]
-  rw [decPrin_enc, decSpks_enc, decOpks_enc']
-  have hsid : (s.sessions.any fun x => sidEqV (sessionIdToVal x.sid) (.inl (u.val, i.val))) =
-      s.sessions.any (fun e => e.sid == .sendOPK u i) := by
-        congr 1
-        funext x
-        exact sidEqV_enc x.sid (.sendOPK u i)
-  erw [hsid]
-  rw [decRo_enc]
-  core_simp [partnerC, take_minK, List.take_of_length_le, hB.principals_le, hB.opkEntries_le, preKeyBundleToVal,
-    bundleV, evalHkdfOrRoK_eq, hB.roCache_le, checkProvK_eq, hB.spkBundles_le]
-  simp only [pqxdhKeyIndImplPrim]
+  unfold initiateOpkB pqxdhKeyIndImplPrim
+  simp only [Comp.eval, isSomeE, buOpkB, rs, rNone, v, Expr.eval, hs, hx, preKeyBundleToVal,
+    bundleV, StateT.run_bind, StateT.run_get, pure_bind]
   rcases hb : b.opkB? with _ | ⟨_, _⟩
-  · simp [encRS, keyIndRespToVal, keyIndRenc]
-  · kcs_init_body (.sendOPK u i)
+  · simp only [Bool.not_false, ↓reduceIte, Option.isNone_none, StateT.run_pure, encRS,
+      keyIndRespToVal, keyIndRenc, map_pure]
+  · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.isNone_some]
+    exact initiateC_eval useRo S K st env s hs hB true xV u i.val (.sendOPK u i) b
+      (by simpa [preKeyBundleToVal, bundleV, hb] using hx) rfl
 
-set_option maxHeartbeats 1000000 in
 theorem initiateNoOpkB_eval (xV : Var Γ₂ initQTy) (u : Fin S.N_id) (i : Fin S.N_send_no_opk)
     (b : PreKeyBundleInput) (hx : env.get (Ext.wk xV) = (u.val, (i.val, preKeyBundleToVal b))) :
     (initiateNoOpkB useRo S K st xV).eval env = encRS <$>
     (pqxdhKeyIndImplPrim useRo S (.initiateNoOPK u i b)).run s := by
-  unfold initiateNoOpkB initiateC initFinishC initSidE
-  simp only [Bool.false_eq_true, ↓reduceIte, bindV, letV_eval, caseOptV, Comp.eval,
-    koskBundleOkC_eval, resolveSigPkC_eval, hkdfOrRoC_eval, honestPeerC_eval, checkProvC_eval, findHonestC_eval]
-  core_simp [hs, hx, take_minK, hB.opkEntries_le, hB.respSessions_le, List.take_of_length_le, hB.principals_le,
-    hB.sessions_le, hB.roCache_le,
-    hB.spkBundles_le, hB.advKeys_le, decPrin_enc, decSpks_enc, decOpks_enc, decRo_enc, evalHkdfOrRoK_eq,
-      checkProvK_eq]
-  rw [decPrin_enc, decSpks_enc, decOpks_enc']
-  have hsid : (s.sessions.any fun x => sidEqV (sessionIdToVal x.sid) (.inr (.inl (u.val, i.val)))) =
-      s.sessions.any (fun e => e.sid == .sendNoOPK u i) := by
-        congr 1
-        funext x
-        exact sidEqV_enc x.sid (.sendNoOPK u i)
-  erw [hsid]
-  rw [decRo_enc]
-  core_simp [partnerC, take_minK, List.take_of_length_le, hB.principals_le, hB.opkEntries_le, preKeyBundleToVal,
-    bundleV, evalHkdfOrRoK_eq, hB.roCache_le, checkProvK_eq, hB.spkBundles_le]
-  simp only [pqxdhKeyIndImplPrim]
+  unfold initiateNoOpkB pqxdhKeyIndImplPrim
+  simp only [Comp.eval, isSomeE, buOpkB, rs, rNone, v, Expr.eval, hs, hx, preKeyBundleToVal,
+    bundleV, StateT.run_bind, StateT.run_get, pure_bind]
   rcases hb : b.opkB? with _ | ⟨_, _⟩
-  · kcs_init_body (.sendNoOPK u i)
-  · simp [encRS, keyIndRespToVal, keyIndRenc]
+  · simp only [Bool.false_eq_true, ↓reduceIte, Option.isSome_none]
+    exact initiateC_eval useRo S K st env s hs hB false xV u i.val (.sendNoOPK u i) b
+      (by simpa [preKeyBundleToVal, bundleV, hb] using hx) rfl
+  · simp only [↓reduceIte, Option.isSome_some, StateT.run_pure, encRS, keyIndRespToVal, keyIndRenc,
+      map_pure]
 
-set_option hygiene false in
-local macro "kcs_acc_tail" : tactic => `(tactic| (
-  refine bind_congr fun _ => bind_congr fun fh => bind_congr2 ?_ fun fd => ?_
-  · refine congrArg (fun p => findMPrim p _) (funext fun r => ?_)
-    simp only [keyIndPartnerPrim]
-    refine bind_congr fun _ => bind_congr fun _ => bind_congr fun _ =>
-      bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => ?_
-    cases hr : r.peerOpkPk? <;> simp [map_eq_bind_pure_comp]
-  · rcases fd with _ | r
-    · simp; refine bind_congr fun _ => ?_; rw [map_eq_bind_pure_comp]; refine bind_congr fun h => ?_
-      cases h <;> cases fh <;> simp [encRS, keyIndRespToVal, keyIndRenc, drKeyV, hdrV, keyIndRespEntryToVal, sidV]
-      all_goals (try (intro _ _ _ _ _; split_ifs <;> rfl))
-    · simp; rw [map_eq_bind_pure_comp]; refine bind_congr fun h => ?_
-      cases h <;> cases fh <;> simp [encRS, keyIndRespToVal, keyIndRenc, drKeyV, hdrV, keyIndRespEntryToVal, sidV]
-      all_goals (try (intro _ _ _ _ _; split_ifs <;> rfl))))
-
-set_option maxHeartbeats 1000000 in
 theorem acceptOpkB_eval (xV : Var Γ₂ accQTy) (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk)
     (h : HandshakeHdr) (hx : env.get (Ext.wk xV) = (k.val, (j.val, (o.val, handshakeHdrToVal h)))) :
     (acceptOpkB useRo S K st xV).eval env = encRS <$> (pqxdhKeyIndImplPrim useRo S (.acceptOPK k j o h)).run s := by
-  unfold acceptOpkB recordRespC
+  unfold acceptOpkB
   simp only [bindV, letV_eval, caseOptV, Comp.eval, koskSenderOkC_eval, acceptKeysC_eval, hkdfOrRoC_eval,
     findHonestC_eval]
   core_simp [hs, hx, take_minK, hB.opkEntries_le, hB.respSessions_le, List.take_of_length_le, hB.principals_le,
     hB.spkBundles_le,
     hB.usedRecvOPK_le, hB.usedKyberTriples_le, hB.roCache_le, hB.advKeys_le, decPrin_enc, decRo_enc, evalHkdfOrRoK_eq,
-      acceptKeysPrim_eq]
+    acceptKeysPrim_eq]
   erw [hx]
   rw [decPrin_enc, decRo_enc]
-  core_simp [partnerC, take_minK, hB.respSessions_le, hB.principals_le, evalHkdfOrRoK_eq, hB.roCache_le,
-    findMPrim_take_map, List.take_of_length_le, hB.sessions_le]
-  obtain ⟨ikA, ekA, sId, oId, pqId, _⟩ := h
+  simp only [evalHkdfOrRoK_eq _ _ _ _ hB.roCache_le, List.take_of_length_le hB.principals_le]
+  obtain ⟨ikA, ekA, sId, oId, pqId, kemCt⟩ := h
   simp only [pqxdhKeyIndImplPrim, handshakeHdrToVal, hdrV, valToHandshakeHdr, hdrOfV]
   have hu : (s.usedRecvOPK.any fun x =>
     ↑k == x.1 && (↑j == x.2.1 && ↑o == x.2.2)) = s.usedRecvOPK.contains (↑k, ↑j, ↑o) := by
-    rw [List.contains_eq_any_beq]
-    congr 1
+    rw [List.contains_eq_any_beq]; congr 1
   simp only [hu]
   rcases oId with _ | oid
   · simp [encRS, keyIndRespToVal, keyIndRenc]
   by_cases hg : (sId == UInt32.ofNat ↑j && pqId == UInt32.ofNat ↑j && oid == UInt32.ofNat ↑o && ikA.length == 32 &&
     ekA.length == 32) = true
   swap
-  · simp only [Bool.not_eq_true] at hg
-    simp [hg, encRS, keyIndRespToVal, keyIndRenc]
+  · simp only [Bool.not_eq_true] at hg; simp [hg, encRS, keyIndRespToVal, keyIndRenc]
   by_cases h1 : (↑k, ↑j, ↑o) ∈ s.usedRecvOPK
   · simp [hg, h1, encRS, keyIndRespToVal, keyIndRenc]
   simp [hg, h1, liftM]
-  refine bind_congr fun ok => ?_
+  refine oc_bind_congr fun ok => ?_
   cases ok
   · simp [encRS, keyIndRespToVal, keyIndRenc]
-  rcases hk : s.principals.find? (fun x => x.1 == ↑k) with _ | ⟨_, _⟩
+  rcases hk : s.principals.find? (fun x => x.1 == ↑k) with _ | ⟨_, kE⟩
   · simp [hk, encRS, keyIndRespToVal, keyIndRenc]
-  rcases hb : s.spkBundles.find? (fun x => x.1.1 == ↑k && x.1.2 == ↑j) with _ | ⟨_, _⟩
+  rcases hb : s.spkBundles.find? (fun x => x.1.1 == ↑k && x.1.2 == ↑j) with _ | ⟨_, bE⟩
   · simp [hk, hb, nat2_beq, encRS, keyIndRespToVal, keyIndRenc]
   rcases ho : s.opkEntries.find? (fun x => x.1.1 == ↑k && (x.1.2.1 == ↑j && x.1.2.2 == ↑o)) with _ | ⟨_, oE⟩
   · simp [hk, hb, ho, nat2_beq, nat3_beq, encRS, keyIndRespToVal, keyIndRenc]
   simp [hk, hb, ho, nat2_beq, nat3_beq]
   by_cases hc : oE.consumed = true
   · simp [hc, encRS, keyIndRespToVal, keyIndRenc]
-  simp [hc, StateT.run_bind, StateT.run_monadLift, recordKeyIndRespPrim, liftM, checkAndMarkKyberBaseKeySeen]
-  refine bind_congr fun acc => ?_
+  simp [hc, StateT.run_bind, StateT.run_monadLift, checkAndMarkKyberBaseKeySeen]
+  refine oc_bind_congr fun acc => ?_
   rcases acc with _ | _
   · simp [encRS, keyIndRespToVal, keyIndRenc]
-  simp
-  refine bind_congr fun ss => ?_
-  rcases ss with _ | _
+  simp only [Option.map_some, StateT.run_bind, StateT.run_monadLift,
+    map_eq_bind_pure_comp, bind_assoc, pure_bind]
+  refine oc_bind_congr fun ss => ?_
+  rcases ss with _ | ssV
   · simp [encRS, keyIndRespToVal, keyIndRenc]
-  simp [buildSecrets]
-  refine bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => ?_
-  kcs_acc_tail
+  simp only [buildSecrets, StateT.run_bind, StateT.run_monadLift, StateT.run_set,
+    bind_assoc, pure_bind]
+  refine oc_bind_congr fun _ => oc_bind_congr fun _ => oc_bind_congr fun _ => oc_bind_congr fun _ =>
+    oc_bind_congr fun dr => oc_bind_congr fun sh => ?_
+  let st1 : KeyIndState S := { s with
+    opkEntries := s.opkEntries.map (fun x =>
+      if x.1 = (k.val, j.val, o.val) then (x.1, { x.2 with consumed := true }) else x)
+    usedRecvOPK := (k.val, j.val, o.val) :: s.usedRecvOPK
+    seenKyberBaseKeys := (if (k.val, pqId, sId, ekA) ∈ s.seenKyberBaseKeys then (false, s.seenKyberBaseKeys)
+      else (true, (k.val, pqId, sId, ekA) :: s.seenKyberBaseKeys)).2
+    roCache := dr.2 }
+  let rEnt : KeyIndRespEntry S := {
+    sid := .recvOPK k j o, respIkPk := kE.ikAPk, spkPk := bE.spkPk,
+    opkPk? := some oE.opkPk, pqspkPk := bE.pqspkPk,
+    hdr := ⟨ikA, ekA, sId, some oid, pqId, kemCt⟩,
+    senderHonest := sh.isSome, drKeyReal := dr.1, drKeyRand := dr.1 }
+  rw [recordRespC_eval _ _ rEnt st1 (by
+    refine Prod.ext (by cases sh <;> simp [rEnt, Expr.eval, hx, handshakeHdrToVal,
+        keyIndRespEntryToVal, sidV, hdrV, drKeyV]) ?_
+    simp [st1, Expr.eval, keyIndStateToVal, List.map_map, Function.comp_def, opkEntryToVal]
+    intro _ _ _ _ _; split_ifs <;> rfl) hB.sessions_le]
+  simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
+  refine oc_bind_congr fun x => oc_bind_congr fun sh2 => ?_
+  cases sh2 <;> simp [encRS, keyIndRespToVal, keyIndRenc, drKeyV]
 
-set_option maxHeartbeats 1000000 in
 theorem acceptNoOpkB_eval (xV : Var Γ₂ accQTy) (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk)
     (h : HandshakeHdr) (hx : env.get (Ext.wk xV) = (k.val, (j.val, (l.val, handshakeHdrToVal h)))) :
     (acceptNoOpkB useRo S K st xV).eval env = encRS <$>
     (pqxdhKeyIndImplPrim useRo S (.acceptNoOPK k j l h)).run s := by
-  unfold acceptNoOpkB recordRespC
+  unfold acceptNoOpkB
   simp only [bindV, letV_eval, caseOptV, Comp.eval, koskSenderOkC_eval, acceptKeysC_eval, hkdfOrRoC_eval,
     findHonestC_eval]
   core_simp [hs, hx, take_minK, hB.opkEntries_le, hB.respSessions_le, List.take_of_length_le, hB.principals_le,
     hB.spkBundles_le,
     hB.usedRecvNoOPK_le, hB.usedKyberTriples_le, hB.roCache_le, hB.advKeys_le, decPrin_enc, decRo_enc,
-      evalHkdfOrRoK_eq, acceptKeysPrim_eq]
+    evalHkdfOrRoK_eq, acceptKeysPrim_eq]
   erw [hx]
   rw [decPrin_enc, decRo_enc]
-  core_simp [partnerC, take_minK, hB.respSessions_le, hB.principals_le, evalHkdfOrRoK_eq, hB.roCache_le,
-    findMPrim_take_map, List.take_of_length_le, hB.sessions_le]
-  obtain ⟨ikA, ekA, sId, oId, pqId, _⟩ := h
+  simp only [evalHkdfOrRoK_eq _ _ _ _ hB.roCache_le, List.take_of_length_le hB.principals_le]
+  obtain ⟨ikA, ekA, sId, oId, pqId, kemCt⟩ := h
   simp only [pqxdhKeyIndImplPrim, handshakeHdrToVal, hdrV, valToHandshakeHdr, hdrOfV]
   have hu : (s.usedRecvNoOPK.any fun x =>
     ↑k == x.1 && (↑j == x.2.1 && ↑l == x.2.2)) = s.usedRecvNoOPK.contains (↑k, ↑j, ↑l) := by
-    rw [List.contains_eq_any_beq]
-    congr 1
+    rw [List.contains_eq_any_beq]; congr 1
   simp only [hu]
   rcases oId with _ | oid
   swap
   · simp [encRS, keyIndRespToVal, keyIndRenc]
   by_cases hg : (sId == UInt32.ofNat ↑j && pqId == UInt32.ofNat ↑j && ikA.length == 32 && ekA.length == 32) = true
   swap
-  · simp only [Bool.not_eq_true] at hg
-    simp [hg, encRS, keyIndRespToVal, keyIndRenc]
+  · simp only [Bool.not_eq_true] at hg; simp [hg, encRS, keyIndRespToVal, keyIndRenc]
   by_cases h1 : (↑k, ↑j, ↑l) ∈ s.usedRecvNoOPK
   · simp [hg, h1, encRS, keyIndRespToVal, keyIndRenc]
   simp [hg, h1, liftM]
-  refine bind_congr fun ok => ?_
+  refine oc_bind_congr fun ok => ?_
   cases ok
   · simp [encRS, keyIndRespToVal, keyIndRenc]
-  rcases hk : s.principals.find? (fun x => x.1 == ↑k) with _ | ⟨_, _⟩
+  rcases hk : s.principals.find? (fun x => x.1 == ↑k) with _ | ⟨_, kE⟩
   · simp [hk, encRS, keyIndRespToVal, keyIndRenc]
-  rcases hb : s.spkBundles.find? (fun x => x.1.1 == ↑k && x.1.2 == ↑j) with _ | ⟨_, _⟩
+  rcases hb : s.spkBundles.find? (fun x => x.1.1 == ↑k && x.1.2 == ↑j) with _ | ⟨_, bE⟩
   · simp [hk, hb, nat2_beq, encRS, keyIndRespToVal, keyIndRenc]
-  simp [hk, hb, nat2_beq, StateT.run_bind, StateT.run_monadLift, recordKeyIndRespPrim, liftM,
-    checkAndMarkKyberBaseKeySeen]
-  refine bind_congr fun acc => ?_
+  simp [hk, hb, nat2_beq, StateT.run_bind, StateT.run_monadLift, checkAndMarkKyberBaseKeySeen]
+  refine oc_bind_congr fun acc => ?_
   rcases acc with _ | _
   · simp [encRS, keyIndRespToVal, keyIndRenc]
-  simp
-  refine bind_congr fun ss => ?_
-  rcases ss with _ | _
+  simp only [Option.map_some, StateT.run_bind, StateT.run_monadLift,
+    map_eq_bind_pure_comp, bind_assoc, pure_bind]
+  refine oc_bind_congr fun ss => ?_
+  rcases ss with _ | ssV
   · simp [encRS, keyIndRespToVal, keyIndRenc]
-  simp [buildSecrets]
-  refine bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => ?_
-  kcs_acc_tail
+  simp only [buildSecrets, StateT.run_bind, StateT.run_monadLift, StateT.run_set,
+    bind_assoc, pure_bind]
+  refine oc_bind_congr fun _ => oc_bind_congr fun _ => oc_bind_congr fun _ =>
+    oc_bind_congr fun dr => oc_bind_congr fun sh => ?_
+  let st1 : KeyIndState S := { s with
+    usedRecvNoOPK := (k.val, j.val, l.val) :: s.usedRecvNoOPK
+    seenKyberBaseKeys := (if (k.val, pqId, sId, ekA) ∈ s.seenKyberBaseKeys then (false, s.seenKyberBaseKeys)
+      else (true, (k.val, pqId, sId, ekA) :: s.seenKyberBaseKeys)).2
+    roCache := dr.2 }
+  let rEnt : KeyIndRespEntry S := {
+    sid := .recvNoOPK k j l, respIkPk := kE.ikAPk, spkPk := bE.spkPk,
+    opkPk? := none, pqspkPk := bE.pqspkPk,
+    hdr := ⟨ikA, ekA, sId, none, pqId, kemCt⟩,
+    senderHonest := sh.isSome, drKeyReal := dr.1, drKeyRand := dr.1 }
+  rw [recordRespC_eval _ _ rEnt st1 (by
+    refine Prod.ext (by cases sh <;> simp [rEnt, Expr.eval, hx, handshakeHdrToVal,
+        keyIndRespEntryToVal, sidV, hdrV, drKeyV]) ?_
+    simp [st1, Expr.eval, keyIndStateToVal]) hB.sessions_le]
+  simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
+  refine oc_bind_congr fun x => oc_bind_congr fun sh2 => ?_
+  cases sh2 <;> simp [encRS, keyIndRespToVal, keyIndRenc, drKeyV]
 
 end
 

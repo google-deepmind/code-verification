@@ -53,8 +53,6 @@ import Computational.Proofs.SessionCostedFig8.BundlesAdapters
 * **§3 Unconditional `outerDFMultiFsCoreFit` & `v1SessionRedsHaltedClamped_outerDFDslFitHoles`**.
 -/
 
-public section
-
 set_option autoImplicit false
 set_option linter.unusedSectionVars false
 
@@ -63,7 +61,7 @@ open MainSecurity (BitCodec RAMWidthOK RAMWordWindow)
 open ReductionDsl (Sig Ty Var Env Ops Expr Comp Iface GameCodec CostedReduction handlerImpl
   FSAEADTag atomicFig8Ops atomicSamplers fsaeadHeaderIface fig8SmCodecDF
   lpubV lpubOfV lctV lctOfV fsSendStV fsSendStOfV fsRrEnc fsRrDec)
-open CryptoGames (Party)
+open CryptoGames (Party CKAScheme PRFPRNG FSAEADScheme)
 open CryptoGames.CBC (Plain)
 open CryptoGames.CKA (DHFun CKASort CKAOp CKASamp ckaSig ckaOps ckaSchemeOps ckaPsDec ckaSMCodec
   ckaSMCodecDF)
@@ -138,12 +136,19 @@ open Computational.Proofs.WordRAM.Session.OuterDFReachWFFs (OuterDFMultiFsCoreFi
   v1SessionRedsHaltedClamped_B_fs_u_dslRedWFit_of_core
   v1SessionRedsHaltedClamped_outerDFDslFitHoles_of_core)
 
+private abbrev mSig (ℓ : ℕ) (Pt : Type) :=
+  prngSig (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
+    (BitVec 256) (BitVec 256) (BitVec 256)
+    (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+    (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
+
 private abbrev mOps (ℓ B0 : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) :=
+    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) : Ops (mSig ℓ Pt) :=
   fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0
 
-private abbrev mIface (ℓ : ℕ) (Pt : Type) [SampleableType Pt] :=
+private abbrev mIface (ℓ : ℕ) (Pt : Type) [SampleableType Pt] :
+    Iface (mSig ℓ Pt) (unifSpec + OracleSpec.sigma (fun _ : ℕ => FsG Pt ℓ)) :=
   fsaeadMultiHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
     (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
     (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
@@ -172,11 +177,15 @@ private abbrev mRecTy (ℓ : ℕ) (Pt : Type) :=
     (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
     (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
 
+private abbrev aHooks (ℓ : ℕ) (Pt : Type) (O : Ops (mSig ℓ Pt))
+    (I : Iface (mSig ℓ Pt) (unifSpec + OracleSpec.sigma (fun _ : ℕ => FsG Pt ℓ)))
+    (hsT : Ty (mSig ℓ Pt)) :=
+  HooksC O I (.base .γ) (.base .sig) (.sum (.base .ss) .nat) (.sum (.base .rs) .nat) hsT
+
 private abbrev mHooks (ℓ B0 : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
-    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) (hsT : Ty _) :=
-  HooksC (mOps ℓ B0 Pt C Dh encPt encT idOf lam) (mIface ℓ Pt)
-    (.base .γ) (.base .sig) (.sum (.base .ss) .nat) (.sum (.base .rs) .nat) hsT
+    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) (hsT : Ty (mSig ℓ Pt)) :=
+  aHooks ℓ Pt (mOps ℓ B0 Pt C Dh encPt encT idOf lam) (mIface ℓ Pt) hsT
 
 /-! ## 1. Guarded Multi-Session Router Challenger & `compileFsMultiDFAtomic` Combinator -/
 
@@ -668,7 +677,7 @@ private theorem dslRedWFit_substQueryRed_router {Q_in : (Fig8DFG Pt ℓ).Domain 
       | (cases opt <;> (simp [Prod.map]; done))
       | (rcases opt with _ | ⟨_, _⟩ <;> (simp [Prod.map]; done))
       | (rcases opt with _ | (_ | ⟨_, _ | ⟨_, _⟩⟩) <;>
-          (simp [Prod.map, fsRrEnc, fsRrDec, lpubV_lpubOfV]; done))
+          simp [Prod.map, fsRrEnc, fsRrDec, lpubV_lpubOfV])
   have hQBound : ∀ {Δ τ} (c : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ Δ τ) (ρ : Env Δ),
       (c.eval ρ).IsQueryBoundP (fun qy => qy.isRight = true) (c.queries (fun _ => 1) (fun _ => 0)) :=
     fun c ρ => Comp.queryBound_eval (I := I₁) (fun qy => qy.isRight = true) (fun _ => 1) (fun _ => 0)
@@ -761,7 +770,7 @@ private theorem dslRedWFit_compileFsMultiDFAtomic {Q_in : (Fig8DFG Pt ℓ).Domai
   have hMidInitQ : R_mid.init.queries (fun _ => 1) (fun _ => 0) = 0 := by
     have hle := hQLe R.init
     dsimp only [R_mid, compilePureAuxRed, Comp.queries]
-    rw [comp_renameM_queries]; rw [hInitQ] at hle; omega
+    rw [comp_renameM_queries]; erw [hInitQ] at hle; omega
   have hMidHandleQ : R_mid.handle.queries (fun _ => 1) (fun _ => 0) ≤ 2 := by
     have hle := le_trans (hQLe R.handle) hHandleQ
     dsimp only [R_mid, compilePureAuxRed, Comp.queries]
@@ -799,6 +808,126 @@ local macro "m_pure" h:ident : tactic =>
 
 local macro "m_fail" h:ident hout:ident : tactic =>
   `(tactic| (rw [memWFRun_pure] at $h:ident; rw [$h:ident] at $hout:ident; cases $hout:ident))
+
+private theorem expr_eval_letE_m {S : Sig} {O : Ops S} {Γ t u} (e : Expr O Γ t)
+    (b : Expr O (t :: Γ) u) (ρ : Env Γ) :
+    (Expr.letE e b).eval ρ = b.eval (.cons (e.eval ρ) ρ) := rfl
+
+private theorem comp_eval_bind_ret_m {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ t u} (e : Expr O Γ t) (k : Comp O I (t :: Γ) u) (ρ : Env Γ) :
+    (Comp.bind (.ret e) k).eval ρ = k.eval (.cons (e.eval ρ) ρ) :=
+  pure_bind _ _
+
+private theorem comp_eval_bind_m {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ t u} (c : Comp O I Γ t) (k : Comp O I (t :: Γ) u) (ρ : Env Γ) :
+    (Comp.bind c k).eval ρ = c.eval ρ >>= fun x => k.eval (.cons x ρ) := rfl
+
+private theorem comp_eval_caseSum_inl_m {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ t₁ t₂ u} (e : Expr O Γ (.sum t₁ t₂))
+    (l : Comp O I (t₁ :: Γ) u) (r : Comp O I (t₂ :: Γ) u) (ρ : Env Γ)
+    {x : t₁.denote} (he : e.eval ρ = .inl x) :
+    (Comp.caseSum e l r).eval ρ = l.eval (.cons x ρ) := by
+  dsimp only [Comp.eval]; rw [he]
+
+private theorem comp_eval_caseSum_inr_m {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ t₁ t₂ u} (e : Expr O Γ (.sum t₁ t₂))
+    (l : Comp O I (t₁ :: Γ) u) (r : Comp O I (t₂ :: Γ) u) (ρ : Env Γ)
+    {y : t₂.denote} (he : e.eval ρ = .inr y) :
+    (Comp.caseSum e l r).eval ρ = r.eval (.cons y ρ) := by
+  dsimp only [Comp.eval]; rw [he]
+
+private theorem memWFRun_comp_bind_ret_elim {S : Sig} {O : Ops S} {ι : Type} {W : OracleSpec ι}
+    {I : Iface S (unifSpec + W)} {WF_W : ∀ t : W.Domain, W.Range t → Prop}
+    {Γ : List (Ty S)} {a b : Ty S} {e : Expr O Γ a} {k : Comp O I (a :: Γ) b}
+    {ρ : Env Γ} {out : b.denote}
+    (h : MemWFRun WF_W ((Comp.bind (.ret e) k).eval ρ) out) :
+    MemWFRun WF_W (k.eval (.cons (e.eval ρ) ρ)) out := by
+  rw [comp_eval_bind_ret_m] at h; exact h
+
+private theorem memWFRun_comp_caseSum_inl_elim {S : Sig} {O : Ops S} {ι : Type} {W : OracleSpec ι}
+    {I : Iface S (unifSpec + W)} {WF_W : ∀ t : W.Domain, W.Range t → Prop}
+    {Γ : List (Ty S)} {a b t : Ty S} {e : Expr O Γ (.sum a b)}
+    {l : Comp O I (a :: Γ) t} {r : Comp O I (b :: Γ) t}
+    {ρ : Env Γ} {x : a.denote} {out : t.denote}
+    (he : e.eval ρ = .inl x)
+    (h : MemWFRun WF_W ((Comp.caseSum e l r).eval ρ) out) :
+    MemWFRun WF_W (l.eval (.cons x ρ)) out := by
+  rw [comp_eval_caseSum_inl_m e l r ρ he] at h; exact h
+
+private theorem memWFRun_comp_caseSum_inr_elim {S : Sig} {O : Ops S} {ι : Type} {W : OracleSpec ι}
+    {I : Iface S (unifSpec + W)} {WF_W : ∀ t : W.Domain, W.Range t → Prop}
+    {Γ : List (Ty S)} {a b t : Ty S} {e : Expr O Γ (.sum a b)}
+    {l : Comp O I (a :: Γ) t} {r : Comp O I (b :: Γ) t}
+    {ρ : Env Γ} {y : b.denote} {out : t.denote}
+    (he : e.eval ρ = .inr y)
+    (h : MemWFRun WF_W ((Comp.caseSum e l r).eval ρ) out) :
+    MemWFRun WF_W (r.eval (.cons y ρ)) out := by
+  rw [comp_eval_caseSum_inr_m e l r ρ he] at h; exact h
+
+private theorem memWFRun_comp_bind_elim {S : Sig} {O : Ops S} {ι : Type} {W : OracleSpec ι}
+    {I : Iface S (unifSpec + W)} {WF : ∀ t : W.Domain, W.Range t → Prop} {Γ a u}
+    {c : Comp O I Γ a} {k : Comp O I (a :: Γ) u} {ρ : Env Γ} {out}
+    (h : MemWFRun WF ((Comp.bind c k).eval ρ) out) :
+    ∃ x, MemWFRun WF (c.eval ρ) x ∧ MemWFRun WF (k.eval (.cons x ρ)) out :=
+  (memWFRun_bind _ _ _).mp h
+
+private theorem memWFRun_comp_ite_elim {S : Sig} {O : Ops S} {ι : Type} {W : OracleSpec ι}
+    {I : Iface S (unifSpec + W)} {WF : ∀ t : W.Domain, W.Range t → Prop} {Γ u} {P : Prop}
+    {c : Expr O Γ .bool} {t f : Comp O I Γ u} {ρ : Env Γ} {out}
+    (h : MemWFRun WF ((Comp.ite c t f).eval ρ) out)
+    (ht : c.eval ρ = true → MemWFRun WF (t.eval ρ) out → P)
+    (hf : c.eval ρ = false → MemWFRun WF (f.eval ρ) out → P) : P := by
+  dsimp only [Comp.eval] at h
+  cases hc : c.eval ρ
+  · rw [hc] at h; exact hf hc h
+  · rw [hc] at h; exact ht hc h
+
+private theorem memWFRun_comp_caseOpt_elim {S : Sig} {O : Ops S} {ι : Type} {W : OracleSpec ι}
+    {I : Iface S (unifSpec + W)} {WF : ∀ t : W.Domain, W.Range t → Prop} {Γ a u} {P : Prop}
+    {e : Expr O Γ (.opt a)} {n : Comp O I Γ u} {s : Comp O I (a :: Γ) u} {ρ : Env Γ} {out}
+    (h : MemWFRun WF ((Comp.caseOpt e n s).eval ρ) out)
+    (hn : e.eval ρ = none → MemWFRun WF (n.eval ρ) out → P)
+    (hs : ∀ x, e.eval ρ = some x → MemWFRun WF (s.eval (.cons x ρ)) out → P) : P := by
+  dsimp only [Comp.eval] at h
+  cases he : e.eval ρ with
+  | none => rw [he] at h; exact hn he h
+  | some x => rw [he] at h; exact hs x he h
+
+private theorem memWFRun_comp_caseSum_elim {S : Sig} {O : Ops S} {ι : Type} {W : OracleSpec ι}
+    {I : Iface S (unifSpec + W)} {WF : ∀ t : W.Domain, W.Range t → Prop} {Γ a b u} {P : Prop}
+    {e : Expr O Γ (.sum a b)} {l : Comp O I (a :: Γ) u} {r : Comp O I (b :: Γ) u}
+    {ρ : Env Γ} {out}
+    (h : MemWFRun WF ((Comp.caseSum e l r).eval ρ) out)
+    (hl : ∀ x, e.eval ρ = .inl x → MemWFRun WF (l.eval (.cons x ρ)) out → P)
+    (hr : ∀ y, e.eval ρ = .inr y → MemWFRun WF (r.eval (.cons y ρ)) out → P) : P := by
+  dsimp only [Comp.eval] at h
+  cases he : e.eval ρ with
+  | inl x => rw [he] at h; exact hl x he h
+  | inr y => rw [he] at h; exact hr y he h
+
+private theorem memWFRun_comp_ret_pair_fst {S : Sig} {O : Ops S} {ι : Type} {W : OracleSpec ι}
+    {I : Iface S (unifSpec + W)} {WF : ∀ t : W.Domain, W.Range t → Prop} {Γ a b}
+    {e₁ : Expr O Γ a} {e₂ : Expr O Γ b} {ρ : Env Γ} {out}
+    (h : MemWFRun WF ((Comp.ret (.pair e₁ e₂) : Comp O I Γ (.prod a b)).eval ρ) out) :
+    out.1 = e₁.eval ρ := by
+  dsimp only [Comp.eval, Expr.eval] at h; rw [memWFRun_pure] at h; exact congrArg Prod.fst h
+
+private theorem memWFRun_comp_ret_pair_none_absurd {S : Sig} {O : Ops S} {ι : Type}
+    {W : OracleSpec ι} {I : Iface S (unifSpec + W)} {WF : ∀ t : W.Domain, W.Range t → Prop}
+    {Γ a b} {e₂ : Expr O Γ b} {ρ : Env Γ} {out} {v : a.denote}
+    (h : MemWFRun WF ((Comp.ret (.pair .none e₂) : Comp O I Γ (.prod (.opt a) b)).eval ρ) out)
+    (hOut : out.1 = some v) : False := by
+  have h1 := memWFRun_comp_ret_pair_fst h
+  dsimp only [Expr.eval] at h1; rw [h1] at hOut; cases hOut
+
+private theorem memWFRun_comp_ret_pair_some_none_absurd {S : Sig} {O : Ops S} {ι : Type}
+    {W : OracleSpec ι} {I : Iface S (unifSpec + W)} {WF : ∀ t : W.Domain, W.Range t → Prop}
+    {Γ a b} {e₂ : Expr O Γ b} {ρ : Env Γ} {out} {v : a.denote}
+    (h : MemWFRun WF ((Comp.ret (.pair (.some .none) e₂) :
+      Comp O I Γ (.prod (.opt (.opt a)) b)).eval ρ) out)
+    (hOut : out.1 = some (some v)) : False := by
+  have h1 := memWFRun_comp_ret_pair_fst h
+  dsimp only [Expr.eval] at h1; rw [h1] at hOut; cases hOut
 
 private def unliftRsEntry :
     Option (RatchetReceiverState (BitVec 256) (BitVec 256) ⊕ ℕ) →
@@ -885,13 +1014,11 @@ private theorem foldr_filter_mem {α : Type} (P : α → List α → Bool) : ∀
 
 section ShallowOps
 
-variable {ℓ B0 : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-  {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-  {encT : Pt → PublicKey} {idOf : Party → IdentityKey} {lam : Pt}
+variable {ℓ : ℕ} {Pt : Type} {O : Ops (mSig ℓ Pt)}
 
 private theorem pGet_st_inv {n m : ℕ} {Γ}
-    {sE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (cGsTy (mVpTy ℓ Pt))}
-    {pE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ .bool} {ρ : Env Γ}
+    {sE : Expr O Γ (cGsTy (mVpTy ℓ Pt))}
+    {pE : Expr O Γ .bool} {ρ : Env Γ}
     (hg : MultiGsInv ℓ n m (sE.eval ρ)) : MultiVPInv m ((pGet (cGsSt sE) pE).eval ρ) := by
   dsimp only [pGet, cGsSt]; m_dsimp
   by_cases hp : pE.eval ρ = true <;> simp only [hp, ↓reduceIte]
@@ -899,8 +1026,8 @@ private theorem pGet_st_inv {n m : ℕ} {Γ}
   · exact hg.stA
 
 private theorem ite_cLeakE_st_trans {p : Prop} [inst : Decidable p] {Γ}
-    (sE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (cGsTy (mVpTy ℓ Pt)))
-    (lE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ .nat) (ρ' : Env Γ)
+    (sE : Expr O Γ (cGsTy (mVpTy ℓ Pt)))
+    (lE : Expr O Γ .nat) (ρ' : Env Γ)
     {s0 : mGsDen ℓ Pt} (hs : sE.eval ρ' = s0) :
     (@ite _ p inst ((cLeakE sE lE).eval ρ') s0).1 = s0.1 ∧
     (@ite _ p inst ((cLeakE sE lE).eval ρ') s0).2.2.2.2.2.2.1 = s0.2.2.2.2.2.2.1 := by
@@ -909,8 +1036,8 @@ private theorem ite_cLeakE_st_trans {p : Prop} [inst : Decidable p] {Γ}
   · rw [← hs]; dsimp only [cLeakE, cGsMk, cGsSt, cGsTrans]; m_dsimp; exact ⟨rfl, rfl⟩
 
 private theorem cEpMgmtE_preserves {n m Δ qepE : ℕ} {Γ}
-    {sE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (cGsTy (mVpTy ℓ Pt))}
-    {pE badE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ .bool} {ρ : Env Γ}
+    {sE : Expr O Γ (cGsTy (mVpTy ℓ Pt))}
+    {pE badE : Expr O Γ .bool} {ρ : Env Γ}
     {g1 : mGsDen ℓ Pt} (heq : (cEpMgmtE Δ qepE sE pE badE).eval ρ = some g1)
     (hg : MultiGsInv ℓ n m (sE.eval ρ)) : MultiGsInv ℓ n m g1 := by
   have hSame : g1.1 = (sE.eval ρ).1 ∧ g1.2.2.2.2.2.2.1 = (sE.eval ρ).2.2.2.2.2.2.1 := by
@@ -924,80 +1051,134 @@ private theorem cEpMgmtE_preserves {n m Δ qepE : ℕ} {Γ}
 
 attribute [local irreducible] cEpMgmtE
 
+private theorem multiGsInv_of_cGsMk {n m : ℕ} {Γ}
+    {st : Expr O Γ (.prod (mVpTy ℓ Pt) (mVpTy ℓ Pt))}
+    {b win ep idx tl tr ch co ma lk cr} {ρ : Env Γ}
+    (hA : MultiVPInv m (st.eval ρ).1) (hB : MultiVPInv m (st.eval ρ).2)
+    (hT : ∀ r ∈ tr.eval ρ, (BitCodec.encode (some r.2.1)).length ≤ 2 * n + 48 * ℓ + 2 ^ 25) :
+    MultiGsInv ℓ n m ((cGsMk st b win ep idx tl tr ch co ma lk cr).eval ρ) :=
+  ⟨hA, hB, hT⟩
+
+private theorem eval_pSet_vpInv_1 {m : ℕ} {Γ}
+    {stE : Expr O Γ (.prod (mVpTy ℓ Pt) (mVpTy ℓ Pt))}
+    {pE : Expr O Γ .bool}
+    {vE : Expr O Γ (mVpTy ℓ Pt)} {ρ : Env Γ}
+    (hA : MultiVPInv m (stE.eval ρ).1) (hB : MultiVPInv m (stE.eval ρ).2)
+    (hv : MultiVPInv m (vE.eval ρ)) :
+    MultiVPInv m ((pSet stE pE vE).eval ρ).1 := by
+  dsimp only [pSet, Expr.eval]; exact (pSet_vpInv (b := pE.eval ρ) hA hB hv).1
+
+private theorem eval_pSet_vpInv_2 {m : ℕ} {Γ}
+    {stE : Expr O Γ (.prod (mVpTy ℓ Pt) (mVpTy ℓ Pt))}
+    {pE : Expr O Γ .bool}
+    {vE : Expr O Γ (mVpTy ℓ Pt)} {ρ : Env Γ}
+    (hA : MultiVPInv m (stE.eval ρ).1) (hB : MultiVPInv m (stE.eval ρ).2)
+    (hv : MultiVPInv m (vE.eval ρ)) :
+    MultiVPInv m ((pSet stE pE vE).eval ρ).2 := by
+  dsimp only [pSet, Expr.eval]; exact (pSet_vpInv (b := pE.eval ρ) hA hB hv).2
+
+private theorem cLeakE_eval_st_trans {Γ}
+    (sE : Expr O Γ (cGsTy (mVpTy ℓ Pt)))
+    (lE : Expr O Γ .nat) (ρ : Env Γ) :
+    ((cLeakE sE lE).eval ρ).1 = (sE.eval ρ).1 ∧
+    ((cLeakE sE lE).eval ρ).2.2.2.2.2.2.1 = (sE.eval ρ).2.2.2.2.2.2.1 := by
+  dsimp only [cLeakE, cGsMk, cGsSt, cGsTrans]; exact ⟨rfl, rfl⟩
+
 private theorem cRecordE_preserves {n m L Δ : ℕ} {Γ}
-    {sE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (cGsTy (mVpTy ℓ Pt))}
-    {pE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ .bool}
-    {stE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (mVpTy ℓ Pt)}
-    {rE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (mRecTy ℓ Pt)}
-    {chE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ .bool} {ρ : Env Γ}
+    {sE : Expr O Γ (cGsTy (mVpTy ℓ Pt))}
+    {pE : Expr O Γ .bool}
+    {stE : Expr O Γ (mVpTy ℓ Pt)}
+    {rE : Expr O Γ (mRecTy ℓ Pt)}
+    {chE : Expr O Γ .bool} {ρ : Env Γ}
     (hg : MultiGsInv ℓ n m (sE.eval ρ)) (hst : MultiVPInv m (stE.eval ρ))
     (hr : (BitCodec.encode (some (rE.eval ρ).2.1)).length ≤ 2 * n + 48 * ℓ + 2 ^ 25) :
     MultiGsInv ℓ n m ((cRecordE L Δ sE pE stE rE chE).eval ρ) := by
-  dsimp only [cRecordE, cGsMk, cGsSt, cGsTrans, pSet]; m_dsimp
-  have hvp := pSet_vpInv (b := pE.eval ρ) hg.stA hg.stB hst
-  exact ⟨hvp.1, hvp.2, fun r hmem => by
-    rcases List.mem_cons.mp hmem with rfl | htl; exact hr; exact hg.trans_ok r htl⟩
+  dsimp only [cRecordE]; rw [expr_eval_letE_m]
+  refine multiGsInv_of_cGsMk ?_ ?_ fun r hmem => by
+    rcases List.mem_cons.mp hmem with rfl | htl; exact hr; exact hg.trans_ok r htl
+  · exact eval_pSet_vpInv_1 hg.stA hg.stB hst
+  · exact eval_pSet_vpInv_2 hg.stA hg.stB hst
 
 attribute [local irreducible] cRecordE
 
+section ShallowCkaOps
+variable   {ckaInitA ckaInitB : BitVec 256 → CryptoGames.CKA.DDH.State (BitVec 256) Pt}
+  {ckaSend : CryptoGames.CKA.DDH.State (BitVec 256) Pt → BitVec 256 →
+    CryptoGames.CKA.DDH.State (BitVec 256) Pt × Pt × Pt}
+  {ckaReceive : CryptoGames.CKA.DDH.State (BitVec 256) Pt → Pt →
+    CryptoGames.CKA.DDH.State (BitVec 256) Pt × Pt}
+  {prngInit : BitVec 256 → BitVec 256}
+  {prngUp : BitVec 256 → Pt → BitVec 256 × BitVec 256}
+  {fsInitSender : BitVec 256 → RatchetSenderState (BitVec 256)}
+  {fsInitReceiver : BitVec 256 → RatchetReceiverState (BitVec 256) (BitVec 256)}
+  {fsSend : RatchetSenderState (BitVec 256) → Header Pt →
+    (LibsignalMsgPublicPart × Plain ℓ) →
+    RatchetSenderState (BitVec 256) × (ℕ × LibsignalCiphertextWithSalt32)}
+  {fsReceive : RatchetReceiverState (BitVec 256) (BitVec 256) → Header Pt →
+    (ℕ × LibsignalCiphertextWithSalt32) →
+    Option (RatchetReceiverState (BitVec 256) (BitVec 256) × ℕ × (LibsignalMsgPublicPart × Plain ℓ))}
+  {eqT eqI : Pt → Pt → Bool}
+  {eqM : (LibsignalMsgPublicPart × Plain ℓ) → (LibsignalMsgPublicPart × Plain ℓ) → Bool}
+  {eqE : (ℕ × LibsignalCiphertextWithSalt32) → (ℕ × LibsignalCiphertextWithSalt32) → Bool}
+  {lam : Pt} {defaultE : ℕ × LibsignalCiphertextWithSalt32}
+
 private theorem cInTransitE_msg_len {n m L : ℕ} {Γ}
-    {sE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (cGsTy (mVpTy ℓ Pt))}
-    {qE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ .bool}
-    {cE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ _} {ρ : Env Γ} {r1}
+    {sE : Expr (ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE) Γ (cGsTy (mVpTy ℓ Pt))}
+    {qE : Expr (ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE) Γ .bool}
+    {cE : Expr (ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE) Γ _} {ρ : Env Γ} {r1}
     (hfind : (cInTransitE L sE qE cE).eval ρ = some r1) (hg : MultiGsInv ℓ n m (sE.eval ρ)) :
     (BitCodec.encode (some r1.2.1)).length ≤ 2 * n + 48 * ℓ + 2 ^ 25 := by
   dsimp only [cInTransitE, cGsTrans] at hfind; m_dsimp at hfind
   exact hg.trans_ok r1 (List.mem_of_mem_take (List.mem_of_find?_eq_some hfind))
 
+end ShallowCkaOps
+
 attribute [local irreducible] cInTransitE
 
 private theorem cDeleteE_preserves {n m : ℕ} (L : ℕ) {Γ}
-    (sE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (cGsTy (mVpTy ℓ Pt)))
-    (posE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ _) (ρ : Env Γ)
-    (hg : MultiGsInv ℓ n m (sE.eval ρ)) : MultiGsInv ℓ n m ((cDeleteE L sE posE).eval ρ) := by
-  dsimp only [cDeleteE, cGsMk, cGsSt, cGsTrans]; m_dsimp
-  exact ⟨hg.stA, hg.stB, fun r hmem =>
-    hg.trans_ok r (List.mem_of_mem_take (foldr_filter_mem _ _ hmem))⟩
+    (sE : Expr O Γ (cGsTy (mVpTy ℓ Pt)))
+    (posE : Expr O Γ _) (ρ : Env Γ)
+    (hg : MultiGsInv ℓ n m (sE.eval ρ)) : MultiGsInv ℓ n m ((cDeleteE L sE posE).eval ρ) :=
+  multiGsInv_of_cGsMk hg.stA hg.stB fun r hmem =>
+    hg.trans_ok r (List.mem_of_mem_take (foldr_filter_mem _ _ hmem))
 
 attribute [local irreducible] cDeleteE
 
 private theorem cAcceptE_preserves {n m : ℕ} (L : ℕ) {Γ}
-    (sE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (cGsTy (mVpTy ℓ Pt)))
-    (pE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ .bool)
-    (stE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (mVpTy ℓ Pt))
-    (posE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ _) (ρ : Env Γ)
+    (sE : Expr O Γ (cGsTy (mVpTy ℓ Pt)))
+    (pE : Expr O Γ .bool)
+    (stE : Expr O Γ (mVpTy ℓ Pt))
+    (posE : Expr O Γ _) (ρ : Env Γ)
     (hg : MultiGsInv ℓ n m (sE.eval ρ)) (hst : MultiVPInv m (stE.eval ρ)) :
-    MultiGsInv ℓ n m ((cAcceptE L sE pE stE posE).eval ρ) := by
-  have hd := cDeleteE_preserves L sE posE ρ hg
-  dsimp only [cAcceptE, cGsMk, cGsSt, cGsTrans, pSet]; m_dsimp
-  have hvp := pSet_vpInv (b := pE.eval ρ) hd.stA hd.stB hst
-  exact ⟨hvp.1, hvp.2, hd.trans_ok⟩
+    MultiGsInv ℓ n m ((cAcceptE L sE pE stE posE).eval ρ) :=
+  let hd := cDeleteE_preserves L sE posE ρ hg
+  multiGsInv_of_cGsMk (eval_pSet_vpInv_1 hd.stA hd.stB hst)
+    (eval_pSet_vpInv_2 hd.stA hd.stB hst) hd.trans_ok
 
 attribute [local irreducible] cAcceptE
 
 private theorem cGsSetStP_preserves {n m : ℕ} {Γ}
-    {sE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (cGsTy (mVpTy ℓ Pt))}
-    {pE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ .bool}
-    {stE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (mVpTy ℓ Pt)} {ρ : Env Γ}
+    {sE : Expr O Γ (cGsTy (mVpTy ℓ Pt))}
+    {pE : Expr O Γ .bool}
+    {stE : Expr O Γ (mVpTy ℓ Pt)} {ρ : Env Γ}
     (hg : MultiGsInv ℓ n m (sE.eval ρ)) (hst : MultiVPInv m (stE.eval ρ)) :
-    MultiGsInv ℓ n m ((cGsSetStP sE pE stE).eval ρ) := by
-  dsimp only [cGsSetStP, cGsMk, cGsSt, cGsTrans, pSet]; m_dsimp
-  have hvp := pSet_vpInv (b := pE.eval ρ) hg.stA hg.stB hst
-  exact ⟨hvp.1, hvp.2, hg.trans_ok⟩
+    MultiGsInv ℓ n m ((cGsSetStP sE pE stE).eval ρ) :=
+  ⟨eval_pSet_vpInv_1 hg.stA hg.stB hst,
+    eval_pSet_vpInv_2 hg.stA hg.stB hst, hg.trans_ok⟩
 
 attribute [local irreducible] cGsSetStP
 
 private theorem cGsSetWin_preserves {n m : ℕ} {Γ}
-    {sE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (cGsTy (mVpTy ℓ Pt))}
-    {wE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ .bool} {ρ : Env Γ}
-    (hg : MultiGsInv ℓ n m (sE.eval ρ)) : MultiGsInv ℓ n m ((cGsSetWin sE wE).eval ρ) := by
-  dsimp only [cGsSetWin, cGsMk, cGsSt, cGsTrans]; m_dsimp; exact ⟨hg.stA, hg.stB, hg.trans_ok⟩
+    {sE : Expr O Γ (cGsTy (mVpTy ℓ Pt))}
+    {wE : Expr O Γ .bool} {ρ : Env Γ}
+    (hg : MultiGsInv ℓ n m (sE.eval ρ)) : MultiGsInv ℓ n m ((cGsSetWin sE wE).eval ρ) :=
+  ⟨hg.stA, hg.stB, hg.trans_ok⟩
 
 attribute [local irreducible] cGsSetWin
 
 private theorem ite_cGsSetWin_preserves {p : Prop} [inst : Decidable p] {n m : ℕ} {Γ}
-    {sE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (cGsTy (mVpTy ℓ Pt))}
-    {wE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ .bool} {ρ' : Env Γ}
+    {sE : Expr O Γ (cGsTy (mVpTy ℓ Pt))}
+    {wE : Expr O Γ .bool} {ρ' : Env Γ}
     {s0 : mGsDen ℓ Pt} (hs : sE.eval ρ' = s0) (hg : MultiGsInv ℓ n m s0) :
     MultiGsInv ℓ n m (@ite _ p inst ((cGsSetWin sE wE).eval ρ') s0) := by
   cases inst
@@ -1005,28 +1186,26 @@ private theorem ite_cGsSetWin_preserves {p : Prop} [inst : Decidable p] {n m : �
   · exact cGsSetWin_preserves (hs ▸ hg)
 
 private theorem cAfterCorrE_preserves {n m L : ℕ} {Γ}
-    {sE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (cGsTy (mVpTy ℓ Pt))}
-    {pE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ .bool} {ρ : Env Γ}
-    (hg : MultiGsInv ℓ n m (sE.eval ρ)) : MultiGsInv ℓ n m ((cAfterCorrE L sE pE).eval ρ) := by
-  dsimp only [cAfterCorrE, cLeakE, cGsMk, cGsSt, cGsTrans]; m_dsimp
-  exact ⟨hg.stA, hg.stB, hg.trans_ok⟩
+    {sE : Expr O Γ (cGsTy (mVpTy ℓ Pt))}
+    {pE : Expr O Γ .bool} {ρ : Env Γ}
+    (hg : MultiGsInv ℓ n m (sE.eval ρ)) : MultiGsInv ℓ n m ((cAfterCorrE L sE pE).eval ρ) :=
+  ⟨hg.stA, hg.stB, hg.trans_ok⟩
 
 private theorem cAfterCorrShiftedE_preserves {n m L l : ℕ} {Γ}
-    {sE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (cGsTy (mVpTy ℓ Pt))}
-    {pE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ .bool} {ρ : Env Γ}
+    {sE : Expr O Γ (cGsTy (mVpTy ℓ Pt))}
+    {pE : Expr O Γ .bool} {ρ : Env Γ}
     (hg : MultiGsInv ℓ n m (sE.eval ρ)) :
-    MultiGsInv ℓ n m ((cAfterCorrShiftedE L l sE pE).eval ρ) := by
-  dsimp only [cAfterCorrShiftedE, cLeakE, cGsMk, cGsSt, cGsTrans]; m_dsimp
-  exact ⟨hg.stA, hg.stB, hg.trans_ok⟩
+    MultiGsInv ℓ n m ((cAfterCorrShiftedE L l sE pE).eval ρ) :=
+  ⟨hg.stA, hg.stB, hg.trans_ok⟩
 
 attribute [local irreducible] cLeakE cAfterCorrE cAfterCorrShiftedE
 
 private theorem cGsInitE_mkParties_inv {n : ℕ} {Γ}
-    (γAE γBE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (.base .γ))
-    (σE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (.base .sig))
-    (ssBE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (.sum (.base .ss) .nat))
-    (rsAE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (.sum (.base .rs) .nat))
-    (bE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ .bool) (ρ : Env Γ)
+    (γAE γBE : Expr O Γ (.base .γ))
+    (σE : Expr O Γ (.base .sig))
+    (ssBE : Expr O Γ (.sum (.base .ss) .nat))
+    (rsAE : Expr O Γ (.sum (.base .rs) .nat))
+    (bE : Expr O Γ .bool) (ρ : Env Γ)
     (hssB : ∀ ss, ssBE.eval ρ = .inl ss → ss.lastIndex = 0)
     (hrsA : ∀ rs, rsAE.eval ρ = .inl rs → RSReachB maxForwardJumps 0 rs ∧ rs.skippedKeys = []) :
     MultiGsInv ℓ n 0 ((cGsInitE (.fst (mkPartiesE γAE γBE σE ssBE rsAE))
@@ -1062,29 +1241,53 @@ local macro "close_unliftVRE" hvR:ident hRng:ident q:ident hmq:ident hvp:ident v
     · subst hjx; rcases ($vp:term).2.2.2.1 j with _ | (_ | _) <;> simp [Function.update, unliftRsEntry]
     · simp [Function.update, hjx]))
 
+section ShallowUnliftOps
+variable   {ckaInitA ckaInitB : BitVec 256 → CryptoGames.CKA.DDH.State (BitVec 256) Pt}
+  {ckaSend : CryptoGames.CKA.DDH.State (BitVec 256) Pt → BitVec 256 →
+    CryptoGames.CKA.DDH.State (BitVec 256) Pt × Pt × Pt}
+  {ckaReceive : CryptoGames.CKA.DDH.State (BitVec 256) Pt → Pt →
+    CryptoGames.CKA.DDH.State (BitVec 256) Pt × Pt}
+  {prngInit : BitVec 256 → BitVec 256}
+  {prngUp : BitVec 256 → Pt → BitVec 256 × BitVec 256}
+  {fsInitSender : BitVec 256 → RatchetSenderState (BitVec 256)}
+  {fsInitReceiver : BitVec 256 → RatchetReceiverState (BitVec 256) (BitVec 256)}
+  {fsSend : RatchetSenderState (BitVec 256) → Header Pt →
+    (LibsignalMsgPublicPart × Plain ℓ) →
+    RatchetSenderState (BitVec 256) × (ℕ × LibsignalCiphertextWithSalt32)}
+  {fsReceive : RatchetReceiverState (BitVec 256) (BitVec 256) → Header Pt →
+    (ℕ × LibsignalCiphertextWithSalt32) →
+    Option (RatchetReceiverState (BitVec 256) (BitVec 256) × ℕ × (LibsignalMsgPublicPart × Plain ℓ))}
+  {eqT eqI : Pt → Pt → Bool}
+  {eqM : (LibsignalMsgPublicPart × Plain ℓ) → (LibsignalMsgPublicPart × Plain ℓ) → Bool}
+  {eqE : (ℕ × LibsignalCiphertextWithSalt32) → (ℕ × LibsignalCiphertextWithSalt32) → Bool}
+  {lam : Pt} {defaultE : ℕ × LibsignalCiphertextWithSalt32}
+
 private theorem unliftMultiVRE_eq_of_vpInv {m : ℕ} (q : ℕ) (hmq : m < q) {Γ}
-    {vRE rngE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ _} {ρ : Env Γ}
+    {vRE rngE : Expr (ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE) Γ _} {ρ : Env Γ}
     {vp : mVpDen ℓ Pt} (hvp : MultiVPInv m vp) (hvR : vRE.eval ρ = vp.2.2.2.1)
     (hRng : rngE.eval ρ = (List.range (q + 1)).reverse) :
     (unliftMultiVRE (q + 1) vRE rngE).eval ρ = fun ep => unliftRsEntry (vp.2.2.2.1 ep) := by
   dsimp only [unliftMultiVRE, unliftMultiEntryE]; close_unliftVRE hvR hRng q hmq hvp vp
 
 private theorem unliftMultiDFVRE_eq_of_vpInv {m : ℕ} (q : ℕ) (hmq : m < q) {Γ}
-    {vRE rngE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ _} {ρ : Env Γ}
+    {vRE rngE : Expr (ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE) Γ _} {ρ : Env Γ}
     {vp : mVpDen ℓ Pt} (hvp : MultiVPInv m vp) (hvR : vRE.eval ρ = vp.2.2.2.1)
     (hRng : rngE.eval ρ = (List.range (q + 1)).reverse) :
     (unliftMultiDFVRE (q + 1) vRE rngE).eval ρ = fun ep => unliftRsEntry (vp.2.2.2.1 ep) := by
   dsimp only [unliftMultiDFVRE, unliftMultiDFEntryE]; close_unliftVRE hvR hRng q hmq hvp vp
 
+end ShallowUnliftOps
+
 end ShallowOps
 
 /-- Structural `MemWFRun` contract satisfied by both `hooksFSMultiC` and
 `hooksFSMultiDFBucketPaperModeC`. -/
-private structure MultiHooksOk {ℓ B0 : ℕ} (w n q : ℕ) {Pt : Type}
-    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-    {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {idOf : Party → IdentityKey} {lam : Pt} {hsT : Ty _}
-    (hk : mHooks ℓ B0 Pt C Dh encPt encT idOf lam hsT) : Prop where
+private structure MultiHooksOk {ℓ : ℕ} (w n q : ℕ) {Pt : Type}
+    [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
+    {O : Ops (mSig ℓ Pt)}
+    {I : Iface (mSig ℓ Pt) (unifSpec + OracleSpec.sigma (fun _ : ℕ => FsG Pt ℓ))}
+    {hsT : Ty (mSig ℓ Pt)}
+    (hk : aHooks ℓ Pt O I hsT) : Prop where
   startSend_ok : ∀ {Γ'} {hE ctxE pE tE γE σE rE} {ρ : Env Γ'} {out},
     MemWFRun (WF_M ℓ n) ((hk.startSend hE ctxE pE tE γE σE rE).eval ρ) out →
     ∀ γ' T' σ' ssv, out.1 = some (γ', T', σ', ssv) → ∀ ss, ssv = .inl ss → ss.lastIndex = 0
@@ -1120,12 +1323,33 @@ private structure MultiHooksOk {ℓ B0 : ℕ} (w n q : ℕ) {Pt : Type}
 
 section EngineSteps
 
-variable {ℓ w n qep q B0 m : ℕ} {Pt : Type}
-  [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-  {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-  {encT : Pt → PublicKey} {idOf : Party → IdentityKey} {lam : Pt} {hsT : Ty _}
+variable {ℓ w n qep q m : ℕ} {Pt : Type}
+  [BitCodec Pt] [Inhabited Pt] [SampleableType Pt]
+  {ckaInitA ckaInitB : BitVec 256 → CryptoGames.CKA.DDH.State (BitVec 256) Pt}
+  {ckaSend : CryptoGames.CKA.DDH.State (BitVec 256) Pt → BitVec 256 →
+    CryptoGames.CKA.DDH.State (BitVec 256) Pt × Pt × Pt}
+  {ckaReceive : CryptoGames.CKA.DDH.State (BitVec 256) Pt → Pt →
+    CryptoGames.CKA.DDH.State (BitVec 256) Pt × Pt}
+  {prngInit : BitVec 256 → BitVec 256}
+  {prngUp : BitVec 256 → Pt → BitVec 256 × BitVec 256}
+  {fsInitSender : BitVec 256 → RatchetSenderState (BitVec 256)}
+  {fsInitReceiver : BitVec 256 → RatchetReceiverState (BitVec 256) (BitVec 256)}
+  {fsSend : RatchetSenderState (BitVec 256) → Header Pt →
+    (LibsignalMsgPublicPart × Plain ℓ) →
+    RatchetSenderState (BitVec 256) × (ℕ × LibsignalCiphertextWithSalt32)}
+  {fsReceive : RatchetReceiverState (BitVec 256) (BitVec 256) → Header Pt →
+    (ℕ × LibsignalCiphertextWithSalt32) →
+    Option (RatchetReceiverState (BitVec 256) (BitVec 256) × ℕ × (LibsignalMsgPublicPart × Plain ℓ))}
+  {eqT eqI : Pt → Pt → Bool}
+  {eqM : (LibsignalMsgPublicPart × Plain ℓ) → (LibsignalMsgPublicPart × Plain ℓ) → Bool}
+  {eqE : (ℕ × LibsignalCiphertextWithSalt32) → (ℕ × LibsignalCiphertextWithSalt32) → Bool}
+  {lam : Pt}
+  {I : Iface (mSig ℓ Pt) (unifSpec + OracleSpec.sigma (fun _ : ℕ => FsG Pt ℓ))}
+  {hsT : Ty (mSig ℓ Pt)}
 
-private theorem vSendStep1C_wf {hk : mHooks ℓ B0 Pt C Dh encPt encT idOf lam hsT}
+local notation "cO" => (ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam (default : ℕ × LibsignalCiphertextWithSalt32))
+
+private theorem vSendStep1C_wf {hk : aHooks ℓ Pt cO I hsT}
     (hOk : MultiHooksOk w n q hk) {Γ'} {hE ctxE pE sE rE} {ρ : Env Γ'} {out}
     (hmem : MemWFRun (WF_M ℓ n) ((vSendStep1C hk hE ctxE pE sE rE).eval ρ) out)
     {s1} (hEq : out.1 = some s1) (hs0 : MultiVPInv m (sE.eval ρ)) :
@@ -1159,7 +1383,7 @@ private theorem vSendStep1C_wf {hk : mHooks ℓ B0 Pt C Dh encPt encT idOf lam h
 attribute [local irreducible] vSendStep1C
 
 private theorem vSendC_wf (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32) (hmq : m + 1 ≤ q)
-    {hk : mHooks ℓ B0 Pt C Dh encPt encT idOf lam hsT} (hOk : MultiHooksOk w n q hk)
+    {hk : aHooks ℓ Pt cO I hsT} (hOk : MultiHooksOk w n q hk)
     {Γ'} {hE ctxE pE sE mE pairE rE} {ρ : Env Γ'} {out}
     (hmem : MemWFRun (WF_M ℓ n) ((vSendC hk hE ctxE pE sE mE pairE rE).eval ρ) out)
     {st' hdr ct} (hEq : out.1 = some (st', hdr, ct)) (hs0 : MultiVPInv m (sE.eval ρ)) :
@@ -1193,7 +1417,7 @@ private theorem vSendC_wf (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32) (hmq : m + 1 ≤
 
 attribute [local irreducible] vSendC
 
-private theorem vRecvStep1C_wf {hk : mHooks ℓ B0 Pt C Dh encPt encT idOf lam hsT}
+private theorem vRecvStep1C_wf {hk : aHooks ℓ Pt cO I hsT}
     (hOk : MultiHooksOk w n q hk) {Γ'} {hE ctxE pE sE cE} {ρ : Env Γ'} {out}
     (hmem : MemWFRun (WF_M ℓ n) ((vRecvStep1C hk hE ctxE pE sE cE).eval ρ) out)
     {s1} (hEq : out.1 = some (some s1)) (hs0 : MultiVPInv m (sE.eval ρ))
@@ -1259,7 +1483,7 @@ private theorem vRecvStep1C_wf {hk : mHooks ℓ B0 Pt C Dh encPt encT idOf lam h
 attribute [local irreducible] vRecvStep1C
 
 private theorem vRecvC_wf (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32) (hmq : m + 1 ≤ q)
-    {hk : mHooks ℓ B0 Pt C Dh encPt encT idOf lam hsT} (hOk : MultiHooksOk w n q hk)
+    {hk : aHooks ℓ Pt cO I hsT} (hOk : MultiHooksOk w n q hk)
     {Γ'} {hE ctxE pE sE cE recE} {ρ : Env Γ'} {out}
     (hmem : MemWFRun (WF_M ℓ n) ((vRecvC hk hE ctxE pE sE cE recE).eval ρ) out)
     {st' t' idx mOut} (hEq : out.1 = some (some (st', t', idx, mOut)))
@@ -1342,22 +1566,27 @@ private theorem vRecvC_wf (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32) (hmq : m + 1 ≤
 
 attribute [local irreducible] vRecvC
 
-private theorem commitEC_wf {L : ℕ} {hk : mHooks ℓ B0 Pt C Dh encPt encT idOf lam hsT}
+private theorem commitEC_wf {L : ℕ} {hk : aHooks ℓ Pt cO I hsT}
     (hOk : MultiHooksOk w n q hk) {Γ'} {esE sE pE oldE newE posE} {ρ : Env Γ'} {out}
     (hmem : MemWFRun (WF_M ℓ n) ((commitEC hk L esE sE pE oldE newE posE).eval ρ) out)
     (hg : MultiGsInv ℓ n (m + 1) (sE.eval ρ)) (hnew : MultiVPInv (m + 1) (newE.eval ρ))
     (hesG : MultiGsInv ℓ n (m + 1) (esE.eval ρ).1) :
     MultiGsInv ℓ n (m + 1) out.2.1 ∧ ∀ s_acc, out.1 = some s_acc → MultiGsInv ℓ n (m + 1) s_acc := by
-  dsimp only [commitEC] at hmem; m_dsimp at hmem
-  rw [pure_bind, memWFRun_bind] at hmem; obtain ⟨cRes, hcMem, hmem⟩ := hmem
-  rcases hcEq : cRes.1 with _ | new'
-  · rw [hcEq] at hmem; dsimp only [esMk, esG] at hmem; m_dsimp at hmem; supp_norm
-    exact ⟨hesG, fun _ => trivial⟩
+  dsimp only [commitEC] at hmem
+  have hmem := memWFRun_comp_bind_ret_elim hmem
+  obtain ⟨cRes, hcMem, hmem⟩ := memWFRun_comp_bind_elim hmem
+  refine memWFRun_comp_caseOpt_elim hmem
+    (fun _ hmem => ?_)
+    (fun new' hcEq hmem => ?_)
+  · dsimp only [Comp.eval, esMk, esG, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem
+    rw [memWFRun_pure] at hmem; subst hmem
+    exact ⟨hesG, fun _ h => by cases h⟩
   · have hnewEq := hOk.commit_ok hcMem new' hcEq
-    rw [hcEq] at hmem; dsimp only [esMk, esG, esAbort] at hmem; m_dsimp at hmem; m_pure hmem
+    dsimp only [Comp.eval, esMk, esG, esAbort, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem
+    rw [memWFRun_pure] at hmem; subst hmem
     refine ⟨hesG, fun s_acc hs => ?_⟩
     cases hs
-    exact cGsSetStP_preserves (cAcceptE_preserves L sE pE newE posE ρ hg hnew) (hnewEq ▸ hnew)
+    exact cGsSetStP_preserves (cAcceptE_preserves L _ _ _ _ _ hg hnew) (hnewEq ▸ hnew)
 
 attribute [local irreducible] commitEC
 
@@ -1403,11 +1632,6 @@ private theorem recvAnsOk_of_map {eIn : ℕ × LibsignalCiphertextWithSalt32}
       Sum.inr.injEq, Prod.mk.injEq] at hy
     rcases hy with ⟨rfl, rfl⟩; exact hQ hser i0 optPm rfl
 
-private theorem fsAtomicB_initReceiver_ok (k : BitVec 256) :
-    RSReachB maxForwardJumps 0 ((fsAtomicB C ℓ encT idOf B0).initReceiver k) ∧
-    ((fsAtomicB C ℓ encT idOf B0).initReceiver k).skippedKeys = [] :=
-  ⟨⟨⟨Nat.zero_le _, fun _ hp => nomatch hp⟩, Nat.zero_le _⟩, rfl⟩
-
 section EngineCore
 
 variable (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
@@ -1417,7 +1641,7 @@ variable (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25
 include hWin hℓ hq32 hW hPt
 
 private theorem transmitEC_wf {L Δ qepE : ℕ} (hmq : m + 1 ≤ q)
-    {hk : mHooks ℓ B0 Pt C Dh encPt encT idOf lam hsT} (hOk : MultiHooksOk w n q hk)
+    {hk : aHooks ℓ Pt cO I hsT} (hOk : MultiHooksOk w n q hk)
     (π : Policy) {Γ'} {esE argE} {ρ : Env Γ'} {out}
     (hmem : MemWFRun (WF_M ℓ n) ((transmitEC hk L Δ qepE π esE argE).eval ρ) out)
     (hes : MultiGsInv ℓ n m (esE.eval ρ).1)
@@ -1454,8 +1678,8 @@ private theorem transmitEC_wf {L Δ qepE : ℕ} (hmq : m + 1 ≤ q)
 attribute [local irreducible] transmitEC
 
 private theorem challEC_wf {L Δ qepE : ℕ} (hmq : m + 1 ≤ q)
-    {hk : mHooks ℓ B0 Pt C Dh encPt encT idOf lam hsT} (hOk : MultiHooksOk w n q hk)
-    (cfg : ConfigEC (mOps ℓ B0 Pt C Dh encPt encT idOf lam))
+    {hk : aHooks ℓ Pt cO I hsT} (hOk : MultiHooksOk w n q hk)
+    (cfg : ConfigEC cO)
     (hCfgMsg : ∀ {Γ''} (eE : Expr _ Γ'' .nat) (bE : Expr _ Γ'' .bool)
       (m0E m1E : Expr _ Γ'' (.base CKASort.msg)) (ρ' : Env Γ''),
       (cfg.challMsgE eE bE m0E m1E).eval ρ' = m0E.eval ρ' ∨
@@ -1502,8 +1726,8 @@ private theorem challEC_wf {L Δ qepE : ℕ} (hmq : m + 1 ≤ q)
 attribute [local irreducible] challEC
 
 private theorem deliverEC_wf {L : ℕ} (maxSkip : ℕ) (hmq : m + 1 ≤ q)
-    {hk : mHooks ℓ B0 Pt C Dh encPt encT idOf lam hsT} (hOk : MultiHooksOk w n q hk)
-    (cfg : ConfigEC (mOps ℓ B0 Pt C Dh encPt encT idOf lam))
+    {hk : aHooks ℓ Pt cO I hsT} (hOk : MultiHooksOk w n q hk)
+    (cfg : ConfigEC cO)
     {Γ'} {esE argE} {ρ : Env Γ'} {out}
     (hmem : MemWFRun (WF_M ℓ n) ((deliverEC hk L maxSkip cfg esE argE).eval ρ) out)
     (hes : MultiGsInv ℓ n m (esE.eval ρ).1) {q_dl : Party × Fig8C Pt}
@@ -1513,43 +1737,57 @@ private theorem deliverEC_wf {L : ℕ} (maxSkip : ℕ) (hmq : m + 1 ≤ q)
   have hesNext := hes.mono (Nat.le_succ m)
   have hDflt : sharedWF_df Pt ℓ w n q (.inl (.inl (.inl (.inr q_dl)))) default ∧
       MultiGsInv ℓ n (m + 1) (esE.eval ρ).1 := ⟨sharedWF_df_dflt ℓ w n q _, hesNext⟩
-  dsimp only [deliverEC] at hmem; m_dsimp at hmem
-  rw [pure_bind] at hmem
-  split_ifs at hmem
-  · supp_norm; exact hDflt
-  · rcases hit : (cInTransitE L (esG (.fst (.var .zero)))
-        (CryptoGames.SM.otherE (.fst (.snd (.var .zero)))) (.snd (.snd (.var .zero)))).eval
-        (Env.cons (esE.eval ρ, argE.eval ρ) ρ) with _ | r1
-    · rw [hit] at hmem; dsimp only [Comp.eval] at hmem; supp_norm; exact hDflt
-    · have hr1Len := cInTransitE_msg_len hit (by dsimp only [esG]; m_dsimp; exact hes)
-      rw [hit] at hmem; m_dsimp at hmem
-      rw [memWFRun_bind] at hmem; obtain ⟨vrOut, hVr, hmem⟩ := hmem
-      rcases hvrEq : vrOut.1 with _ | (_ | ⟨st', t', i', m'⟩)
-      · rw [hvrEq] at hmem; dsimp only [esMk, esG] at hmem; m_dsimp at hmem
-        m_pure hmem; exact hDflt
-      · rw [hvrEq] at hmem; dsimp only [esMk, esG] at hmem; m_dsimp at hmem; m_pure hmem
-        exact ⟨sharedWF_df_dl_some hWin hℓ hq32 hW hPt q_dl .rejected trivial,
-          ite_cGsSetWin_preserves rfl hesNext⟩
-      · obtain ⟨hst', ht60, hi60, hmLen⟩ := vRecvC_wf hq32 hmq hOk hVr hvrEq
-          (pGet_st_inv (by dsimp only [esG]; m_dsimp; exact hes))
-          hser (fun r hr => by injection hr with hr; subst hr; exact hr1Len)
-        rw [hvrEq] at hmem; m_dsimp at hmem
-        rw [memWFRun_bind] at hmem; obtain ⟨accOut, hCommit, hmem⟩ := hmem
-        have ⟨hesAcc, hsAccFn⟩ := commitEC_wf hOk hCommit
-          (by dsimp only [esG]; m_dsimp; exact hesNext) hst' hesNext
-        rcases haccEq : accOut.1 with _ | s_acc
-        · rw [haccEq] at hmem; m_pure hmem; exact ⟨sharedWF_df_dflt ℓ w n q _, hesAcc⟩
-        · have hsAcc := hsAccFn s_acc haccEq
-          rw [haccEq] at hmem; dsimp only [esSetG, esMk] at hmem; m_dsimp at hmem; m_pure hmem
-          exact ⟨sharedWF_df_dl_some hWin hℓ hq32 hW hPt q_dl _
-            ⟨ht60, hi60, encode_ite_le (Nat.le_of_lt (by change 1 < _; omega)) hmLen⟩,
-            ite_cGsSetWin_preserves rfl hsAcc⟩
+  dsimp only [deliverEC] at hmem
+  have hmem := memWFRun_comp_bind_ret_elim hmem
+  refine memWFRun_comp_ite_elim hmem
+    (fun _ hmem => by dsimp only [Comp.eval, Expr.v0, Expr.eval, Env.get_cons_zero] at hmem; m_pure hmem; exact hDflt)
+    (fun _ hmem => ?_)
+  refine memWFRun_comp_caseOpt_elim hmem
+    (fun _ hmem => by dsimp only [Comp.eval, Expr.v0, Expr.eval, Env.get_cons_zero] at hmem; m_pure hmem; exact hDflt)
+    (fun r1 hit hmem => ?_)
+  have hr1Len := cInTransitE_msg_len hit (by dsimp only [esG]; m_dsimp; exact hes)
+  obtain ⟨vrOut, hVr, hmem⟩ := memWFRun_comp_bind_elim hmem
+  refine memWFRun_comp_caseOpt_elim hmem
+    (fun _ hmem => by dsimp only [Comp.eval, esMk, esG, Expr.v0, Expr.v1, Expr.v2, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem; m_pure hmem; exact hDflt)
+    (fun vrVal hvrEq hmem => ?_)
+  have hvrEq' : vrOut.1 = some vrVal := by
+    dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero] at hvrEq; exact hvrEq
+  refine memWFRun_comp_caseOpt_elim hmem
+    (fun _ hmem => by
+      dsimp only [Comp.eval, esMk, esG, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem
+      m_pure hmem
+      exact ⟨sharedWF_df_dl_some hWin hℓ hq32 hW hPt q_dl .rejected trivial,
+        ite_cGsSetWin_preserves rfl hesNext⟩)
+    (fun ⟨st', t', i', m'⟩ hsum hmem => ?_)
+  have hvrAcc : vrOut.1 = some (some (st', t', i', m')) := by
+    dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero] at hsum; rw [hvrEq', hsum]
+  obtain ⟨hst', ht60, hi60, hmLen⟩ := vRecvC_wf hq32 hmq hOk hVr hvrAcc
+    (pGet_st_inv (by dsimp only [esG]; m_dsimp; exact hes))
+    hser (fun r hr => by
+      dsimp only [Expr.v0, Expr.v1, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hr
+      injection hr with hr; subst hr; exact hr1Len)
+  obtain ⟨accOut, hCommit, hmem⟩ := memWFRun_comp_bind_elim hmem
+  have ⟨hesAcc, hsAccFn⟩ := commitEC_wf hOk hCommit
+    (by dsimp only [esG]; m_dsimp; exact hesNext) hst' hesNext
+  refine memWFRun_comp_caseOpt_elim hmem
+    (fun _ hmem => by
+      dsimp only [Comp.eval, Expr.v0, Expr.eval, Env.get_cons_zero] at hmem
+      m_pure hmem; exact ⟨sharedWF_df_dflt ℓ w n q _, hesAcc⟩)
+    (fun s_acc haccEq hmem => ?_)
+  have haccEq' : accOut.1 = some s_acc := by
+    dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero] at haccEq; exact haccEq
+  have hsAcc := hsAccFn s_acc haccEq'
+  dsimp only [Comp.eval, esSetG, esMk, Expr.v0, Expr.v1, Expr.v2, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem
+  m_pure hmem
+  exact ⟨sharedWF_df_dl_some hWin hℓ hq32 hW hPt q_dl _
+    ⟨ht60, hi60, encode_ite_le (Nat.le_of_lt (by change 1 < _; omega)) hmLen⟩,
+    ite_cGsSetWin_preserves rfl hsAcc⟩
 
 attribute [local irreducible] deliverEC
 
 private theorem injectECGen_wf {L Δ qepE tStar : ℕ} (hmq : m + 1 ≤ q) (b1 : Bool)
-    {hk : mHooks ℓ B0 Pt C Dh encPt encT idOf lam hsT} (hOk : MultiHooksOk w n q hk)
-    (cfg : ConfigEC (mOps ℓ B0 Pt C Dh encPt encT idOf lam))
+    {hk : aHooks ℓ Pt cO I hsT} (hOk : MultiHooksOk w n q hk)
+    (cfg : ConfigEC cO)
     {Γ'} {esE argE} {ρ : Env Γ'} {out}
     (hmem : MemWFRun (WF_M ℓ n) ((injectECGen b1 hk L Δ qepE tStar cfg esE argE).eval ρ) out)
     (hes : MultiGsInv ℓ n m (esE.eval ρ).1) {q_ij : Party × Fig8C Pt}
@@ -1564,33 +1802,44 @@ private theorem injectECGen_wf {L Δ qepE tStar : ℕ} (hmq : m + 1 ≤ q) (b1 :
     ⟨sharedWF_df_ij_some hWin hℓ hq32 hW hPt q_ij .rejected trivial, hesNext⟩
   dsimp only [injectECGen] at hmem; rw [ite_bool_eq_true] at hmem
   cases b1 <;> (
-    dsimp only [cond, injectEC, injectECB1] at hmem; m_dsimp at hmem
-    rw [pure_bind] at hmem
-    refine memWFRun_ite_elim hmem (fun _ hmem => by supp_norm; exact hDflt) (fun _ hmem => ?_)
-    rw [memWFRun_bind] at hmem; obtain ⟨vrOut, hVr, hmem⟩ := hmem
-    rcases hvrEq : vrOut.1 with _ | (_ | ⟨st', t', i', m'⟩)
-    · rw [hvrEq] at hmem; dsimp only [esMk, esG] at hmem; m_dsimp at hmem; m_pure hmem; exact hDflt
-    · rw [hvrEq] at hmem; dsimp only [esSetH, esMk, esG] at hmem; m_dsimp at hmem
-      m_pure hmem; exact hRej
-    · obtain ⟨hst', ht60, hi60, hmLen⟩ := vRecvC_wf hq32 hmq hOk hVr hvrEq
-        (pGet_st_inv (by dsimp only [esG]; m_dsimp; exact hes)) hser (fun _ h => by cases h)
-      rw [hvrEq] at hmem; m_dsimp at hmem
-      refine memWFRun_ite_elim hmem
-        (fun _ hmem => by
-          dsimp only [esSetH, esMk, esG] at hmem; m_dsimp at hmem; m_pure hmem; exact hRej)
-        (fun _ hmem => ?_)
-      refine memWFRun_ite_elim hmem (fun _ hmem => ?_) (fun _ hmem => ?_)
-      · rw [memWFRun_bind] at hmem; obtain ⟨accOut, hCommit, hmem⟩ := hmem
-        have ⟨hesAcc, hsAccFn⟩ := commitEC_wf hOk hCommit
-          (by dsimp only [esG]; m_dsimp; exact hesNext) hst' hesNext
-        rcases haccEq : accOut.1 with _ | s_acc
-        · rw [haccEq] at hmem; m_pure hmem; exact ⟨sharedWF_df_dflt ℓ w n q _, hesAcc⟩
-        · have hsAcc := hsAccFn s_acc haccEq
-          rw [haccEq] at hmem; dsimp only [esSetG, esMk] at hmem; m_dsimp at hmem; m_pure hmem
-          exact ⟨sharedWF_df_ij_some hWin hℓ hq32 hW hPt q_ij _ ⟨ht60, hi60, hmLen⟩, hsAcc⟩
-      · dsimp only [esSetG, esSetH, esMk, esG] at hmem; m_dsimp at hmem; m_pure hmem
-        exact ⟨sharedWF_df_ij_some hWin hℓ hq32 hW hPt q_ij .rejected trivial,
-          ite_cGsSetWin_preserves rfl hesNext⟩)
+    dsimp only [cond, injectEC, injectECB1] at hmem
+    have hmem := memWFRun_comp_bind_ret_elim hmem
+    refine memWFRun_comp_ite_elim hmem
+      (fun _ hmem => by dsimp only [Comp.eval, Expr.v0, Expr.eval, Env.get_cons_zero] at hmem; m_pure hmem; exact hDflt)
+      (fun _ hmem => ?_)
+    obtain ⟨vrOut, hVr, hmem⟩ := memWFRun_comp_bind_elim hmem
+    refine memWFRun_comp_caseOpt_elim hmem
+      (fun _ hmem => by dsimp only [Comp.eval, esMk, esG, Expr.v0, Expr.v1, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem; m_pure hmem; exact hDflt)
+      (fun vrVal hvrEq hmem => ?_)
+    have hvrEq' : vrOut.1 = some vrVal := by
+      dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero] at hvrEq; exact hvrEq
+    refine memWFRun_comp_caseOpt_elim hmem
+      (fun _ hmem => by dsimp only [Comp.eval, esSetH, esMk, esG, Expr.v0, Expr.v1, Expr.v2, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem; m_pure hmem; exact hRej)
+      (fun ⟨st', t', i', m'⟩ hsum hmem => ?_)
+    have hvrAcc : vrOut.1 = some (some (st', t', i', m')) := by
+      dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero] at hsum; rw [hvrEq', hsum]
+    obtain ⟨hst', ht60, hi60, hmLen⟩ := vRecvC_wf hq32 hmq hOk hVr hvrAcc
+      (pGet_st_inv (by dsimp only [esG]; m_dsimp; exact hes)) hser (fun _ h => by cases h)
+    refine memWFRun_comp_ite_elim hmem
+      (fun _ hmem => by dsimp only [Comp.eval, esSetH, esMk, esG, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem; m_pure hmem; exact hRej)
+      (fun _ hmem => ?_)
+    refine memWFRun_comp_ite_elim hmem (fun _ hmem => ?_) (fun _ hmem => ?_)
+    · obtain ⟨accOut, hCommit, hmem⟩ := memWFRun_comp_bind_elim hmem
+      have ⟨hesAcc, hsAccFn⟩ := commitEC_wf hOk hCommit
+        (by dsimp only [esG]; m_dsimp; exact hesNext) hst' hesNext
+      refine memWFRun_comp_caseOpt_elim hmem
+        (fun _ hmem => by dsimp only [Comp.eval, Expr.v0, Expr.eval, Env.get_cons_zero] at hmem; m_pure hmem; exact ⟨sharedWF_df_dflt ℓ w n q _, hesAcc⟩)
+        (fun s_acc haccEq hmem => ?_)
+      have haccEq' : accOut.1 = some s_acc := by
+        dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero] at haccEq; exact haccEq
+      have hsAcc := hsAccFn s_acc haccEq'
+      dsimp only [Comp.eval, esSetG, esMk, Expr.v0, Expr.v1, Expr.v2, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem
+      m_pure hmem
+      exact ⟨sharedWF_df_ij_some hWin hℓ hq32 hW hPt q_ij _ ⟨ht60, hi60, hmLen⟩, hsAcc⟩
+    · dsimp only [Comp.eval, esSetG, esSetH, esMk, esG, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem
+      m_pure hmem
+      exact ⟨sharedWF_df_ij_some hWin hℓ hq32 hW hPt q_ij .rejected trivial,
+        ite_cGsSetWin_preserves rfl hesNext⟩)
 
 attribute [local irreducible] injectEC injectECB1
 
@@ -1640,8 +1889,8 @@ local macro "close_deliverForge" hmem:ident hes:ident hWin:ident hℓ:ident hq32
             .rejected trivial, ite_cGsSetWin_preserves rfl hesNext⟩))
 
 private theorem deliverForgeEC_wf {L Δ qepE : ℕ} (hmq : m + 1 ≤ q)
-    {hk : mHooks ℓ B0 Pt C Dh encPt encT idOf lam hsT} (hOk : MultiHooksOk w n q hk)
-    (cfg : ConfigEC (mOps ℓ B0 Pt C Dh encPt encT idOf lam))
+    {hk : aHooks ℓ Pt cO I hsT} (hOk : MultiHooksOk w n q hk)
+    (cfg : ConfigEC cO)
     {Γ'} {esE argE} {ρ : Env Γ'} {out}
     (hmem : MemWFRun (WF_M ℓ n) ((deliverForgeEC hk L Δ qepE cfg esE argE).eval ρ) out)
     (hes : MultiGsInv ℓ n m (esE.eval ρ).1) {q_df : Party × Fig8C Pt × Fig8C Pt}
@@ -1652,8 +1901,8 @@ private theorem deliverForgeEC_wf {L Δ qepE : ℕ} (hmq : m + 1 ≤ q)
   close_deliverForge hmem hes hWin hℓ hq32 hW hPt hmq hOk hser q_df ℓ w n q
 
 private theorem deliverForgeECB1_wf {L qepE tStar : ℕ} (hmq : m + 1 ≤ q)
-    {hk : mHooks ℓ B0 Pt C Dh encPt encT idOf lam hsT} (hOk : MultiHooksOk w n q hk)
-    (cfg : ConfigEC (mOps ℓ B0 Pt C Dh encPt encT idOf lam))
+    {hk : aHooks ℓ Pt cO I hsT} (hOk : MultiHooksOk w n q hk)
+    (cfg : ConfigEC cO)
     {Γ'} {esE argE} {ρ : Env Γ'} {out}
     (hmem : MemWFRun (WF_M ℓ n) ((deliverForgeECB1 hk L qepE tStar cfg esE argE).eval ρ) out)
     (hes : MultiGsInv ℓ n m (esE.eval ρ).1) {q_df : Party × Fig8C Pt × Fig8C Pt}
@@ -1664,8 +1913,8 @@ private theorem deliverForgeECB1_wf {L qepE tStar : ℕ} (hmq : m + 1 ≤ q)
   close_deliverForge hmem hes hWin hℓ hq32 hW hPt hmq hOk hser q_df ℓ w n q
 
 private theorem deliverForgeECGen_wf {L Δ qepE tStar : ℕ} (hmq : m + 1 ≤ q) (b1 : Bool)
-    {hk : mHooks ℓ B0 Pt C Dh encPt encT idOf lam hsT} (hOk : MultiHooksOk w n q hk)
-    (cfg : ConfigEC (mOps ℓ B0 Pt C Dh encPt encT idOf lam))
+    {hk : aHooks ℓ Pt cO I hsT} (hOk : MultiHooksOk w n q hk)
+    (cfg : ConfigEC cO)
     {Γ'} {esE argE} {ρ : Env Γ'} {out}
     (hmem : MemWFRun (WF_M ℓ n) ((deliverForgeECGen b1 hk L Δ qepE tStar cfg esE argE).eval ρ) out)
     (hes : MultiGsInv ℓ n m (esE.eval ρ).1) {q_df : Party × Fig8C Pt × Fig8C Pt}
@@ -1680,8 +1929,54 @@ private theorem deliverForgeECGen_wf {L Δ qepE tStar : ℕ} (hmq : m + 1 ≤ q)
 attribute [local irreducible] deliverForgeEC deliverForgeECB1
 
 omit hWin hℓ hq32 hW hPt in
+private theorem corrEC_body_wf (hmq : m < q)
+    {hk : aHooks ℓ Pt cO I hsT} (hOk : MultiHooksOk w n q hk)
+    {Γ'} {es0 : (esTy (mVpTy ℓ Pt) hsT).denote} {p0 : Bool} {ρ : Env Γ'}
+    {guard1 guard2 : Expr cO (Ty.prod (esTy (mVpTy ℓ Pt) hsT) .bool :: Γ') .bool}
+    {afterE : Expr cO _ (cGsTy (mVpTy ℓ Pt))}
+    {out}
+    (hmem : MemWFRun (WF_M ℓ n)
+      ((Comp.ite guard1
+        (Comp.ret (.pair .none (.fst (.var .zero))))
+        (Comp.ite guard2
+          (Comp.ret (.pair .none (esSetAbort (.fst (.var .zero)) (.bool true))))
+          (Comp.bind
+            (hk.reveal (esH (.fst (.var .zero))) (esG (.fst (.var .zero)))
+              (.snd (.var .zero)) (pGet (cGsSt (esG (.fst (.var .zero)))) (.snd (.var .zero))))
+            (Comp.caseOpt (.fst (.var .zero))
+              (Comp.ret (.pair .none (esMk (esG (.fst (.var (.succ .zero)))) (.snd (.var .zero)) (.bool true))))
+              (Comp.ret (.pair (.some (.var .zero))
+                (esMk afterE (.snd (.var (.succ .zero))) (esAbort (.fst (.var (.succ (.succ .zero)))))))))))).eval
+        (Env.cons (es0, p0) ρ)) out)
+    (hes : MultiGsInv ℓ n m es0.1) (P : Party)
+    (hAfter : ∀ revOut ps, MultiGsInv ℓ n (m + 1)
+      (afterE.eval (Env.cons ps (Env.cons revOut (Env.cons (es0, p0) ρ))))) :
+    sharedWF_df Pt ℓ w n q (.inl (.inr P)) (out.1.map ckaPsDec) ∧
+    MultiGsInv ℓ n (m + 1) out.2.1 := by
+  have hesNext := hes.mono (Nat.le_succ m)
+  have hDflt : sharedWF_df Pt ℓ w n q (.inl (.inr P)) default ∧
+      MultiGsInv ℓ n (m + 1) es0.1 := ⟨sharedWF_df_dflt ℓ w n q _, hesNext⟩
+  refine memWFRun_comp_ite_elim hmem
+    (fun _ hmem => by dsimp only [Comp.eval, Expr.v0, Expr.eval, Env.get_cons_zero] at hmem; m_pure hmem; exact hDflt)
+    (fun _ hmem => ?_)
+  refine memWFRun_comp_ite_elim hmem
+    (fun _ hmem => by dsimp only [Comp.eval, esSetAbort, esMk, esG, Expr.v0, Expr.eval, Env.get_cons_zero] at hmem; m_pure hmem; exact hDflt)
+    (fun _ hmem => ?_)
+  obtain ⟨revOut, hRev, hmem⟩ := memWFRun_comp_bind_elim hmem
+  refine memWFRun_comp_caseOpt_elim hmem
+    (fun _ hmem => by dsimp only [Comp.eval, esMk, esG, Expr.v0, Expr.v1, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem; m_pure hmem; exact hDflt)
+    (fun ps hrevEq hmem => ?_)
+  have hrevEq' : revOut.1 = some ps := by
+    dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero] at hrevEq; exact hrevEq
+  have hCr := hOk.reveal_ok hmq hRev
+    (pGet_st_inv (by dsimp only [esG]; m_dsimp; exact hes)) ps P hrevEq'
+  dsimp only [Comp.eval, esMk, Expr.v0, Expr.v1, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem
+  m_pure hmem
+  exact ⟨hCr, hAfter revOut ps⟩
+
+omit hWin hℓ hq32 hW hPt in
 private theorem corrECBoth_wf {L l : ℕ} (hmq : m < q) (shifted : Bool)
-    {hk : mHooks ℓ B0 Pt C Dh encPt encT idOf lam hsT} (hOk : MultiHooksOk w n q hk)
+    {hk : aHooks ℓ Pt cO I hsT} (hOk : MultiHooksOk w n q hk)
     (π : Policy) {Γ'} {esE pE} {ρ : Env Γ'} {out}
     (hmem : MemWFRun (WF_M ℓ n)
       (((if shifted then corrECShiftedPaper hk L l π esE pE else corrECPaper hk L π esE pE)).eval ρ) out)
@@ -1689,76 +1984,104 @@ private theorem corrECBoth_wf {L l : ℕ} (hmq : m < q) (shifted : Bool)
     sharedWF_df Pt ℓ w n q (.inl (.inr P)) (out.1.map ckaPsDec) ∧
     MultiGsInv ℓ n (m + 1) out.2.1 := by
   have hesNext := hes.mono (Nat.le_succ m)
-  have hDflt : sharedWF_df Pt ℓ w n q (.inl (.inr P)) default ∧
-      MultiGsInv ℓ n (m + 1) (esE.eval ρ).1 := ⟨sharedWF_df_dflt ℓ w n q _, hesNext⟩
   rw [ite_bool_eq_true] at hmem
-  cases shifted <;> (
-    dsimp only [cond, corrECPaper, corrECShiftedPaper] at hmem; m_dsimp at hmem
-    rw [pure_bind] at hmem
-    split_ifs at hmem <;> (try (
-      try (dsimp only [esSetAbort, esMk, esG] at hmem; m_dsimp at hmem)
-      m_pure hmem; exact hDflt))
-    rw [memWFRun_bind] at hmem; obtain ⟨revOut, hRev, hmem⟩ := hmem
-    rcases hrevEq : revOut.1 with _ | ps
-    · rw [hrevEq] at hmem; dsimp only [esMk, esG] at hmem; m_dsimp at hmem; m_pure hmem; exact hDflt
-    · have hCr := hOk.reveal_ok hmq hRev
-        (pGet_st_inv (by dsimp only [esG]; m_dsimp; exact hes)) ps P hrevEq
-      rw [hrevEq] at hmem; dsimp only [esMk] at hmem; m_dsimp at hmem; m_pure hmem
-      exact ⟨hCr, by first
-        | exact cAfterCorrE_preserves (by dsimp only [esG]; m_dsimp; exact hesNext)
-        | exact cAfterCorrShiftedE_preserves (by dsimp only [esG]; m_dsimp; exact hesNext)⟩)
+  cases shifted
+  · dsimp only [cond, corrECPaper] at hmem
+    exact corrEC_body_wf hmq hOk (memWFRun_comp_bind_ret_elim hmem) hes P
+      (fun _ _ => cAfterCorrE_preserves (by dsimp only [esG]; m_dsimp; exact hesNext))
+  · dsimp only [cond, corrECShiftedPaper] at hmem
+    exact corrEC_body_wf hmq hOk (memWFRun_comp_bind_ret_elim hmem) hes P
+      (fun _ _ => cAfterCorrShiftedE_preserves (by dsimp only [esG]; m_dsimp; exact hesNext))
 
 attribute [local irreducible] corrECPaper corrECShiftedPaper
 
 /-- Unified `MemWFRun` step lemma for both `implECDFPaper` (`shifted = false`) and
 `implECDFShiftedPaperGen` (`shifted = true`). -/
 private theorem implECDFBoth_wf {L l Δ qepE tStar : ℕ} (shifted b1 : Bool) (maxSkip : ℕ)
-    (hmq : m + 1 ≤ q) {hk : mHooks ℓ B0 Pt C Dh encPt encT idOf lam hsT}
+    (hmq : m + 1 ≤ q) {hk : aHooks ℓ Pt cO I hsT}
     (hOk : MultiHooksOk w n q hk) (mo : Mode) (t : (Fig8DFG Pt ℓ).Domain)
     (ht : dfQueryFit Pt ℓ n t) (es0 : (esTy (mVpTy ℓ Pt) hsT).denote)
     (hes : MultiGsInv ℓ n m es0.1) {out}
     (hmem : MemWFRun (WF_M ℓ n)
       (((if shifted then
           implECDFShiftedPaperGen b1 hk L l Δ qepE maxSkip tStar
-            (modeCfgEC (mOps ℓ B0 Pt C Dh encPt encT idOf lam) mo) mo.policy
+            (modeCfgEC cO mo) mo.policy
             (.var .zero) (.var (.succ .zero))
         else
           implECDFPaper hk L Δ qepE maxSkip
-            (modeCfgEC (mOps ℓ B0 Pt C Dh encPt encT idOf lam) mo) mo.policy
+            (modeCfgEC cO mo) mo.policy
             (.var .zero) (.var (.succ .zero)))).eval
         (.cons es0 (.cons ((mCodec ℓ Pt).qenc t) .nil))) out) :
     sharedWF_df Pt ℓ w n q t ((mCodec ℓ Pt).rdec t out.1) ∧
     MultiGsInv ℓ n (m + 1) out.2.1 := by
   have hCfgMsg : ∀ {Γ''} (eE : Expr _ Γ'' .nat) (bE : Expr _ Γ'' .bool)
       (m0E m1E : Expr _ Γ'' (.base CKASort.msg)) (ρ' : Env Γ''),
-      ((modeCfgEC (mOps ℓ B0 Pt C Dh encPt encT idOf lam) mo).challMsgE eE bE m0E m1E).eval ρ' =
+      ((modeCfgEC cO mo).challMsgE eE bE m0E m1E).eval ρ' =
         m0E.eval ρ' ∨
-      ((modeCfgEC (mOps ℓ B0 Pt C Dh encPt encT idOf lam) mo).challMsgE eE bE m0E m1E).eval ρ' =
+      ((modeCfgEC cO mo).challMsgE eE bE m0E m1E).eval ρ' =
         m1E.eval ρ' := fun _ bE _ _ ρ' => by
     dsimp only [modeCfgEC]; m_dsimp; by_cases hb : bE.eval ρ' = true <;> simp [hb]
   rw [ite_bool_eq_true] at hmem
   cases shifted <;> (
     rcases t with (((((⟨P, pm, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩) <;>
-    ( dsimp only [cond, implECDFPaper, implECPaper, implECDFShiftedPaperGen, implECShiftedPaperGen,
+    ( dsimp only [cond, implECDFPaper, implECDFShiftedPaperGen,
         mCodec, prngSMCodecDF, ckaSMCodecDF, ckaSMCodec] at hmem ⊢
-      m_dsimp at hmem ⊢ )
-    · rw [pure_bind] at hmem; obtain ⟨p0, hp0, rfl⟩ := memWFRun_bind2_pure_elim hmem
-      exact transmitEC_wf hWin hℓ hq32 hW hPt hmq hOk mo.policy hp0 hes rfl (dfQueryFit_tr_msg_len_le ht)
-    · rw [pure_bind] at hmem; obtain ⟨p0, hp0, rfl⟩ := memWFRun_bind2_pure_elim hmem
+      have hmem := memWFRun_comp_bind_ret_elim hmem )
+    · rw [comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_bind_m, memWFRun_bind] at hmem
+      obtain ⟨p0, hp0, hret⟩ := hmem
+      m_dsimp at hret; m_pure hret; dsimp only [implECPaper, implECShiftedPaperGen] at hp0
+      rw [comp_eval_bind_ret_m,
+        comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp),
+        comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp),
+        comp_eval_bind_m, memWFRun_bind] at hp0
+      obtain ⟨p1, hp1, hret1⟩ := hp0
+      m_dsimp at hret1; m_pure hret1; dsimp only at ⊢
+      exact transmitEC_wf hWin hℓ hq32 hW hPt hmq hOk mo.policy hp1 hes rfl (dfQueryFit_tr_msg_len_le ht)
+    · rw [comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_bind_m, memWFRun_bind] at hmem
+      obtain ⟨p0, hp0, hret⟩ := hmem
+      m_dsimp at hret; m_pure hret; dsimp only [implECPaper, implECShiftedPaperGen] at hp0
+      rw [comp_eval_bind_ret_m,
+        comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp),
+        comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inr_m _ _ _ _ (by m_dsimp),
+        comp_eval_bind_m, memWFRun_bind] at hp0
+      obtain ⟨p1, hp1, hret1⟩ := hp0
+      m_dsimp at hret1; m_pure hret1; dsimp only at ⊢
       obtain ⟨hm0, hm1⟩ := dfQueryFit_ch_msg_len_le ht
-      exact challEC_wf hWin hℓ hq32 hW hPt hmq hOk _ hCfgMsg mo.policy hp0 hes rfl rfl hm0 hm1
-    · rw [pure_bind] at hmem; obtain ⟨p0, hp0, rfl⟩ := memWFRun_bind2_pure_elim hmem
-      exact deliverEC_wf hWin hℓ hq32 hW hPt maxSkip hmq hOk _ hp0 hes (dfQueryFit_dl_ser_le ht)
-    · rw [pure_bind] at hmem; obtain ⟨p0, hp0, rfl⟩ := memWFRun_bind2_pure_elim hmem
+      exact challEC_wf hWin hℓ hq32 hW hPt hmq hOk _ hCfgMsg mo.policy hp1 hes rfl rfl hm0 hm1
+    · rw [comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_bind_m, memWFRun_bind] at hmem
+      obtain ⟨p0, hp0, hret⟩ := hmem
+      m_dsimp at hret; m_pure hret; dsimp only [implECPaper, implECShiftedPaperGen] at hp0
+      rw [comp_eval_bind_ret_m,
+        comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp),
+        comp_eval_caseSum_inr_m _ _ _ _ (by m_dsimp), comp_eval_bind_m, memWFRun_bind] at hp0
+      obtain ⟨p1, hp1, hret1⟩ := hp0
+      m_dsimp at hret1; m_pure hret1; dsimp only at ⊢
+      exact deliverEC_wf hWin hℓ hq32 hW hPt maxSkip hmq hOk _ hp1 hes (dfQueryFit_dl_ser_le ht)
+    · rw [comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_bind_m, memWFRun_bind] at hmem
+      obtain ⟨p0, hp0, hret⟩ := hmem
+      m_dsimp at hret; m_pure hret; dsimp only [implECPaper, implECShiftedPaperGen] at hp0
+      rw [comp_eval_bind_ret_m,
+        comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_caseSum_inr_m _ _ _ _ (by m_dsimp),
+        comp_eval_bind_m, memWFRun_bind] at hp0
+      obtain ⟨p1, hp1, hret1⟩ := hp0
+      m_dsimp at hret1; m_pure hret1; dsimp only at ⊢
       first
-      | exact injectECGen_wf hWin hℓ hq32 hW hPt hmq false (tStar := 0) hOk _ hp0 hes
+      | exact injectECGen_wf hWin hℓ hq32 hW hPt hmq false (tStar := 0) hOk _ hp1 hes
           (dfQueryFit_ij_ser_le ht)
-      | exact injectECGen_wf hWin hℓ hq32 hW hPt hmq b1 hOk _ hp0 hes (dfQueryFit_ij_ser_le ht)
-    · rw [pure_bind] at hmem; obtain ⟨p0, hp0, rfl⟩ := memWFRun_bind2_pure_elim hmem
+      | exact injectECGen_wf hWin hℓ hq32 hW hPt hmq b1 hOk _ hp1 hes (dfQueryFit_ij_ser_le ht)
+    · rw [comp_eval_caseSum_inl_m _ _ _ _ (by m_dsimp), comp_eval_bind_m, memWFRun_bind] at hmem
+      obtain ⟨p0, hp0, hret⟩ := hmem
+      m_dsimp at hret; m_pure hret; dsimp only [implECPaper, implECShiftedPaperGen] at hp0
+      rw [comp_eval_bind_ret_m, comp_eval_caseSum_inr_m _ _ _ _ (by m_dsimp),
+        comp_eval_bind_m, memWFRun_bind] at hp0
+      obtain ⟨p1, hp1, hret1⟩ := hp0
+      m_dsimp at hret1; m_pure hret1; dsimp only at ⊢
       first
-      | exact corrECBoth_wf (Nat.lt_of_succ_le hmq) false (l := 0) hOk mo.policy hp0 hes P
-      | exact corrECBoth_wf (Nat.lt_of_succ_le hmq) true hOk mo.policy hp0 hes P
-    · rw [pure_bind] at hmem; obtain ⟨p0, hp0, rfl⟩ := memWFRun_bind_pure_elim hmem
+      | exact corrECBoth_wf (Nat.lt_of_succ_le hmq) false (l := 0) hOk mo.policy hp1 hes P
+      | exact corrECBoth_wf (Nat.lt_of_succ_le hmq) true hOk mo.policy hp1 hes P
+    · rw [comp_eval_caseSum_inr_m _ _ _ _ (by m_dsimp), comp_eval_bind_m, memWFRun_bind] at hmem
+      obtain ⟨p0, hp0, hret⟩ := hmem
+      m_dsimp at hret; m_pure hret; dsimp only at ⊢
       first
       | exact deliverForgeECGen_wf hWin hℓ hq32 hW hPt hmq false (tStar := 0) hOk _ hp0 hes
           (dfQueryFit_df_ser_le ht)
@@ -1767,7 +2090,7 @@ private theorem implECDFBoth_wf {L l Δ qepE tStar : ℕ} (shifted b1 : Bool) (m
 /-! ### `MemWFRun` Hook Instances (`hooksFSMultiC`, `hooksFSMultiDFBucketPaperModeC`) -/
 
 private theorem realParty_sharedWF_df_cr (hmq : m < q) {Γ}
-    {vpE ssE vR'E : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ _} {ρ : Env Γ}
+    {vpE ssE vR'E : Expr cO Γ _} {ρ : Env Γ}
     {vp : mVpDen ℓ Pt} (hvp : MultiVPInv m vp) (hvpEq : vpE.eval ρ = vp)
     (hss60 : ∀ ss, ssE.eval ρ = some ss → ss.lastIndex < 2 ^ 60)
     (hvR' : vR'E.eval ρ = fun ep => unliftRsEntry (vp.2.2.2.1 ep)) (P : Party) :
@@ -1787,6 +2110,57 @@ private theorem realParty_sharedWF_df_cr (hmq : m < q) {Γ}
           fun p hp => by have hp0 := hR.1.2 p hp; bound_solve [maxForwardJumps]⟩
       · rw [hv0] at hrs; cases hrs)
     (by dsimp only; have h1 := hvp.sk_sum_le; bound_solve [maxForwardJumps])
+
+end EngineCore
+
+end EngineSteps
+
+section ConcreteHooks
+
+variable {ℓ w n qep q B0 m : ℕ} {Pt : Type}
+  [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
+  {encT : Pt → PublicKey} {idOf : Party → IdentityKey} {lam : Pt} {hsT : Ty (mSig ℓ Pt)}
+  (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+  (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+  (hPt : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+
+private theorem memWFRun_comp_query_dl {Γ}
+    {sIdxE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ .nat}
+    {hdrE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ _}
+    {eE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (.base .ct)}
+    {ρ : Env Γ} {y}
+    (hser : 9 * (eE.eval ρ).2.1.1.length ≤ sessQueryMaxF8 ℓ n)
+    (hQ : MemWFRun (WF_M ℓ n (Pt := Pt))
+      ((Comp.query (I := mIface ℓ Pt) FSHdrTag.dl (.pair sIdxE (.pair hdrE eE))).eval ρ) y) :
+    ∀ msgIdx mo', y = some (.inr (msgIdx, mo')) → msgIdx < 2 ^ 60 ∧
+      ∀ m0, mo' = some m0 → (BitCodec.encode (some m0)).length ≤ 2 * n + 48 * ℓ + 2 ^ 25 := by
+  dsimp only [Comp.eval, mIface, fsaeadMultiHeaderAdIface] at hQ
+  erw [memWFRun_map] at hQ; obtain ⟨ans, hQ, hDec⟩ := hQ
+  erw [memWFRun_chal_query] at hQ
+  exact recvAnsOk_of_map hser hQ hDec
+
+private theorem memWFRun_comp_query_ij {Γ}
+    {sIdxE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ .nat}
+    {hdrE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ _}
+    {eE : Expr (mOps ℓ B0 Pt C Dh encPt encT idOf lam) Γ (.base .ct)}
+    {ρ : Env Γ} {y}
+    (hser : 9 * (eE.eval ρ).2.1.1.length ≤ sessQueryMaxF8 ℓ n)
+    (hQ : MemWFRun (WF_M ℓ n (Pt := Pt))
+      ((Comp.query (I := mIface ℓ Pt) FSHdrTag.ij (.pair sIdxE (.pair hdrE eE))).eval ρ) y) :
+    ∀ msgIdx mo', y = some (.inr (msgIdx, mo')) → msgIdx < 2 ^ 60 ∧
+      ∀ m0, mo' = some m0 → (BitCodec.encode (some m0)).length ≤ 2 * n + 48 * ℓ + 2 ^ 25 := by
+  dsimp only [Comp.eval, mIface, fsaeadMultiHeaderAdIface] at hQ
+  erw [memWFRun_map] at hQ; obtain ⟨ans, hQ, hDec⟩ := hQ
+  erw [memWFRun_chal_query] at hQ
+  exact recvAnsOk_of_map hser hQ hDec
+
+private theorem fsAtomicB_initReceiver_ok (k : BitVec 256) :
+    RSReachB maxForwardJumps 0 ((fsAtomicB C ℓ encT idOf B0).initReceiver k) ∧
+    ((fsAtomicB C ℓ encT idOf B0).initReceiver k).skippedKeys = [] :=
+  ⟨⟨⟨Nat.zero_le _, fun _ hp => nomatch hp⟩, Nat.zero_le _⟩, rfl⟩
+
+include hWin hℓ hq32 hW hPt
 
 attribute [local irreducible]
   CryptoGames.SM.Construction.fsTransFindE
@@ -1815,35 +2189,39 @@ private theorem fsSend_inl_ok (hmq : m + 1 ≤ q) {ss : RatchetSenderState (BitV
   have hB := fsAtomicB_send_wf_bounds C ℓ 0 B0 encT idOf ss hdr msg (by omega)
   exact ⟨fun ss' hss' => by cases hss'; rw [hB.1]; omega, by rw [hB.2.1]; omega, hB.2.2⟩
 
-local macro "close_fsMultiSend" hmem:ident ssvE:ident pairE:ident ρ:ident hOut:ident
-    hq32:ident hmq:ident hssLe:ident ℓ:ident : tactic =>
+local macro "close_fsMultiSend_body" hmem:ident _ρ:ident hOut:ident ℓ:ident : tactic =>
   `(tactic| (
-    try m_dsimp at $hmem:ident
-    rw [pure_bind] at $hmem:ident; dsimp only at $hmem:ident
-    generalize hssv : ($ssvE:term).eval $ρ:term = ssv0 at $hmem:ident
-    rcases ssv0 with ss | sIdx
-    · try m_dsimp at $hmem:ident
-      m_pure $hmem:ident
-      dsimp only [mOps, fig8CkaOpsShallow, ckaSchemeOps, ckaOps] at $hOut:ident; try m_dsimp at $hOut:ident
-      injection $hOut:term with hP; rcases Prod.mk.inj hP with ⟨hp1, hp2⟩; subst hp1 hp2
-      exact fsSend_inl_ok $hq32:term $hmq:term ($hssLe:term ss hssv)
-    · try m_dsimp at $hmem:ident
-      try (rw [memWFRun_bind] at $hmem:ident; obtain ⟨_, _, $hmem:ident⟩ := $hmem:term)
-      refine memWFRun_ite_elim $hmem:term (fun _ hmem => by m_fail hmem $hOut:ident) (fun _ hmem => ?_)
-      rw [memWFRun_bind] at hmem; obtain ⟨ctOpt, hQ, hmem⟩ := hmem
-      have hCtOk : CtAnsOk $ℓ:term ctOpt := by
-        generalize hp : ($pairE:term).eval $ρ:term = pair0 at hQ
-        rcases pair0 with _ | mp <;> (
-          dsimp only [mIface, fsaeadMultiHeaderAdIface] at hQ; try m_dsimp at hQ
-          exact memWFRun_query_id hQ)
-      rcases ctOpt with _ | ct0
-      · try m_dsimp at hmem
-        m_fail hmem $hOut:ident
-      · try m_dsimp at hmem
-        m_pure hmem
-        injection $hOut:term with hP; rcases Prod.mk.inj hP with ⟨hp1, hp2⟩; subst hp1 hp2
-        obtain ⟨h60, hLen⟩ := hCtOk ct0 rfl
-        exact ⟨(fun _ h => nomatch h), h60, hLen⟩))
+    refine memWFRun_comp_ite_elim $hmem:ident
+      (fun _ h => absurd $hOut:ident (fun ho => memWFRun_comp_ret_pair_none_absurd h ho))
+      (fun _ hmem => ?_)
+    obtain ⟨ctOpt, hQ, hmem⟩ := memWFRun_comp_bind_elim hmem
+    have hCtOk : CtAnsOk $ℓ:term ctOpt := by
+      refine memWFRun_comp_caseOpt_elim hQ (fun _ hQ => ?_) (fun _ _ hQ => ?_)
+      · dsimp only [Comp.eval, mIface, fsaeadMultiHeaderAdIface] at hQ
+        exact memWFRun_query_id hQ
+      · dsimp only [Comp.eval, mIface, fsaeadMultiHeaderAdIface] at hQ
+        exact memWFRun_query_id hQ
+    refine memWFRun_comp_caseOpt_elim hmem
+      (fun _ h => absurd $hOut:ident (fun ho => memWFRun_comp_ret_pair_none_absurd h ho))
+      (fun ct0 hct hmem => ?_)
+    have hfst := memWFRun_comp_ret_pair_fst hmem
+    have hct' : ctOpt = some ct0 := by
+      dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero] at hct; exact hct
+    obtain ⟨h60, hLen⟩ := hCtOk ct0 hct'
+    rw [$hOut:ident] at hfst
+    dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hfst
+    injection hfst with hP; rcases Prod.mk.inj hP with ⟨hp1, hp2⟩; subst hp1 hp2
+    exact ⟨(fun _ h => nomatch h), h60, hLen⟩))
+
+local macro "close_fsMultiSend_inl" hmem:ident hssv:ident hOut:ident hq32:ident hmq:ident hssLe:ident : tactic =>
+  `(tactic| (
+    have $hmem:ident := memWFRun_comp_caseSum_inl_elim (by m_dsimp; exact $hssv:ident) $hmem:ident
+    have hfst := memWFRun_comp_ret_pair_fst $hmem:ident
+    rw [$hOut:ident] at hfst
+    dsimp only [mOps, fig8CkaOpsShallow, ckaSchemeOps, ckaOps, Expr.v0, Expr.v1, Expr.v2,
+      Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hfst
+    injection hfst with hP; rcases Prod.mk.inj hP with ⟨hp1, hp2⟩; subst hp1 hp2
+    exact fsSend_inl_ok $hq32:term $hmq:term ($hssLe:term _ $hssv:ident)))
 
 omit hWin hℓ hW hPt in
 private theorem fsMultiFsSendC_wf {Δcka : ℕ} (la : Bool) (hmq : m + 1 ≤ q)
@@ -1855,9 +2233,22 @@ private theorem fsMultiFsSendC_wf {Δcka : ℕ} (la : Bool) (hmq : m + 1 ≤ q)
     (ssv' : _) (ct : _) (hOut : out.1 = some (ssv', ct)) :
     (∀ ss', ssv' = .inl ss' → ss'.lastIndex ≤ m + 1) ∧ ct.1 < 2 ^ 60 ∧
     (BitCodec.encode (some ct)).length ≤ 48 * ℓ + 2 ^ 25 := by
-  cases la <;> (
-    dsimp only [fsMultiFsSendC, ite_true_eq_true, ite_false_eq_true] at hmem
-    close_fsMultiSend hmem ssvE pairE ρ hOut hq32 hmq hssLe ℓ)
+  cases la with
+  | true =>
+    dsimp only [fsMultiFsSendC, ite_true_eq_true] at hmem
+    have hmem := memWFRun_comp_bind_ret_elim hmem
+    rcases hssv : ssvE.eval ρ with ss | sIdx
+    · close_fsMultiSend_inl hmem hssv hOut hq32 hmq hssLe
+    · have hmem := memWFRun_comp_caseSum_inr_elim (by m_dsimp; exact hssv) hmem
+      close_fsMultiSend_body hmem ρ hOut ℓ
+  | false =>
+    dsimp only [fsMultiFsSendC, ite_false_eq_true] at hmem
+    have hmem := memWFRun_comp_bind_ret_elim hmem
+    rcases hssv : ssvE.eval ρ with ss | sIdx
+    · close_fsMultiSend_inl hmem hssv hOut hq32 hmq hssLe
+    · have hmem := memWFRun_comp_caseSum_inr_elim (by m_dsimp; exact hssv) hmem
+      obtain ⟨_, _, hmem⟩ := memWFRun_comp_bind_elim hmem
+      close_fsMultiSend_body hmem ρ hOut ℓ
 
 omit hWin hℓ hW hPt in
 private theorem fsMultiDFBucketFsSendC_wf {Δcka : ℕ} (la : Bool) (hmq : m + 1 ≤ q)
@@ -1870,60 +2261,125 @@ private theorem fsMultiDFBucketFsSendC_wf {Δcka : ℕ} (la : Bool) (hmq : m + 1
     (∀ ss', ssv' = .inl ss' → ss'.lastIndex ≤ m + 1) ∧ ct.1 < 2 ^ 60 ∧
     (BitCodec.encode (some ct)).length ≤ 48 * ℓ + 2 ^ 25 := by
   dsimp only [fsMultiDFBucketFsSendC] at hmem
-  close_fsMultiSend hmem ssvE pairE ρ hOut hq32 hmq hssLe ℓ
+  have hmem := memWFRun_comp_bind_ret_elim hmem
+  rcases hssv : ssvE.eval ρ with ss | sIdx
+  · close_fsMultiSend_inl hmem hssv hOut hq32 hmq hssLe
+  · have hmem := memWFRun_comp_caseSum_inr_elim (by m_dsimp; exact hssv) hmem
+    obtain ⟨_, _, hmem⟩ := memWFRun_comp_bind_elim hmem
+    close_fsMultiSend_body hmem ρ hOut ℓ
 
-local macro "close_fsMultiRecv" hmem:ident rsvE:ident hdrE:ident eE:ident recE:ident ρ:ident
-    hOut:ident q:ident m:ident C:ident ℓ:ident n:ident encT:ident idOf:ident
-    hrsReach:ident hser:ident hrec:ident : tactic =>
-  `(tactic| (
-    let B0' := ($q:term + 1) * (maxForwardJumps + 1)
-    have hmB0 : ($m:term + 1) * (maxForwardJumps + 1) ≤ B0' := by bound_solve [B0']
-    have hm60 : ($m:term + 1) * (maxForwardJumps + 1) < 2 ^ 60 := by bound_solve [maxForwardJumps]
-    m_dsimp at $hmem:ident; rw [pure_bind] at $hmem:ident; dsimp only at $hmem:ident
-    generalize hrsv : ($rsvE:term).eval $ρ:term = rsv0 at $hmem:ident
-    rcases rsv0 with rs | sIdx
-    · dsimp only [mOps, fig8CkaOpsShallow, ckaSchemeOps, ckaOps] at $hmem:ident; try m_dsimp at $hmem:ident
-      rcases hfr : (fsAtomicB $C:term $ℓ:term $encT:term $idOf:term B0').receive rs
-          (($hdrE:term).eval $ρ:term) (($eE:term).eval $ρ:term) with
-        _ | ⟨rs1, i1, pm1⟩
-      · rw [hfr] at $hmem:ident; dsimp only [Option.map] at $hmem:ident
-        m_pure $hmem:ident; cases $hOut:ident
-      · obtain ⟨hi, hrs1, hsk, hmLen⟩ := fsAtomicB_receive_wf_bounds $C:term $ℓ:term $n:term B0'
-          $m:term $encT:term $idOf:term ($hrsReach:term rs hrsv) hmB0 $hser:term hfr
-        rw [hfr] at $hmem:ident; dsimp only [Option.map] at $hmem:ident; m_pure $hmem:ident
-        injection $hOut:term with h1; injection h1 with h2
-        rcases Prod.mk.inj h2 with ⟨ha, h3⟩; rcases Prod.mk.inj h3 with ⟨hb, hc⟩; subst ha hb hc
-        exact ⟨fun rs' hrs' => by cases hrs'; exact ⟨hrs1, rs, rfl, hsk⟩,
-          lt_of_le_of_lt (le_trans (Nat.min_le_left _ _) hi) hm60, hmLen⟩
-    · m_dsimp at $hmem:ident
-      try (rw [memWFRun_bind] at $hmem:ident; obtain ⟨_, _, $hmem:ident⟩ := $hmem:term)
-      refine memWFRun_ite_elim $hmem:term (fun _ hmem => by m_fail hmem $hOut:ident) (fun _ hmem => ?_)
-      rw [memWFRun_bind] at hmem; obtain ⟨resOpt, hQ, hmem⟩ := hmem
-      have hResOk : ∀ msgIdx mo', resOpt = some (.inr (msgIdx, mo')) → msgIdx < 2 ^ 60 ∧
-          ∀ m0, mo' = some m0 → (BitCodec.encode (some m0)).length ≤ 2 * $n:term + 48 * $ℓ:term + 2 ^ 25 := by
-        split at hQ <;> (
-          erw [memWFRun_map] at hQ; obtain ⟨ans, hQ, hDec⟩ := hQ
-          erw [memWFRun_chal_query] at hQ
-          exact recvAnsOk_of_map $hser:term hQ hDec)
-      rcases resOpt with _ | (_ | ⟨msgIdx, mo'⟩)
-      · m_dsimp at hmem; m_fail hmem $hOut:ident
-      · m_dsimp at hmem; m_fail hmem $hOut:ident
-      · obtain ⟨hi60, hmOk⟩ := hResOk msgIdx mo' rfl
-        m_dsimp at hmem
-        try refine memWFRun_ite_elim hmem (fun _ hmem => by m_fail hmem $hOut:ident) (fun _ hmem => ?_)
-        rcases mo' with _ | m0
-        · m_dsimp at hmem
-          generalize hrec0 : ($recE:term).eval $ρ:term = rec0 at hmem
-          rcases rec0 with _ | r0
-          · m_dsimp at hmem; m_fail hmem $hOut:ident
-          · dsimp only [cRecMsg] at hmem; m_dsimp at hmem; m_pure hmem
-            injection $hOut:term with h1; injection h1 with h2
-            rcases Prod.mk.inj h2 with ⟨ha, h3⟩; rcases Prod.mk.inj h3 with ⟨hb, hc⟩; subst ha hb hc
-            exact ⟨(fun _ h => nomatch h), hi60, $hrec:term r0 hrec0⟩
-        · m_dsimp at hmem; m_pure hmem
-          injection $hOut:term with h1; injection h1 with h2
-          rcases Prod.mk.inj h2 with ⟨ha, h3⟩; rcases Prod.mk.inj h3 with ⟨hb, hc⟩; subst ha hb hc
-          exact ⟨(fun _ h => nomatch h), hi60, hmOk m0 rfl⟩))
+omit hWin hℓ hW hPt in
+private theorem fsMultiRecv_inl_wf {hsT : Ty _} {Γ : List (Ty _)}
+    (hmq : m + 1 ≤ q) (rs : RatchetReceiverState (BitVec 256) (BitVec 256))
+    {hdrE : Expr (mOps ℓ ((q + 1) * (maxForwardJumps + 1)) Pt C Dh encPt encT idOf lam)
+      ((.base .rs) :: Γ) (CryptoGames.CKA.ckaHdrTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256) (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256)) (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))}
+    {eE : Expr (mOps ℓ ((q + 1) * (maxForwardJumps + 1)) Pt C Dh encPt encT idOf lam)
+      ((.base .rs) :: Γ) (.base .ct)}
+    {hE1 : Expr (mOps ℓ ((q + 1) * (maxForwardJumps + 1)) Pt C Dh encPt encT idOf lam)
+      ((.base .rs) :: Γ) hsT}
+    {hE2 : Expr (mOps ℓ ((q + 1) * (maxForwardJumps + 1)) Pt C Dh encPt encT idOf lam)
+      ((.prod (.base .rs) (.prod .nat (.base .msg))) :: (.base .rs) :: Γ) hsT}
+    {ρ : Env Γ} {out}
+    (hmem : MemWFRun (WF_M ℓ n)
+      ((Comp.caseOpt
+        (Expr.op (O := mOps ℓ ((q + 1) * (maxForwardJumps + 1)) Pt C Dh encPt encT idOf lam)
+          (CKAOp.fsReceive ((q + 1) * (maxForwardJumps + 1)))
+          (.pair (.var .zero) (.pair hdrE eE)))
+        (Comp.ret (.pair (.some .none) hE1))
+        (Comp.ret (.pair (.some (.some (.pair (.inl (.fst (.var .zero))) (.snd (.var .zero))))) hE2)) :
+        Comp (mOps ℓ ((q + 1) * (maxForwardJumps + 1)) Pt C Dh encPt encT idOf lam)
+          (mIface ℓ Pt) ((.base .rs) :: Γ)
+          (.prod (.opt (.opt (.prod (.sum (.base .rs) .nat) (.prod .nat (.base .msg))))) hsT)).eval (Env.cons rs ρ)) out)
+    (hrsReach : RSReachB maxForwardJumps m rs)
+    (hser : 9 * (eE.eval (Env.cons rs ρ)).2.1.1.length ≤ sessQueryMaxF8 ℓ n)
+    {rsv' idx mOut} (hOut : out.1 = some (some (rsv', idx, mOut))) :
+    (∀ rs', rsv' = .inl rs' → RSReachB maxForwardJumps (m + 1) rs' ∧
+      rs'.skippedKeys.length ≤ rs.skippedKeys.length + maxForwardJumps) ∧
+    idx < 2 ^ 60 ∧ (BitCodec.encode (some mOut)).length ≤ 2 * n + 48 * ℓ + 2 ^ 25 := by
+  let B0' := (q + 1) * (maxForwardJumps + 1)
+  have hmB0 : (m + 1) * (maxForwardJumps + 1) ≤ B0' :=
+    Nat.mul_le_mul_right (maxForwardJumps + 1) (Nat.le_succ_of_le hmq)
+  have hm60 : (m + 1) * (maxForwardJumps + 1) < 2 ^ 60 := by
+    dsimp only [maxForwardJumps]; clear * - hmq hq32; omega
+  refine memWFRun_comp_caseOpt_elim hmem
+    (fun _ h => absurd hOut (fun ho => memWFRun_comp_ret_pair_some_none_absurd h ho))
+    (fun res1 hfr hmem => ?_)
+  dsimp only [mOps, fig8CkaOpsShallow, ckaSchemeOps, ckaOps, prngOps,
+    Expr.v0, Expr.v1, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hfr
+  rcases res1 with ⟨rs1, i1, pm1⟩
+  rcases Option.map_eq_some_iff.mp hfr with ⟨⟨rs0, i0, pm0⟩, hfr0, hEq⟩
+  rcases Prod.mk.inj hEq with ⟨hEq1, hEq2⟩; rcases Prod.mk.inj hEq2 with ⟨hEq3, hEq4⟩
+  subst hEq1 hEq3 hEq4
+  obtain ⟨hi, hrs1, hsk, hmLen⟩ := fsAtomicB_receive_wf_bounds C ℓ n B0'
+    m encT idOf hrsReach hmB0 hser hfr0
+  have hfst := memWFRun_comp_ret_pair_fst hmem
+  rw [hOut] at hfst
+  dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero] at hfst
+  injection hfst with h1; injection h1 with h2
+  rcases Prod.mk.inj h2 with ⟨ha, h3⟩; rcases Prod.mk.inj h3 with ⟨hb, hc⟩; subst ha hb hc
+  exact ⟨fun rs' hrs' => by cases hrs'; exact ⟨hrs1, hsk⟩,
+    lt_of_le_of_lt (le_trans (Nat.min_le_left _ _) hi) hm60, hmLen⟩
+
+omit hWin hℓ hq32 hW hPt in
+private theorem fsMultiRecv_inr_ret_eq {R : Type} {sIdx msgIdx idx : ℕ} {rsv' : R ⊕ ℕ}
+    {m mOut : LibsignalMsgPublicPart × Plain ℓ}
+    (hi60 : msgIdx < 2 ^ 60)
+    (hm : (BitCodec.encode (some m)).length ≤ 2 * n + 48 * ℓ + 2 ^ 25)
+    (h : some (rsv', idx, mOut) = some (.inr sIdx, msgIdx, m)) :
+    rsv' = .inr sIdx ∧ idx < 2 ^ 60 ∧ (BitCodec.encode (some mOut)).length ≤ 2 * n + 48 * ℓ + 2 ^ 25 := by
+  injection h with h1
+  rcases Prod.mk.inj h1 with ⟨ha, h2⟩; rcases Prod.mk.inj h2 with ⟨hb, hc⟩; subst ha hb hc
+  exact ⟨rfl, hi60, hm⟩
+
+omit hWin hℓ hq32 hW hPt in
+private theorem fsMultiRecv_inr_pre_wf {hsT : Ty _} {Γ : List (Ty _)}
+    {O : Ops (ckaSig _ _ _ _ _ _ _ _ _ _ _ _)}
+    {condE : Expr O Γ .bool}
+    {qComp : Comp O (mIface ℓ Pt) Γ (.opt (.sum .unit (.prod .nat (.opt (.base .msg)))))}
+    {hE1 : Expr O Γ hsT}
+    {hE2 : Expr O (_ :: Γ) hsT}
+    {hE3 : Expr O (_ :: _ :: _ :: Γ) hsT}
+    {cont : Comp O (mIface ℓ Pt)
+      ((.prod .nat (.opt (.base .msg))) ::
+       (.sum .unit (.prod .nat (.opt (.base .msg)))) ::
+       (.opt (.sum .unit (.prod .nat (.opt (.base .msg))))) :: Γ)
+      (.prod (.opt (.opt (.prod (.sum (.base .rs) .nat) (.prod .nat (.base .msg))))) hsT)}
+    {ρ : Env Γ} {out}
+    (hmem : MemWFRun (WF_M ℓ n)
+      ((Comp.ite condE
+        (Comp.ret (.pair .none hE1))
+        (Comp.bind qComp
+          (Comp.caseOpt (.var .zero)
+            (Comp.ret (.pair .none hE2))
+            (Comp.caseSum (.var .zero)
+              (Comp.ret (.pair (.some .none) hE3))
+              cont)))).eval ρ) out)
+    (hQOk : ∀ resOpt, MemWFRun (WF_M ℓ n) (qComp.eval ρ) resOpt →
+      ∀ msgIdx mo', resOpt = some (.inr (msgIdx, mo')) → msgIdx < 2 ^ 60 ∧
+        ∀ m0, mo' = some m0 → (BitCodec.encode (some m0)).length ≤ 2 * n + 48 * ℓ + 2 ^ 25)
+    {rsv' idx mOut} (hOut : out.1 = some (some (rsv', idx, mOut))) :
+    ∃ (resOpt : Option (Unit ⊕ ℕ × Option (LibsignalMsgPublicPart × Plain ℓ)))
+      (resSum : Unit ⊕ ℕ × Option (LibsignalMsgPublicPart × Plain ℓ))
+      (msgIdx : ℕ) (mo' : Option (LibsignalMsgPublicPart × Plain ℓ)),
+      msgIdx < 2 ^ 60 ∧
+      (∀ m0, mo' = some m0 → (BitCodec.encode (some m0)).length ≤ 2 * n + 48 * ℓ + 2 ^ 25) ∧
+      MemWFRun (WF_M ℓ n) (cont.eval (Env.cons (msgIdx, mo') (Env.cons resSum (Env.cons resOpt ρ)))) out := by
+  refine memWFRun_comp_ite_elim hmem
+    (fun _ h => absurd hOut (fun ho => memWFRun_comp_ret_pair_none_absurd h ho))
+    (fun _ hmem => ?_)
+  obtain ⟨resOpt, hQ, hmem⟩ := memWFRun_comp_bind_elim hmem
+  have hResOk := hQOk resOpt hQ
+  refine memWFRun_comp_caseOpt_elim hmem
+    (fun _ h => absurd hOut (fun ho => memWFRun_comp_ret_pair_none_absurd h ho))
+    (fun resSum hres hmem => ?_)
+  refine memWFRun_comp_caseSum_elim hmem
+    (fun _ _ h => absurd hOut (fun ho => memWFRun_comp_ret_pair_some_none_absurd h ho))
+    (fun ⟨msgIdx, mo'⟩ hsum hmem => ?_)
+  have hres' : resOpt = some (.inr (msgIdx, mo')) := by
+    dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero] at hres hsum
+    rw [hres, hsum]
+  obtain ⟨hi60, hmOk⟩ := hResOk msgIdx mo' hres'
+  exact ⟨resOpt, resSum, msgIdx, mo', hi60, hmOk, hmem⟩
 
 omit hWin hℓ hW hPt in
 private theorem fsMultiFsRecvC_wf {Δcka : ℕ} (la : Bool) (hmq : m + 1 ≤ q)
@@ -1940,9 +2396,69 @@ private theorem fsMultiFsRecvC_wf {Δcka : ℕ} (la : Bool) (hmq : m + 1 ≤ q)
     (∀ rs', rsv' = .inl rs' → RSReachB maxForwardJumps (m + 1) rs' ∧
       ∃ rs, rsvE.eval ρ = .inl rs ∧ rs'.skippedKeys.length ≤ rs.skippedKeys.length + maxForwardJumps) ∧
     idx < 2 ^ 60 ∧ (BitCodec.encode (some mOut)).length ≤ 2 * n + 48 * ℓ + 2 ^ 25 := by
-  cases la <;> (
-    dsimp only [fsMultiFsRecvC, ite_true_eq_true, ite_false_eq_true] at hmem
-    close_fsMultiRecv hmem rsvE hdrE eE recE ρ hOut q m C ℓ n encT idOf hrsReach hser hrec)
+  cases la with
+  | true =>
+    dsimp only [fsMultiFsRecvC, ite_true_eq_true] at hmem
+    have hmem := memWFRun_comp_bind_ret_elim hmem
+    rcases hrsv : rsvE.eval ρ with rs | sIdx
+    · have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp; exact hrsv) hmem
+      obtain ⟨h1, h2, h3⟩ := fsMultiRecv_inl_wf hq32 hmq rs hmem (hrsReach rs hrsv) hser hOut
+      exact ⟨fun rs' hrs' => let ⟨a, b⟩ := h1 rs' hrs'; ⟨a, rs, rfl, b⟩, h2, h3⟩
+    · have hmem := memWFRun_comp_caseSum_inr_elim (by m_dsimp; exact hrsv) hmem
+      obtain ⟨resOpt, resSum, msgIdx, mo', hi60, hmOk, hmem⟩ :=
+        fsMultiRecv_inr_pre_wf hmem (fun _ hQ => memWFRun_comp_caseOpt_elim hQ
+          (fun _ hQ => memWFRun_comp_query_ij (by exact hser) hQ)
+          (fun _ _ hQ => memWFRun_comp_query_dl (by exact hser) hQ)) hOut
+      refine memWFRun_comp_ite_elim hmem
+        (fun _ h => absurd hOut (fun ho => memWFRun_comp_ret_pair_none_absurd h ho))
+        (fun _ hmem => ?_)
+      refine memWFRun_comp_caseOpt_elim hmem
+        (fun _ h => absurd hOut (fun ho => memWFRun_comp_ret_pair_none_absurd h ho))
+        (fun xVal hx hmem => ?_)
+      have hfst := memWFRun_comp_ret_pair_fst hmem
+      rw [hOut] at hfst; dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero] at hfst
+      injection hfst with h1; subst h1
+      dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.eval,
+        Env.get_cons_zero, Env.get_cons_succ, cRecMsg] at hx
+      rcases mo' with _ | m0
+      · rcases hrec0 : recE.eval ρ with _ | r0
+        · rw [hrec0] at hx; cases hx
+        · rw [hrec0] at hx; injection hx with hx'
+          obtain ⟨h1, h2, h3⟩ := fsMultiRecv_inr_ret_eq hi60 (hrec r0 hrec0) hx'.symm
+          exact ⟨(fun _ hrs' => by rw [h1] at hrs'; cases hrs'), h2, h3⟩
+      · injection hx with hx'
+        obtain ⟨h1, h2, h3⟩ := fsMultiRecv_inr_ret_eq hi60 (hmOk m0 rfl) hx'.symm
+        exact ⟨(fun _ hrs' => by rw [h1] at hrs'; cases hrs'), h2, h3⟩
+  | false =>
+    dsimp only [fsMultiFsRecvC, ite_false_eq_true] at hmem
+    have hmem := memWFRun_comp_bind_ret_elim hmem
+    rcases hrsv : rsvE.eval ρ with rs | sIdx
+    · have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp; exact hrsv) hmem
+      obtain ⟨h1, h2, h3⟩ := fsMultiRecv_inl_wf hq32 hmq rs hmem (hrsReach rs hrsv) hser hOut
+      exact ⟨fun rs' hrs' => let ⟨a, b⟩ := h1 rs' hrs'; ⟨a, rs, rfl, b⟩, h2, h3⟩
+    · have hmem := memWFRun_comp_caseSum_inr_elim (by m_dsimp; exact hrsv) hmem
+      obtain ⟨_, _, hmem⟩ := memWFRun_comp_bind_elim hmem
+      obtain ⟨resOpt, resSum, msgIdx, mo', hi60, hmOk, hmem⟩ :=
+        fsMultiRecv_inr_pre_wf hmem (fun _ hQ => memWFRun_comp_caseOpt_elim hQ
+          (fun _ hQ => memWFRun_comp_query_ij (by exact hser) hQ)
+          (fun _ _ hQ => memWFRun_comp_query_dl (by exact hser) hQ)) hOut
+      refine memWFRun_comp_caseOpt_elim hmem
+        (fun _ h => absurd hOut (fun ho => memWFRun_comp_ret_pair_none_absurd h ho))
+        (fun xVal hx hmem => ?_)
+      have hfst := memWFRun_comp_ret_pair_fst hmem
+      rw [hOut] at hfst; dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero] at hfst
+      injection hfst with h1; subst h1
+      dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.eval,
+        Env.get_cons_zero, Env.get_cons_succ, cRecMsg] at hx
+      rcases mo' with _ | m0
+      · rcases hrec0 : recE.eval ρ with _ | r0
+        · rw [hrec0] at hx; cases hx
+        · rw [hrec0] at hx; injection hx with hx'
+          obtain ⟨h1, h2, h3⟩ := fsMultiRecv_inr_ret_eq hi60 (hrec r0 hrec0) hx'.symm
+          exact ⟨(fun _ hrs' => by rw [h1] at hrs'; cases hrs'), h2, h3⟩
+      · injection hx with hx'
+        obtain ⟨h1, h2, h3⟩ := fsMultiRecv_inr_ret_eq hi60 (hmOk m0 rfl) hx'.symm
+        exact ⟨(fun _ hrs' => by rw [h1] at hrs'; cases hrs'), h2, h3⟩
 
 omit hWin hℓ hW hPt in
 private theorem fsMultiDFBucketPaperFsRecvC_wf {Δcka : ℕ} (la : Bool) (hmq : m + 1 ≤ q)
@@ -1960,7 +2476,33 @@ private theorem fsMultiDFBucketPaperFsRecvC_wf {Δcka : ℕ} (la : Bool) (hmq : 
       ∃ rs, rsvE.eval ρ = .inl rs ∧ rs'.skippedKeys.length ≤ rs.skippedKeys.length + maxForwardJumps) ∧
     idx < 2 ^ 60 ∧ (BitCodec.encode (some mOut)).length ≤ 2 * n + 48 * ℓ + 2 ^ 25 := by
   dsimp only [fsMultiDFBucketPaperFsRecvC] at hmem
-  close_fsMultiRecv hmem rsvE hdrE eE recE ρ hOut q m C ℓ n encT idOf hrsReach hser hrec
+  have hmem := memWFRun_comp_bind_ret_elim hmem
+  rcases hrsv : rsvE.eval ρ with rs | sIdx
+  · have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp; exact hrsv) hmem
+    obtain ⟨h1, h2, h3⟩ := fsMultiRecv_inl_wf hq32 hmq rs hmem (hrsReach rs hrsv) hser hOut
+    exact ⟨fun rs' hrs' => let ⟨a, b⟩ := h1 rs' hrs'; ⟨a, rs, rfl, b⟩, h2, h3⟩
+  · have hmem := memWFRun_comp_caseSum_inr_elim (by m_dsimp; exact hrsv) hmem
+    obtain ⟨_, _, hmem⟩ := memWFRun_comp_bind_elim hmem
+    obtain ⟨resOpt, resSum, msgIdx, mo', hi60, hmOk, hmem⟩ :=
+      fsMultiRecv_inr_pre_wf hmem (fun _ hQ => memWFRun_comp_caseOpt_elim hQ
+        (fun _ hQ => memWFRun_comp_query_ij (by exact hser) hQ)
+        (fun _ _ hQ => memWFRun_comp_query_dl (by exact hser) hQ)) hOut
+    refine memWFRun_comp_ite_elim hmem
+      (fun _ h => absurd hOut (fun ho => memWFRun_comp_ret_pair_none_absurd h ho))
+      (fun _ hmem => ?_)
+    have hfst := memWFRun_comp_ret_pair_fst hmem
+    rw [hOut] at hfst
+    dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.eval,
+      Env.get_cons_zero, Env.get_cons_succ, cRecMsg] at hfst
+    rcases mo' with _ | m0
+    · rcases hrec0 : recE.eval ρ with _ | r0
+      · rw [hrec0] at hfst; cases hfst
+      · rw [hrec0] at hfst; injection hfst with hfst'
+        obtain ⟨h1, h2, h3⟩ := fsMultiRecv_inr_ret_eq hi60 (hrec r0 hrec0) hfst'
+        exact ⟨(fun _ hrs' => by rw [h1] at hrs'; cases hrs'), h2, h3⟩
+    · injection hfst with hfst'
+      obtain ⟨h1, h2, h3⟩ := fsMultiRecv_inr_ret_eq hi60 (hmOk m0 rfl) hfst'
+      exact ⟨(fun _ hrs' => by rw [h1] at hrs'; cases hrs'), h2, h3⟩
 
 local macro "close_reveal_ssH" hSs:ident vpE:ident ρ:ident hvp:ident : tactic =>
   `(tactic| (
@@ -2151,10 +2693,14 @@ local macro "close_initFSMulti" hmem:ident : tactic =>
     dsimp only [esMk] at $hmem:ident; m_dsimp at $hmem:ident; m_pure $hmem:ident
     exact cGsInitE_mkParties_inv _ _ _ _ _ _ _
       (fun ss hss => by
-        dsimp only [mOps, fig8CkaOpsShallow, ckaSchemeOps, ckaOps] at hss; m_dsimp at hss
+        try dsimp only [mOps, fig8CkaOpsShallow, ckaSchemeOps, ckaOps] at hss
+        m_dsimp at hss
+        try dsimp only [mOps, fig8CkaOpsShallow, ckaSchemeOps, ckaOps] at hss
         split at hss <;> [ (cases hss; rfl); cases hss ])
       (fun rs hrs => by
-        dsimp only [mOps, fig8CkaOpsShallow, ckaSchemeOps, ckaOps] at hrs; m_dsimp at hrs
+        try dsimp only [mOps, fig8CkaOpsShallow, ckaSchemeOps, ckaOps] at hrs
+        m_dsimp at hrs
+        try dsimp only [mOps, fig8CkaOpsShallow, ckaSchemeOps, ckaOps] at hrs
         split at hrs <;> [ (cases hrs; exact fsAtomicB_initReceiver_ok _); cases hrs ])))
 
 omit hWin hℓ hq32 hW hPt in
@@ -2172,6 +2718,61 @@ private theorem initFSMultiDFBucketPaperEStateC_wf {L Δbucket qepE : ℕ} {tL :
         Comp (mOps ℓ B0 Pt C Dh encPt encT idOf lam) (mIface ℓ Pt) _ _).eval ρ) es) :
     MultiGsInv ℓ n 0 es.1 := by
   dsimp only [initFSMultiDFBucketPaperEStateC] at hmem; close_initFSMulti hmem
+
+private theorem bucketModeHandleDFPaperC_wf_tr {Δcka Δbucket qepE : ℕ} (maxSkip : ℕ)
+    (hmq : m + 1 ≤ q) (gMain la : Bool) (tL : Option ℕ) (par : Bool)
+    (P : Party) (pm : LibsignalMsgPublicPart × Plain ℓ) (r : Option (BitVec 256))
+    (ht : dfQueryFit Pt ℓ n (.inl (.inl (.inl (.inl (.inl (P, pm, r)))))))
+    (st0 : (fsMultiDFBucketRedEsTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+      (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
+      (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)).denote)
+    (hes : MultiGsInv ℓ n m st0.1.1) {out}
+    (hmem : MemWFRun (WF_M ℓ n)
+      ((bucketModeHandleDFPaperC (q + 1) ((q + 1) * (maxForwardJumps + 1)) Δcka Δbucket qepE
+        maxSkip gMain la tL par (.var .zero) (.var (.succ .zero)) :
+        Comp (mOps ℓ ((q + 1) * (maxForwardJumps + 1)) Pt C Dh encPt encT idOf lam)
+          (mIface ℓ Pt) _ _).eval
+        (.cons st0 (.cons ((mCodec ℓ Pt).qenc (.inl (.inl (.inl (.inl (.inl (P, pm, r))))))) .nil))) out) :
+    sharedWF_df Pt ℓ w n q (.inl (.inl (.inl (.inl (.inl (P, pm, r))))))
+      ((mCodec ℓ Pt).rdec (.inl (.inl (.inl (.inl (.inl (P, pm, r)))))) out.1) ∧
+    MultiGsInv ℓ n (m + 1) out.2.1.1 := by
+  have hOk := multiHooksOk_hooksFSMultiDFBucketPaperModeC (C := C) (Dh := Dh) (encPt := encPt)
+    (encT := encT) (idOf := idOf) (lam := lam) hWin hℓ hq32 hW hPt Δcka Δbucket qepE gMain tL par la
+  have hesNext := hes.mono (Nat.le_succ m)
+  have hDflt : sharedWF_df Pt ℓ w n q (.inl (.inl (.inl (.inl (.inl (P, pm, r)))))) default ∧
+      MultiGsInv ℓ n (m + 1) st0.1.1 :=
+    ⟨sharedWF_df_default ℓ w n q _, hesNext⟩
+  dsimp only [bucketModeHandleDFPaperC, mCodec, prngSMCodecDF, ckaSMCodecDF, ckaSMCodec] at hmem ⊢
+  have hmem := memWFRun_comp_bind_ret_elim hmem
+  have hmSent := dfQueryFit_tr_msg_len_le ht
+  have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp) hmem
+  have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp) hmem
+  have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp) hmem
+  have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp) hmem
+  have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp) hmem
+  have hmem := memWFRun_comp_bind_ret_elim hmem
+  refine memWFRun_comp_ite_elim hmem
+    (fun _ hmem => by dsimp only [Comp.eval, Expr.v0, Expr.eval, Env.get_cons_zero] at hmem; m_pure hmem; exact hDflt)
+    (fun _ hmem => ?_)
+  refine memWFRun_comp_caseOpt_elim hmem
+    (fun _ hmem => by dsimp only [Comp.eval, Expr.v0, Expr.eval, Env.get_cons_zero] at hmem; m_pure hmem; exact hDflt)
+    (fun g1 hg1 hmem => ?_)
+  have hs1 := cEpMgmtE_preserves hg1 (by dsimp only [esG]; m_dsimp; exact hes)
+  obtain ⟨vsOut, hVs, hmem⟩ := memWFRun_comp_bind_elim hmem
+  refine memWFRun_comp_caseOpt_elim hmem
+    (fun _ hmem => by dsimp only [Comp.eval, esMk, esG, Expr.v0, Expr.v1, Expr.v2, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem; m_pure hmem; exact hDflt)
+    (fun tri hvsEq hmem => ?_)
+  rcases tri with ⟨st', hdr, ct⟩
+  have hvsEq' : vsOut.1 = some (st', hdr, ct) := by
+    dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero] at hvsEq; exact hvsEq
+  obtain ⟨hst', hhdr60, hct60, hctLen⟩ := vSendC_wf hq32 hmq hOk hVs hvsEq' (pGet_st_inv hs1)
+  dsimp only [Comp.eval, esMk, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem
+  m_pure hmem
+  exact ⟨sharedWF_df_tr_of_len hWin hℓ hq32 hW hPt (P, pm, r) hdr hhdr60 ct hct60 hctLen,
+    cRecordE_preserves (by dsimp only [Expr.eval, Env.get_cons_zero, Env.get_cons_succ]; exact hs1.mono (Nat.le_succ m))
+      (by dsimp only [Expr.eval, Env.get_cons_zero]; exact hst')
+      (by dsimp only [Expr.eval, Env.get_cons_zero, Env.get_cons_succ]; exact hmSent)⟩
 
 private theorem bucketModeHandleDFPaperC_wf {Δcka Δbucket qepE : ℕ} (maxSkip : ℕ)
     (hmq : m + 1 ≤ q) (gMain la : Bool) (tL : Option ℕ) (par : Bool)
@@ -2194,39 +2795,57 @@ private theorem bucketModeHandleDFPaperC_wf {Δcka Δbucket qepE : ℕ} (maxSkip
   have hesNext := hes.mono (Nat.le_succ m)
   have hDflt : sharedWF_df Pt ℓ w n q t default ∧ MultiGsInv ℓ n (m + 1) st0.1.1 :=
     ⟨sharedWF_df_default ℓ w n q t, hesNext⟩
-  rcases t with (((((⟨P, pm, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩) <;>
-    ( dsimp only [bucketModeHandleDFPaperC, mCodec, prngSMCodecDF, ckaSMCodecDF, ckaSMCodec] at hmem ⊢
-      m_dsimp at hmem ⊢ )
-  · have hmSent := dfQueryFit_tr_msg_len_le ht
-    rw [pure_bind] at hmem; m_dsimp at hmem; rw [pure_bind] at hmem
-    refine memWFRun_ite_elim hmem (fun _ hmem => by m_pure hmem; exact hDflt) (fun _ hmem => ?_)
-    split at hmem
-    · m_pure hmem; exact hDflt
-    · have hs1 := cEpMgmtE_preserves ‹(cEpMgmtE _ _ _ _ _).eval _ = some _›
-        (by dsimp only [esG]; m_dsimp; exact hes)
-      rw [memWFRun_bind] at hmem; obtain ⟨vsOut, hVs, hmem⟩ := hmem
-      rcases hvsEq : vsOut.1 with _ | ⟨st', hdr, ct⟩
-      · rw [hvsEq] at hmem; dsimp only [esMk, esG] at hmem; m_dsimp at hmem; m_pure hmem; exact hDflt
-      · obtain ⟨hst', hhdr60, hct60, hctLen⟩ := vSendC_wf hq32 hmq hOk hVs hvsEq (pGet_st_inv hs1)
-        rw [hvsEq] at hmem; dsimp only [esMk] at hmem; m_dsimp at hmem; m_pure hmem
-        exact ⟨sharedWF_df_tr_of_len hWin hℓ hq32 hW hPt (P, pm, r) hdr hhdr60 ct hct60 hctLen,
-          cRecordE_preserves (by m_dsimp; exact hs1.mono (Nat.le_succ m)) (by m_dsimp; exact hst')
-            (by m_dsimp; exact hmSent)⟩
-  · rw [pure_bind] at hmem; m_pure hmem; exact hDflt
-  · rw [pure_bind, memWFRun_bind] at hmem; obtain ⟨p0, hp0, hmem⟩ := hmem; m_pure hmem
+  rcases t with (((((⟨P, pm, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩)
+  · exact bucketModeHandleDFPaperC_wf_tr hWin hℓ hq32 hW hPt maxSkip hmq gMain la tL par P pm r ht st0 hes hmem
+  · dsimp only [bucketModeHandleDFPaperC, mCodec, prngSMCodecDF, ckaSMCodecDF, ckaSMCodec] at hmem ⊢
+    have hmem := memWFRun_comp_bind_ret_elim hmem
+    have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp) hmem
+    have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp) hmem
+    have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp) hmem
+    have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp) hmem
+    have hmem := memWFRun_comp_caseSum_inr_elim (by m_dsimp) hmem
+    dsimp only [Comp.eval, Expr.v0, Expr.v1, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem
+    m_pure hmem; exact hDflt
+  · dsimp only [bucketModeHandleDFPaperC, mCodec, prngSMCodecDF, ckaSMCodecDF, ckaSMCodec] at hmem ⊢
+    have hmem := memWFRun_comp_bind_ret_elim hmem
+    have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp) hmem
+    have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp) hmem
+    have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp) hmem
+    have hmem := memWFRun_comp_caseSum_inr_elim (by m_dsimp) hmem
+    obtain ⟨p0, hp0, hret⟩ := memWFRun_comp_bind_elim hmem
+    m_dsimp at hret; m_pure hret; dsimp only at ⊢
     exact deliverEC_wf hWin hℓ hq32 hW hPt maxSkip hmq hOk _ hp0 hes (dfQueryFit_dl_ser_le ht)
-  · rw [pure_bind, memWFRun_bind] at hmem; obtain ⟨p0, hp0, hmem⟩ := hmem; m_pure hmem
+  · dsimp only [bucketModeHandleDFPaperC, mCodec, prngSMCodecDF, ckaSMCodecDF, ckaSMCodec] at hmem ⊢
+    have hmem := memWFRun_comp_bind_ret_elim hmem
+    have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp) hmem
+    have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp) hmem
+    have hmem := memWFRun_comp_caseSum_inr_elim (by m_dsimp) hmem
+    obtain ⟨p0, hp0, hret⟩ := memWFRun_comp_bind_elim hmem
+    m_dsimp at hret; m_pure hret; dsimp only at ⊢
     exact injectECGen_wf hWin hℓ hq32 hW hPt hmq false (tStar := 0) hOk _ hp0 hes
       (dfQueryFit_ij_ser_le ht)
-  · rw [pure_bind] at hmem
-    refine memWFRun_ite_elim hmem (fun _ hmem => by m_pure hmem; exact hDflt) (fun _ hmem => ?_)
-    rw [memWFRun_bind] at hmem; obtain ⟨revOut, hRev, hmem⟩ := hmem
-    rcases hrevEq : revOut.1 with _ | ps
-    · rw [hrevEq] at hmem; dsimp only [esMk, esG] at hmem; m_dsimp at hmem; m_pure hmem; exact hDflt
-    · have hCr := hOk.reveal_ok (Nat.lt_of_succ_le hmq) hRev (pGet_st_inv hes) ps P hrevEq
-      rw [hrevEq] at hmem; dsimp only [esMk] at hmem; m_dsimp at hmem; m_pure hmem
-      exact ⟨hCr, cAfterCorrE_preserves hesNext⟩
-  · rw [pure_bind, memWFRun_bind] at hmem; obtain ⟨p0, hp0, hmem⟩ := hmem; m_pure hmem
+  · dsimp only [bucketModeHandleDFPaperC, mCodec, prngSMCodecDF, ckaSMCodecDF, ckaSMCodec] at hmem ⊢
+    have hmem := memWFRun_comp_bind_ret_elim hmem
+    have hmem := memWFRun_comp_caseSum_inl_elim (by m_dsimp) hmem
+    have hmem := memWFRun_comp_caseSum_inr_elim (by m_dsimp) hmem
+    refine memWFRun_comp_ite_elim hmem
+      (fun _ hmem => by dsimp only [Comp.eval, Expr.v0, Expr.v1, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem; m_pure hmem; exact hDflt)
+      (fun _ hmem => ?_)
+    obtain ⟨revOut, hRev, hmem⟩ := memWFRun_comp_bind_elim hmem
+    refine memWFRun_comp_caseOpt_elim hmem
+      (fun _ hmem => by dsimp only [Comp.eval, esMk, esG, Expr.v0, Expr.v1, Expr.v2, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem; m_pure hmem; exact hDflt)
+      (fun ps hrevEq hmem => ?_)
+    have hrevEq' : revOut.1 = some ps := by
+      dsimp only [Expr.v0, Expr.eval, Env.get_cons_zero] at hrevEq; exact hrevEq
+    have hCr := hOk.reveal_ok (Nat.lt_of_succ_le hmq) hRev (pGet_st_inv hes) ps P hrevEq'
+    dsimp only [Comp.eval, esMk, Expr.v0, Expr.v1, Expr.v2, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hmem
+    m_pure hmem
+    exact ⟨hCr, cAfterCorrE_preserves hesNext⟩
+  · dsimp only [bucketModeHandleDFPaperC, mCodec, prngSMCodecDF, ckaSMCodecDF, ckaSMCodec] at hmem ⊢
+    have hmem := memWFRun_comp_bind_ret_elim hmem
+    have hmem := memWFRun_comp_caseSum_inr_elim (by m_dsimp) hmem
+    obtain ⟨p0, hp0, hret⟩ := memWFRun_comp_bind_elim hmem
+    m_dsimp at hret; m_pure hret; dsimp only at ⊢
     exact deliverForgeECGen_wf hWin hℓ hq32 hW hPt hmq false (tStar := 0) hOk _ hp0 hes
       (dfQueryFit_df_ser_le ht)
 
@@ -2307,9 +2926,7 @@ private theorem memWFRed_redFSAuthDFPaperMultiBucketModeProg
         (m := q - (k + 1)) (by omega) gMain la tL par t ht sR hsR h1
       rw [show q - (k + 1) + 1 = q - k by omega] at hGs'; exact ⟨hWF, hGs'⟩
 
-end EngineCore
-
-end EngineSteps
+end ConcreteHooks
 
 end MultiShallowEngine
 
@@ -2325,10 +2942,293 @@ private theorem handle_queries_le_two_of_total {S : Sig} {O : Ops S} {ι : Type}
   dsimp only [CostedReduction.totalQueries] at h
   cases la <;> simp only [↓reduceIte, Bool.false_eq_true] at h <;> omega
 
+private theorem initFSMultiEStateC_queries_zero {KC Γ CCoins T I KR RSt K SS RS M E : Type}
+    {ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE}
+    {sampKR sampKC sampCCoins sampI sampK} (L : ℕ) (mo : Mode)
+    {Γ' : List (Ty (prngSig KC Γ CCoins T I KR RSt K SS RS M E))}
+    (b : Expr (prngOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
+      fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE) Γ' .bool) :
+    (initFSMultiEStateC (KC := KC) (Γ := Γ) (CCoins := CCoins) (T := T) (I := I) (KR := KR)
+      (RSt := RSt) (K := K) (SS := SS) (RS := RS) (M := M) (E := E)
+      (ckaInitA := ckaInitA) (ckaInitB := ckaInitB) (ckaSend := ckaSend) (ckaReceive := ckaReceive)
+      (prngInit := prngInit) (prngUp := prngUp) (fsInitSender := fsInitSender)
+      (fsInitReceiver := fsInitReceiver) (fsSend := fsSend) (fsReceive := fsReceive)
+      (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
+      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins) (sampI := sampI)
+      (sampK := sampK) L mo b).queries (fun _ => 1) (fun _ => 0) = 0 := by
+  simp [initFSMultiEStateC, CryptoGames.SM.Construction.rootFSMultiC,
+    CryptoGames.SM.Construction.lookupMultiFC, Comp.queries]
+
+private theorem coinBranchRed_init_queries_zero {S : Sig} {O : Ops S} {ι : Type}
+    {T : OracleSpec ι} {I : Iface S T} {κ : Type} {G : OracleSpec κ} {Cd : GameCodec S G}
+    {rIn aIn aOut out : Ty S}
+    (cCoin : Comp O I [rIn] .bool)
+    (R₁ R₂ : CostedReduction O I G Cd rIn aIn aOut out)
+    (hCoin : cCoin.queries (fun _ => 1) (fun _ => 0) = 0)
+    (h1 : R₁.init.queries (fun _ => 1) (fun _ => 0) = 0)
+    (h2 : R₂.init.queries (fun _ => 1) (fun _ => 0) = 0) :
+    (Computational.Proofs.SessionCostedFig8.DFProgFsStage2Defs.coinBranchRed cCoin R₁ R₂).init.queries
+      (fun _ => 1) (fun _ => 0) = 0 := by
+  dsimp only [Computational.Proofs.SessionCostedFig8.DFProgFsStage2Defs.coinBranchRed, Comp.queries]
+  rw [comp_renameM_queries, comp_renameM_queries, hCoin, h1, h2]; rfl
+
+private theorem coinBranchRed_handle_queries_le_two {S : Sig} {O : Ops S} {ι : Type}
+    {T : OracleSpec ι} {I : Iface S T} {κ : Type} {G : OracleSpec κ} {Cd : GameCodec S G}
+    {rIn aIn aOut out : Ty S}
+    (cCoin : Comp O I [rIn] .bool)
+    (R₁ R₂ : CostedReduction O I G Cd rIn aIn aOut out)
+    (h1 : R₁.totalQueries (fun _ => 1) (fun _ => 0) 1 ≤ 1 * 2)
+    (h2 : R₂.totalQueries (fun _ => 1) (fun _ => 0) 1 ≤ 1 * 2) :
+    (Computational.Proofs.SessionCostedFig8.DFProgFsStage2Defs.coinBranchRed cCoin R₁ R₂).handle.queries
+      (fun _ => 1) (fun _ => 0) ≤ 2 := by
+  dsimp only [CostedReduction.totalQueries] at h1 h2
+  dsimp only [Computational.Proofs.SessionCostedFig8.DFProgFsStage2Defs.coinBranchRed, Comp.queries]
+  rw [comp_renameM_queries, comp_renameM_queries]; omega
+
+private theorem bucketModeProg_handle_queries_le_two {ℓ q qep0 : ℕ} {Pt : Type}
+    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
+    (la : Bool) (tL : Option ℕ) (par : Bool) :
+    let B0' := (q + 1) * (maxForwardJumps + 1)
+    let R := fun gMain => (redFSAuthDFPaperMultiBucketModeProg (q + 1) B0' 1 4 qep0 maxForwardJumps
+      gMain la tL par : CostedReduction (mOps ℓ B0' Pt C Dh encPt encT idOf lam) (mIface ℓ Pt)
+        (Fig8DFG Pt ℓ) _ .unit .unit .bool .bool)
+    (ckaCoinBranchDFRed ℓ Pt C Dh encPt encT idOf lam B0' (R true) (R false)).handle.queries
+      (fun _ => 1) (fun _ => 0) ≤ 2 := by
+  intro B0' R
+  refine coinBranchRed_handle_queries_le_two _ (R true) (R false) ?_ ?_
+  · exact CryptoGames.SM.Construction.redFSAuthDFPaperMultiBucketModeProg_totalQueries
+      (ckaInitA := (dhSchemeFb Dh).initA) (ckaInitB := (dhSchemeFb Dh).initB)
+      (ckaSend := (dhSchemeFb Dh).send) (ckaReceive := (dhSchemeFb Dh).receive)
+      (prngInit := (rootPRNG C.F encPt).init) (prngUp := (rootPRNG C.F encPt).up)
+      (fsInitSender := (fsAtomicB C ℓ encT idOf B0').initSender)
+      (fsInitReceiver := (fsAtomicB C ℓ encT idOf B0').initReceiver)
+      (fsSend := (fsAtomicB C ℓ encT idOf B0').send)
+      (fsReceive := (fsAtomicB C ℓ encT idOf B0').receive)
+      (eqT := (· == ·)) (eqI := (· == ·))
+      (eqM := @BEq.beq (LibsignalMsgPublicPart × Plain ℓ) instBEqOfDecidableEq)
+      (eqE := @BEq.beq (ℕ × LibsignalCiphertextWithSalt32) instBEqOfDecidableEq)
+      (lam := lam) (defaultE := default)
+      (sampKR := ($ᵗ (BitVec 256))) (sampKC := ($ᵗ (BitVec 256)))
+      (sampCCoins := ($ᵗ (BitVec 256))) (sampI := ($ᵗ Pt)) (sampK := ($ᵗ (BitVec 256)))
+      (q + 1) B0' 1 4 qep0 maxForwardJumps true la tL par 1
+  · exact CryptoGames.SM.Construction.redFSAuthDFPaperMultiBucketModeProg_totalQueries
+      (ckaInitA := (dhSchemeFb Dh).initA) (ckaInitB := (dhSchemeFb Dh).initB)
+      (ckaSend := (dhSchemeFb Dh).send) (ckaReceive := (dhSchemeFb Dh).receive)
+      (prngInit := (rootPRNG C.F encPt).init) (prngUp := (rootPRNG C.F encPt).up)
+      (fsInitSender := (fsAtomicB C ℓ encT idOf B0').initSender)
+      (fsInitReceiver := (fsAtomicB C ℓ encT idOf B0').initReceiver)
+      (fsSend := (fsAtomicB C ℓ encT idOf B0').send)
+      (fsReceive := (fsAtomicB C ℓ encT idOf B0').receive)
+      (eqT := (· == ·)) (eqI := (· == ·))
+      (eqM := @BEq.beq (LibsignalMsgPublicPart × Plain ℓ) instBEqOfDecidableEq)
+      (eqE := @BEq.beq (ℕ × LibsignalCiphertextWithSalt32) instBEqOfDecidableEq)
+      (lam := lam) (defaultE := default)
+      (sampKR := ($ᵗ (BitVec 256))) (sampKC := ($ᵗ (BitVec 256)))
+      (sampCCoins := ($ᵗ (BitVec 256))) (sampI := ($ᵗ Pt)) (sampK := ($ᵗ (BitVec 256)))
+      (q + 1) B0' 1 4 qep0 maxForwardJumps false la tL par 1
+
+private theorem shiftedGenProg_handle_queries_le_two {ℓ q qep0 : ℕ} {Pt : Type}
+    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
+    (Δcka : ℕ) (b2 la : Bool) (l t : ℕ) :
+    let B0' := (q + 1) * (maxForwardJumps + 1)
+    (redFSAuthDFShiftedPaperMultiGenProg (q + 1) B0' Δcka qep0 maxForwardJumps l t
+      b2 la : CostedReduction (mOps ℓ B0' Pt C Dh encPt encT idOf lam) (mIface ℓ Pt)
+        (Fig8DFG Pt ℓ) _ .unit .unit .bool .bool).handle.queries (fun _ => 1) (fun _ => 0) ≤ 2 :=
+  handle_queries_le_two_of_total _ la
+    (Computational.Proofs.HeadlineV1.DeliverForgePaperShiftedStage2.redFSAuthDFShiftedPaperMultiGenProg_totalQueries_eq
+      (ckaInitA := (dhSchemeFb Dh).initA) (ckaInitB := (dhSchemeFb Dh).initB)
+      (ckaSend := (dhSchemeFb Dh).send) (ckaReceive := (dhSchemeFb Dh).receive)
+      (prngInit := (rootPRNG C.F encPt).init) (prngUp := (rootPRNG C.F encPt).up)
+      (fsInitSender := (fsAtomicB C ℓ encT idOf ((q + 1) * (maxForwardJumps + 1))).initSender)
+      (fsInitReceiver := (fsAtomicB C ℓ encT idOf ((q + 1) * (maxForwardJumps + 1))).initReceiver)
+      (fsSend := (fsAtomicB C ℓ encT idOf ((q + 1) * (maxForwardJumps + 1))).send)
+      (fsReceive := (fsAtomicB C ℓ encT idOf ((q + 1) * (maxForwardJumps + 1))).receive)
+      (eqT := (· == ·)) (eqI := (· == ·))
+      (eqM := @BEq.beq (LibsignalMsgPublicPart × Plain ℓ) instBEqOfDecidableEq)
+      (eqE := @BEq.beq (ℕ × LibsignalCiphertextWithSalt32) instBEqOfDecidableEq)
+      (lam := lam) (defaultE := default)
+      (sampKR := ($ᵗ (BitVec 256))) (sampKC := ($ᵗ (BitVec 256)))
+      (sampCCoins := ($ᵗ (BitVec 256))) (sampI := ($ᵗ Pt)) (sampK := ($ᵗ (BitVec 256)))
+      (q + 1) ((q + 1) * (maxForwardJumps + 1)) Δcka qep0 maxForwardJumps l t b2 la 1)
+
+private theorem unshiftedProg_handle_queries_le_two {ℓ q qep0 : ℕ} {Pt : Type}
+    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
+    (la : Bool) (tL : Option ℕ) (t : ℕ) :
+    let B0' := (q + 1) * (maxForwardJumps + 1)
+    (redFSAuthDFPaperMultiProg (q + 1) B0' 1 qep0 maxForwardJumps
+      la tL t : CostedReduction (mOps ℓ B0' Pt C Dh encPt encT idOf lam) (mIface ℓ Pt)
+        (Fig8DFG Pt ℓ) _ .unit .unit .bool .bool).handle.queries (fun _ => 1) (fun _ => 0) ≤ 2 :=
+  handle_queries_le_two_of_total _ la
+    (CryptoGames.SM.Construction.redFSAuthDFPaperMultiProg_totalQueries_eq
+      (ckaInitA := (dhSchemeFb Dh).initA) (ckaInitB := (dhSchemeFb Dh).initB)
+      (ckaSend := (dhSchemeFb Dh).send) (ckaReceive := (dhSchemeFb Dh).receive)
+      (prngInit := (rootPRNG C.F encPt).init) (prngUp := (rootPRNG C.F encPt).up)
+      (fsInitSender := (fsAtomicB C ℓ encT idOf ((q + 1) * (maxForwardJumps + 1))).initSender)
+      (fsInitReceiver := (fsAtomicB C ℓ encT idOf ((q + 1) * (maxForwardJumps + 1))).initReceiver)
+      (fsSend := (fsAtomicB C ℓ encT idOf ((q + 1) * (maxForwardJumps + 1))).send)
+      (fsReceive := (fsAtomicB C ℓ encT idOf ((q + 1) * (maxForwardJumps + 1))).receive)
+      (eqT := (· == ·)) (eqI := (· == ·))
+      (eqM := @BEq.beq (LibsignalMsgPublicPart × Plain ℓ) instBEqOfDecidableEq)
+      (eqE := @BEq.beq (ℕ × LibsignalCiphertextWithSalt32) instBEqOfDecidableEq)
+      (lam := lam) (defaultE := default)
+      (sampKR := ($ᵗ (BitVec 256))) (sampKC := ($ᵗ (BitVec 256)))
+      (sampCCoins := ($ᵗ (BitVec 256))) (sampI := ($ᵗ Pt)) (sampK := ($ᵗ (BitVec 256)))
+      (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qep0 maxForwardJumps la tL t 1)
+
+private theorem bucketModeProg_init_queries_zero {ℓ q qep0 : ℕ} {Pt : Type}
+    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
+    (la : Bool) (tL : Option ℕ) (par : Bool) :
+    let B0' := (q + 1) * (maxForwardJumps + 1)
+    let R := fun gMain => (redFSAuthDFPaperMultiBucketModeProg (q + 1) B0' 1 4 qep0 maxForwardJumps
+      gMain la tL par : CostedReduction (mOps ℓ B0' Pt C Dh encPt encT idOf lam) (mIface ℓ Pt)
+        (Fig8DFG Pt ℓ) _ .unit .unit .bool .bool)
+    (ckaCoinBranchDFRed ℓ Pt C Dh encPt encT idOf lam B0' (R true) (R false)).init.queries
+      (fun _ => 1) (fun _ => 0) = 0 := by
+  intro B0' R
+  have hInit := CryptoGames.SM.Construction.initFSMultiDFBucketPaperEStateC_queries
+    (ckaInitA := (dhSchemeFb Dh).initA) (ckaInitB := (dhSchemeFb Dh).initB)
+    (ckaSend := (dhSchemeFb Dh).send) (ckaReceive := (dhSchemeFb Dh).receive)
+    (prngInit := (rootPRNG C.F encPt).init) (prngUp := (rootPRNG C.F encPt).up)
+    (fsInitSender := (fsAtomicB C ℓ encT idOf B0').initSender)
+    (fsInitReceiver := (fsAtomicB C ℓ encT idOf B0').initReceiver)
+    (fsSend := (fsAtomicB C ℓ encT idOf B0').send)
+    (fsReceive := (fsAtomicB C ℓ encT idOf B0').receive)
+    (eqT := (· == ·)) (eqI := (· == ·))
+    (eqM := @BEq.beq (LibsignalMsgPublicPart × Plain ℓ) instBEqOfDecidableEq)
+    (eqE := @BEq.beq (ℕ × LibsignalCiphertextWithSalt32) instBEqOfDecidableEq)
+    (lam := lam) (defaultE := default)
+    (sampKR := ($ᵗ (BitVec 256))) (sampKC := ($ᵗ (BitVec 256)))
+    (sampCCoins := ($ᵗ (BitVec 256))) (sampI := ($ᵗ Pt)) (sampK := ($ᵗ (BitVec 256)))
+    (q + 1) 4 qep0 tL par (fun _ => 1) (Γ' := [.unit]) (.bool false)
+  have hRInit : ∀ gMain : Bool, (R gMain).init.queries (fun _ => 1) (fun _ => 0) = 0 := fun _ => by
+    dsimp only [R, redFSAuthDFPaperMultiBucketModeProg, redFSAuthDFPaperMultiBucketModeProgGen, Comp.queries]
+    rw [hInit]
+  exact coinBranchRed_init_queries_zero _ (R true) (R false) rfl (hRInit true) (hRInit false)
+
+private theorem shiftedGenProg_init_queries_zero {ℓ q qep0 : ℕ} {Pt : Type}
+    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
+    (Δcka : ℕ) (b2 la : Bool) (l t : ℕ) :
+    let B0' := (q + 1) * (maxForwardJumps + 1)
+    (redFSAuthDFShiftedPaperMultiGenProg (q + 1) B0' Δcka qep0 maxForwardJumps l t
+      b2 la : CostedReduction (mOps ℓ B0' Pt C Dh encPt encT idOf lam) (mIface ℓ Pt)
+        (Fig8DFG Pt ℓ) _ .unit .unit .bool .bool).init.queries (fun _ => 1) (fun _ => 0) = 0 := by
+  dsimp only [redFSAuthDFShiftedPaperMultiGenProg, Comp.queries]
+  rw [initFSMultiEStateC_queries_zero (q + 1) _ _]
+
+private theorem unshiftedProg_init_queries_zero {ℓ q qep0 : ℕ} {Pt : Type}
+    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
+    (la : Bool) (tL : Option ℕ) (t : ℕ) :
+    let B0' := (q + 1) * (maxForwardJumps + 1)
+    (redFSAuthDFPaperMultiProg (q + 1) B0' 1 qep0 maxForwardJumps
+      la tL t : CostedReduction (mOps ℓ B0' Pt C Dh encPt encT idOf lam) (mIface ℓ Pt)
+        (Fig8DFG Pt ℓ) _ .unit .unit .bool .bool).init.queries (fun _ => 1) (fun _ => 0) = 0 := by
+  dsimp only [redFSAuthDFPaperMultiProg, Comp.queries]
+  rw [initFSMultiEStateC_queries_zero (q + 1) _ _]
+
+private theorem outerDFMultiFsCoreFit_b1 {ℓ w n qep q : ℕ} {Pt : Type}
+    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (hWin : RAMWordWindow w) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (hPt : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
+    (stage la : Bool) (j qR qep0 t : ℕ) :
+    DslRedWFit (sharedWF_fs Pt ℓ w n q) (sharedWF_df Pt ℓ w n q) (dfQueryFit Pt ℓ n) q
+      (compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qep0 qR
+        ((q + 1) * (maxForwardJumps + 1))
+        (redFSAuthDFShiftedDir2PaperMultiProg (q + 1) ((q + 1) * (maxForwardJumps + 1))
+          qep0 maxForwardJumps (t - 1) t la)) := by
+  dsimp only [redFSAuthDFShiftedDir2PaperMultiProg]
+  exact dslRedWFit_compileFsMultiDFAtomic hq32 C Dh encPt encT idOf lam stage la j qep0 qR
+    ((q + 1) * (maxForwardJumps + 1)) _
+    (shiftedGenProg_init_queries_zero C Dh encPt encT idOf lam 0 false la (t - 1) t)
+    (shiftedGenProg_handle_queries_le_two C Dh encPt encT idOf lam 0 false la (t - 1) t)
+    fun hℓ => (memWFRed_redFSAuthDFShiftedPaperMultiGenProg (C := C) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (idOf := idOf) (lam := lam) hWin hℓ hq32 hW hPt false la).toDslRedWFit
+
+private theorem outerDFMultiFsCoreFit_b2 {ℓ w n qep q : ℕ} {Pt : Type}
+    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (hWin : RAMWordWindow w) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (hPt : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
+    (stage la : Bool) (j qR qep0 t : ℕ) :
+    DslRedWFit (sharedWF_fs Pt ℓ w n q) (sharedWF_df Pt ℓ w n q) (dfQueryFit Pt ℓ n) q
+      (compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qep0 qR
+        ((q + 1) * (maxForwardJumps + 1))
+        (redFSAuthDFShiftedPaperMultiProg (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1
+          qep0 maxForwardJumps (t - 2) t la)) :=
+  dslRedWFit_compileFsMultiDFAtomic hq32 C Dh encPt encT idOf lam stage la j qep0 qR
+    ((q + 1) * (maxForwardJumps + 1)) _
+    (shiftedGenProg_init_queries_zero C Dh encPt encT idOf lam 1 true la (t - 2) t)
+    (shiftedGenProg_handle_queries_le_two C Dh encPt encT idOf lam 1 true la (t - 2) t)
+    fun hℓ => (memWFRed_redFSAuthDFShiftedPaperMultiGenProg (C := C) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (idOf := idOf) (lam := lam) hWin hℓ hq32 hW hPt true la).toDslRedWFit
+
+private theorem outerDFMultiFsCoreFit_unshifted {ℓ w n qep q : ℕ} {Pt : Type}
+    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (hWin : RAMWordWindow w) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (hPt : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
+    (stage la : Bool) (j qR qep0 : ℕ) (tL : Option ℕ) (t : ℕ) :
+    DslRedWFit (sharedWF_fs Pt ℓ w n q) (sharedWF_df Pt ℓ w n q) (dfQueryFit Pt ℓ n) q
+      (compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qep0 qR
+        ((q + 1) * (maxForwardJumps + 1))
+        (redFSAuthDFPaperMultiProg (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1
+          qep0 maxForwardJumps la tL t)) :=
+  dslRedWFit_compileFsMultiDFAtomic hq32 C Dh encPt encT idOf lam stage la j qep0 qR
+    ((q + 1) * (maxForwardJumps + 1)) _
+    (unshiftedProg_init_queries_zero C Dh encPt encT idOf lam la tL t)
+    (unshiftedProg_handle_queries_le_two C Dh encPt encT idOf lam la tL t)
+    fun hℓ => (memWFRed_redFSAuthDFPaperMultiProg (C := C) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (idOf := idOf) (lam := lam) hWin hℓ hq32 hW hPt la tL t).toDslRedWFit
+
+private theorem outerDFMultiFsCoreFit_bucket {ℓ w n qep q : ℕ} {Pt : Type}
+    [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (hWin : RAMWordWindow w) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (hPt : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
+    (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
+    (stage la : Bool) (j qR qep0 : ℕ) (tL : Option ℕ) (par : Bool) :
+    DslRedWFit (sharedWF_fs Pt ℓ w n q) (sharedWF_df Pt ℓ w n q) (dfQueryFit Pt ℓ n) q
+      (compileFsMultiDFAtomic ℓ Pt C Dh encPt encT idOf lam stage la j qep0 qR
+        ((q + 1) * (maxForwardJumps + 1))
+        (ckaCoinBranchDFRed ℓ Pt C Dh encPt encT idOf lam ((q + 1) * (maxForwardJumps + 1))
+          (redFSAuthDFPaperMultiBucketModeProg (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 4
+            qep0 maxForwardJumps true la tL par)
+          (redFSAuthDFPaperMultiBucketModeProg (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 4
+            qep0 maxForwardJumps false la tL par))) :=
+  dslRedWFit_compileFsMultiDFAtomic hq32 C Dh encPt encT idOf lam stage la j qep0 qR
+    ((q + 1) * (maxForwardJumps + 1)) _
+    (bucketModeProg_init_queries_zero C Dh encPt encT idOf lam la tL par)
+    (bucketModeProg_handle_queries_le_two C Dh encPt encT idOf lam la tL par)
+    fun hℓ => dslRedWFit_ckaCoinBranchDFRed C Dh encPt encT idOf lam
+      ((q + 1) * (maxForwardJumps + 1)) _ _
+      (memWFRed_redFSAuthDFPaperMultiBucketModeProg (C := C) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (idOf := idOf) (lam := lam) hWin hℓ hq32 hW hPt true la tL par).toDslRedWFit
+      (memWFRed_redFSAuthDFPaperMultiBucketModeProg (C := C) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (idOf := idOf) (lam := lam) hWin hℓ hq32 hW hPt false la tL par).toDslRedWFit
+
 /-- **Unconditional `OuterDFMultiFsCoreFit`** closing all 4 Stage-2 multi-session FS-AEAD
 obligations (`b1_fit`, `b2_fit`, `unshifted_fit`, `bucket_fit`) under the standard WordRAM
 Session hypotheses. -/
-theorem outerDFMultiFsCoreFit {ℓ w n qep q : ℕ} {Pt : Type}
+public theorem outerDFMultiFsCoreFit {ℓ w n qep q : ℕ} {Pt : Type}
     [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (hWin : RAMWordWindow w) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
     (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
@@ -2337,90 +3237,17 @@ theorem outerDFMultiFsCoreFit {ℓ w n qep q : ℕ} {Pt : Type}
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) :
     OuterDFMultiFsCoreFit Pt ℓ w n q C Dh encPt encT idOf lam where
   b1_fit stage la j qR qep0 t _ _ :=
-    dslRedWFit_compileFsMultiDFAtomic hq32 C Dh encPt encT idOf lam stage la j qep0 qR
-      ((q + 1) * (maxForwardJumps + 1)) _
-      (by simp [redFSAuthDFShiftedDir2PaperMultiProg, redFSAuthDFShiftedPaperMultiGenProg,
-            initFSMultiEStateC, CryptoGames.SM.Construction.rootFSMultiC,
-            CryptoGames.SM.Construction.lookupMultiFC, Comp.queries])
-      (handle_queries_le_two_of_total _ la (by
-        have h : (redFSAuthDFShiftedPaperMultiGenProg (q + 1) ((q + 1) * (maxForwardJumps + 1)) 0
-            qep0 maxForwardJumps (t - 1) t false la :
-            CostedReduction (mOps ℓ ((q + 1) * (maxForwardJumps + 1)) Pt C Dh encPt encT idOf lam)
-              (mIface ℓ Pt) (Fig8DFG Pt ℓ) _ .unit .unit .bool .bool).totalQueries
-            (fun _ => 1) (fun _ => 0) 1 = 1 * (if la then 1 else 2) := by simp
-        exact h))
-      fun hℓ => (memWFRed_redFSAuthDFShiftedPaperMultiGenProg (C := C) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (idOf := idOf) (lam := lam) hWin hℓ hq32 hW hPt false la).toDslRedWFit
+    outerDFMultiFsCoreFit_b1 hWin hq32 hW hPt C Dh encPt encT idOf lam stage la j qR qep0 t
   b2_fit stage la j qR qep0 t _ _ :=
-    dslRedWFit_compileFsMultiDFAtomic hq32 C Dh encPt encT idOf lam stage la j qep0 qR
-      ((q + 1) * (maxForwardJumps + 1)) _
-      (by simp [redFSAuthDFShiftedPaperMultiProg, redFSAuthDFShiftedPaperMultiGenProg,
-            initFSMultiEStateC, CryptoGames.SM.Construction.rootFSMultiC,
-            CryptoGames.SM.Construction.lookupMultiFC, Comp.queries])
-      (handle_queries_le_two_of_total _ la (by
-        have h : (redFSAuthDFShiftedPaperMultiGenProg (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1
-            qep0 maxForwardJumps (t - 2) t true la :
-            CostedReduction (mOps ℓ ((q + 1) * (maxForwardJumps + 1)) Pt C Dh encPt encT idOf lam)
-              (mIface ℓ Pt) (Fig8DFG Pt ℓ) _ .unit .unit .bool .bool).totalQueries
-            (fun _ => 1) (fun _ => 0) 1 = 1 * (if la then 1 else 2) := by simp
-        exact h))
-      fun hℓ => (memWFRed_redFSAuthDFShiftedPaperMultiGenProg (C := C) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (idOf := idOf) (lam := lam) hWin hℓ hq32 hW hPt true la).toDslRedWFit
+    outerDFMultiFsCoreFit_b2 hWin hq32 hW hPt C Dh encPt encT idOf lam stage la j qR qep0 t
   unshifted_fit stage la j qR qep0 tL t _ _ _ :=
-    dslRedWFit_compileFsMultiDFAtomic hq32 C Dh encPt encT idOf lam stage la j qep0 qR
-      ((q + 1) * (maxForwardJumps + 1)) _
-      (by simp [redFSAuthDFPaperMultiProg, initFSMultiEStateC,
-            CryptoGames.SM.Construction.rootFSMultiC,
-            CryptoGames.SM.Construction.lookupMultiFC, Comp.queries])
-      (handle_queries_le_two_of_total _ la (by
-        have h : (redFSAuthDFPaperMultiProg (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1
-            qep0 maxForwardJumps la tL t :
-            CostedReduction (mOps ℓ ((q + 1) * (maxForwardJumps + 1)) Pt C Dh encPt encT idOf lam)
-              (mIface ℓ Pt) (Fig8DFG Pt ℓ) _ .unit .unit .bool .bool).totalQueries
-            (fun _ => 1) (fun _ => 0) 1 = 1 * (if la then 1 else 2) := by simp
-        exact h))
-      fun hℓ => (memWFRed_redFSAuthDFPaperMultiProg (C := C) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (idOf := idOf) (lam := lam) hWin hℓ hq32 hW hPt la tL t).toDslRedWFit
+    outerDFMultiFsCoreFit_unshifted hWin hq32 hW hPt C Dh encPt encT idOf lam stage la j qR qep0 tL t
   bucket_fit stage la j qR qep0 tL par _ _ :=
-    dslRedWFit_compileFsMultiDFAtomic hq32 C Dh encPt encT idOf lam stage la j qep0 qR
-      ((q + 1) * (maxForwardJumps + 1)) _
-      (by dsimp only [ckaCoinBranchDFRed,
-            Computational.Proofs.SessionCostedFig8.DFProgFsStage2Defs.coinBranchRed, Comp.queries]
-          rw [comp_renameM_queries, comp_renameM_queries]
-          simp only [redFSAuthDFPaperMultiBucketModeProg, redFSAuthDFPaperMultiBucketModeProgGen,
-            CryptoGames.SM.Construction.initFSMultiDFBucketPaperEStateC_queries,
-            Comp.queries, Nat.add_zero, max_self])
-      (by let hQ (g : Bool) := CryptoGames.SM.Construction.redFSAuthDFPaperMultiBucketModeProgGen_totalQueries
-            (ckaInitA := (dhSchemeFb Dh).initA) (ckaInitB := (dhSchemeFb Dh).initB)
-            (ckaSend := (dhSchemeFb Dh).send) (ckaReceive := (dhSchemeFb Dh).receive)
-            (prngInit := (rootPRNG C.F encPt).init) (prngUp := (rootPRNG C.F encPt).up)
-            (fsInitSender := (fsAtomicB C ℓ encT idOf ((q + 1) * (maxForwardJumps + 1))).initSender)
-            (fsInitReceiver := (fsAtomicB C ℓ encT idOf ((q + 1) * (maxForwardJumps + 1))).initReceiver)
-            (fsSend := (fsAtomicB C ℓ encT idOf ((q + 1) * (maxForwardJumps + 1))).send)
-            (fsReceive := (fsAtomicB C ℓ encT idOf ((q + 1) * (maxForwardJumps + 1))).receive)
-            (eqT := (· == ·)) (eqI := (· == ·))
-            (eqM := @BEq.beq (LibsignalMsgPublicPart × Plain ℓ) instBEqOfDecidableEq)
-            (eqE := @BEq.beq (ℕ × LibsignalCiphertextWithSalt32) instBEqOfDecidableEq)
-            (lam := lam) (defaultE := (0, default))
-            (sampKR := ($ᵗ (BitVec 256))) (sampKC := ($ᵗ (BitVec 256)))
-            (sampCCoins := ($ᵗ (BitVec 256))) (sampI := ($ᵗ Pt)) (sampK := ($ᵗ (BitVec 256)))
-            (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 4 qep0 maxForwardJumps g la tL par 1
-          have hT := hQ true; have hF := hQ false
-          dsimp only [CostedReduction.totalQueries] at hT hF
-          dsimp only [ckaCoinBranchDFRed,
-            Computational.Proofs.SessionCostedFig8.DFProgFsStage2Defs.coinBranchRed, Comp.queries]
-          rw [comp_renameM_queries, comp_renameM_queries]
-          dsimp only [redFSAuthDFPaperMultiBucketModeProg]; omega)
-      fun hℓ => dslRedWFit_ckaCoinBranchDFRed C Dh encPt encT idOf lam
-        ((q + 1) * (maxForwardJumps + 1)) _ _
-        (memWFRed_redFSAuthDFPaperMultiBucketModeProg (C := C) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (idOf := idOf) (lam := lam) hWin hℓ hq32 hW hPt true la tL par).toDslRedWFit
-        (memWFRed_redFSAuthDFPaperMultiBucketModeProg (C := C) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (idOf := idOf) (lam := lam) hWin hℓ hq32 hW hPt false la tL par).toDslRedWFit
+    outerDFMultiFsCoreFit_bucket hWin hq32 hW hPt C Dh encPt encT idOf lam stage la j qR qep0 tL par
 
 /-- **Unconditional `DslRedWFit` for `R.B_fs` on `v1SessionRedsHaltedClamped`** (all `stage, la,
 j, tL, t`, covering both `B_fs2` and `B_fs3`). -/
-theorem v1SessionRedsHaltedClamped_B_fs_dslRedWFit {ℓ w n qep q : ℕ} {Pt : Type}
+public theorem v1SessionRedsHaltedClamped_B_fs_dslRedWFit {ℓ w n qep q : ℕ} {Pt : Type}
     [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (hWin : RAMWordWindow w) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
     (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
@@ -2436,7 +3263,7 @@ theorem v1SessionRedsHaltedClamped_B_fs_dslRedWFit {ℓ w n qep q : ℕ} {Pt : T
 
 /-- **Unconditional `DslRedWFit` for `R.B_fs_u` on `v1SessionRedsHaltedClamped`** (all `stage, la,
 j, tL, par, t`). -/
-theorem v1SessionRedsHaltedClamped_B_fs_u_dslRedWFit {ℓ w n qep q : ℕ} {Pt : Type}
+public theorem v1SessionRedsHaltedClamped_B_fs_u_dslRedWFit {ℓ w n qep q : ℕ} {Pt : Type}
     [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (hWin : RAMWordWindow w) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
     (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
@@ -2453,7 +3280,7 @@ theorem v1SessionRedsHaltedClamped_B_fs_u_dslRedWFit {ℓ w n qep q : ℕ} {Pt :
 
 /-- **Unconditional 10-field `OuterDFDslFitHoles` bundle on `v1SessionRedsHaltedClamped`** for any
 `WF` with `WF.df = sharedWF_df Pt ℓ w n q` and `WF.fs = sharedWF_fs Pt ℓ w n q`. -/
-theorem v1SessionRedsHaltedClamped_outerDFDslFitHoles {ℓ w n qep q : ℕ} {Pt : Type}
+public theorem v1SessionRedsHaltedClamped_outerDFDslFitHoles {ℓ w n qep q : ℕ} {Pt : Type}
     [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (hWin : RAMWordWindow w) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
     (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)

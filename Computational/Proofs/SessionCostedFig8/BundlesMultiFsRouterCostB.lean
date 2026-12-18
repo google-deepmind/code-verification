@@ -33,6 +33,7 @@ import Computational.Proofs.ReductionDsl.AtomicTablesHonest
 import Computational.Proofs.ReductionDsl.MacroLift
 import Computational.Proofs.IntermediateSpecs.ReductionDsl.Core
 import Computational.Proofs.ReductionDsl.SessionIoFacts
+meta import Lean
 
 public section
 
@@ -94,6 +95,113 @@ open Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase (
 
 namespace Computational.Proofs.SessionCostedFig8.BundlesMultiFsRouterCostB
 
+section PmOmega
+open Lean Meta Elab Tactic
+
+private meta def isArithType (e : Expr) : Bool :=
+  !e.isForall &&
+  (e.isAppOf ``Eq || e.isAppOf ``Ne || e.isAppOf ``LE.le || e.isAppOf ``LT.lt ||
+   e.isAppOf ``GE.ge || e.isAppOf ``GT.gt || e.isAppOf ``And || e.isAppOf ``Or ||
+   e.isAppOf ``Not || e.isAppOf ``False)
+
+private meta partial def collectArithAtoms (e : Expr) (acc : Std.HashSet Expr := {}) : Std.HashSet Expr :=
+  if e.isAppOfArity ``HAdd.hAdd 6 || e.isAppOfArity ``HSub.hSub 6 ||
+     e.isAppOfArity ``HMul.hMul 6 || e.isAppOfArity ``HDiv.hDiv 6 ||
+     e.isAppOfArity ``HMod.hMod 6 || e.isAppOfArity ``Max.max 4 ||
+     e.isAppOfArity ``Min.min 4 || e.isAppOfArity ``LE.le 4 ||
+     e.isAppOfArity ``LT.lt 4 || e.isAppOfArity ``GE.ge 4 ||
+     e.isAppOfArity ``GT.gt 4 || e.isAppOfArity ``Eq 3 ||
+     e.isAppOfArity ``Ne 3 || e.isAppOfArity ``And 2 || e.isAppOfArity ``Or 2 ||
+     e.isAppOfArity ``Nat.add 2 || e.isAppOfArity ``Nat.sub 2 ||
+     e.isAppOfArity ``Nat.mul 2 || e.isAppOfArity ``Nat.div 2 ||
+     e.isAppOfArity ``Nat.mod 2 then
+    collectArithAtoms e.appArg! (collectArithAtoms e.appFn!.appArg! acc)
+  else if e.isAppOfArity ``Not 1 || e.isAppOfArity ``Nat.succ 1 || e.isAppOfArity ``Int.ofNat 1 then
+    collectArithAtoms e.appArg! acc
+  else if e.isAppOf ``OfNat.ofNat || e.isConstOf ``Nat.zero || e.isLit then
+    acc
+  else
+    acc.insert e
+
+private meta def exprSetInter (a b : Std.HashSet Expr) : Bool :=
+  a.fold (init := false) fun acc k => acc || b.contains k
+
+private meta def exprSetSubset (a b : Std.HashSet Expr) : Bool :=
+  !a.isEmpty && a.fold (init := true) fun acc k => acc && b.contains k
+
+private meta def collectFVars (e : Expr) : Std.HashSet FVarId :=
+  (Lean.collectFVars {} e).fvarIds.foldl (init := {}) fun s id => s.insert id
+
+private meta def tryPrunedOmega (keep : Std.HashSet FVarId) : TacticM Bool := do
+  let s ← saveState
+  try
+    let g ← getMainGoal
+    let lctx ← g.withContext getLCtx
+    let mut toClear : Array FVarId := #[]
+    for ldecl in lctx do
+      if !ldecl.isImplementationDetail && !keep.contains ldecl.fvarId then
+        toClear := toClear.push ldecl.fvarId
+    let g' ← g.tryClearMany toClear
+    replaceMainGoal [g']
+    evalTactic (← `(tactic| omega))
+    return true
+  catch _ =>
+    restoreState s
+    return false
+
+private meta def pmOmegaCore : TacticM Unit := do
+  let g ← getMainGoal
+  let (seedFVs, seedAtoms, allArith) ← g.withContext do
+    let tgt ← instantiateMVars (← g.getType)
+    let seedFVs := collectFVars tgt
+    let seedAtoms := collectArithAtoms tgt
+    let lctx ← getLCtx
+    let mut allArith : Array (FVarId × Std.HashSet Expr × Std.HashSet FVarId) := #[]
+    for ldecl in lctx do
+      if !ldecl.isImplementationDetail then
+        let ty ← instantiateMVars ldecl.type
+        if isArithType ty then
+          allArith := allArith.push (ldecl.fvarId, collectArithAtoms ty, collectFVars ty)
+    return (seedFVs, seedAtoms, allArith)
+  if seedAtoms.isEmpty then
+    let s ← saveState
+    try
+      evalTactic (← `(tactic| decide))
+      return
+    catch _ =>
+      restoreState s
+  if ← tryPrunedOmega seedFVs then return
+  let mut k1 := seedFVs
+  for (id, atoms, fvs) in allArith do
+    if exprSetSubset atoms seedAtoms then
+      k1 := k1.insert id
+      for v in fvs do k1 := k1.insert v
+  if ← tryPrunedOmega k1 then return
+  let mut k2 := k1
+  let mut a2 := seedAtoms
+  for (id, atoms, fvs) in allArith do
+    if exprSetInter atoms seedAtoms then
+      k2 := k2.insert id
+      for v in fvs do k2 := k2.insert v
+      for a in atoms do a2 := a2.insert a
+  if ← tryPrunedOmega k2 then return
+  let mut k3 := k2
+  for (id, atoms, fvs) in allArith do
+    if exprSetInter atoms a2 then
+      k3 := k3.insert id
+      for v in fvs do k3 := k3.insert v
+  if ← tryPrunedOmega k3 then return
+  let mut kAll := seedFVs
+  for (id, _, fvs) in allArith do
+    kAll := kAll.insert id
+    for v in fvs do kAll := kAll.insert v
+  if ← tryPrunedOmega kAll then return
+  evalTactic (← `(tactic| omega))
+
+end PmOmega
+
+local elab "pm_omega" : tactic => pmOmegaCore
+
 local macro "unfold_hyb_vars" : tactic =>
   `(tactic| try dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, Expr.v7])
 
@@ -149,12 +257,12 @@ private theorem compListMNodes_compilePureAuxComp_le {S₁ S₂ : Sig} {O₁ : O
   | sample s _ =>
     simp only [compilePureAuxComp, compListMNodes,
       Computational.Proofs.ReductionDsl.MacroLift.callMacroAux, compListMNodes_renameM, hSamp s]
-    omega
+    pm_omega
   | query g _ =>
     simp only [compilePureAuxComp, compListMNodes,
       Computational.Proofs.ReductionDsl.MacroLift.callMacroAux, compListMNodes_renameM, hQuery g]
-    omega
-  | _ => simp only [compilePureAuxComp, compListMNodes]; omega
+    pm_omega
+  | _ => simp only [compilePureAuxComp, compListMNodes]; pm_omega
 
 end SharedHelpers
 
@@ -167,8 +275,8 @@ private theorem one_le_exprSize {S : Sig} {O : Ops S} {Γ : List (Ty S)} {t : Ty
   cases e with
   | nat n => exact ReductionDsl.one_le_bits n
   | mulK k _ | divK k _ | modK k _ =>
-    have := ReductionDsl.one_le_bits k; simp only [Expr.size]; omega
-  | _ => simp only [Expr.size]; omega
+    have := ReductionDsl.one_le_bits k; simp only [Expr.size]; pm_omega
+  | _ => simp only [Expr.size]; pm_omega
 
 @[simp] private theorem exprWk1_size {S : Sig} {O : Ops S} {a t : Ty S} {Γ : List (Ty S)}
     (e : Expr O Γ t) : (exprWk1 (a := a) e).size = e.size :=
@@ -215,33 +323,33 @@ private theorem substExpr_size_le {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)}
     {t : Ty S} (e : Expr O Γ t) :
     (substExpr envMap e).size ≤ 2 * e.size := by
   induction e generalizing Δ with
-  | var v => have := hEnv v; simp only [substExpr, Expr.size]; omega
-  | unit | bool _ | nat _ | none | nil => simp only [substExpr, Expr.size]; omega
+  | var v => have := hEnv v; simp only [substExpr, Expr.size]; pm_omega
+  | unit | bool _ | nat _ | none | nil => simp only [substExpr, Expr.size]; pm_omega
   | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2 | and _ _ ih1 ih2
   | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | take _ _ ih1 ih2 | appendL _ _ _ ih1 ih2
   | tget _ _ ih1 ih2 =>
-    have := ih1 hEnv; have := ih2 hEnv; simp only [substExpr, Expr.size]; omega
+    have := ih1 hEnv; have := ih2 hEnv; simp only [substExpr, Expr.size]; pm_omega
   | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
   | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih | op _ _ ih =>
-    have := ih hEnv; simp only [substExpr, Expr.size]; omega
+    have := ih hEnv; simp only [substExpr, Expr.size]; pm_omega
   | ite _ _ _ ihc iha ihb | tset _ _ _ ihc iha ihb =>
-    have := ihc hEnv; have := iha hEnv; have := ihb hEnv; simp only [substExpr, Expr.size]; omega
+    have := ihc hEnv; have := iha hEnv; have := ihb hEnv; simp only [substExpr, Expr.size]; pm_omega
   | caseOpt _ _ _ ihe ihn ihs =>
     have := ihe hEnv; have := ihn hEnv; have := ihs (liftEnv1_size_le hEnv)
-    simp only [substExpr, Expr.size]; omega
+    simp only [substExpr, Expr.size]; pm_omega
   | caseSum _ _ _ ihe ihl ihr =>
     have := ihe hEnv; have := ihl (liftEnv1_size_le hEnv); have := ihr (liftEnv1_size_le hEnv)
-    simp only [substExpr, Expr.size]; omega
+    simp only [substExpr, Expr.size]; pm_omega
   | letE _ _ ihe ihb | findB _ _ _ ihe ihb | anyB _ _ _ ihe ihb | mapB _ _ _ ihe ihb =>
-    have := ihe hEnv; have := ihb (liftEnv1_size_le hEnv); simp only [substExpr, Expr.size]; omega
+    have := ihe hEnv; have := ihb (liftEnv1_size_le hEnv); simp only [substExpr, Expr.size]; pm_omega
   | foldrB _ _ _ _ ihl ihz ihf =>
     have := ihl hEnv; have := ihz hEnv; have := ihf (liftEnv2_size_le hEnv)
-    simp only [substExpr, Expr.size]; omega
+    simp only [substExpr, Expr.size]; pm_omega
 
 @[simp] private theorem callBinaryComp_size {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} {a b c : Ty S} {Δ : List (Ty S)} (m : Comp O I [a, b] c) :
     (callBinaryComp (Δ := Δ) m).size = m.size + 8 := by
-  simp only [callBinaryComp, Comp.size, Comp.renameM_size, Expr.size]; omega
+  simp only [callBinaryComp, Comp.size, Comp.renameM_size, Expr.size]; pm_omega
 
 @[simp] private theorem liftFsExpr_size {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → List (BitVec 8)}
@@ -286,8 +394,8 @@ private theorem liftNoQuerySlotComp_none_size_le {ℓ : ℕ} {Pt : Type} [Decida
   induction c with
   | query g e =>
     have := one_le_exprSize e
-    cases g <;> (simp only [liftNoQuerySlotComp, Comp.size, Expr.renameM_size, Expr.size]; omega)
-  | _ => simp only [liftNoQuerySlotComp, Comp.size, liftFsExpr_size, liftBaseSamp_size]; omega
+    cases g <;> (simp only [liftNoQuerySlotComp, Comp.size, Expr.renameM_size, Expr.size]; pm_omega)
+  | _ => simp only [liftNoQuerySlotComp, Comp.size, liftFsExpr_size, liftBaseSamp_size]; pm_omega
 
 private theorem compilePureExpr_sizeW_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
@@ -298,8 +406,8 @@ private theorem compilePureExpr_sizeW_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O�
   induction e with
   | op o _ _ =>
     have := hOp o
-    simp only [compilePureExpr, Expr.size, Expr.wkTop1, Expr.renameM_size, exprSizeW]; omega
-  | _ => simp only [compilePureExpr, Expr.size, exprSizeW]; omega
+    simp only [compilePureExpr, Expr.size, Expr.wkTop1, Expr.renameM_size, exprSizeW]; pm_omega
+  | _ => simp only [compilePureExpr, Expr.size, exprSizeW]; pm_omega
 
 private theorem compilePureComp_sizeW_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
@@ -313,27 +421,27 @@ private theorem compilePureComp_sizeW_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O�
   induction c with
   | ret e | iter _ e _ _ | findM _ e _ _ | anyM _ e _ _ | mapM _ e _ _ =>
     have := compilePureExpr_sizeW_le M opS hOp e
-    simp only [compilePureComp, Comp.size, compSizeW]; omega
+    simp only [compilePureComp, Comp.size, compSizeW]; pm_omega
   | ite b _ _ _ _ | caseOpt b _ _ _ _ | caseSum b _ _ _ _ =>
     have := compilePureExpr_sizeW_le M opS hOp b
-    simp only [compilePureComp, Comp.size, compSizeW]; omega
-  | bind _ _ _ _ => simp only [compilePureComp, Comp.size, compSizeW]; omega
+    simp only [compilePureComp, Comp.size, compSizeW]; pm_omega
+  | bind _ _ _ _ => simp only [compilePureComp, Comp.size, compSizeW]; pm_omega
   | sample s e =>
     have := compilePureExpr_sizeW_le M opS hOp e; have := hSamp s
     simp only [compilePureComp, Comp.size,
       Computational.Proofs.ReductionDsl.FsAtomicMacros.compWkTop1, Comp.renameM_size, compSizeW]
-    omega
+    pm_omega
   | query g e =>
     have := compilePureExpr_sizeW_le M opS hOp e; have := hQuery g
     simp only [compilePureComp, Comp.size,
       Computational.Proofs.ReductionDsl.FsAtomicMacros.compWkTop1, Comp.renameM_size, compSizeW]
-    omega
+    pm_omega
   | consumeFirstM _ l _ mk _ =>
     have := compilePureExpr_sizeW_le M opS hOp l; have := compilePureExpr_sizeW_le M opS hOp mk
-    simp only [compilePureComp, Comp.size, compSizeW]; omega
+    simp only [compilePureComp, Comp.size, compSizeW]; pm_omega
   | foldM _ l z _ _ =>
     have := compilePureExpr_sizeW_le M opS hOp l; have := compilePureExpr_sizeW_le M opS hOp z
-    simp only [compilePureComp, Comp.size, compSizeW]; omega
+    simp only [compilePureComp, Comp.size, compSizeW]; pm_omega
 
 private def compQuerySum {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     (qW : I.Tag → ℕ) : {Γ : List (Ty S)} → {t : Ty S} → Comp O I Γ t → ℕ
@@ -370,13 +478,13 @@ private theorem compQuerySum_compilePureComp_le {S₁ S₂ : Sig} {O₁ : Ops S�
   | sample s _ =>
     simp only [compilePureComp, compQuerySum,
       Computational.Proofs.ReductionDsl.FsAtomicMacros.compWkTop1, compQuerySum_renameM, hSamp s]
-    omega
+    pm_omega
   | query g _ =>
     have := hQuery g
     simp only [compilePureComp, compQuerySum,
       Computational.Proofs.ReductionDsl.FsAtomicMacros.compWkTop1, compQuerySum_renameM]
-    omega
-  | _ => simp only [compilePureComp, compQuerySum]; omega
+    pm_omega
+  | _ => simp only [compilePureComp, compQuerySum]; pm_omega
 
 @[simp] private theorem compListMNodes_liftFsSlotComp {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → List (BitVec 8)}
@@ -397,12 +505,12 @@ private theorem compListMNodes_compilePureComp_le {S₁ S₂ : Sig} {O₁ : Ops 
   | sample s _ =>
     simp only [compilePureComp, compListMNodes,
       Computational.Proofs.ReductionDsl.FsAtomicMacros.compWkTop1, compListMNodes_renameM, hSamp s]
-    omega
+    pm_omega
   | query g _ =>
     simp only [compilePureComp, compListMNodes,
       Computational.Proofs.ReductionDsl.FsAtomicMacros.compWkTop1, compListMNodes_renameM, hQuery g]
-    omega
-  | _ => simp only [compilePureComp, compListMNodes]; omega
+    pm_omega
+  | _ => simp only [compilePureComp, compListMNodes]; pm_omega
 
 private theorem substNoQueryComp_size_le {S : Sig} {O : Ops S}
     {ι₁ : Type} {T₁ : OracleSpec ι₁} {I₁ : Iface S T₁}
@@ -415,51 +523,51 @@ private theorem substNoQueryComp_size_le {S : Sig} {O : Ops S}
     (c : Comp O I₁ Γ t) (hc : c.queries (fun _ => 1) (fun _ => 0) = 0) :
     (substNoQueryComp mapSamp envMap c hc).size ≤ 4 * c.size := by
   induction c generalizing Δ with
-  | ret e => have := substExpr_size_le hEnv e; simp only [substNoQueryComp, Comp.size]; omega
+  | ret e => have := substExpr_size_le hEnv e; simp only [substNoQueryComp, Comp.size]; pm_omega
   | bind _ _ ihc ihk =>
-    have := ihc hEnv (by simp [Comp.queries] at hc; omega)
-    have := ihk (liftEnv1_size_le hEnv) (by simp [Comp.queries] at hc; omega)
-    simp only [substNoQueryComp, Comp.size]; omega
+    have := ihc hEnv (by simp [Comp.queries] at hc; pm_omega)
+    have := ihk (liftEnv1_size_le hEnv) (by simp [Comp.queries] at hc; pm_omega)
+    simp only [substNoQueryComp, Comp.size]; pm_omega
   | ite b _ _ ihc ihd =>
     have := substExpr_size_le hEnv b
-    have := ihc hEnv (by simp [Comp.queries] at hc; omega)
-    have := ihd hEnv (by simp [Comp.queries] at hc; omega)
-    simp only [substNoQueryComp, Comp.size]; omega
+    have := ihc hEnv (by simp [Comp.queries] at hc; pm_omega)
+    have := ihd hEnv (by simp [Comp.queries] at hc; pm_omega)
+    simp only [substNoQueryComp, Comp.size]; pm_omega
   | caseOpt e _ _ ihn ihs =>
     have := substExpr_size_le hEnv e
-    have := ihn hEnv (by simp [Comp.queries] at hc; omega)
-    have := ihs (liftEnv1_size_le hEnv) (by simp [Comp.queries] at hc; omega)
-    simp only [substNoQueryComp, Comp.size]; omega
+    have := ihn hEnv (by simp [Comp.queries] at hc; pm_omega)
+    have := ihs (liftEnv1_size_le hEnv) (by simp [Comp.queries] at hc; pm_omega)
+    simp only [substNoQueryComp, Comp.size]; pm_omega
   | caseSum e _ _ ihl ihr =>
     have := substExpr_size_le hEnv e
-    have := ihl (liftEnv1_size_le hEnv) (by simp [Comp.queries] at hc; omega)
-    have := ihr (liftEnv1_size_le hEnv) (by simp [Comp.queries] at hc; omega)
-    simp only [substNoQueryComp, Comp.size]; omega
+    have := ihl (liftEnv1_size_le hEnv) (by simp [Comp.queries] at hc; pm_omega)
+    have := ihr (liftEnv1_size_le hEnv) (by simp [Comp.queries] at hc; pm_omega)
+    simp only [substNoQueryComp, Comp.size]; pm_omega
   | sample s e =>
     have := substExpr_size_le hEnv e; have := one_le_exprSize e; have := hSamp s (substExpr envMap e)
-    simp only [substNoQueryComp, Comp.size]; omega
+    simp only [substNoQueryComp, Comp.size]; pm_omega
   | query _ _ => exfalso; simp [Comp.queries] at hc
   | iter n e _ ih | findM n e _ ih | anyM n e _ ih | mapM n e _ ih =>
     have := substExpr_size_le hEnv e
     cases n with
-    | zero => simp only [substNoQueryComp, Comp.size, Expr.size]; omega
+    | zero => simp only [substNoQueryComp, Comp.size, Expr.size]; pm_omega
     | succ _ =>
-      have := ih (liftEnv1_size_le hEnv) (by simp [Comp.queries] at hc; omega)
-      simp only [substNoQueryComp, Comp.size]; omega
+      have := ih (liftEnv1_size_le hEnv) (by simp [Comp.queries] at hc; pm_omega)
+      simp only [substNoQueryComp, Comp.size]; pm_omega
   | foldM K l z _ ih =>
     have := substExpr_size_le hEnv l; have := substExpr_size_le hEnv z
     cases K with
-    | zero => simp only [substNoQueryComp, Comp.size, Expr.size]; omega
+    | zero => simp only [substNoQueryComp, Comp.size, Expr.size]; pm_omega
     | succ _ =>
-      have := ih (liftEnv2_size_le hEnv) (by simp [Comp.queries] at hc; omega)
-      simp only [substNoQueryComp, Comp.size]; omega
+      have := ih (liftEnv2_size_le hEnv) (by simp [Comp.queries] at hc; pm_omega)
+      simp only [substNoQueryComp, Comp.size]; pm_omega
   | consumeFirstM K l _ mk ih =>
     have := substExpr_size_le hEnv l; have := substExpr_size_le (liftEnv1_size_le hEnv) mk
     cases K with
-    | zero => simp only [substNoQueryComp, Comp.size, Expr.size]; omega
+    | zero => simp only [substNoQueryComp, Comp.size, Expr.size]; pm_omega
     | succ _ =>
-      have := ih (liftEnv1_size_le hEnv) (by simp [Comp.queries] at hc; omega)
-      simp only [substNoQueryComp, Comp.size]; omega
+      have := ih (liftEnv1_size_le hEnv) (by simp [Comp.queries] at hc; pm_omega)
+      simp only [substNoQueryComp, Comp.size]; pm_omega
 
 private theorem compQuerySum_compilePureAuxComp_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -472,13 +580,13 @@ private theorem compQuerySum_compilePureAuxComp_le {S₁ S₂ : Sig} {O₁ : Ops
   | sample s _ =>
     simp only [compilePureAuxComp, compQuerySum,
       Computational.Proofs.ReductionDsl.MacroLift.callMacroAux, compQuerySum_renameM, hSamp s]
-    omega
+    pm_omega
   | query g _ =>
     have := hQuery g
     simp only [compilePureAuxComp, compQuerySum,
       Computational.Proofs.ReductionDsl.MacroLift.callMacroAux, compQuerySum_renameM]
-    omega
-  | _ => simp only [compilePureAuxComp, compQuerySum]; omega
+    pm_omega
+  | _ => simp only [compilePureAuxComp, compQuerySum]; pm_omega
 
 private theorem compQuerySum_const {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} (w : ℕ) {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
@@ -496,12 +604,12 @@ private theorem compSizeW_ten_add_queryCount {S : Sig} {O : Ops S} {ι : Type} {
     (hQ : ∀ g, q₀ + 10 ≤ qS g) {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
     compSizeW opS sS (fun _ => 10) c + q₀ * compQueryCount c ≤ compSizeW opS sS qS c := by
   induction c with
-  | query g _ => have := hQ g; simp only [compSizeW, compQueryCount, Nat.mul_one]; omega
+  | query g _ => have := hQ g; simp only [compSizeW, compQueryCount, Nat.mul_one]; pm_omega
   | bind _ _ _ _ | ite _ _ _ _ _ | caseOpt _ _ _ _ _ | caseSum _ _ _ _ _ =>
-    simp only [compSizeW, compQueryCount, Nat.left_distrib]; omega
+    simp only [compSizeW, compQueryCount, Nat.left_distrib]; pm_omega
   | iter _ _ _ _ | findM _ _ _ _ | anyM _ _ _ _ | mapM _ _ _ _
-  | consumeFirstM _ _ _ _ _ | foldM _ _ _ _ _ => simp only [compSizeW, compQueryCount]; omega
-  | ret _ | sample _ _ => simp only [compSizeW, compQueryCount, Nat.mul_zero]; omega
+  | consumeFirstM _ _ _ _ _ | foldM _ _ _ _ _ => simp only [compSizeW, compQueryCount]; pm_omega
+  | ret _ | sample _ _ => simp only [compSizeW, compQueryCount, Nat.mul_zero]; pm_omega
 
 private theorem substQueryComp_size_le_5 {S : Sig} {O : Ops S}
     {ι₁ : Type} {T₁ : OracleSpec ι₁} {I₁ : Iface S T₁}
@@ -522,63 +630,63 @@ private theorem substQueryComp_size_le_5 {S : Sig} {O : Ops S}
   induction c generalizing Δ with
   | ret e =>
     have := substExpr_size_le hEnv e; have := one_le_exprSize e
-    simp only [substQueryComp, Comp.size, Expr.size, compListMNodes, compQuerySum]; omega
+    simp only [substQueryComp, Comp.size, Expr.size, compListMNodes, compQuerySum]; pm_omega
   | bind _ _ ihc ihk =>
     have := ihc hEnv rExpr hR
-    have := ihk (liftEnvFst_size_le hEnv) (.snd (.var .zero)) (by dsimp only [Expr.size]; omega)
-    simp only [substQueryComp, Comp.size, compListMNodes, compQuerySum]; omega
+    have := ihk (liftEnvFst_size_le hEnv) (.snd (.var .zero)) (by dsimp only [Expr.size]; pm_omega)
+    simp only [substQueryComp, Comp.size, compListMNodes, compQuerySum]; pm_omega
   | ite b _ _ ihc ihd =>
     have := substExpr_size_le hEnv b; have := ihc hEnv rExpr hR; have := ihd hEnv rExpr hR
-    simp only [substQueryComp, Comp.size, compListMNodes, compQuerySum]; omega
+    simp only [substQueryComp, Comp.size, compListMNodes, compQuerySum]; pm_omega
   | caseOpt e _ _ ihn ihs =>
     have := substExpr_size_le hEnv e; have := ihn hEnv rExpr hR
     have := ihs (liftEnv1_size_le hEnv) (exprWk1 rExpr) ((exprWk1_size rExpr).trans_le hR)
-    simp only [substQueryComp, Comp.size, compListMNodes, compQuerySum]; omega
+    simp only [substQueryComp, Comp.size, compListMNodes, compQuerySum]; pm_omega
   | caseSum e _ _ ihl ihr =>
     have := substExpr_size_le hEnv e
     have := ihl (liftEnv1_size_le hEnv) (exprWk1 rExpr) ((exprWk1_size rExpr).trans_le hR)
     have := ihr (liftEnv1_size_le hEnv) (exprWk1 rExpr) ((exprWk1_size rExpr).trans_le hR)
-    simp only [substQueryComp, Comp.size, compListMNodes, compQuerySum]; omega
+    simp only [substQueryComp, Comp.size, compListMNodes, compQuerySum]; pm_omega
   | sample s e =>
     have := substExpr_size_le hEnv e; have := one_le_exprSize e; have := hSamp s (substExpr envMap e)
     simp only [substQueryComp, Comp.size, Expr.size, exprWk1_size, compListMNodes, compQuerySum]
-    omega
+    pm_omega
   | query g e =>
     have := substExpr_size_le hEnv e; have := one_le_exprSize e; have := hQuery g
     simp only [substQueryComp, Comp.size, Expr.size, callBinaryComp_size, compListMNodes,
       compQuerySum]
-    omega
+    pm_omega
   | iter _ e _ ihb =>
     have := substExpr_size_le hEnv e
-    have := ihb (liftEnvFst_size_le hEnv) (.snd (.var .zero)) (by dsimp only [Expr.size]; omega)
-    simp only [substQueryComp, Comp.size, Expr.size, compListMNodes, compQuerySum]; omega
+    have := ihb (liftEnvFst_size_le hEnv) (.snd (.var .zero)) (by dsimp only [Expr.size]; pm_omega)
+    simp only [substQueryComp, Comp.size, Expr.size, compListMNodes, compQuerySum]; pm_omega
   | foldM _ l z _ ihf =>
     have := substExpr_size_le hEnv l; have := substExpr_size_le hEnv z
     have := ihf (liftEnvFold_size_le hEnv) (.snd (.var (.succ .zero)))
-      (by dsimp only [Expr.size]; omega)
-    simp only [substQueryComp, Comp.size, Expr.size, compListMNodes, compQuerySum]; omega
+      (by dsimp only [Expr.size]; pm_omega)
+    simp only [substQueryComp, Comp.size, Expr.size, compListMNodes, compQuerySum]; pm_omega
   | findM K l p ihp | anyM K l p ihp | mapM K l p ihp =>
     cases K with
-    | zero => simp only [substQueryComp, Comp.size, Expr.size, compListMNodes, compQuerySum]; omega
+    | zero => simp only [substQueryComp, Comp.size, Expr.size, compListMNodes, compQuerySum]; pm_omega
     | succ _ =>
       dsimp only [substQueryComp]
       split_ifs with hc0
       · have hn := substNoQueryComp_size_le mapSamp hSamp2 hEnv _ hc0
-        simp only [Comp.size, Expr.size, exprWk1_size, compListMNodes, compQuerySum] at hn ⊢; omega
+        simp only [Comp.size, Expr.size, exprWk1_size, compListMNodes, compQuerySum] at hn ⊢; pm_omega
       · have := substExpr_size_le hEnv l
         simp only [Comp.size, Expr.size, compListMNodes, compQuerySum]
         generalize hsq : (substQueryComp mapSamp qImpl _ _ p).size = sq
         have : sq ≤ 5 * p.size + 100 * compListMNodes p + compQuerySum qW p := by
-          rw [← hsq]; exact ihp (liftEnvPred2_size_le hEnv) _ (by simp only [Expr.size]; omega)
-        omega
+          rw [← hsq]; exact ihp (liftEnvPred2_size_le hEnv) _ (by simp only [Expr.size]; pm_omega)
+        pm_omega
   | consumeFirstM K l p mk ihp =>
     cases K with
-    | zero => simp only [substQueryComp, Comp.size, Expr.size, compListMNodes, compQuerySum]; omega
+    | zero => simp only [substQueryComp, Comp.size, Expr.size, compListMNodes, compQuerySum]; pm_omega
     | succ _ =>
       dsimp only [substQueryComp]
       split_ifs with hc0
       · have hn := substNoQueryComp_size_le mapSamp hSamp2 hEnv _ hc0
-        simp only [Comp.size, Expr.size, exprWk1_size, compListMNodes, compQuerySum] at hn ⊢; omega
+        simp only [Comp.size, Expr.size, exprWk1_size, compListMNodes, compQuerySum] at hn ⊢; pm_omega
       · have := substExpr_size_le hEnv l
         simp only [Comp.size, Expr.size, compListMNodes, compQuerySum]
         generalize hsmk : (substExpr _ mk).size = smk
@@ -586,8 +694,8 @@ private theorem substQueryComp_size_le_5 {S : Sig} {O : Ops S}
           rw [← hsmk]; exact substExpr_size_le (liftEnvMk3_size_le hEnv) mk
         generalize hsq : (substQueryComp mapSamp qImpl _ _ p).size = sq
         have : sq ≤ 5 * p.size + 100 * compListMNodes p + compQuerySum qW p := by
-          rw [← hsq]; exact ihp (liftEnvPred2_size_le hEnv) _ (by simp only [Expr.size]; omega)
-        omega
+          rw [← hsq]; exact ihp (liftEnvPred2_size_le hEnv) _ (by simp only [Expr.size]; pm_omega)
+        pm_omega
 
 private theorem substQueryRed_compilePureAuxRed_size_le_6
     {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
@@ -623,22 +731,22 @@ private theorem substQueryRed_compilePureAuxRed_size_le_6
       101000 * (compQueryCount R.init + compQueryCount R.handle + compQueryCount R.finish) := by
   let R' := compilePureAuxRed M A R
   have hEnv1 : ∀ ⦃u⦄ (v : Var [rIn₂] u), (envId1 (O := O₂) v).size ≤ 2
-    | _, .zero => by simp only [envId1, Expr.size]; omega
+    | _, .zero => by simp only [envId1, Expr.size]; pm_omega
   have hEnv2 : ∀ {a b : Ty S₂} ⦃u⦄ (v : Var [a, b] u),
       (envFst2 (O := O₂) (r := rStTy) v).size ≤ 2
-    | _, _, _, .zero | _, _, _, .succ .zero => by simp only [envFst2, Expr.size]; omega
+    | _, _, _, .zero | _, _, _, .succ .zero => by simp only [envFst2, Expr.size]; pm_omega
   have hi : (substQueryComp mapSamp qImpl envId1 rInit R'.init).size ≤
       5 * R'.init.size + 100 * compListMNodes R'.init + compQuerySum (fun _ => Q_max) R'.init := by
     dsimp only [R', compilePureAuxRed]
     generalize Comp.bind (.ret (.snd (.var .zero))) _ = k_init
     have := one_le_exprSize A.splitIn; have := substExpr_size_le hEnv1 A.splitIn
     have := substQueryComp_size_le_5 mapSamp qImpl (fun _ => Q_max) hMapSamp hQImpl
-      (liftEnvFst_size_le hEnv1) (.snd (.var .zero)) (by dsimp only [Expr.size]; omega) k_init
-    simp only [substQueryComp, Comp.size, Expr.size, compListMNodes, compQuerySum]; omega
+      (liftEnvFst_size_le hEnv1) (.snd (.var .zero)) (by dsimp only [Expr.size]; pm_omega) k_init
+    simp only [substQueryComp, Comp.size, Expr.size, compListMNodes, compQuerySum]; pm_omega
   have hh := substQueryComp_size_le_5 mapSamp qImpl (fun _ => Q_max) hMapSamp hQImpl hEnv2
-    (.snd (.var .zero)) (by dsimp only [Expr.size]; omega) R'.handle
+    (.snd (.var .zero)) (by dsimp only [Expr.size]; pm_omega) R'.handle
   have hf := substQueryComp_size_le_5 mapSamp qImpl (fun _ => Q_max) hMapSamp hQImpl hEnv2
-    (.snd (.var .zero)) (by dsimp only [Expr.size]; omega) R'.finish
+    (.snd (.var .zero)) (by dsimp only [Expr.size]; pm_omega) R'.finish
   have hRsize := compilePureAuxRed_size_le M A R opS sS (fun _ => 10) hOp hSamp hQuery0
   have hRsum : R'.init.size + R'.handle.size + R'.finish.size = R'.size := rfl
   have hLi : compListMNodes R'.init ≤ compListMNodes R.init := by
@@ -692,7 +800,7 @@ private theorem substQueryRed_compilePureAuxRed_size_le_6
   generalize Q_max * compQueryCount R.finish = qmf at hQf hQsum
   dsimp only [R'] at hi hh hf hRsum hLi hLh hLf hQi hQh hQf
   dsimp only [CostedReduction.size, substQueryRed]
-  simp only [Comp.size, Expr.size]; omega
+  simp only [Comp.size, Expr.size]; pm_omega
 
 section ConcreteRouterSize
 
@@ -716,7 +824,7 @@ private abbrev HybSize {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I 
     compListMNodes c = 0 ∧ compQuerySum qW c ≤ Q
 
 private theorem bits_router_params {j qep qR B0 : ℕ} (la stage : Bool)
-    (hj : j ≤ (qep + 2) * B0 + B0 * B0) (hqR : qR ≤ B0) :
+    (hj : j ≤ (qep + 2) * B0 + B0 * B0) (_hqR : qR ≤ B0) :
     let P := qep + qR + B0 + 1
     let N := authHopCutoff maxForwardJumps qR la
     let qSim := 2 * qR + 4
@@ -726,24 +834,24 @@ private theorem bits_router_params {j qep qR B0 : ℕ} (la stage : Bool)
   intro P N qSim jPosR
   have hmfj : maxForwardJumps = 25000 := rfl
   have hN_le : N ≤ P * 25003 := by
-    have : N ≤ P + 25002 := by dsimp [N, authHopCutoff, P]; rw [hmfj]; split_ifs <;> omega
-    have : 1 ≤ P := by dsimp [P]; omega
+    have : N ≤ P + 25002 := by dsimp [N, authHopCutoff, P]; rw [hmfj]; split_ifs <;> pm_omega
+    have : 1 ≤ P := by dsimp [P]; pm_omega
     nlinarith
   have hbN : bits N ≤ bits P + 16 := by
     have h15 : bits 25003 = 15 := by decide
-    have := (bits_mono hN_le).trans (bits_mul_le P 25003); omega
+    have := (bits_mono hN_le).trans (bits_mul_le P 25003); pm_omega
   have hbqSim : bits qSim ≤ bits P + 3 := by
     have h6 : bits 6 = 3 := by decide
-    have := (bits_mono (show qSim ≤ P * 6 by dsimp [qSim, P]; omega)).trans (bits_mul_le P 6)
-    omega
+    have := (bits_mono (show qSim ≤ P * 6 by dsimp [qSim, P]; pm_omega)).trans (bits_mul_le P 6)
+    pm_omega
   have hbjPos : bits jPosR ≤ bits P + 16 := by
     dsimp [jPosR]; split_ifs
     · exact hbN
-    · have : bits 0 = 1 := rfl; omega
+    · have : bits 0 = 1 := rfl; pm_omega
   have hbj : bits j ≤ 2 * bits P + 2 := by
     have h2 : bits 2 = 2 := by decide
     have := (bits_mono (show j ≤ 2 * (P * P) by dsimp [P]; nlinarith)).trans (bits_mul_le 2 (P * P))
-    have := bits_mul_le P P; omega
+    have := bits_mul_le P P; pm_omega
   exact ⟨hbN, hbqSim, hbjPos, hbj⟩
 
 private theorem slotOtccaImpl_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
@@ -775,8 +883,8 @@ private theorem slotOtccaImpl_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [
         CryptoGames.Ratchet.LibsignalInst.Costed.saltOfE,
         CryptoGames.Ratchet.LibsignalInst.Costed.encKE,
         CryptoGames.Ratchet.LibsignalInst.Costed.eqSaltE]
-      unfold_hyb_vars; dsimp only [compSizeW, exprSizeW]; omega)
-    omega
+      unfold_hyb_vars; dsimp only [compSizeW, exprSizeW]; pm_omega)
+    pm_omega
   | dec =>
     dsimp only [slotOtccaImpl]; simp only [Comp.size, Expr.size]; erw [Comp.renameM_size]
     have h1 := hLift
@@ -794,8 +902,8 @@ private theorem slotOtccaImpl_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [
         CryptoGames.Ratchet.LibsignalInst.Costed.eqCE,
         CryptoGames.Ratchet.LibsignalInst.Costed.decKE]
       unfold_hyb_vars
-      cases nf <;> (simp only [Bool.false_eq_true, ite_true, ite_false]; dsimp only [compSizeW, exprSizeW]; omega))
-    omega
+      cases nf <;> (simp only [Bool.false_eq_true, ite_true, ite_false]; dsimp only [compSizeW, exprSizeW]; pm_omega))
+    pm_omega
 
 private theorem genUpToC_sizeW_q_le {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
@@ -814,7 +922,7 @@ private theorem genUpToC_sizeW_q_le {Pt : Type} [DecidableEq Pt]
         (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1) 6000 0 := by
     intro Δ; dsimp only [HybSize, genStepKcBody, appendKcE, prgGenE]; unfold_hyb_vars
     dsimp only [compSizeW, exprSizeW, compListMNodes, compQuerySum]
-    simp only [Nat.reduceAdd, hb1]; exact ⟨by omega, trivial, Nat.zero_le _⟩
+    simp only [Nat.reduceAdd, hb1]; exact ⟨by pm_omega, trivial, Nat.zero_le _⟩
   dsimp only [HybSize, genUpToC, genUpToBody, withKcE, hsNKeys, hsKeysT, callC]
   generalize hbs : genStepKcBody (I₀ := I₀)
     (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 (Γ := _) = bs
@@ -822,7 +930,7 @@ private theorem genUpToC_sizeW_q_le {Pt : Type} [DecidableEq Pt]
   unfold_hyb_vars; dsimp only [compSizeW, exprSizeW, compListMNodes, compQuerySum]
   simp only [hmfj, Nat.reduceAdd, hb25001, hs2]
   generalize compSizeW (fun _ => 650) (fun _ => 650) (fun _ => 650) bs = sbs at hs1 ⊢
-  exact ⟨by omega, trivial, by omega⟩
+  exact ⟨by pm_omega, trivial, by pm_omega⟩
 
 private theorem receiveBody_sizeW_q_le {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
@@ -847,7 +955,7 @@ private theorem receiveBody_sizeW_q_le {Pt : Type} [DecidableEq Pt]
     cases specialDec with
     | none =>
       unfold_hyb_vars; dsimp only [compSizeW, exprSizeW, compListMNodes, compQuerySum]
-      simp only [hb0, hb1]; exact ⟨by omega, by simp, by omega⟩
+      simp only [hb0, hb1]; exact ⟨by pm_omega, by simp, by pm_omega⟩
     | some sD =>
       have ⟨hs1, hs2, hs3⟩ := hDec (Δ := .prod (.prod (.opt (CryptoGames.FSAEAD.Costed.bt .msg))
         (.prod .nat (.prod (CryptoGames.FSAEAD.Costed.bt .ad)
@@ -859,7 +967,7 @@ private theorem receiveBody_sizeW_q_le {Pt : Type} [DecidableEq Pt]
       simp only [hb0, hb1, hs2]
       generalize compSizeW (fun _ => 650) (fun _ => 650) (fun _ => 650) (sD _) = sdx at hs1 ⊢
       generalize compQuerySum qW (sD _) = sdq at hs3 ⊢
-      exact ⟨by omega, by simp, by omega⟩
+      exact ⟨by pm_omega, by simp, by pm_omega⟩
   dsimp only [HybSize, receiveBody, skippedContainsE, skippedRemoveE, skippedRemoveBody,
     withSkippedE, isCompromisedE, isCompromisedBody, prependNewSkippedBody,
     orE, hsLastSent, hsCorrAt, hsRecvIdx, hsSkipped, callE, callC]
@@ -868,7 +976,7 @@ private theorem receiveBody_sizeW_q_le {Pt : Type} [DecidableEq Pt]
   have ⟨hg1, hg2, hg3⟩ : HybSize qW gc (8520 + 2 * bits P) 0 := by
     rw [← hgc]
     refine And.imp_left (fun u1 => ?_) (genUpToC_sizeW_q_le (I₀ := I₀) C ℓ encT idOf hj qW _ _)
-    unfold_hyb_vars; dsimp only [Expr.v0, exprSizeW] at u1; omega
+    unfold_hyb_vars; dsimp only [Expr.v0, exprSizeW] at u1; pm_omega
   unfold_hyb_vars; dsimp only [Expr.v0, compSizeW, exprSizeW, compListMNodes, compQuerySum]
   generalize hd1 : decIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
     (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot specialDec
@@ -878,14 +986,14 @@ private theorem receiveBody_sizeW_q_le {Pt : Type} [DecidableEq Pt]
     (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot specialDec
     (Γ := _) = d2
   have ⟨hd2s, hd2l, hd2q⟩ : HybSize qW d2 (2000 + 2 * bits P) Q₀ := by rw [← hd2]; exact hdecB
-  simp only [hmfj, hb1, hb25000, Nat.reduceAdd, hg2, hd1l, hd2l]
+  simp only [hmfj, hb1, hb25000, hg2, hd1l, hd2l]
   generalize compSizeW (fun _ => 650) (fun _ => 650) (fun _ => 650) gc = sgc at hg1 ⊢
   generalize compSizeW (fun _ => 650) (fun _ => 650) (fun _ => 650) d1 = sd1 at hd1s ⊢
   generalize compSizeW (fun _ => 650) (fun _ => 650) (fun _ => 650) d2 = sd2 at hd2s ⊢
   generalize compQuerySum qW gc = qgc at hg3 ⊢
   generalize compQuerySum qW d1 = qd1 at hd1q ⊢
   generalize compQuerySum qW d2 = qd2 at hd2q ⊢
-  exact ⟨by omega, by simp, by omega⟩
+  exact ⟨by pm_omega, by simp, by pm_omega⟩
 
 private theorem encIdxBody_sizeW_q_le {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
@@ -915,7 +1023,7 @@ private theorem encIdxBody_sizeW_q_le {Pt : Type} [DecidableEq Pt]
     simp only [hb0, hb1, hi2]
     generalize compSizeW (fun _ => 650) (fun _ => 650) (fun _ => 650) (sampleIdeal _) = idx at hi1 ⊢
     generalize compQuerySum qW (sampleIdeal _) = qid at hi3 ⊢
-    exact ⟨by omega, trivial, by omega⟩
+    exact ⟨by pm_omega, trivial, by pm_omega⟩
   | some sE =>
     have ⟨hs1, hs2, hs3⟩ := hEnc (Δ' := Δ0)
       (.pair (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0)))) (.snd (.snd (.fst .v0))))
@@ -926,7 +1034,7 @@ private theorem encIdxBody_sizeW_q_le {Pt : Type} [DecidableEq Pt]
     generalize compQuerySum qW (sampleIdeal _) = qid at hi3 ⊢
     generalize compSizeW (fun _ => 650) (fun _ => 650) (fun _ => 650) (sE _) = sex at hs1 ⊢
     generalize compQuerySum qW (sE _) = seq at hs3 ⊢
-    exact ⟨by omega, trivial, by omega⟩
+    exact ⟨by pm_omega, trivial, by pm_omega⟩
 
 private theorem transmitOrChallenge_sizeW_q_le {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
@@ -958,7 +1066,7 @@ private theorem transmitOrChallenge_sizeW_q_le {Pt : Type} [DecidableEq Pt]
        rw [← hgc]
        refine And.imp_left (fun u1 => ?_) (genUpToC_sizeW_q_le (I₀ := I₀) C ℓ encT idOf hj qW _ _)
        unfold_hyb_vars; dsimp only [Expr.v0, hsLastSent, exprSizeW] at u1; simp only [hb1] at u1
-       omega
+       pm_omega
      generalize hex : encIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
        (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot sampleIdeal
        specialEnc (Γ := _) = ex;
@@ -971,7 +1079,7 @@ private theorem transmitOrChallenge_sizeW_q_le {Pt : Type} [DecidableEq Pt]
      generalize compSizeW (fun _ => 650) (fun _ => 650) (fun _ => 650) ex = sex at he1 ⊢
      generalize compQuerySum qW gc = qgc at hg3 ⊢
      generalize compQuerySum qW ex = qex at he3 ⊢
-     exact ⟨by omega, trivial, by omega⟩)
+     exact ⟨by pm_omega, trivial, by pm_omega⟩)
 
 private theorem deliverOrInject_sizeW_q_le {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
@@ -1004,10 +1112,10 @@ private theorem deliverOrInject_sizeW_q_le {Pt : Type} [DecidableEq Pt]
      have ⟨hr1, hr2, hr3⟩ : HybSize qW rx (16500 + 6 * bits P) (2 * Q₀) := by
        rw [← hrx]; exact receiveBody_sizeW_q_le C ℓ encT idOf hj hm la qW specialDec hDec
      unfold_hyb_vars; dsimp only [compSizeW, exprSizeW, compListMNodes, compQuerySum]
-     simp only [hmfj, hb1, hb2, hb25000, Nat.reduceAdd, hr2]
+     simp only [hmfj, hb1, hb2, hb25000, hr2]
      generalize compSizeW (fun _ => 650) (fun _ => 650) (fun _ => 650) rx = srx at hr1 ⊢
      generalize compQuerySum qW rx = qrx at hr3 ⊢
-     exact ⟨by omega, trivial, by omega⟩)
+     exact ⟨by pm_omega, trivial, by pm_omega⟩)
 
 private theorem initHybSessStExpr_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
@@ -1018,7 +1126,7 @@ private theorem initHybSessStExpr_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq P
   refine (liftFsExpr_size (Dh := Dh) (encPt := encPt) (lam := lam) _).trans_le ?_
   refine (compilePureExpr_sizeW_le (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf)
     (fun _ => 650) (hybOpMacro_size_le C ℓ encT idOf) _).trans ?_
-  dsimp only [initHSE, mkHS, exprSizeW]; simp only [hb0]; omega
+  dsimp only [initHSE, mkHS, exprSizeW]; simp only [hb0]; pm_omega
 
 private theorem liftSlotHybStep_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
@@ -1033,19 +1141,19 @@ private theorem liftSlotHybStep_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt]
       (envSwapFst2 v :
         Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) [qTy, slotSessStTy ℓ Pt] u).size ≤ 2 := by
     intro _ v; rcases v with _ | (_ | v)
-    · simp only [envSwapFst2, Expr.size]; omega
-    · simp only [envSwapFst2, Expr.size]; omega
+    · simp only [envSwapFst2, Expr.size]; pm_omega
+    · simp only [envSwapFst2, Expr.size]; pm_omega
     · nomatch v
   have hSub := substQueryComp_size_le_5 (I₁ := slotOtccaTargetIface ℓ Pt)
     (I₂ := fsaeadHeaderIface ℓ Pt) (fun s {_} e => liftBaseSamp s e)
     (slotOtccaImpl ℓ Pt C Dh encPt encT idOf lam nf qSim) (fun _ => 9506 + 2 * bits P)
     (fun s {_} e => by rw [liftBaseSamp_size])
-    (fun g => by have := slotOtccaImpl_size_le ℓ Pt C Dh encPt encT idOf lam hℓ nf hqS g; omega)
-    hEnv (.snd (.var (.succ .zero))) (by simp only [Expr.size]; omega)
+    (fun g => by have := slotOtccaImpl_size_le ℓ Pt C Dh encPt encT idOf lam hℓ nf hqS g; pm_omega)
+    hEnv (.snd (.var (.succ .zero))) (by simp only [Expr.size]; pm_omega)
     (liftFsSlotComp (Dh := Dh) (encPt := encPt) (lam := lam) c)
   simp only [liftFsSlotComp_size, compListMNodes_liftFsSlotComp,
     compQuerySum_liftFsSlotComp] at hSub
-  dsimp only [liftSlotHybStep]; simp only [Comp.size, Expr.size]; omega
+  dsimp only [liftSlotHybStep]; simp only [Comp.size, Expr.size]; pm_omega
 
 private theorem runLazyPubSess_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
@@ -1062,16 +1170,16 @@ private theorem runLazyPubSess_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] 
       (.snd (.snd (.var .zero)))).size ≤ 43 := by
     have := lPubOfExpr_size C ℓ encT
       (Γ := [(fsaeadHeaderIface ℓ Pt).dom .dl, .prod .bool (.opt sTy)]) (.snd (.snd (.var .zero)))
-    dsimp only [Expr.size] at this; omega
+    dsimp only [Expr.size] at this; pm_omega
   have hpubIj : (lPubOfExpr ℓ Pt C encT
       (Γ := [(fsaeadHeaderIface ℓ Pt).dom .ij, .prod .bool (.opt sTy)])
       (.snd (.snd (.var .zero)))).size ≤ 43 := by
     have := lPubOfExpr_size C ℓ encT
       (Γ := [(fsaeadHeaderIface ℓ Pt).dom .ij, .prod .bool (.opt sTy)]) (.snd (.snd (.var .zero)))
-    dsimp only [Expr.size] at this; omega
+    dsimp only [Expr.size] at this; pm_omega
   cases g <;>
     (dsimp only [runLazyPubSess, ensureSessInit, mapRrWithPubExpr]
-     simp only [Comp.size, Comp.renameM_size, liftFsExpr_size, exprWk1_size, Expr.size]; omega)
+     simp only [Comp.size, Comp.renameM_size, liftFsExpr_size, exprWk1_size, Expr.size]; pm_omega)
 
 private theorem routerQueryMacro_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
@@ -1091,9 +1199,9 @@ private theorem routerQueryMacro_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt
   let jPosR := if stage then N else 0
   have _ := initHybSessStExpr_size_le ℓ Pt C Dh encPt encT idOf lam
   have hInitR : (initRealSessComp ℓ Pt C Dh encPt encT idOf lam).size ≤ 260 := by
-    dsimp only [initRealSessComp]; simp only [Comp.size, Expr.size]; omega
+    dsimp only [initRealSessComp]; simp only [Comp.size, Expr.size]; pm_omega
   have hInitS : (initSlotSessComp ℓ Pt C Dh encPt encT idOf lam).size ≤ 270 := by
-    dsimp only [initSlotSessComp, emptySaltSlotAtomExpr]; simp only [Comp.size, Expr.size]; omega
+    dsimp only [initSlotSessComp, emptySaltSlotAtomExpr]; simp only [Comp.size, Expr.size]; pm_omega
   have hOp0 := hybOpMacro_size_le (Pt := Pt) C ℓ encT idOf
   have hSamp0 := prgSampMacro_size_le (Pt := Pt) C ℓ encT idOf hℓ
   have hSampM := multiSampMacro_size_le (Pt := Pt) C ℓ encT idOf hℓ
@@ -1109,7 +1217,7 @@ private theorem routerQueryMacro_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt
       ((multiMacroBundle (Pt := Pt) C ℓ encT idOf).queryMacro g') ≤ 9506 + 2 * bits P := by
     intro g'; cases g' <;>
       (dsimp [multiMacroBundle, Iface.withSamp, CryptoGames.OTCCA.Costed.otccaIface, compQuerySum]
-       omega)
+       pm_omega)
   have hRealBind : ∀ {τ₁ τ_in τ₂ : Ty (HSigR Pt ℓ)} {B : ℕ}
       (pre : Expr (HOpsR Pt C ℓ encT idOf) [τ₁, stTy] τ_in)
       (hpre : exprSizeW (fun _ => 650) pre ≤ 4)
@@ -1123,43 +1231,43 @@ private theorem routerQueryMacro_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt
       ((compilePureComp_sizeW_le (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf)
         (fun _ => 650) (fun _ => 650) (fun _ => 650) hOp0 hSamp0 (fun e => nomatch e) _).trans
         ((Nat.add_le_add_right (Nat.add_le_add (Nat.add_le_add_right hpre 1) hB) 1).trans
-          (by omega)))
+          (by pm_omega)))
   have hRealTrChB := fun {Γ} => transmitOrChallenge_sizeW_q_le (Pt := Pt) C ℓ encT idOf
     (I₀ := I₀PR Pt C ℓ encT) (P := P) (Q₀ := 0) (Γ := Γ) hbjPos hbjPos (fun _ => 0)
     (fun a => Comp.sample (I := (I₀PR Pt C ℓ encT).withSamp (HSampR Pt ℓ)) (Sum.inl (Sum.inr ())) a)
     (some fun x => Comp.sample (I := (I₀PR Pt C ℓ encT).withSamp (HSampR Pt ℓ))
       (Sum.inl (Sum.inr ())) (.fst x))
-    (fun _ => ⟨Nat.add_le_add_left (by omega : 650 ≤ 700) _, rfl, le_rfl⟩)
+    (fun _ => ⟨Nat.add_le_add_left (by pm_omega : 650 ≤ 700) _, rfl, le_rfl⟩)
     (fun x => ⟨by
       change exprSizeW (fun _ => 650) x + 1 + 650 ≤ 2 * exprSizeW (fun _ => 650) x + 1400
-      omega, rfl, le_rfl⟩)
+      pm_omega, rfl, le_rfl⟩)
   have hRealTr : (realTrStep ℓ Pt C Dh encPt encT idOf lam jPosR jPosR).size ≤
       24000 + 10 * bits P :=
-    (hRealBind _ (by dsimp [exprSizeW]; omega) _ hRealTrChB.1.1).trans (by omega)
+    (hRealBind _ (by dsimp [exprSizeW]; pm_omega) _ hRealTrChB.1.1).trans (by pm_omega)
   have hRealCh : (realChStep ℓ Pt C Dh encPt encT idOf lam jPosR jPosR).size ≤
       24000 + 10 * bits P :=
-    (hRealBind _ (by dsimp [exprSizeW]; omega) _ hRealTrChB.2.1).trans (by omega)
+    (hRealBind _ (by dsimp [exprSizeW]; pm_omega) _ hRealTrChB.2.1).trans (by pm_omega)
   have hRealCs : (realCsStep ℓ Pt C Dh encPt encT idOf lam qSim la).size ≤ 24000 + 10 * bits P := by
     have hb0 : bits 0 = 1 := rfl; have hb1 : bits 1 = 1 := rfl
-    refine (hRealBind (B := 23000 + 10 * bits P) _ (by dsimp [exprSizeW]; omega) _ ?_).trans
-      (by omega)
+    refine (hRealBind (B := 23000 + 10 * bits P) _ (by dsimp [exprSizeW]; pm_omega) _ ?_).trans
+      (by pm_omega)
     dsimp only [corruptSenderBody, senderKeyBody, revealBody, chainFromC, chainFromBody,
       mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls,
       hsNKeys, hsKeysT, hsCorrKey, hsSkipped, prgGenE, callC]
     unfold_hyb_vars; dsimp only [compSizeW, exprSizeW, qSim]; simp only [hb0, hb1, Nat.reduceAdd]
-    omega
+    pm_omega
   have hRealCr : (realCrStep ℓ Pt C Dh encPt encT lam).size ≤ 24000 + 10 * bits P := by
-    dsimp only [realCrStep, Comp.size, Expr.size]; omega
+    dsimp only [realCrStep, Comp.size, Expr.size]; pm_omega
   have hRealDlIjB := fun {Γ} => deliverOrInject_sizeW_q_le (Pt := Pt) C ℓ encT idOf
     (I₀ := I₀PR Pt C ℓ encT) (P := P) (Q₀ := 0) (Γ := Γ) hbqSim hbjPos hbjPos la (fun _ => 0)
     (some fun _ => .ret .none)
-    (fun _ => ⟨by change 1 + 1 ≤ exprSizeW (fun _ => 650) _ + 700; omega, rfl, le_rfl⟩)
+    (fun _ => ⟨by change 1 + 1 ≤ exprSizeW (fun _ => 650) _ + 700; pm_omega, rfl, le_rfl⟩)
   have hRealDl : (realDlStep ℓ Pt C Dh encPt encT idOf lam qSim jPosR jPosR la).size ≤
       24000 + 10 * bits P :=
-    (hRealBind _ (by dsimp [exprSizeW]; omega) _ hRealDlIjB.1.1).trans (by omega)
+    (hRealBind _ (by dsimp [exprSizeW]; pm_omega) _ hRealDlIjB.1.1).trans (by pm_omega)
   have hRealIj : (realIjStep ℓ Pt C Dh encPt encT idOf lam qSim jPosR jPosR la).size ≤
       24000 + 10 * bits P :=
-    (hRealBind _ (by dsimp [exprSizeW]; omega) _ hRealDlIjB.2.1).trans (by omega)
+    (hRealBind _ (by dsimp [exprSizeW]; pm_omega) _ hRealDlIjB.2.1).trans (by pm_omega)
   have hSlotBind : ∀ {τ₁ τ₂ : Ty (HSigR Pt ℓ)} {S_b Q_b : ℕ}
       (body : Comp _ ((slotI₀S Pt C ℓ encT).withSamp (HSampR Pt ℓ))
         [.prod τ₁ stTy, τ₁, stTy] (.prod (.opt τ₂) stTy)),
@@ -1185,7 +1293,7 @@ private theorem routerQueryMacro_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt
     generalize compQuerySum (fun _ => 9506 + 2 * bits P) body = qb at ht3 hcq
     refine (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
       (Nat.mul_le_mul_left 5 hcs) (Nat.mul_le_mul_left 100 hcl)) hcq) (Nat.le_refl 15)).trans ?_
-    omega
+    pm_omega
   have hSlotTrChB := fun {Γ} => transmitOrChallenge_sizeW_q_le (Pt := Pt) C ℓ encT idOf
     (I₀ := slotI₀S Pt C ℓ encT) (Γ := Γ) (P := P) (Q₀ := 9506 + 2 * bits P) hbN hbN
     (fun _ => 9506 + 2 * bits P)
@@ -1194,34 +1302,34 @@ private theorem routerQueryMacro_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt
       CryptoGames.OTCCA.Costed.OtccaTag.enc x)
       (.caseOpt (.var .zero) (Comp.sample (I := (slotI₀S Pt C ℓ encT).withSamp _)
         (Sum.inl ()) (.fst (exprWk1 x))) (.ret (.var .zero))))
-    (fun _ => ⟨Nat.add_le_add_left (by omega : 650 ≤ 700) _, rfl, le_rfl⟩)
+    (fun _ => ⟨Nat.add_le_add_left (by pm_omega : 650 ≤ 700) _, rfl, le_rfl⟩)
     (fun x => ⟨by
       change (exprSizeW (fun _ => 650) x + 650) +
         (1 + ((exprSizeW (fun _ => 650) (exprWk1 x) + 1) + 650) + (1 + 1) + 1) + 1 ≤
         2 * exprSizeW (fun _ => 650) x + 1400
       dsimp only [exprWk1]
-      rw [Computational.Proofs.SessionCostedFig8.BundlesAuxSize.exprSizeW_renameM]; omega,
+      rw [Computational.Proofs.SessionCostedFig8.BundlesAuxSize.exprSizeW_renameM]; pm_omega,
       rfl, (Nat.add_zero _).le⟩)
   have hSlotTr : (slotTrStep ℓ Pt C Dh encPt encT idOf lam stage qSim N).size ≤
-      135000 + 54 * bits P := (hSlotBind _ hSlotTrChB.1).trans (by omega)
+      135000 + 54 * bits P := (hSlotBind _ hSlotTrChB.1).trans (by pm_omega)
   have hSlotCh : (slotChStep ℓ Pt C Dh encPt encT idOf lam stage qSim N).size ≤
-      135000 + 54 * bits P := (hSlotBind _ hSlotTrChB.2).trans (by omega)
+      135000 + 54 * bits P := (hSlotBind _ hSlotTrChB.2).trans (by pm_omega)
   have hSlotCs : (slotCsStep ℓ Pt C Dh encPt encT idOf lam qSim la).size ≤
       135000 + 54 * bits P := by
     dsimp only [slotCsStep]; simp only [Comp.size, Expr.size]
-    erw [Comp.renameM_size]; omega
+    erw [Comp.renameM_size]; pm_omega
   have hSlotCr : (slotCrStep ℓ Pt C Dh encPt encT lam).size ≤ 135000 + 54 * bits P := by
-    dsimp only [slotCrStep, Comp.size, Expr.size]; omega
+    dsimp only [slotCrStep, Comp.size, Expr.size]; pm_omega
   have hSlotDlIjB := fun {Γ} => deliverOrInject_sizeW_q_le (Pt := Pt) C ℓ encT idOf
     (I₀ := slotI₀S Pt C ℓ encT) (Γ := Γ) (P := P) (Q₀ := 9506 + 2 * bits P) hbqSim hbN hbN la
     (fun _ => 9506 + 2 * bits P)
     (some fun x => .query (I := (slotI₀S Pt C ℓ encT).withSamp _)
       CryptoGames.OTCCA.Costed.OtccaTag.dec x)
-    (fun _ => ⟨Nat.add_le_add_left (by omega : 650 ≤ 700) _, rfl, le_rfl⟩)
+    (fun _ => ⟨Nat.add_le_add_left (by pm_omega : 650 ≤ 700) _, rfl, le_rfl⟩)
   have hSlotDl : (slotDlStep ℓ Pt C Dh encPt encT idOf lam stage qSim N la).size ≤
-      135000 + 54 * bits P := (hSlotBind _ hSlotDlIjB.1).trans (by omega)
+      135000 + 54 * bits P := (hSlotBind _ hSlotDlIjB.1).trans (by pm_omega)
   have hSlotIj : (slotIjStep ℓ Pt C Dh encPt encT idOf lam stage qSim N la).size ≤
-      135000 + 54 * bits P := (hSlotBind _ hSlotDlIjB.2).trans (by omega)
+      135000 + 54 * bits P := (hSlotBind _ hSlotDlIjB.2).trans (by pm_omega)
   have hRealLazy := runLazyPubSess_size_le ℓ Pt C Dh encPt encT lam
     (initRealSessComp ℓ Pt C Dh encPt encT idOf lam) _ _ _ _ _ _
     hInitR hRealTr hRealCh hRealCs hRealCr hRealDl hRealIj (toFsTag g)
@@ -1229,10 +1337,11 @@ private theorem routerQueryMacro_size_le (ℓ : ℕ) (Pt : Type) [DecidableEq Pt
     (initSlotSessComp ℓ Pt C Dh encPt encT idOf lam) _ _ _ _ _ _
     hInitS hSlotTr hSlotCh hSlotCs hSlotCr hSlotDl hSlotIj (toFsTag g)
   cases stage <;>
-    (dsimp only [routerQueryMacro, P, N, qSim, jPosR] at *
-     simp only [Bool.false_eq_true, eq_self, ite_true, ite_false, Comp.size, Expr.size] at *
+    (dsimp only [routerQueryMacro, P, N, qSim, jPosR] at hRealLazy hSlotLazy hbj hbqSim hbN hbjPos ⊢
+     simp only [Bool.false_eq_true, eq_self, ite_true, ite_false] at hRealLazy hSlotLazy hbj hbqSim hbN hbjPos ⊢
+     dsimp only [Comp.size, Expr.size]
      repeat erw [Comp.renameM_size]
-     omega)
+     pm_omega)
 
 private theorem compileFsMulti_size_le_aux (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
@@ -1274,7 +1383,7 @@ private theorem compileFsMulti_size_le_aux (ℓ : ℕ) (Pt : Type) [DecidableEq 
   have hMain := substQueryRed_compilePureAuxRed_size_le_6
     (fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256))) A R
     (initRouterStExpr ℓ Pt C Dh encPt encT lam)
-    (by dsimp [initRouterStExpr]; simp only [Expr.size]; omega)
+    (by dsimp [initRouterStExpr]; simp only [Expr.size]; pm_omega)
     (fun s {_} e => Comp.sample (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
       (I := fsaeadHeaderIface ℓ Pt) s e)
     (routerQueryMacro ℓ Pt C Dh encPt encT idOf lam stage la j qR)
@@ -1282,19 +1391,19 @@ private theorem compileFsMulti_size_le_aux (ℓ : ℕ) (Pt : Type) [DecidableEq 
     (ckaOpMacro_size_le ℓ Pt C Dh encPt encT idOf lam B0)
     (fun s => by
       cases s <;> (dsimp [fsMultiPureAuxBundle, fsMultiSampMacro, ckaSampS, Comp.size, Expr.size]
-                   omega))
-    (fun g => by cases g <;> (dsimp [fsMultiPureAuxBundle, Comp.size, Expr.size]; omega))
+                   pm_omega))
+    (fun g => by cases g <;> (dsimp [fsMultiPureAuxBundle, Comp.size, Expr.size]; pm_omega))
     (fun _ {_} _ => le_rfl)
     (fun g => (Nat.add_le_add_right
       (routerQueryMacro_size_le ℓ Pt C Dh encPt encT idOf lam hℓ stage la hj hqR g) 6).trans
-      (by dsimp [bP]; omega))
+      (by dsimp [bP]; pm_omega))
     (fun s => by cases s <;> rfl)
-    (fun g => by cases g <;> (dsimp [fsMultiPureAuxBundle, compQuerySum]; omega))
+    (fun g => by cases g <;> (dsimp [fsMultiPureAuxBundle, compQuerySum]; pm_omega))
     (fun s => by cases s <;> rfl) (fun g => by cases g <;> rfl)
-    (fun g => by simp only [fsMultiQueryS_apply]; dsimp [bP]; omega)
-    (by dsimp [bP]; omega) hAd
+    (fun g => by simp only [fsMultiQueryS_apply]; dsimp [bP]; pm_omega)
+    (by dsimp [bP]; pm_omega) hAd
   have hBud : reductionSizeBudget = 16777216 := rfl
-  omega
+  pm_omega
 
 private theorem compileFsMulti_dflt_size_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     {rTy uTy : Ty (atomicSig ℓ Pt)} {C : Crypto} {Dh : DHFun (BitVec 256) Pt}
@@ -1303,7 +1412,7 @@ private theorem compileFsMulti_dflt_size_le {ℓ : ℕ} {Pt : Type} [DecidableEq
       ((@Expr.inl _ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) [] (.opt uTy) rTy .none).size + 3) +
       ((Expr.bool (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam) (Γ := []) false).size + 1) ≤
       reductionSizeBudget := by
-  have hBud : reductionSizeBudget = 16777216 := rfl; dsimp [Expr.size]; omega
+  have hBud : reductionSizeBudget = 16777216 := rfl; dsimp [Expr.size]; pm_omega
 
 end ConcreteRouterSize
 
@@ -1349,9 +1458,9 @@ private theorem ite_fallback_gRedBounded {P : Prop} [Decidable P]
       rw [hdfltRCost]
       have hmul := Nat.mul_le_mul_left q
         (max_le_max_left I.uCost (show (dfltRCostE.cost + 1 + 1) + 1 + C.codecCost ≤
-          dfltRCostE.cost + 3 + C.codecCost by omega))
-      omega
-    · simp only [CostedReduction.size, Comp.size, Expr.size] at hSizeNeg ⊢; rw [hdfltRSize]; omega
+          dfltRCostE.cost + 3 + C.codecCost by pm_omega))
+      pm_omega
+    · simp only [CostedReduction.size, Comp.size, Expr.size] at hSizeNeg ⊢; rw [hdfltRSize]; pm_omega
     · simp only [CostedReduction.totalQueries, Comp.queries]; exact Nat.zero_le qOut
     · exact hO
     · exact hS
@@ -1393,38 +1502,38 @@ private theorem substQueryComp_simple_cost_le {S : Sig} {O : Ops S}
   induction c generalizing Δ with
   | ret e =>
     have := substExpr_cost_le envMap hEnv e
-    simp only [substQueryComp, Comp.cost, Expr.cost, compSimpleOvh, Comp.queries]; omega
+    simp only [substQueryComp, Comp.cost, Expr.cost, compSimpleOvh, Comp.queries]; pm_omega
   | bind _ _ ihc ihk =>
     simp only [compHasListMOrFold, Bool.or_eq_false_iff] at hSimple
     have hc := ihc envMap hEnv rExpr hSimple.1
     have hk := ihk (liftEnvFst envMap) (envMap_liftEnvFst_cost hEnv) (.snd (.var .zero)) hSimple.2
-    simp only [substQueryComp, Comp.cost, Expr.cost, compSimpleOvh, Comp.queries] at hc hk ⊢; omega
+    simp only [substQueryComp, Comp.cost, Expr.cost, compSimpleOvh, Comp.queries] at hc hk ⊢; pm_omega
   | ite b _ _ ihc ihd =>
     simp only [compHasListMOrFold, Bool.or_eq_false_iff] at hSimple
     have := substExpr_cost_le envMap hEnv b
     have := ihc envMap hEnv rExpr hSimple.1; have := ihd envMap hEnv rExpr hSimple.2
-    simp only [substQueryComp, Comp.cost, compSimpleOvh, Comp.queries]; omega
+    simp only [substQueryComp, Comp.cost, compSimpleOvh, Comp.queries]; pm_omega
   | caseOpt e _ _ ihn ihs =>
     simp only [compHasListMOrFold, Bool.or_eq_false_iff] at hSimple
     have := substExpr_cost_le envMap hEnv e; have := ihn envMap hEnv rExpr hSimple.1
     have hs := ihs (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (exprWk1 rExpr) hSimple.2
-    simp only [substQueryComp, Comp.cost, exprWk1_cost, compSimpleOvh, Comp.queries] at hs ⊢; omega
+    simp only [substQueryComp, Comp.cost, exprWk1_cost, compSimpleOvh, Comp.queries] at hs ⊢; pm_omega
   | caseSum e _ _ ihl ihr =>
     simp only [compHasListMOrFold, Bool.or_eq_false_iff] at hSimple
     have := substExpr_cost_le envMap hEnv e
     have hl := ihl (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (exprWk1 rExpr) hSimple.1
     have hr := ihr (liftEnv1 envMap) (envMap_liftEnv1_cost hEnv) (exprWk1 rExpr) hSimple.2
     simp only [substQueryComp, Comp.cost, exprWk1_cost, compSimpleOvh, Comp.queries] at hl hr ⊢
-    omega
+    pm_omega
   | sample s e =>
     have := substExpr_cost_le envMap hEnv e; have := hSamp s (substExpr envMap e)
     simp only [substQueryComp, Comp.cost, Expr.cost, exprWk1_cost, compSimpleOvh, Comp.queries]
-    omega
+    pm_omega
   | query _ e =>
     have := substExpr_cost_le envMap hEnv e
     simp only [substQueryComp, Comp.cost, Expr.cost, callBinaryComp_cost, compSimpleOvh,
       Comp.queries]
-    omega
+    pm_omega
   | iter n e body ih =>
     simp only [compHasListMOrFold] at hSimple
     have := substExpr_cost_le envMap hEnv e
@@ -1434,11 +1543,11 @@ private theorem substQueryComp_simple_cost_le {S : Sig} {O : Ops S}
     have hm : n * ((substQueryComp mapSamp qImpl (liftEnvFst envMap)
         (.snd (.var .zero)) body).cost + 1) ≤
         n * (2 * (body.cost + 1) + (compSimpleOvh body + 1) + body.queries qf (fun _ => 0)) :=
-      Nat.mul_le_mul_left n (by omega)
+      Nat.mul_le_mul_left n (by pm_omega)
     have hr : n * (2 * (body.cost + 1) + (compSimpleOvh body + 1) + body.queries qf (fun _ => 0)) =
         2 * (n * (body.cost + 1)) + n * (compSimpleOvh body + 1) +
           n * body.queries qf (fun _ => 0) := by ring
-    simp only [substQueryComp, Comp.cost, Expr.cost, compSimpleOvh, Comp.queries]; omega
+    simp only [substQueryComp, Comp.cost, Expr.cost, compSimpleOvh, Comp.queries]; pm_omega
   | foldM _ _ _ _ | findM _ _ _ | anyM _ _ _ | mapM _ _ _ | consumeFirstM _ _ _ _ =>
     simp [compHasListMOrFold] at hSimple
 
@@ -1500,19 +1609,19 @@ private theorem compSimpleOvh_compilePureComp_le {S₁ S₂ : Sig} {O₁ : Ops S
   | sample _ _ | query _ _ =>
     simp only [compilePureComp, compSimpleOvh, Comp.queries,
       Computational.Proofs.ReductionDsl.FsAtomicMacros.compWkTop1, compSimpleOvh_renameM]
-    omega
+    pm_omega
   | iter n _ body ih =>
     set qM := fun g => compSimpleOvh (M.queryMacro g)
     set sM := fun s => compSimpleOvh (M.sampMacro s)
     have hm : n * (compSimpleOvh (compilePureComp M body) + 1) ≤
         n * ((compSimpleOvh body + 1) + body.queries qM sM) :=
-      Nat.mul_le_mul_left n (by omega)
+      Nat.mul_le_mul_left n (by pm_omega)
     have hr : n * ((compSimpleOvh body + 1) + body.queries qM sM) =
         n * (compSimpleOvh body + 1) + n * body.queries qM sM := by ring
-    simp only [compilePureComp, compSimpleOvh, Comp.queries]; omega
+    simp only [compilePureComp, compSimpleOvh, Comp.queries]; pm_omega
   | foldM _ _ _ _ | findM _ _ _ | anyM _ _ _ | mapM _ _ _ | consumeFirstM _ _ _ _ =>
     simp [compilePureComp, compSimpleOvh]
-  | _ => simp only [compilePureComp, compSimpleOvh, Comp.queries]; omega
+  | _ => simp only [compilePureComp, compSimpleOvh, Comp.queries]; pm_omega
 
 private theorem comp_queries_mono {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} {w₁ w₂ : I.Tag → ℕ} {s₁ s₂ : I.smp.Samp → ℕ}
@@ -1524,7 +1633,7 @@ private theorem comp_queries_mono {S : Sig} {O : Ops S} {ι : Type} {T : OracleS
   | sample s _ => exact hs s
   | query g _ => exact hw g
   | bind _ _ _ _ | ite _ _ _ _ _ | caseOpt _ _ _ _ _ | caseSum _ _ _ _ _ =>
-    simp only [Comp.queries]; omega
+    simp only [Comp.queries]; pm_omega
   | iter n _ _ ih | foldM n _ _ _ ih | findM n _ _ ih | anyM n _ _ ih
   | mapM n _ _ ih | consumeFirstM n _ _ _ ih =>
     simp only [Comp.queries]; exact Nat.mul_le_mul_left n ih
@@ -1593,7 +1702,7 @@ private lemma genUpToC_tight {Pt : Type} [DecidableEq Pt]
     unfold_hyb_vars
     dsimp only [HybTight, compCostBoundUB, exprCostBoundUB, hybOpCU,
       compHasListMOrFold, compSimpleOvh, Comp.queries]
-    simp only [hb1]; exact ⟨by omega, rfl, by omega, by omega, by omega⟩
+    simp only [hb1]; exact ⟨by pm_omega, rfl, by pm_omega, by pm_omega, by pm_omega⟩
   dsimp only [HybTight, genUpToC, genUpToBody, withKcE, hsNKeys, hsKeysT, callC]
   generalize hbs : genStepKcBody (I₀ := I₀)
     (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 (Γ := _) = bs
@@ -1606,7 +1715,7 @@ private lemma genUpToC_tight {Pt : Type} [DecidableEq Pt]
   generalize compSimpleOvh bs = obs at hsOvh ⊢
   generalize bs.queries w (fun _ => 0) = qbs at hsQ0 ⊢
   generalize bs.queries (fun _ => 20) sO = qbsO at hsQO ⊢
-  exact ⟨by omega, rfl, by omega, by omega, by omega⟩
+  exact ⟨by pm_omega, rfl, by pm_omega, by pm_omega, by pm_omega⟩
 
 private lemma decIdxBody_tight {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
@@ -1630,7 +1739,7 @@ private lemma decIdxBody_tight {Pt : Type} [DecidableEq Pt]
     unfold_hyb_vars
     dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU,
       compHasListMOrFold, compSimpleOvh, Comp.queries]
-    simp only [hb0, hb1]; exact ⟨by omega, rfl, by omega, by omega, by omega⟩
+    simp only [hb0, hb1]; exact ⟨by pm_omega, rfl, by pm_omega, by pm_omega, by pm_omega⟩
   | some sD =>
     have ⟨hsU, hsS, hsOvh, hsQ, hsQO⟩ := hDec (Δ := .prod (.prod (.opt (CryptoGames.FSAEAD.Costed.bt .msg))
       (.prod .nat (.prod (CryptoGames.FSAEAD.Costed.bt .ad)
@@ -1646,7 +1755,7 @@ private lemma decIdxBody_tight {Pt : Type} [DecidableEq Pt]
     generalize compSimpleOvh (sD _) = so at hsOvh ⊢
     generalize (sD _).queries w (fun _ => 0) = sq at hsQ ⊢
     generalize (sD _).queries (fun _ => 20) sO = sqO at hsQO ⊢
-    exact ⟨by omega, by simp, by omega, by omega, by omega⟩
+    exact ⟨by pm_omega, by simp, by pm_omega, by pm_omega, by pm_omega⟩
 
 private lemma encIdxBody_tight {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
@@ -1682,7 +1791,7 @@ private lemma encIdxBody_tight {Pt : Type} [DecidableEq Pt]
     generalize compSimpleOvh (sampleIdeal _) = io at hiO ⊢
     generalize (sampleIdeal _).queries w (fun _ => 0) = iq at hiQ ⊢
     generalize (sampleIdeal _).queries (fun _ => 20) sO = iqO at hiQO ⊢
-    exact ⟨by omega, by simp, by omega, by omega, by omega⟩
+    exact ⟨by pm_omega, by simp, by pm_omega, by pm_omega, by pm_omega⟩
   | some sE =>
     have ⟨hsU, hsS, hsOvh, hsQ, hsQO⟩ := hEnc (Δ := Δ0)
       (.pair (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0)))) (.snd (.snd (.fst .v0))))
@@ -1699,7 +1808,7 @@ private lemma encIdxBody_tight {Pt : Type} [DecidableEq Pt]
     generalize compSimpleOvh (sE _) = so at hsOvh ⊢
     generalize (sE _).queries w (fun _ => 0) = sq at hsQ ⊢
     generalize (sE _).queries (fun _ => 20) sO = sqO at hsQO ⊢
-    exact ⟨by omega, by simp, by omega, by omega, by omega⟩
+    exact ⟨by pm_omega, by simp, by pm_omega, by pm_omega, by pm_omega⟩
 
 private lemma receiveBody_tight {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
@@ -1727,7 +1836,7 @@ private lemma receiveBody_tight {Pt : Type} [DecidableEq Pt]
       (23000050 + 2 * qR) 600000 0 1000100 := by
     rw [← hgc]
     refine And.imp_left (fun hU => hU.trans ?_) (genUpToC_tight C ℓ encT idOf hsMK hsCK hsO hj _ _)
-    unfold_hyb_vars; dsimp only [Expr.v0, exprCostBoundUB]; omega
+    unfold_hyb_vars; dsimp only [Expr.v0, exprCostBoundUB]; pm_omega
   generalize hd1 : decIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
     (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot specialDec
     (Γ := stTy :: _) = d1
@@ -1753,10 +1862,10 @@ private lemma receiveBody_tight {Pt : Type} [DecidableEq Pt]
   generalize gc.queries (fun _ => 20) sO = qgcO at hgQO ⊢
   generalize d1.queries (fun _ => 20) sO = qd1O at hd1QO ⊢
   generalize d2.queries (fun _ => 20) sO = qd2O at hd2QO ⊢
-  simp only [hmfj, hb1, hgS, hd1S, hd2S, Nat.reduceAdd]
-  exact ⟨by clear *- hgU hd1U hd2U hbS; omega, by simp,
-    by clear *- hgO hd1O hd2O; omega, by clear *- hgQ hd1Q hd2Q; omega,
-    by clear *- hgQO hd1QO hd2QO; omega⟩
+  simp only [hmfj, hb1, hgS, hd1S, hd2S]
+  exact ⟨by clear *- hgU hd1U hd2U hbS; pm_omega, by rfl,
+    by clear *- hgO hd1O hd2O; pm_omega, by clear *- hgQ hd1Q hd2Q; pm_omega,
+    by clear *- hgQO hd1QO hd2QO; pm_omega⟩
 
 private lemma transmitOrChallenge_tight {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
@@ -1793,7 +1902,7 @@ private lemma transmitOrChallenge_tight {Pt : Type} [DecidableEq Pt]
         (23000050 + 2 * qR) 600000 0 1000100 := by
       rw [← hgc]
       refine And.imp_left (fun hU => hU.trans ?_) (genUpToC_tight C ℓ encT idOf hsMK hsCK hsO hj _ _)
-      unfold_hyb_vars; dsimp only [Expr.v0, hsLastSent, exprCostBoundUB]; simp only [hb1]; omega
+      unfold_hyb_vars; dsimp only [Expr.v0, hsLastSent, exprCostBoundUB]; simp only [hb1]; pm_omega
     generalize hex : encIdxBody (I := I₀.withSamp (HSampR Pt ℓ))
       (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 mSlot sampleIdeal
       specialEnc (Γ := _) = ex
@@ -1813,7 +1922,7 @@ private lemma transmitOrChallenge_tight {Pt : Type} [DecidableEq Pt]
     generalize gc.queries (fun _ => 20) sO = qgcO at hgQO ⊢
     generalize ex.queries (fun _ => 20) sO = qexO at heQO ⊢
     clear hgc hex hId hEnc hsO
-    exact ⟨by omega, by simp, by omega, by omega, by omega⟩)
+    exact ⟨by pm_omega, by simp, by pm_omega, by pm_omega, by pm_omega⟩)
 
 private lemma corruptSenderBody_tight {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
@@ -1833,13 +1942,13 @@ private lemma corruptSenderBody_tight {Pt : Type} [DecidableEq Pt]
       hsLastSent, prgGenE, callC, Ops.sum,
       CryptoGames.PRG.Costed.prgOps, CryptoGames.OTCCA.Costed.otccaOps, Iface.withSamp]
     unfold_hyb_vars; dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU]
-    simp only [hb0, hb1, Nat.reduceAdd]; omega
+    simp only [hb0, hb1, Nat.reduceAdd]; pm_omega
   dsimp only [corruptSenderBody, mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin,
     hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, callC]
   unfold_hyb_vars; dsimp only [compCostBoundUB, exprCostBoundUB]
   generalize hsx : compCostBoundUB hybOpCU sC qC (senderKeyBody _ _ _ _ _) = sx
   have : sx ≤ 2000 + 150 * qSim := by rw [← hsx]; exact hsk
-  omega
+  pm_omega
 
 private lemma deliverOrInject_tight {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (ℓ : ℕ) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
@@ -1886,8 +1995,8 @@ private lemma deliverOrInject_tight {Pt : Type} [DecidableEq Pt]
     generalize rx.queries w (fun _ => 0) = qrx at hrQ ⊢
     generalize rx.queries (fun _ => 20) sO = qrxO at hrQO ⊢
     clear hrx hDec hsO
-    exact ⟨by simp only [hmfj, hb1, hb2, Nat.reduceAdd]; omega, by simp [hrS],
-      by omega, by omega, by omega⟩)
+    exact ⟨by simp only [hmfj, hb1, hb2]; pm_omega, by rw [hrS]; rfl,
+      by pm_omega, by pm_omega, by pm_omega⟩)
 
 end HybTightCost
 
@@ -1915,7 +2024,7 @@ private theorem initHybSessStExpr_cost_le (ℓ : ℕ) (Pt : Type) [DecidableEq P
   refine (h1.trans (h2.trans h3)).trans ?_
   dsimp only [e0, CryptoGames.FSAEAD.Thm5.Costed.initHSE, CryptoGames.FSAEAD.Thm5.Costed.mkHS,
     exprCostBoundUB]
-  simp only [hb0]; omega
+  simp only [hb0]; pm_omega
 
 private theorem slotOtccaImpl_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
@@ -1948,7 +2057,7 @@ private theorem slotOtccaImpl_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq 
       = innerF at hc hq ⊢
     dsimp only [slotSwMacroBundle, ReductionDsl.FsAtomicMacros.mapPureCtx] at hc hq innerF ⊢
     simp only [Comp.cost, Expr.cost, Comp.queries]; rw [comp_renameM_cost, comp_renameM_queries, hq]
-    exact ⟨by omega, by omega⟩
+    exact ⟨by pm_omega, by pm_omega⟩
   | dec =>
     have ⟨hc, hq⟩ := hLift (c := CryptoGames.Ratchet.LibsignalInst.Costed.slotSaltDecC (Γ := [])
       C clampedProtoSignalCodec ℓ encT idOf 1 1 nf false qSim) _
@@ -1958,7 +2067,7 @@ private theorem slotOtccaImpl_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq 
       = innerF at hc hq ⊢
     dsimp only [slotSwMacroBundle, ReductionDsl.FsAtomicMacros.mapPureCtx] at hc hq innerF ⊢
     simp only [Comp.cost, Expr.cost, Comp.queries]; rw [comp_renameM_cost, comp_renameM_queries, hq]
-    exact ⟨by omega, by omega⟩
+    exact ⟨by pm_omega, by pm_omega⟩
 
 private theorem liftSlotHybStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
@@ -1983,7 +2092,7 @@ private theorem liftSlotHybStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableE
         (fun _ => 0) :=
     comp_queries_mono (fun g => by
       have hg := (slotOtccaImpl_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ nf qSim w g).1
-      rw [hqI] at hg; cases g <;> (dsimp only at hg ⊢; omega)) (fun _ => le_rfl) c
+      rw [hqI] at hg; cases g <;> (dsimp only at hg ⊢; pm_omega)) (fun _ => le_rfl) c
   simp only [Comp.cost, Expr.cost, Comp.queries, Nat.add_zero]
   refine ⟨?_, Nat.eq_zero_of_le_zero ((substQueryComp_queries_le
     (I₁ := slotOtccaTargetIface ℓ Pt) (I₂ := fsaeadHeaderIface ℓ Pt)
@@ -1998,7 +2107,7 @@ private theorem liftSlotHybStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableE
   refine (Nat.add_le_add_right (Nat.add_le_add_right (substQueryComp_simple_cost_le
     (I₁ := slotOtccaTargetIface ℓ Pt) (I₂ := fsaeadHeaderIface ℓ Pt)
     (fun s {_} e => liftBaseSamp s e) qI
-    (fun s {_} e => by rw [liftBaseSamp_cost]; dsimp [slotOtccaTargetIface]; omega)
+    (fun s {_} e => by rw [liftBaseSamp_cost]; dsimp [slotOtccaTargetIface]; pm_omega)
     envSwapFst2 envSwapFst2_cost (.snd (.var (.succ .zero)))
     (liftFsSlotComp (Dh := Dh) (encPt := encPt) (lam := lam) c)
     (by rw [compHasListMOrFold_liftFsSlotComp]; exact hSimple)) _) _).trans ?_
@@ -2006,15 +2115,15 @@ private theorem liftSlotHybStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableE
   rw [liftFsSlotComp_cost (Dh := Dh) (encPt := encPt) (lam := lam),
     compSimpleOvh_liftFsSlotComp (Dh := Dh) (encPt := encPt) (lam := lam),
     liftFsSlotComp_queries (Dh := Dh) (encPt := encPt) (lam := lam)]
-  dsimp only [slotOtccaTargetIface] at hQmono ⊢; omega
+  dsimp only [slotOtccaTargetIface] at hQmono ⊢; pm_omega
 
 private theorem exprCostBoundUB_renameM {S : Sig} {O : Ops S} (oC : O.Op → ℕ)
     {Γ Δ : List (Ty S)} {t : Ty S} (f : ∀ ⦃u⦄, Var Γ u → Var Δ u) (e : Expr O Γ t) :
     exprCostBoundUB oC (e.renameM f) = exprCostBoundUB oC e := by
   induction e generalizing Δ <;> simp [Expr.renameM, exprCostBoundUB, *]
 
-private lemma ub_sample_3m {n : ℕ} : n + 2190000 ≤ n + 3000000 := by omega
-private lemma ub_fst_sample_le {n : ℕ} : (n + 1) + 2190000 ≤ 2 * n + 3100000 := by omega
+private lemma ub_sample_3m {n : ℕ} : n + 2190000 ≤ n + 3000000 := by pm_omega
+private lemma ub_fst_sample_le {n : ℕ} : (n + 1) + 2190000 ≤ 2 * n + 3100000 := by pm_omega
 
 private theorem realStep_bind_cq (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
@@ -2036,7 +2145,7 @@ private theorem realStep_bind_cq (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero 
     ((compilePureComp_cost_le (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf) hybOpCU prgSC Empty.elim
       (hybOpMacro_cost_le C ℓ encT idOf hℓ) (prgSampMacro_cost_le C ℓ encT idOf hℓ)
       (fun e => nomatch e) _).trans
-      ((compCostBound_le_UB _ _ _ _).trans (by dsimp only [compCostBoundUB]; omega))),
+      ((compCostBound_le_UB _ _ _ _).trans (by dsimp only [compCostBoundUB]; pm_omega))),
    liftFsCoinComp_queries _ w⟩
 
 private theorem realCsStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
@@ -2046,11 +2155,11 @@ private theorem realCsStep_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt]
     (realCsStep ℓ Pt C Dh encPt encT idOf lam qSim la).cost ≤ 5100 + 200 * qSim ∧
     (realCsStep ℓ Pt C Dh encPt encT idOf lam qSim la).queries w (fun _ => 0) = 0 := by
   dsimp only [realCsStep]
-  refine And.imp_left (fun h => h.trans (by omega))
+  refine And.imp_left (fun h => h.trans (by pm_omega))
     (realStep_bind_cq ℓ Pt C Dh encPt encT idOf lam hℓ w (.var (.succ .zero))
-      (by dsimp [exprCostBoundUB]; omega) _
+      (by dsimp [exprCostBoundUB]; pm_omega) _
       (corruptSenderBody_tight C ℓ encT idOf (I₀ := I₀PR Pt C ℓ encT)
-        (sC := prgSC) (qC := Empty.elim) (by dsimp [prgSC]; omega) qSim la))
+        (sC := prgSC) (qC := Empty.elim) (by dsimp [prgSC]; pm_omega) qSim la))
 
 private theorem runLazyPubSess_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
@@ -2078,20 +2187,20 @@ private theorem runLazyPubSess_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq
       stepB g + 32000 ∧
     (runLazyPubSess ℓ Pt C Dh encPt encT lam mkInit trS chS csS crS dlS ijS g).queries
       w (fun _ => 0) = 0 := by
-  have hdiv : ℓ / 32 ≤ 31250 := by omega
+  have hdiv : ℓ / 32 ≤ 31250 := by pm_omega
   have hpub : (liftFsExpr (Dh := Dh) (encPt := encPt) (lam := lam)
       (lPubOfExpr ℓ Pt C encT (Γ := [(fsaeadHeaderIface ℓ Pt).dom .dl, .prod .bool (.opt sTy)])
         (.snd (.snd (.var .zero))))).cost ≤ 31320 := by
     refine (liftFsExpr_cost (Dh := Dh) (encPt := encPt) (lam := lam) _).le.trans ?_
     have hp := Computational.Proofs.ReductionDsl.FsAtomicOps.lPubOfExpr_cost ℓ Pt C encT
       (Γ := [(fsaeadHeaderIface ℓ Pt).dom .dl, .prod .bool (.opt sTy)]) (.snd (.snd (.var .zero)))
-    simp only [Expr.cost] at hp; omega
+    simp only [Expr.cost] at hp; pm_omega
   cases g <;>
     (dsimp only [runLazyPubSess, ensureSessInit, mapRrWithPubExpr, exprWk1]
      simp only [Comp.cost, Expr.cost, Expr.renameM_cost, comp_renameM_cost,
        Comp.queries, comp_renameM_queries,
        hInit.2, hTr.2, hCh.2, hCs.2, hCr.2, hDl.2, hIj.2]
-     exact ⟨by omega, by omega⟩)
+     exact ⟨by pm_omega, by pm_omega⟩)
 
 private def multiSampOvh {Pt : Type} [DecidableEq Pt] {C : Crypto} {ℓ : ℕ} {encT : Pt → PublicKey} :
     ((slotI₀S Pt C ℓ encT).withSamp (HSampR Pt ℓ)).smp.Samp → ℕ
@@ -2117,7 +2226,7 @@ private theorem slotBind_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [
         (.bind (.ret (.pair (.var .zero) (.var (.succ .zero)))) body))).queries
       w (fun _ => 0) = 0 := by
   rcases hBody with ⟨hU, hS, hO, hQ, hQO⟩
-  have hnb : CryptoGames.CBC.nBlocks ℓ ≤ 62502 := by unfold CryptoGames.CBC.nBlocks; omega
+  have hnb : CryptoGames.CBC.nBlocks ℓ ≤ 62502 := by unfold CryptoGames.CBC.nBlocks; pm_omega
   have hSampS : ∀ s, compHasListMOrFold ((multiMacroBundle (Pt := Pt) C ℓ encT idOf).sampMacro s) = false := by
     intro s; rcases s with ⟨⟨⟩⟩ | (_ | _ | (_ | _)) <;> rfl
   have hQueryS : ∀ g, compHasListMOrFold ((multiMacroBundle (Pt := Pt) C ℓ encT idOf).queryMacro g) = false := by
@@ -2131,11 +2240,11 @@ private theorem slotBind_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [
         Computational.Proofs.ReductionDsl.FsAtomicOps.sampleU64Comp,
         Computational.Proofs.ReductionDsl.FsAtomicOps.sampleMsgKeyComp,
         slotOtccaTargetIface, ReductionDsl.atomicBaseSamplers, ReductionDsl.unifSamplers,
-        compSimpleOvh, multiSampOvh]; omega)
+        compSimpleOvh, multiSampOvh]; pm_omega)
   have hQueryO : ∀ g, compSimpleOvh ((multiMacroBundle (Pt := Pt) C ℓ encT idOf).queryMacro g) ≤ 20 := by
     intro g; cases g <;>
       (dsimp [multiMacroBundle, Iface.withSamp, CryptoGames.OTCCA.Costed.otccaIface, compSimpleOvh]
-       omega)
+       pm_omega)
   let src := Comp.bind (.ret (.pair (.var .zero) (.var (.succ .zero)))) body
   generalize hcP : compilePureComp (multiMacroBundle (Pt := Pt) C ℓ encT idOf) src = cP
   have hSimpleC : compHasListMOrFold cP = false := by
@@ -2150,21 +2259,21 @@ private theorem slotBind_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [
       hybOpCU multiSC multiQC (hybOpMacro_cost_le C ℓ encT idOf hℓ)
       (multiSampMacro_cost_le C ℓ encT idOf hℓ) (multiQueryMacro_cost_le C ℓ encT idOf hℓ) src).trans ?_
     refine (compCostBound_le_UB _ _ _ src).trans ?_
-    dsimp only [src, compCostBoundUB, exprCostBoundUB]; omega
+    dsimp only [src, compCostBoundUB, exprCostBoundUB]; pm_omega
   have hOvhC : compSimpleOvh cP ≤ O_b + QO_b + 2 := by
     rw [← hcP]
     refine (compSimpleOvh_compilePureComp_le _ src).trans ?_
     refine (Nat.add_le_add
-      (show compSimpleOvh src ≤ O_b + 2 by dsimp only [src, compSimpleOvh]; omega)
+      (show compSimpleOvh src ≤ O_b + 2 by dsimp only [src, compSimpleOvh]; pm_omega)
       ((comp_queries_mono hQueryO hSampO src).trans
         (show src.queries (fun _ => 20) (multiSampOvh (Pt := Pt) (C := C) (ℓ := ℓ) (encT := encT)) ≤ QO_b by
-          dsimp only [src, Comp.queries]; omega))).trans (by omega)
+          dsimp only [src, Comp.queries]; pm_omega))).trans (by pm_omega)
   have hQC : cP.queries
       (fun g => (match g with | .enc => 3000308 | .dec => 1000308) + 50 * qSim) (fun _ => 0) ≤
       3000308 + 50 * qSim := by
     rw [← hcP]
     refine (comp_queries_mono (w₂ := fun _ => 3000308 + 50 * qSim)
-      (fun g => by cases g <;> dsimp <;> omega) (fun _ => le_rfl) _).trans ?_
+      (fun g => by cases g <;> dsimp <;> pm_omega) (fun _ => le_rfl) _).trans ?_
     refine (compilePureComp_queries_le (multiMacroBundle (Pt := Pt) C ℓ encT idOf)
       (fun _ => 3000308 + 50 * qSim) (fun _ => 0) (fun _ => 3000308 + 50 * qSim) (fun _ => 0)
       (fun s => by
@@ -2175,13 +2284,13 @@ private theorem slotBind_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [
             Computational.Proofs.ReductionDsl.FsAtomicOps.sampleU64Comp,
             Computational.Proofs.ReductionDsl.FsAtomicOps.sampleMsgKeyComp,
             slotOtccaTargetIface, ReductionDsl.atomicBaseSamplers, ReductionDsl.unifSamplers,
-            Comp.queries]; omega))
+            Comp.queries]; pm_omega))
       (fun g => by
         cases g <;>
           (dsimp [multiMacroBundle, Iface.withSamp, CryptoGames.OTCCA.Costed.otccaIface,
-            Comp.queries]; omega)) src).trans ?_
+            Comp.queries]; pm_omega)) src).trans ?_
     rw [comp_queries_const_mul]
-    have : src.queries (fun _ => 1) (fun _ => 0) ≤ 1 := by dsimp only [src, Comp.queries]; omega
+    have : src.queries (fun _ => 1) (fun _ => 0) ≤ 1 := by dsimp only [src, Comp.queries]; pm_omega
     nlinarith
   exact Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.mul_le_mul_left 2 hCostC) hOvhC) hQC)
     le_rfl
@@ -2193,7 +2302,7 @@ private theorem bits_j_le_qep_B0 {j qep B0 : ℕ} (hj : j ≤ (qep + 2) * B0 + B
   have h1 := (bits_mono (show j ≤ B0 * ((qep + 1) * (B0 + 2)) by nlinarith)).trans
     (bits_mul_le B0 ((qep + 1) * (B0 + 2)))
   have h2 := bits_mul_le (qep + 1) (B0 + 2)
-  have h3 := bits_le_add_one B0; have h4 := bits_le_add_one (B0 + 2); omega
+  have h3 := bits_le_add_one B0; have h4 := bits_le_add_one (B0 + 2); pm_omega
 
 private def slotSIdeal {Pt : Type} [DecidableEq Pt] {C : Crypto} {ℓ : ℕ} {encT : Pt → PublicKey}
     {idOf : Party → IdentityKey} {Δ}
@@ -2225,7 +2334,7 @@ private def slotSDec {Pt : Type} [DecidableEq Pt] {C : Crypto} {ℓ : ℕ} {encT
     CryptoGames.OTCCA.Costed.OtccaTag.dec iae
 
 private lemma ub_slotSEnc_le {a b : ℕ} (h : b = a) :
-    (a + 63000) + (1 + ((b + 1) + 2190000) + (1 + 1) + 1) + 1 ≤ 2 * a + 3100000 := by omega
+    (a + 63000) + (1 + ((b + 1) + 2190000) + (1 + 1) + 1) + 1 ≤ 2 * a + 3100000 := by pm_omega
 
 private def routerStepB (qR : ℕ) : FSAEADTag → ℕ
   | .tr | .ch => 76700000 + 120 * qR
@@ -2248,52 +2357,52 @@ private theorem routerRealLazy_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq
     c.cost ≤ routerStepB qR (toFsTag g) + 32000 ∧ c.queries (fun _ => 1) (fun _ => 0) = 0 := by
   have hmfj : maxForwardJumps = 25000 := rfl
   have hjPos : (if stage then authHopCutoff maxForwardJumps qR la else 0) ≤ qR + 25002 := by
-    dsimp [authHopCutoff]; rw [hmfj]; split_ifs <;> omega
+    dsimp [authHopCutoff]; rw [hmfj]; split_ifs <;> pm_omega
   have hInitR : (initRealSessComp ℓ Pt C Dh encPt encT idOf lam).cost ≤ 150 ∧
       (initRealSessComp ℓ Pt C Dh encPt encT idOf lam).queries (fun _ => 1) (fun _ => 0) = 0 := by
     have := initHybSessStExpr_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ
     dsimp only [initRealSessComp, fsaeadHeaderIface, atomicSamplers, ReductionDsl.unifSamplers]
-    simp only [Comp.cost, Expr.cost, Comp.queries]; exact ⟨by omega, trivial⟩
+    simp only [Comp.cost, Expr.cost, Comp.queries]; exact ⟨by pm_omega, trivial⟩
   have ⟨hTrB, hChB⟩ := transmitOrChallenge_tight C ℓ encT idOf (I₀ := I₀PR Pt C ℓ encT)
     (sC := prgSC) (sO := fun _ => 0) (qC := Empty.elim) (w := Empty.elim)
-    (by dsimp [prgSC]; omega) (by dsimp [prgSC]; omega) (fun _ => by omega) hjPos hjPos
+    (by dsimp [prgSC]; pm_omega) (by dsimp [prgSC]; pm_omega) (fun _ => by pm_omega) hjPos hjPos
     (fun a => Comp.sample (I := (I₀PR Pt C ℓ encT).withSamp (HSampR Pt ℓ)) (Sum.inl (Sum.inr ())) a)
     (some fun x => Comp.sample (I := (I₀PR Pt C ℓ encT).withSamp (HSampR Pt ℓ))
       (Sum.inl (Sum.inr ())) (.fst x))
-    (fun _ => ⟨ub_sample_3m, rfl, by dsimp [compSimpleOvh]; omega, by dsimp [Comp.queries]; omega,
-      by dsimp [Comp.queries]; omega⟩)
-    (fun _ => ⟨ub_fst_sample_le, rfl, by dsimp [compSimpleOvh]; omega,
-      by dsimp [Comp.queries]; omega, by dsimp [Comp.queries]; omega⟩)
+    (fun _ => ⟨ub_sample_3m, rfl, by dsimp [compSimpleOvh]; pm_omega, by dsimp [Comp.queries]; pm_omega,
+      by dsimp [Comp.queries]; pm_omega⟩)
+    (fun _ => ⟨ub_fst_sample_le, rfl, by dsimp [compSimpleOvh]; pm_omega,
+      by dsimp [Comp.queries]; pm_omega, by dsimp [Comp.queries]; pm_omega⟩)
   have ⟨hDlB, hIjB⟩ := deliverOrInject_tight C ℓ encT idOf (I₀ := I₀PR Pt C ℓ encT)
     (sC := prgSC) (sO := fun _ => 0) (qC := Empty.elim) (w := Empty.elim)
-    (by dsimp [prgSC]; omega) (by dsimp [prgSC]; omega) (fun _ => by omega)
+    (by dsimp [prgSC]; pm_omega) (by dsimp [prgSC]; pm_omega) (fun _ => by pm_omega)
     (le_refl (2 * qR + 4)) hjPos hjPos la
     (some fun _ => Comp.ret (O := HOpsR Pt C ℓ encT idOf)
       (I := (I₀PR Pt C ℓ encT).withSamp (HSampR Pt ℓ)) .none)
-    (fun _ => ⟨by dsimp [compCostBoundUB, exprCostBoundUB]; omega, rfl,
-      by dsimp [compSimpleOvh]; omega, by dsimp [Comp.queries]; omega,
-      by dsimp [Comp.queries]; omega⟩)
+    (fun _ => ⟨by dsimp [compCostBoundUB, exprCostBoundUB]; pm_omega, rfl,
+      by dsimp [compSimpleOvh]; pm_omega, by dsimp [Comp.queries]; pm_omega,
+      by dsimp [Comp.queries]; pm_omega⟩)
   have hRCs := realCsStep_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ (2 * qR + 4) la (fun _ => 1)
   exact runLazyPubSess_cost_queries ℓ Pt C Dh encPt encT lam hℓ _ _ _ _ _ _ _
     (routerStepB qR) (fun _ => 1) hInitR
     (by dsimp only [realTrStep]
-        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; omega))
+        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; pm_omega))
           (realStep_bind_cq ℓ Pt C Dh encPt encT idOf lam hℓ (fun _ => 1) _
-            (by dsimp [exprCostBoundUB]; omega) _ hTrB.1))
+            (by dsimp [exprCostBoundUB]; pm_omega) _ hTrB.1))
     (by dsimp only [realChStep]
-        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; omega))
+        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; pm_omega))
           (realStep_bind_cq ℓ Pt C Dh encPt encT idOf lam hℓ (fun _ => 1) _
-            (by dsimp [exprCostBoundUB]; omega) _ hChB.1))
-    ⟨hRCs.1.trans (by dsimp [routerStepB]; omega), hRCs.2⟩
-    ⟨by dsimp [realCrStep, Comp.cost, Expr.cost, routerStepB]; omega, rfl⟩
+            (by dsimp [exprCostBoundUB]; pm_omega) _ hChB.1))
+    ⟨hRCs.1.trans (by dsimp [routerStepB]; pm_omega), hRCs.2⟩
+    ⟨by dsimp [realCrStep, Comp.cost, Expr.cost, routerStepB]; pm_omega, rfl⟩
     (by dsimp only [realDlStep]
-        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; omega))
+        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; pm_omega))
           (realStep_bind_cq ℓ Pt C Dh encPt encT idOf lam hℓ (fun _ => 1) _
-            (by dsimp [exprCostBoundUB]; omega) _ hDlB.1))
+            (by dsimp [exprCostBoundUB]; pm_omega) _ hDlB.1))
     (by dsimp only [realIjStep]
-        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; omega))
+        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; pm_omega))
           (realStep_bind_cq ℓ Pt C Dh encPt encT idOf lam hℓ (fun _ => 1) _
-            (by dsimp [exprCostBoundUB]; omega) _ hIjB.1))
+            (by dsimp [exprCostBoundUB]; pm_omega) _ hIjB.1))
     (toFsTag g)
 
 private theorem routerSlotLazy_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
@@ -2312,62 +2421,62 @@ private theorem routerSlotLazy_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq
     c.cost ≤ routerStepB qR (toFsTag g) + 32000 ∧ c.queries (fun _ => 1) (fun _ => 0) = 0 := by
   have hmfj : maxForwardJumps = 25000 := rfl
   have hN : authHopCutoff maxForwardJumps qR la ≤ qR + 25002 := by
-    dsimp [authHopCutoff]; rw [hmfj]; split_ifs <;> omega
+    dsimp [authHopCutoff]; rw [hmfj]; split_ifs <;> pm_omega
   have hInitS : (initSlotSessComp ℓ Pt C Dh encPt encT idOf lam).cost ≤ 150 ∧
       (initSlotSessComp ℓ Pt C Dh encPt encT idOf lam).queries (fun _ => 1) (fun _ => 0) = 0 := by
     have := initHybSessStExpr_cost_le ℓ Pt C Dh encPt encT idOf lam hℓ
     dsimp only [initSlotSessComp, emptySaltSlotAtomExpr, fsaeadHeaderIface, atomicSamplers,
       ReductionDsl.unifSamplers]
-    simp only [Comp.cost, Expr.cost, Comp.queries]; exact ⟨by omega, trivial⟩
+    simp only [Comp.cost, Expr.cost, Comp.queries]; exact ⟨by pm_omega, trivial⟩
   have ⟨hTrB, hChB⟩ := transmitOrChallenge_tight C ℓ encT idOf (I₀ := slotI₀S Pt C ℓ encT)
     (sC := multiSC) (sO := multiSampOvh (Pt := Pt) (C := C) (ℓ := ℓ) (encT := encT))
     (qC := multiQC) (w := fun _ => 1)
-    (by dsimp [multiSC]; omega) (by dsimp [multiSC]; omega)
-    (fun _ => by dsimp [multiSampOvh]; omega) hN hN
+    (by dsimp [multiSC]; pm_omega) (by dsimp [multiSC]; pm_omega)
+    (fun _ => by dsimp [multiSampOvh]; pm_omega) hN hN
     (@slotSIdeal Pt _ C ℓ encT idOf) (some (@slotSEnc Pt _ C ℓ encT idOf))
-    (fun _ => ⟨ub_sample_3m, rfl, by dsimp [slotSIdeal, compSimpleOvh]; omega,
-      by dsimp [slotSIdeal, Comp.queries]; omega,
-      by dsimp [slotSIdeal, Comp.queries, multiSampOvh]; omega⟩)
+    (fun _ => ⟨ub_sample_3m, rfl, by dsimp [slotSIdeal, compSimpleOvh]; pm_omega,
+      by dsimp [slotSIdeal, Comp.queries]; pm_omega,
+      by dsimp [slotSIdeal, Comp.queries, multiSampOvh]; pm_omega⟩)
     (fun x => ⟨ub_slotSEnc_le (exprCostBoundUB_renameM hybOpCU _ x), rfl,
-      by dsimp [slotSEnc, slotSIdeal, compSimpleOvh]; omega,
-      by dsimp [slotSEnc, slotSIdeal, Comp.queries]; omega,
-      by dsimp [slotSEnc, slotSIdeal, Comp.queries, multiSampOvh]; omega⟩)
+      by dsimp [slotSEnc, slotSIdeal, compSimpleOvh]; pm_omega,
+      by dsimp [slotSEnc, slotSIdeal, Comp.queries]; pm_omega,
+      by dsimp [slotSEnc, slotSIdeal, Comp.queries, multiSampOvh]; pm_omega⟩)
   have ⟨hDlB, hIjB⟩ := deliverOrInject_tight C ℓ encT idOf (I₀ := slotI₀S Pt C ℓ encT)
     (sC := multiSC) (sO := multiSampOvh (Pt := Pt) (C := C) (ℓ := ℓ) (encT := encT))
     (qC := multiQC) (w := fun _ => 1)
-    (by dsimp [multiSC]; omega) (by dsimp [multiSC]; omega)
-    (fun _ => by dsimp [multiSampOvh]; omega) (le_refl (2 * qR + 4)) hN hN la
+    (by dsimp [multiSC]; pm_omega) (by dsimp [multiSC]; pm_omega)
+    (fun _ => by dsimp [multiSampOvh]; pm_omega) (le_refl (2 * qR + 4)) hN hN la
     (some (@slotSDec Pt _ C ℓ encT idOf))
-    (fun _ => ⟨Nat.add_le_add_left (by decide) _, rfl, by dsimp [slotSDec, compSimpleOvh]; omega,
-      by dsimp [slotSDec, Comp.queries]; omega, by dsimp [slotSDec, Comp.queries]; omega⟩)
+    (fun _ => ⟨Nat.add_le_add_left (by decide) _, rfl, by dsimp [slotSDec, compSimpleOvh]; pm_omega,
+      by dsimp [slotSDec, Comp.queries]; pm_omega, by dsimp [slotSDec, Comp.queries]; pm_omega⟩)
   have hSCs : (slotCsStep ℓ Pt C Dh encPt encT idOf lam (2 * qR + 4) la).cost ≤ 6000 + 400 * qR ∧
       (slotCsStep ℓ Pt C Dh encPt encT idOf lam (2 * qR + 4) la).queries (fun _ => 1) (fun _ => 0) = 0 := by
     have hRCs := realCsStep_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ (2 * qR + 4) la (fun _ => 1)
     dsimp only [slotCsStep]; simp only [Comp.cost, Expr.cost, Comp.queries]
-    rw [comp_renameM_cost, comp_renameM_queries, hRCs.2]; exact ⟨by omega, by omega⟩
+    rw [comp_renameM_cost, comp_renameM_queries, hRCs.2]; exact ⟨by pm_omega, by pm_omega⟩
   exact runLazyPubSess_cost_queries ℓ Pt C Dh encPt encT lam hℓ _ _ _ _ _ _ _
     (routerStepB qR) (fun _ => 1) hInitS
     (by dsimp only [slotTrStep]
-        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; omega))
+        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; pm_omega))
           (slotBind_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage (2 * qR + 4) (fun _ => 1) _
             hTrB))
     (by dsimp only [slotChStep]
-        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; omega))
+        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; pm_omega))
           (slotBind_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage (2 * qR + 4) (fun _ => 1) _
             hChB))
-    hSCs ⟨by dsimp [slotCrStep, Comp.cost, Expr.cost, routerStepB]; omega, rfl⟩
+    hSCs ⟨by dsimp [slotCrStep, Comp.cost, Expr.cost, routerStepB]; pm_omega, rfl⟩
     (by dsimp only [slotDlStep]
-        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; omega))
+        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; pm_omega))
           (slotBind_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage (2 * qR + 4) (fun _ => 1) _
             hDlB))
     (by dsimp only [slotIjStep]
-        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; omega))
+        exact And.imp_left (fun h => h.trans (by dsimp [routerStepB]; pm_omega))
           (slotBind_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage (2 * qR + 4) (fun _ => 1) _
             hIjB))
     (toFsTag g)
 
-private lemma add_max_eq (a b c : ℕ) : a + max b c = max (a + b) (a + c) := by omega
-private lemma max_add_eq (a b c : ℕ) : max a b + c = max (a + c) (b + c) := by omega
+private lemma add_max_eq (a b c : ℕ) : a + max b c = max (a + b) (a + c) := by pm_omega
+private lemma max_add_eq (a b c : ℕ) : max a b + c = max (a + c) (b + c) := by pm_omega
 
 theorem routerQueryMacro_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
@@ -2383,24 +2492,30 @@ theorem routerQueryMacro_cost_queries (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [
   have ⟨hRL1, hRL2⟩ := routerRealLazy_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage la qR g
   have ⟨hSL1, hSL2⟩ := routerSlotLazy_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage la qR g
   have hqC : (fsaeadHeaderIface ℓ Pt).qCost (toFsTag g) ≤ 150000 := by
-    cases g <;> (dsimp [toFsTag, fsaeadHeaderIface]; omega)
+    cases g <;> (dsimp [toFsTag, fsaeadHeaderIface]; pm_omega)
+  dsimp only [fsaeadHeaderIface] at hqC
   have hRHS : fsMultiQueryC qep qR B0 g + 75999995 ≤
-      3 * (fsMultiQueryC qep qR B0 g / 3) + 76000000 := by omega
-  refine ⟨Nat.le_trans ?_ hRHS, ?_⟩
-  · cases stage <;> cases g <;>
-      (dsimp only [routerQueryMacro, toFsTag, routerStepB] at hRL1 hSL1 hqC ⊢
+      3 * (fsMultiQueryC qep qR B0 g / 3) + 76000000 := by pm_omega
+  have hStepB : routerStepB qR (toFsTag g) + 32000 + 4 * B0 + 2 * bits (qep + 1) + 500000 ≤
+      fsMultiQueryC qep qR B0 g + 75999995 := by
+    cases g <;>
+      (dsimp only [toFsTag, routerStepB]
        simp only [fsMultiQueryC_tr, fsMultiQueryC_ch, fsMultiQueryC_cs, fsMultiQueryC_cr,
-         fsMultiQueryC_dl, fsMultiQueryC_ij, Bool.false_eq_true, ite_true, ite_false,
-         Comp.cost, Expr.cost] at hRL1 hSL1 hqC ⊢
+         fsMultiQueryC_dl, fsMultiQueryC_ij]
+       pm_omega)
+  refine ⟨Nat.le_trans ?_ hRHS, ?_⟩
+  · cases stage <;>
+      (dsimp only [routerQueryMacro] at hRL1 hSL1 ⊢
+       simp only [Bool.false_eq_true, ite_true, ite_false, Comp.cost, Expr.cost] at hRL1 hSL1 ⊢
        repeat rw [comp_renameM_cost]
        simp only [add_max_eq, max_add_eq, max_le_iff]
-       repeat' constructor <;> omega)
-  · cases stage <;> cases g <;>
-      (dsimp only [routerQueryMacro]
-       simp only [toFsTag, Bool.false_eq_true, ite_true, ite_false, Comp.queries] at hRL2 hSL2 ⊢
+       exact ⟨by pm_omega, by pm_omega, by pm_omega⟩)
+  · cases stage <;>
+      (dsimp only [routerQueryMacro] at hRL2 hSL2 ⊢
+       simp only [Bool.false_eq_true, ite_true, ite_false, Comp.queries] at hRL2 hSL2 ⊢
        repeat rw [comp_renameM_queries]
        rw [hRL2]; try rw [hSL2]
-       simp only [max_le_iff]; repeat' constructor <;> omega)
+       simp only [max_le_iff]; exact ⟨by pm_omega, by pm_omega, by pm_omega⟩)
 
 end StepCostBounds
 
@@ -2430,8 +2545,8 @@ private theorem ckaOpMacro_cost_le_local (ℓ : ℕ) (Pt : Type) [DecidableEq Pt
   cases o with
   | fsReceive B' =>
     have := Computational.Proofs.ReductionDsl.Fig8Atomic.fsRecvExpr_cost ℓ Pt C Dh encPt encT lam B0 B'
-    simp only [ckaOpMacro, ckaOpC]; omega
-  | _ => simp only [ckaOpMacro, ckaOpC]; omega
+    simp only [ckaOpMacro, ckaOpC]; pm_omega
+  | _ => simp only [ckaOpMacro, ckaOpC]; pm_omega
 
 private theorem bits_ratchetCostBudget_le (q qep : ℕ) :
     bits (ratchetCostBudget q qep) ≤ 32 + 2 * q + bits qep := by
@@ -2445,7 +2560,7 @@ private theorem bits_ratchetCostBudget_le (q qep : ℕ) :
   have := bits_mul_le (q + 1) ((q + 1) * bits qep); have := bits_mul_le (q + 1) (bits qep)
   have := bits_le_add_one (q + 1); have := bits_le_add_one (bits qep)
   have : bits (4096 * 25001) = 27 := by decide
-  omega
+  pm_omega
 
 private theorem red_totalQueries_const_mul {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} {κ : Type} {G : OracleSpec κ} {C_game : GameCodec S G}
@@ -2463,10 +2578,10 @@ private theorem multi_totalCost_arith {q qep qOut tc₁ Q₁ N : ℕ}
     tc₂ ≤ ratchetCostBudget q qep := by
   have hmfj : maxForwardJumps = 25000 := rfl
   have hbB := bits_ratchetCostBudget_le q qep
-  have h96N : 96 * N ≤ 16908288 + 8192 * q + 4096 * bits qep := by omega
+  have h96N : 96 * N ≤ 16908288 + 8192 * q + 4096 * bits qep := by pm_omega
   have h96NQ : 96 * N * Q₁ ≤ (16908288 + 8192 * q + 4096 * bits qep) * (2 * q) :=
     Nat.mul_le_mul h96N (hQ₁.trans hqOut)
-  have hExQ : 2 * (76000000 * Q₁) ≤ 304000000 * q := by omega
+  have hExQ : 2 * (76000000 * Q₁) ≤ 304000000 * q := by pm_omega
   have hStep : fig8AtomicStepBound q qep =
       3100180 * (q + 1) + 3 * (q + 1) * bits qep + 200 * bits qep + 25000000 := by
     unfold fig8AtomicStepBound; dsimp only; rw [hmfj]; ring
@@ -2474,7 +2589,7 @@ private theorem multi_totalCost_arith {q qep qOut tc₁ Q₁ N : ℕ}
       204800000 * (q + 1) ^ 2 + 8192 * (q + 1) ^ 2 * bits qep := by
     unfold ratchetCostBudget; rw [hmfj]; ring
   rw [hStep] at htc₁
-  suffices h2 : 2 * tc₂ ≤ 2 * ratchetCostBudget q qep by omega
+  suffices h2 : 2 * tc₂ ≤ 2 * ratchetCostBudget q qep by pm_omega
   rw [hBud]; generalize bits qep = bq at htc₁ h96NQ ⊢
   cases q with
   | zero => nlinarith
@@ -2494,7 +2609,7 @@ private theorem compileFsMulti_dflt_cost_le {ℓ : ℕ} {Pt : Type} [DecidableEq
   have hm : max (fsaeadHeaderIface ℓ Pt).uCost
       ((@Expr.inl _ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) [] (.opt .unit) C_game.R .none).cost +
         3 + C_game.codecCost) ≤ 1010 := by
-    dsimp [fsaeadHeaderIface, Expr.cost]; omega
+    dsimp [fsaeadHeaderIface, Expr.cost]; pm_omega
   have hmul := Nat.mul_le_mul_left q hm
   have hBud : 102400000 * (q + 1) ^ 2 ≤ ratchetCostBudget q qep := by
     unfold ratchetCostBudget; rw [hmfj]
@@ -2502,7 +2617,7 @@ private theorem compileFsMulti_dflt_cost_le {ℓ : ℕ} {Pt : Type} [DecidableEq
       _ ≤ 2 ^ 12 * (q + 1) ^ 2 * (25000 + bits qep) :=
           Nat.mul_le_mul_left _ (Nat.le_add_right 25000 _)
   have hsq : q + 1 ≤ (q + 1) ^ 2 := by nlinarith
-  dsimp only [fsaeadHeaderIface, Expr.cost] at hmul ⊢; omega
+  dsimp only [fsaeadHeaderIface, Expr.cost] at hmul ⊢; pm_omega
 
 end GRedBoundedProofs
 
@@ -2590,7 +2705,7 @@ private theorem compileFsMulti_gRedBounded_aux (stage la : Bool) (j qep qR B0 : 
   have hQ' : R'.totalQueries (fun _ => 1) (fun _ => 0) q ≤ qOut :=
     (compilePureAuxRed_totalQueries_le M A R (fun _ => 1) (fun _ => 0) (fun _ => 1) (fun _ => 0)
       (fun s => by cases s <;> rfl)
-      (fun g => by cases g <;> (dsimp [M, fsMultiPureAuxBundle, Comp.queries]; omega)) q).trans hQ
+      (fun g => by cases g <;> (dsimp [M, fsMultiPureAuxBundle, Comp.queries]; pm_omega)) q).trans hQ
   let R_inner := substQueryRed
     (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := fsaeadHeaderIface ℓ Pt)
     (initRouterStExpr ℓ Pt C Dh encPt encT lam)
@@ -2620,22 +2735,22 @@ private theorem compileFsMulti_gRedBounded_aux (stage la : Bool) (j qep qR B0 : 
         cases s <;>
           (dsimp [M, fsMultiPureAuxBundle, fsMultiSampMacro, fsaeadMultiAtomicIface,
             atomicSamplers, ReductionDsl.unifSamplers, ckaSampC, Comp.cost, Expr.cost,
-            AtomicUnifBase.cost]; omega))
+            AtomicUnifBase.cost]; pm_omega))
       (fun g => by
         cases g <;>
           (dsimp [M, fsMultiPureAuxBundle, fsaeadMultiAtomicIface]
            simp only [Comp.cost, Expr.cost, fsMultiQueryC_tr, fsMultiQueryC_ch,
-             fsMultiQueryC_cs, fsMultiQueryC_cr, fsMultiQueryC_dl, fsMultiQueryC_ij]; omega)) q).trans ?_
+             fsMultiQueryC_cs, fsMultiQueryC_cr, fsMultiQueryC_dl, fsMultiQueryC_ij]; pm_omega)) q).trans ?_
     have huC : (fsaeadMultiAtomicIface ℓ Pt qep qR B0).uCost = 1 := rfl
-    have : 200000 ≤ fig8AtomicStepBound q qep := by unfold fig8AtomicStepBound; dsimp only; omega
+    have : 200000 ≤ fig8AtomicStepBound q qep := by unfold fig8AtomicStepBound; dsimp only; pm_omega
     have hmax : max (fsaeadMultiAtomicIface ℓ Pt qep qR B0).uCost
         (compCostW (ckaOpC B0) ckaSampC (fsMultiQueryC qep qR B0) R.handle +
           A.adaptQ.cost + A.adaptR.cost + C₂.codecCost + 28) ≤
-        fig8AtomicStepBound q qep := max_le (by omega) (by omega)
+        fig8AtomicStepBound q qep := max_le (by pm_omega) (by pm_omega)
     refine (Nat.add_le_add_right (Nat.add_le_add_left (Nat.mul_le_mul_left q hmax) _) _).trans ?_
     have hrng : (q + 1) * fig8AtomicStepBound q qep =
         fig8AtomicStepBound q qep + q * fig8AtomicStepBound q qep := by ring
-    rw [hrng]; omega
+    rw [hrng]; pm_omega
   have h3N : 3 * (compListMNodes R'.init + compListMNodes R'.handle + compListMNodes R'.finish) ≤
       524288 + 128 * bits (ratchetCostBudget q qep) := by
     have hSL : ∀ s, compListMNodes (M.sampMacro s) = 0 := fun s => by cases s <;> rfl
@@ -2649,25 +2764,25 @@ private theorem compileFsMulti_gRedBounded_aux (stage la : Bool) (j qep qR B0 : 
     have hLf : compListMNodes R'.finish ≤ compListMNodes R.finish := by
       dsimp [R', compilePureAuxRed, Comp.wkTop3]; simp only [compListMNodes_renameM, zero_add]
       exact compListMNodes_compilePureAuxComp_le M hSL hQL R.finish
-    omega
+    pm_omega
   have hSub : 2 * R_inner.totalCost q ≤ _ := substQueryRed_totalCost_le
     (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0) (I₂ := fsaeadHeaderIface ℓ Pt)
     (initRouterStExpr ℓ Pt C Dh encPt encT lam)
     (fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e)
     (routerQueryMacro ℓ Pt C Dh encPt encT idOf lam stage la j qR)
-    (fun _ => 76000000) (by dsimp [fsaeadHeaderIface, fsaeadMultiAtomicIface]; omega)
+    (fun _ => 76000000) (by dsimp [fsaeadHeaderIface, fsaeadMultiAtomicIface]; pm_omega)
     (fun s => by
       rcases s with _ | N | (_ | _) <;>
         (dsimp [fsaeadMultiAtomicIface, atomicSamplers, ReductionDsl.unifSamplers,
           AtomicUnifBase.cost]
          try have := ReductionDsl.one_le_bits N
-         omega))
-    (fun s {_} e => by dsimp [Comp.cost, fsaeadHeaderIface, fsaeadMultiAtomicIface]; omega)
+         pm_omega))
+    (fun s {_} e => by dsimp [Comp.cost, fsaeadHeaderIface, fsaeadMultiAtomicIface]; pm_omega)
     (fun g => (routerQueryMacro_cost_queries ℓ Pt C Dh encPt encT idOf lam hℓ stage la hj g).1) R' q
   have hQM := red_totalQueries_const_mul 76000000 R' q
   have hrInit : (initRouterStExpr ℓ Pt C Dh encPt encT lam (Γ := [.unit])).cost ≤ 10 := by
-    dsimp [initRouterStExpr, Expr.cost]; omega
-  exact multi_totalCost_arith hqOut hQ' htc₁ h3N (R_inner.totalCost q) (by omega)
+    dsimp [initRouterStExpr, Expr.cost]; pm_omega
+  exact multi_totalCost_arith hqOut hQ' htc₁ h3N (R_inner.totalCost q) (by pm_omega)
 
 /-- `GRedBounded` within `ratchetCostBudget q qep` for `compileFsMultiAtomic`. -/
 theorem compileFsMultiAtomic_gRedBounded (stage la : Bool) (j qep qR B0 : ℕ)
@@ -2700,20 +2815,20 @@ theorem compileFsMultiAtomic_gRedBounded (stage la : Bool) (j qep qR B0 : ℕ)
     (by have hsp := Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8SplitIn_cost
           ℓ Pt C Dh encPt encT idOf lam
         change A.splitIn.cost ≤ _ at hsp
-        have : A.adaptAIn.cost ≤ 10 := by dsimp [A, ckaToFig8Adapters, Expr.cost]; omega
-        have : A.adaptAOut.cost ≤ 10 := by dsimp [A, ckaToFig8Adapters, Expr.cost]; omega
-        have : A.adaptOut.cost ≤ 10 := by dsimp [A, ckaToFig8Adapters, Expr.cost]; omega
-        omega)
+        have : A.adaptAIn.cost ≤ 10 := by dsimp [A, ckaToFig8Adapters, Expr.cost]; pm_omega
+        have : A.adaptAOut.cost ≤ 10 := by dsimp [A, ckaToFig8Adapters, Expr.cost]; pm_omega
+        have : A.adaptOut.cost ≤ 10 := by dsimp [A, ckaToFig8Adapters, Expr.cost]; pm_omega
+        pm_omega)
     (by have hq := Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptQ_cost
           ℓ Pt C Dh encPt encT lam
         have hr := Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptR_cost
           ℓ Pt C Dh encPt encT lam
         change A.adaptQ.cost ≤ _ at hq; change A.adaptR.cost ≤ _ at hr
         have hcc : (fig8SmCodec ℓ Pt).codecCost ≤ 1000 := by
-          dsimp [fig8SmCodec, GameCodec.codecCost, Expr.cost]; omega
+          dsimp [fig8SmCodec, GameCodec.codecCost, Expr.cost]; pm_omega
         change A.adaptQ.cost + A.adaptR.cost + (fig8SmCodec ℓ Pt).codecCost + 28 ≤ 200000
-        omega)
-    (by dsimp [fig8SmCodec, GameCodec.codecCost, Expr.cost]; omega)
+        pm_omega)
+    (by dsimp [fig8SmCodec, GameCodec.codecCost, Expr.cost]; pm_omega)
     (fun hP => compileFsMulti_size_le_aux ℓ Pt C Dh encPt encT idOf lam stage la j qep qR B0 q A
       (by have hs : A.splitIn.size ≤ 75 := fig8SplitIn_size ℓ Pt C Dh encPt encT idOf lam
           have hq : A.adaptQ.size ≤ 45 := fig8AdaptQ_size ℓ Pt C Dh encPt encT lam
@@ -2722,8 +2837,8 @@ theorem compileFsMultiAtomic_gRedBounded (stage la : Bool) (j qep qR B0 : ℕ)
           have h3 : A.adaptOut.size = 1 := rfl
           change A.splitIn.size + A.adaptAIn.size + A.adaptQ.size + A.adaptR.size +
             A.adaptAOut.size + A.adaptOut.size ≤ 340
-          omega)
-      R (hSize.trans (by omega)) hP hListM hqCount)
+          pm_omega)
+      R (hSize.trans (by pm_omega)) hP hListM hqCount)
     (by session_io)
 
 /-- `GRedBounded` within `ratchetCostBudget q qep` for `compileFsMultiDFAtomic`. -/
@@ -2757,20 +2872,20 @@ theorem compileFsMultiDFAtomic_gRedBounded (stage la : Bool) (j qep qR B0 : ℕ)
     (by have hsp := Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8SplitIn_cost
           ℓ Pt C Dh encPt encT idOf lam
         change A.splitIn.cost ≤ _ at hsp
-        have : A.adaptAIn.cost ≤ 10 := by dsimp [A, ckaDFToFig8Adapters, Expr.cost]; omega
-        have : A.adaptAOut.cost ≤ 10 := by dsimp [A, ckaDFToFig8Adapters, Expr.cost]; omega
-        have : A.adaptOut.cost ≤ 10 := by dsimp [A, ckaDFToFig8Adapters, Expr.cost]; omega
-        omega)
+        have : A.adaptAIn.cost ≤ 10 := by dsimp [A, ckaDFToFig8Adapters, Expr.cost]; pm_omega
+        have : A.adaptAOut.cost ≤ 10 := by dsimp [A, ckaDFToFig8Adapters, Expr.cost]; pm_omega
+        have : A.adaptOut.cost ≤ 10 := by dsimp [A, ckaDFToFig8Adapters, Expr.cost]; pm_omega
+        pm_omega)
     (by have hq := Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptQDF_cost
           ℓ Pt C Dh encPt encT lam
         have hr := Computational.Proofs.SessionCostedFig8.BundlesAdapters.fig8AdaptRDF_cost
           ℓ Pt C Dh encPt encT lam
         change A.adaptQ.cost ≤ _ at hq; change A.adaptR.cost ≤ _ at hr
         have hcc : (fig8SmCodecDF ℓ Pt).codecCost ≤ 1000 := by
-          dsimp [fig8SmCodecDF, GameCodec.codecCost, Expr.cost]; omega
+          dsimp [fig8SmCodecDF, GameCodec.codecCost, Expr.cost]; pm_omega
         change A.adaptQ.cost + A.adaptR.cost + (fig8SmCodecDF ℓ Pt).codecCost + 28 ≤ 200000
-        omega)
-    (by dsimp [fig8SmCodecDF, GameCodec.codecCost, Expr.cost]; omega)
+        pm_omega)
+    (by dsimp [fig8SmCodecDF, GameCodec.codecCost, Expr.cost]; pm_omega)
     (fun hP => compileFsMulti_size_le_aux ℓ Pt C Dh encPt encT idOf lam stage la j qep qR B0 q A
       (by have hs : A.splitIn.size ≤ 75 := fig8SplitIn_size ℓ Pt C Dh encPt encT idOf lam
           have hq : A.adaptQ.size ≤ 60 := fig8AdaptQDF_size ℓ Pt C Dh encPt encT lam
@@ -2779,7 +2894,7 @@ theorem compileFsMultiDFAtomic_gRedBounded (stage la : Bool) (j qep qR B0 : ℕ)
           have h3 : A.adaptOut.size = 1 := rfl
           change A.splitIn.size + A.adaptAIn.size + A.adaptQ.size + A.adaptR.size +
             A.adaptAOut.size + A.adaptOut.size ≤ 340
-          omega)
+          pm_omega)
       R hSize hP hListM hqCount)
     (by session_io)
 

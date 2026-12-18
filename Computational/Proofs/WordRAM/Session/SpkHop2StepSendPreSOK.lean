@@ -139,33 +139,35 @@ theorem isOpFreeE_e2eRecordE {ℓ q Δ : ℕ} {O' : Ops (CryptoVerification.E2E.
     (hpos : isOpFreeE pos = true) (hm : isOpFreeE m = true) (hct : isOpFreeE ct = true)
     (hch : isOpFreeE isCh = true) :
     isOpFreeE (e2eRecordE q Δ s p st' pos m ct isCh) = true := by
-  simp only [e2eRecordE, e2eSafeChE, e2eCompContainsE, e2eRecMk, e2eRecPos, e2eRecMsg, e2eRecCt,
+  dsimp only [e2eRecordE, e2eSafeChE, e2eCompContainsE, e2eRecMk, e2eRecPos, e2eRecMsg, e2eRecCt,
     e2eRecComp, CryptoGames.SM.healedByE, CryptoGames.SM.leN, CryptoGames.SM.pGet,
     CryptoGames.SM.pSet, CryptoGames.SM.posEq, CryptoGames.SM.posSender, CryptoGames.SM.posEpoch,
     CryptoGames.SM.posIdx, CryptoGames.SM.boolEq, CryptoGames.SM.orE, e2eGsMk, e2eGsSt, e2eGsB,
     e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc,
-    e2eGsLeaks, e2eGsCorrs, isOpFreeE, Expr.v0, Expr.v1, Expr.v2,
-    hs, hp, hst, hpos, hm, hct, hch]; rfl
+    e2eGsLeaks, e2eGsCorrs, isOpFreeE, Expr.v0, Expr.v1, Expr.v2]
+  rw [hs, hp, hst, hpos, hm, hct, hch]; rfl
 
 theorem isOpFreeE_e2eAfterCorrAllowedE {ℓ : ℕ} {O' : Ops (CryptoVerification.E2E.Costed.e2eSig ℓ)}
     {Γ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))}
     (s : Expr O' Γ (e2eGsTy ℓ)) (p : Expr O' Γ .bool)
     (hs : isOpFreeE s = true) (hp : isOpFreeE p = true) :
     isOpFreeE (e2eAfterCorrAllowedE s p) = true := by
-  simp only [e2eAfterCorrAllowedE, e2eLeakE, CryptoGames.SM.maxOptE, CryptoGames.SM.maxN,
+  dsimp only [e2eAfterCorrAllowedE, e2eLeakE, CryptoGames.SM.maxOptE, CryptoGames.SM.maxN,
     CryptoGames.SM.leN, CryptoGames.SM.pGet, e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch,
     e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs,
-    isOpFreeE, Expr.v0, Expr.v1, hs, hp]; rfl
+    isOpFreeE, Expr.v0, Expr.v1]
+  rw [hs, hp]; rfl
 
 theorem isOpFreeE_e2eDeleteE {ℓ q : ℕ} {O' : Ops (CryptoVerification.E2E.Costed.e2eSig ℓ)}
     {Γ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))}
     (s : Expr O' Γ (e2eGsTy ℓ)) (pos : Expr O' Γ posTy)
     (hs : isOpFreeE s = true) (hpos : isOpFreeE pos = true) :
     isOpFreeE (e2eDeleteE q s pos) = true := by
-  simp only [e2eDeleteE, e2eRecPos, CryptoGames.SM.posEq, CryptoGames.SM.posSender,
+  dsimp only [e2eDeleteE, e2eRecPos, CryptoGames.SM.posEq, CryptoGames.SM.posSender,
     CryptoGames.SM.posEpoch, CryptoGames.SM.posIdx, CryptoGames.SM.boolEq, e2eGsMk, e2eGsSt,
     e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp,
-    e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, isOpFreeE, Expr.v0, Expr.v1, Expr.v2, hs, hpos]; rfl
+    e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, isOpFreeE, Expr.v0, Expr.v1, Expr.v2]
+  rw [hs, hpos]; rfl
 
 theorem isOpFreeE_e2eAcceptE {ℓ q : ℕ} {O' : Ops (CryptoVerification.E2E.Costed.e2eSig ℓ)}
     {Γ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))}
@@ -174,12 +176,13 @@ theorem isOpFreeE_e2eAcceptE {ℓ q : ℕ} {O' : Ops (CryptoVerification.E2E.Cos
     (hs : isOpFreeE s = true) (hp : isOpFreeE p = true)
     (hst : isOpFreeE st' = true) (hpos : isOpFreeE pos = true) :
     isOpFreeE (e2eAcceptE q s p st' pos) = true := by
-  simp only [e2eAcceptE, e2eDeleteE, e2eRecPos, CryptoGames.SM.posEq, CryptoGames.SM.posSender,
+  dsimp only [e2eAcceptE, e2eDeleteE, e2eRecPos, CryptoGames.SM.posEq, CryptoGames.SM.posSender,
     CryptoGames.SM.posEpoch, CryptoGames.SM.posIdx, CryptoGames.SM.boolEq, CryptoGames.SM.pGet,
     CryptoGames.SM.pSet, CryptoGames.SM.maxAccGet, CryptoGames.SM.maxAccSet, CryptoGames.SM.maxN,
     CryptoGames.SM.leN, e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL,
     e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs,
-    isOpFreeE, Expr.v0, Expr.v1, Expr.v2, hs, hp, hst, hpos]; rfl
+    isOpFreeE, Expr.v0, Expr.v1, Expr.v2]
+  rw [hs, hp, hst, hpos]; rfl
 
 section SendPreAndCorrOK
 
@@ -481,12 +484,12 @@ theorem ok_sendPostE2EC {done q : ℕ}
       (Be := q * 2 ^ 27 + 2 ^ 27) ctx flagsE recBody (by omega) hflags ?_
     refine (ok_liftOpFreeC (Q := fun _ gs' => Hop2GsCoreInv ℓ Pt (done + 1) gs')
       (B := q * 2 ^ 27 + 2 ^ 29) ctx recBody
-      (by simp only [recBody, isOpFreeE_e2eGsMk, e2eRecMk, e2eRecPos, e2eRecMsg, e2eRecCt,
-            e2eRecComp, CryptoGames.SM.pSet, CryptoGames.SM.posEq, CryptoGames.SM.posSender,
-            CryptoGames.SM.posEpoch, CryptoGames.SM.posIdx, CryptoGames.SM.boolEq,
-            CryptoGames.SM.orE, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL,
-            e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs,
-            isOpFreeE, Expr.v0, Expr.v1, Expr.v2]; rfl)
+      (by dsimp only [recBody]; rw [isOpFreeE_e2eGsMk]
+          dsimp only [e2eRecMk, e2eRecPos, e2eRecMsg, e2eRecCt, e2eRecComp, CryptoGames.SM.pSet,
+            CryptoGames.SM.posEq, CryptoGames.SM.posSender, CryptoGames.SM.posEpoch,
+            CryptoGames.SM.posIdx, CryptoGames.SM.boolEq, CryptoGames.SM.orE, e2eGsSt, e2eGsB,
+            e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp,
+            e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, isOpFreeE, Expr.v0, Expr.v1, Expr.v2]; rfl)
       (fun ρ₃ ⟨⟨_, hmid, _⟩, _⟩ _ => by
         rcases ρ₃ with _ | ⟨⟨safe0, inComp0⟩, _ | ⟨⟨gs2, p2, _, _, _, _, ch2⟩, _⟩⟩
         dsimp [envHd, envTl] at hmid; change Bool at safe0 inComp0 p2 ch2
@@ -498,14 +501,26 @@ theorem ok_sendPostE2EC {done q : ℕ}
         have hco_fit : Fits w (gs2.2.2.2.2.2.2.2.2.1.length + 1) :=
           lt_of_le_of_lt ((Nat.add_le_add_right hcoL 1).trans (by omega)) h2qFit
         dsimp only [recBody]; rw [exprFitsW_liftExpr_e2eGsMk]
-        simp only [e2eRecMk, e2eRecPos, e2eRecMsg, e2eRecCt, e2eRecComp, CryptoGames.SM.posEq,
-          CryptoGames.SM.posSender, CryptoGames.SM.posEpoch, CryptoGames.SM.posIdx,
-          CryptoGames.SM.boolEq, CryptoGames.SM.orE, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch,
-          e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks,
-          e2eGsCorrs, exprFitsW_liftExpr_pSet, liftExpr, liftVar, Expr.v0, Expr.v1, Expr.v2,
-          exprFitsW, Expr.eval, env_get_zero, env_get_succ, List.length_map,
-          hqFit, htr_fit, true_and, and_true]
-        cases ch2 <;> cases safe0 <;> cases inComp0 <;> simp [hch_fit, hco_fit])
+        refine ⟨?_, trivial, trivial, trivial, ?_, trivial, ?_, ?_, ?_, trivial, trivial, trivial⟩
+        · dsimp only [e2eGsSt]; rw [exprFitsW_liftExpr_pSet]
+          exact ⟨⟨trivial, trivial⟩, trivial⟩
+        · dsimp only [e2eGsIdx, CryptoGames.SM.posIdx]; rw [exprFitsW_liftExpr_pSet]
+          exact ⟨⟨trivial, trivial⟩, trivial⟩
+        · dsimp only [e2eGsTrans, e2eRecMk, e2eRecPos, e2eRecMsg, e2eRecCt, e2eRecComp,
+            CryptoGames.SM.posEq, CryptoGames.SM.posSender, CryptoGames.SM.posEpoch,
+            CryptoGames.SM.posIdx, CryptoGames.SM.boolEq, CryptoGames.SM.orE,
+            liftExpr, liftVar, Expr.v0, Expr.v1, Expr.v2, exprFitsW, Expr.eval, Env.get]
+          exact ⟨⟨trivial, trivial, trivial, trivial, if_bool_true_left _ trivial⟩,
+            ⟨hqFit, trivial, fun _ _ => ⟨trivial, trivial, trivial,
+              ⟨⟨trivial, ⟨⟨trivial, trivial⟩, ⟨trivial, if_bool_both _ trivial trivial⟩,
+                ⟨trivial, trivial⟩, trivial, trivial⟩⟩, if_bool_true_left _ trivial⟩⟩⟩,
+            by rw [List.length_map]; exact htr_fit⟩
+        · dsimp only [e2eGsChall, liftExpr, liftVar, Expr.v0, Expr.v1, exprFitsW, Expr.eval, Env.get]
+          exact ⟨trivial, if_bool_both _ ⟨trivial, trivial, hch_fit⟩ trivial⟩
+        · dsimp only [e2eGsComp, CryptoGames.SM.orE, liftExpr, liftVar, Expr.v0, Expr.v1,
+            exprFitsW, Expr.eval, Env.get]
+          exact ⟨⟨trivial, if_bool_true_left _ trivial⟩,
+            if_bool_both _ trivial ⟨trivial, trivial, hco_fit⟩⟩)
       (fun ρ₃ ⟨⟨_, hmid, hst2, _, hep2, hidx2, hct2⟩, _⟩ _ => by
         rcases ρ₃ with _ | ⟨⟨safe0, inComp0⟩, _ | ⟨⟨_, p2, _, _, _, _, ch2⟩, _⟩⟩
         dsimp [envHd, envTl] at hmid hst2 hep2 hidx2 hct2; change Bool at safe0 inComp0 p2 ch2
@@ -514,48 +529,59 @@ theorem ok_sendPostE2EC {done q : ℕ}
         have hgB2 := GhostSnapTightW.mono (by omega : 2 * done + 2 ≤ 2 * (done + 1) + 2) hgB
         have hst2' := GhostSnapTightW.mono (by omega : 2 * done + 3 ≤ 2 * (done + 1) + 2) hst2
         dsimp only [recBody]; rw [eval_liftExpr_e2eGsMk]
-        simp only [e2eRecMk, e2eRecPos, e2eRecMsg, e2eRecCt, e2eRecComp, CryptoGames.SM.posEq,
-          CryptoGames.SM.posSender, CryptoGames.SM.posEpoch, CryptoGames.SM.posIdx,
-          CryptoGames.SM.boolEq, CryptoGames.SM.orE, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch,
-          e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks,
-          e2eGsCorrs, eval_liftExpr_pSet, liftExpr, liftVar, Expr.v0, Expr.v1, Expr.v2,
-          Expr.eval, env_get_zero, env_get_succ]
         refine ⟨?_, ?_, (hepA : (_ : ℕ) ≤ _).trans (Nat.le_succ _),
           (hepB : (_ : ℕ) ≤ _).trans (Nat.le_succ _), ?_, ?_,
           (fun m hm => (htL m hm).trans (Nat.le_succ _)), ?_, ?_, ?_, ?_, hlkL,
           hcrL.trans (Nat.le_succ _)⟩
-        · cases p2 <;> simp only [↓reduceIte, Bool.false_eq_true] <;> assumption
-        · cases p2 <;> simp only [↓reduceIte, Bool.false_eq_true] <;> assumption
-        · cases p2 <;> simp only [↓reduceIte, Bool.false_eq_true]
+        · dsimp only [e2eGsSt]; rw [eval_liftExpr_pSet]
+          simp only [liftExpr, liftVar, Expr.v1, Expr.eval, env_get_zero, env_get_succ]
+          cases p2 <;> simp only [↓reduceIte, Bool.false_eq_true] <;> assumption
+        · dsimp only [e2eGsSt]; rw [eval_liftExpr_pSet]
+          simp only [liftExpr, liftVar, Expr.v1, Expr.eval, env_get_zero, env_get_succ]
+          cases p2 <;> simp only [↓reduceIte, Bool.false_eq_true] <;> assumption
+        · dsimp only [e2eGsIdx, CryptoGames.SM.posIdx]; rw [eval_liftExpr_pSet]
+          simp only [liftExpr, liftVar, Expr.v1, Expr.eval, env_get_zero, env_get_succ]
+          cases p2 <;> simp only [↓reduceIte, Bool.false_eq_true]
           · exact hidx2
           · exact (hiA : (_ : ℕ) ≤ done).trans (Nat.le_succ _)
-        · cases p2 <;> simp only [↓reduceIte, Bool.false_eq_true]
+        · dsimp only [e2eGsIdx, CryptoGames.SM.posIdx]; rw [eval_liftExpr_pSet]
+          simp only [liftExpr, liftVar, Expr.v1, Expr.eval, env_get_zero, env_get_succ]
+          cases p2 <;> simp only [↓reduceIte, Bool.false_eq_true]
           · exact (hiB : (_ : ℕ) ≤ done).trans (Nat.le_succ _)
           · exact hidx2
-        · simp only [List.length_cons, List.length_map, List.length_take]
+        · dsimp only [e2eGsTrans, liftExpr, liftVar, Expr.v0, Expr.v1, Expr.eval, Env.get]
+          rw [List.length_cons, List.length_map, List.length_take]
           exact Nat.succ_le_succ ((Nat.min_le_right q _).trans htrL)
-        · intro r hr
+        · dsimp only [e2eGsTrans, e2eRecMk, e2eRecPos, e2eRecMsg, e2eRecCt, e2eRecComp,
+            liftExpr, liftVar, Expr.v0, Expr.v1, Expr.eval, Env.get]
+          intro r hr
           rcases List.mem_cons.mp hr with rfl | hmem
           · exact ⟨hep2.trans (Nat.le_succ _), hct2⟩
           · obtain ⟨r0, hr0, rfl⟩ := List.mem_map.mp hmem
             have h0 := htrB r0 (List.mem_of_mem_take hr0)
             exact ⟨h0.1.trans (Nat.le_add_right _ 2), h0.2⟩
-        · cases ch2 <;> simp only [↓reduceIte, Bool.false_eq_true, List.length_cons]
+        · dsimp only [e2eGsChall]
+          simp only [liftExpr, liftVar, Expr.v1, Expr.eval, env_get_zero, env_get_succ]
+          cases ch2 <;> simp only [↓reduceIte, Bool.false_eq_true, List.length_cons]
           · exact hchL.trans (Nat.le_succ _)
           · exact Nat.succ_le_succ hchL
-        · cases safe0 <;> cases inComp0 <;> simp only [↓reduceIte, Bool.false_eq_true, List.length_cons]
+        · dsimp only [e2eGsComp, CryptoGames.SM.orE]
+          simp only [liftExpr, liftVar, Expr.v0, Expr.v1, Expr.eval, env_get_zero, env_get_succ]
+          cases safe0 <;> cases inComp0 <;> simp only [↓reduceIte, Bool.false_eq_true, List.length_cons]
           · exact Nat.succ_le_succ hcoL
           · exact hcoL.trans (Nat.le_succ _)
           · exact hcoL.trans (Nat.le_succ _)
           · exact hcoL.trans (Nat.le_succ _))
       (by have hm34 : max (1 + 1 + 1) (1 + 1 + 1 + 1) = 4 := rfl
           have hm14 : max 1 (1 + 1 + 1 + 1) = 4 := rfl
-          simp only [recBody, cost_e2eGsMk, e2eRecMk, e2eRecPos, e2eRecMsg, e2eRecCt, e2eRecComp,
+          dsimp only [recBody]; rw [cost_e2eGsMk]
+          dsimp only [e2eRecMk, e2eRecPos, e2eRecMsg, e2eRecCt, e2eRecComp,
             CryptoGames.SM.pSet, CryptoGames.SM.posEq, CryptoGames.SM.posSender,
             CryptoGames.SM.posEpoch, CryptoGames.SM.posIdx, CryptoGames.SM.boolEq,
             CryptoGames.SM.orE, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL,
             e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs,
-            Expr.cost, Expr.v0, Expr.v1, Expr.v2, hm34, hm14]; omega)).conseq
+            Expr.cost, Expr.v0, Expr.v1, Expr.v2]
+          rw [hm34, hm14]; omega)).conseq
       (fun _ h => h) (fun _ _ _ h => h) (by omega)
   exact (ok_bind ctx hdr_c ((ok_pairE_lift ctx _ _ hct1 hrec).conseq
     (B' := q * 2 ^ 28 + 2 ^ 30 + 2 ^ 20) (fun _ h => h)
@@ -687,25 +713,21 @@ theorem ok_drCrArmC {done q : ℕ}
       (Be := 2 + 2 ^ 29 + 2 ^ 30) ctx (e2eLeakE (.fst .v0) maxEpE) afterBody (by decide)
       (ok_e2eLeakE_send ctx hd h2qFit (.fst .v0) maxEpE hs0 hmax) ?_
     exact (ok_liftOpFreeC (Q := fun _ gs' => Hop2GsCoreInv ℓ Pt (done + 1) gs')
-      (B := 2 ^ 29) ctx afterBody
-      (by simp only [afterBody, isOpFreeE_e2eGsMk, CryptoGames.SM.pGet, e2eGsSt, e2eGsB, e2eGsWin,
-            e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc,
-            e2eGsLeaks, e2eGsCorrs, isOpFreeE, Expr.v0, Expr.v1]; rfl)
+      (B := 2 ^ 29) ctx afterBody rfl
       (fun ρ₃ ⟨_, hmid, _⟩ _ => by
         rcases ρ₃ with _ | ⟨s2, _ | ⟨⟨_, _⟩, _⟩⟩; dsimp [envHd] at hmid
         have hcr_fit : Fits w (s2.2.2.2.2.2.2.2.2.2.2.2.length + 1) :=
           lt_of_le_of_lt (by have := hmid.2.2.2.2.2.2.2.2.2.2.2.2; omega) h2qFit
-        dsimp only [afterBody]; rw [exprFitsW_liftExpr_e2eGsMk]
-        simp [e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall,
-          e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, exprFitsW_liftExpr_pGet,
-          liftExpr, liftVar, Expr.v0, Expr.v1, exprFitsW, Expr.eval, hcr_fit])
+        dsimp only [afterBody, e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx,
+          e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs,
+          CryptoGames.SM.pGet, liftExpr, liftVar, Expr.v0, Expr.v1, exprFitsW, Expr.eval, Env.get]
+        repeat first | exact trivial | exact hcr_fit | apply And.intro | apply if_bool_both)
       (fun ρ₃ ⟨_, hmid, _⟩ _ => by
         rcases ρ₃ with _ | ⟨_, _ | ⟨⟨_, _⟩, _⟩⟩; dsimp [envHd] at hmid
         obtain ⟨hgA, hgB, hepA, hepB, hiA, hiB, htL, htrL, htrB, hchL, hcoL, hlkL, hcrL⟩ := hmid
-        dsimp only [afterBody]; rw [eval_liftExpr_e2eGsMk]
-        simp only [e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall,
-          e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, eval_liftExpr_pGet,
-          liftExpr, liftVar, Expr.v0, Expr.v1, Expr.eval, env_get_zero, env_get_succ]
+        dsimp only [afterBody, e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx,
+          e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs,
+          CryptoGames.SM.pGet, liftExpr, liftVar, Expr.v0, Expr.v1, Expr.eval, Env.get]
         exact ⟨GhostSnapTightW.mono (by omega : 2 * done + 2 ≤ 2 * (done + 1) + 2) hgA,
           GhostSnapTightW.mono (by omega : 2 * done + 2 ≤ 2 * (done + 1) + 2) hgB,
           (hepA : (_ : ℕ) ≤ _).trans (Nat.le_succ _), (hepB : (_ : ℕ) ≤ _).trans (Nat.le_succ _),
@@ -713,9 +735,10 @@ theorem ok_drCrArmC {done q : ℕ}
           (fun m hm => (htL m hm).trans (Nat.le_succ _)), htrL.trans (Nat.le_succ _),
           (fun r hr => ⟨(htrB r hr).1.trans (Nat.le_add_right _ 2), (htrB r hr).2⟩),
           hchL.trans (Nat.le_succ _), hcoL.trans (Nat.le_succ _), hlkL, Nat.succ_le_succ hcrL⟩)
-      (by simp only [afterBody, cost_e2eGsMk, CryptoGames.SM.pGet, e2eGsSt, e2eGsB, e2eGsWin,
-            e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc,
-            e2eGsLeaks, e2eGsCorrs, Expr.cost, Expr.v0, Expr.v1]; omega)).conseq
+      (by dsimp only [afterBody]; rw [cost_e2eGsMk]
+          dsimp only [CryptoGames.SM.pGet, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx,
+            e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs,
+            Expr.cost, Expr.v0, Expr.v1]; omega)).conseq
       (fun _ h => h) (fun _ _ _ h => h) (by decide)
   exact (ok_bind ctx hhead (ok_ite_any (Bbody := 2 ^ 31 + 2 ^ 30) ctx (LE refuseRawE) _ _ href hthen
     ((ok_pairE_lift ctx _ _ hsm_some hafter).conseq (fun _ h => h)

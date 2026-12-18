@@ -76,13 +76,50 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs (shake2
 
 /-! ## 1. Sub-Atom Slices (`+0x4dc8..+0x4de0`, `+0x4de4..+0x4ec0`, `+0x4ec4..+0x4ef4`, `+0x4ef8..+0x500c`) -/
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true := by rfl) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private def winNttE : List (BitVec 8) :=
+  slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x4dc8 0x0244
+
+private theorem winNttE_eq :
+    winNttE = (generateKeypairAtom.bytes.drop 0x4dc8).take 0x0244 :=
+  fast_slice_eq rfl rfl
+
+private theorem nttE_slice_eq {sub : List (BitVec 8)} {start len : Nat}
+    (hge : 0x4dc8 ≤ start := by decide)
+    (hbnd : start - 0x4dc8 + len ≤ 0x0244 := by decide)
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub
+      (AtomSep.Process.fastDropBytes (start - 0x4dc8) winNttE)).isSome = true := by rfl) :
+    sub = (generateKeypairAtom.bytes.drop start).take len := by
+  have hsub := fast_slice_eq (xs := winNttE) (start := start - 0x4dc8) (len := len) hlen hm
+  rw [winNttE_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega), show 0x4dc8 + (start - 0x4dc8) = start by omega] at hsub
+  exact hsub
+
+private theorem fast_call26_word {off : Nat}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off generateKeypairAtom.bytes) &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    word32OfBytesLE generateKeypairAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
 private def ePreBytes : List (BitVec 8) :=
   slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x4dc8 0x0018
 
 private theorem ePre_sub (pl : LinkPlacement) :
     CodeAtomLoaded generateKeypairAtom pl ⊢
       CodeAtomLoaded (subAtom 712 ePreBytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x4dc8#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x0018) rfl (by decide) (by decide) (by decide)
+  codeAtomLoaded_subslice_noRelocs (len := 0x0018) nttE_slice_eq (by decide) (by decide) (by decide)
     (by rw [generateKeypairAtom_len]; omega) (by decide)
 
 private def ePrf34Bytes : List (BitVec 8) :=
@@ -91,7 +128,7 @@ private def ePrf34Bytes : List (BitVec 8) :=
 private theorem ePrf34_sub (pl : LinkPlacement) :
     CodeAtomLoaded generateKeypairAtom pl ⊢
       CodeAtomLoaded (subAtom 713 ePrf34Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x4de4#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x00dc) rfl (by decide) (by decide) (by decide)
+  codeAtomLoaded_subslice_noRelocs (len := 0x00dc) nttE_slice_eq (by decide) (by decide) (by decide)
     (by rw [generateKeypairAtom_len]; omega) (by decide)
 
 private def ePrf5Bytes : List (BitVec 8) :=
@@ -100,7 +137,7 @@ private def ePrf5Bytes : List (BitVec 8) :=
 private theorem ePrf5_sub (pl : LinkPlacement) :
     CodeAtomLoaded generateKeypairAtom pl ⊢
       CodeAtomLoaded (subAtom 714 ePrf5Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x4ec4#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x0030) rfl (by decide) (by decide) (by decide)
+  codeAtomLoaded_subslice_noRelocs (len := 0x0030) nttE_slice_eq (by decide) (by decide) (by decide)
     (by rw [generateKeypairAtom_len]; omega) (by decide)
 
 private def eCopyBytes : List (BitVec 8) :=
@@ -109,12 +146,15 @@ private def eCopyBytes : List (BitVec 8) :=
 private theorem eCopy_sub (pl : LinkPlacement) :
     CodeAtomLoaded generateKeypairAtom pl ⊢
       CodeAtomLoaded (subAtom 715 eCopyBytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x4ef8#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x0114) rfl (by decide) (by decide) (by decide)
+  codeAtomLoaded_subslice_noRelocs (len := 0x0114) nttE_slice_eq (by decide) (by decide) (by decide)
     (by rw [generateKeypairAtom_len]; omega) (by decide)
 
-private theorem hw_0x4de0 : word32OfBytesLE generateKeypairAtom.bytes 0x4de0 &&& 0xfc000000#32 = 0x94000000#32 := by decide +kernel
-private theorem hw_0x4ec0 : word32OfBytesLE generateKeypairAtom.bytes 0x4ec0 &&& 0xfc000000#32 = 0x94000000#32 := by decide +kernel
-private theorem hw_0x4ef4 : word32OfBytesLE generateKeypairAtom.bytes 0x4ef4 &&& 0xfc000000#32 = 0x94000000#32 := by decide +kernel
+private theorem hw_0x4de0 : word32OfBytesLE generateKeypairAtom.bytes 0x4de0 &&& 0xfc000000#32 = 0x94000000#32 :=
+  fast_call26_word
+private theorem hw_0x4ec0 : word32OfBytesLE generateKeypairAtom.bytes 0x4ec0 &&& 0xfc000000#32 = 0x94000000#32 :=
+  fast_call26_word
+private theorem hw_0x4ef4 : word32OfBytesLE generateKeypairAtom.bytes 0x4ef4 &&& 0xfc000000#32 = 0x94000000#32 :=
+  fast_call26_word
 
 private theorem step_kp_memset_at {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hpl : FromSeedPlacement pl) {off : Nat} {r : RelocSite}

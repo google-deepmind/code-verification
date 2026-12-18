@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+meta import Lean
 public import ProofLib
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Spqr.Defs -- proof-setup: allow-public-import
@@ -111,6 +112,181 @@ open LibsignalBinary.Proofs.Spqr.StatesRecvVDecHelpers3 (
 )
 open LibsignalBinary.Proofs.Spqr.ChunkedRecvCtBraidAck (send_ct2_lengths)
 
+
+private meta def isArithProp (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``LE.le || h.isConstOf ``LT.lt || h.isConstOf ``GE.ge ||
+  h.isConstOf ``GT.gt || h.isConstOf ``Eq || h.isConstOf ``Ne ||
+  h.isConstOf ``Not || h.isConstOf ``And || h.isConstOf ``Or
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta partial def pmNatVal? (e : Lean.Expr) : Option Nat :=
+  let e := e.cleanupAnnotations
+  if let some n := e.rawNatLit? then some n
+  else if e.isAppOfArity ``OfNat.ofNat 3 then (e.getArg! 1).rawNatLit?
+  else if e.isAppOfArity ``HAdd.hAdd 6 then
+    match pmNatVal? (e.getArg! 4), pmNatVal? (e.getArg! 5) with
+    | some a, some b => some (a + b) | _, _ => none
+  else if e.isAppOfArity ``HSub.hSub 6 then
+    match pmNatVal? (e.getArg! 4), pmNatVal? (e.getArg! 5) with
+    | some a, some b => some (a - b) | _, _ => none
+  else if e.isAppOfArity ``HMul.hMul 6 then
+    match pmNatVal? (e.getArg! 4), pmNatVal? (e.getArg! 5) with
+    | some a, some b => some (a * b) | _, _ => none
+  else if e.isAppOfArity ``Min.min 4 then
+    match pmNatVal? (e.getArg! 2), pmNatVal? (e.getArg! 3) with
+    | some a, some b => some (min a b) | _, _ => none
+  else if e.isAppOfArity ``Max.max 4 then
+    match pmNatVal? (e.getArg! 2), pmNatVal? (e.getArg! 3) with
+    | some a, some b => some (max a b) | _, _ => none
+  else none
+
+private meta def tryClosedNat (g : Lean.MVarId) : Lean.MetaM Bool := g.withContext do
+  let ty := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations
+  let tryClose (prf : Lean.Expr) : Lean.MetaM Bool := do
+    let saved ← Lean.saveState
+    try
+      if ← Lean.Meta.isDefEq (← Lean.Meta.inferType prf) ty then
+        g.assign prf; return true
+      else Lean.restoreState saved; return false
+    catch _ => Lean.restoreState saved; return false
+  let rflTrue ← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true)
+  if ty.isAppOfArity ``LE.le 4 then
+    if let (some a, some b) := (pmNatVal? (ty.getArg! 2), pmNatVal? (ty.getArg! 3)) then
+      if a ≤ b then
+        let prf := Lean.mkApp3 (Lean.mkConst ``Nat.le_of_ble_eq_true) (ty.getArg! 2) (ty.getArg! 3) rflTrue
+        if (← tryClose prf) then return true
+  else if ty.isAppOfArity ``LT.lt 4 then
+    if let (some a, some b) := (pmNatVal? (ty.getArg! 2), pmNatVal? (ty.getArg! 3)) then
+      if a < b then
+        let prf := Lean.mkApp3 (Lean.mkConst ``Nat.le_of_ble_eq_true) (Lean.mkApp (Lean.mkConst ``Nat.succ) (ty.getArg! 2)) (ty.getArg! 3) rflTrue
+        if (← tryClose prf) then return true
+  else if let some (_, l, r) := ty.eq? then
+    if let (some a, some b) := (pmNatVal? l, pmNatVal? r) then
+      if a == b then
+        if (← tryClose (← Lean.Meta.mkEqRefl l)) then return true
+  return false
+
+private meta def tryRewriteEqAndClose (g : Lean.MVarId) : Lean.MetaM Bool := g.withContext do
+  if (← tryClosedNat g) then return true
+  let ty := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations
+  let seed := (Lean.collectFVars {} ty).fvarSet
+  if seed.isEmpty then return false
+  let lctx ← Lean.getLCtx
+  -- Collect Eq hyps `lhs = N` (where rhs is concrete Nat and lhs overlaps goal fvars)
+  let mut eqs : Array (Lean.Expr × Lean.Expr × Lean.Expr) := #[]
+  for decl in lctx do
+    if decl.isImplementationDetail then continue
+    let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+    if let some (_, dl, dr) := dty.eq? then
+      if (pmNatVal? dr).isSome then
+        let dfvs := (Lean.collectFVars {} dl).fvarSet
+        if fvarsOverlap dfvs seed then
+          eqs := eqs.push (decl.toExpr, dl, dr)
+  if eqs.isEmpty then return false
+  let saved ← Lean.saveState
+  try
+    let mut curG := g
+    let mut changed := false
+    for (heq, _, _) in eqs do
+      let res? ← curG.withContext do
+        try
+          let res ← curG.rewrite (← curG.getType) heq false
+          let g' ← curG.replaceTargetEq res.eNew res.eqProof
+          return some g'
+        catch _ => return none
+      if let some g' := res? then
+        curG := g'; changed := true
+        if (← tryClosedNat curG) then return true
+    if changed then
+      if (← tryClosedNat curG) then return true
+    Lean.restoreState saved
+    return false
+  catch _ =>
+    Lean.restoreState saved
+    return false
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← tryRewriteEqAndClose g) then return
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let some g ← g.falseOrByContra | return
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let mut negFVar? : Option Lean.FVarId := none
+    let mut cands : Array (Lean.Expr × Lean.Expr × Lean.FVarIdSet × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      negFVar? := some decl.fvarId
+    let some negFVar := negFVar? | throwError "pm_omega: empty context"
+    let negExpr := Lean.mkFVar negFVar
+    let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+    let seed0 := (Lean.collectFVars {} negTy).fvarSet
+    let mut ignoreSet : Lean.FVarIdSet := {}
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      let s := decl.userName.toString
+      if s == "onExit" || s == "pl" || s == "ctx" || s == "m" || s == "F" || s == "K" || s == "deps" || s == "R" || s == "Frame" || s == "post" || s == "ab" || s == "tailPost" || s == "retQ" || s == "s" || s == "s'" || s == "uc" || s == "msg" || s == "chunk" || s == "enc" || s == "dec" || s == "auth" || s == "sretPtr" || s == "selfPtr" || s == "msgPtr" || s == "hpl" || s == "hctx" || s == "hdeps" then
+        ignoreSet := ignoreSet.insert decl.fvarId
+    let seedTight := seed0.foldl (init := ({} : Lean.FVarIdSet)) fun acc fv =>
+      if ignoreSet.contains fv then acc else acc.insert fv
+    for decl in lctx do
+      if decl.isImplementationDetail || decl.fvarId == negFVar then continue
+      let nmStr := decl.userName.toString
+      if nmStr.startsWith "hcb_sc" then continue
+      let ty ← Lean.instantiateMVars decl.type
+      if !(← Lean.Meta.isProp ty) then continue
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      cands := cands.push (decl.toExpr, ty, fvs, !isAnd)
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    if (← tryFacts [negExpr]) then return
+    let mut t1a : Array Lean.Expr := #[negExpr]
+    let mut t1b : Array Lean.Expr := #[negExpr]
+    let mut fvs1 := seedTight
+    for (e, _, fvs, nonAnd) in cands do
+      if fvarsOverlap fvs seedTight then
+        t1b := t1b.push e
+        if nonAnd then t1a := t1a.push e
+        fvs1 := fvs.foldl (init := fvs1) fun acc fv => if ignoreSet.contains fv then acc else acc.insert fv
+    if t1a.size > 1 && (← tryFacts t1a.toList) then return
+    if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+    let mut t2 : Array Lean.Expr := #[negExpr]
+    for (e, _, fvs, _) in cands do
+      if fvarsOverlap fvs fvs1 then
+        t2 := t2.push e
+    if t2.size > t1b.size && (← tryFacts t2.toList) then return
+    let mut t3 : Array Lean.Expr := #[negExpr]
+    for (e, _, fvs, _) in cands do
+      if fvarsOverlap fvs seed0 || fvarsOverlap fvs fvs1 then
+        t3 := t3.push e
+    if t3.size > 1 && (← tryFacts t3.toList) then return
+    let allFacts := #[negExpr] ++ cands.map (·.1)
+    if (← tryFacts allFacts.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    g.assign (← Lean.instantiateMVars g')
+
+local elab "pm_omega" : tactic => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+
 /-! ## 1. Private Spatial & Byte-Slice Helpers -/
 
 private abbrev Ct1St (F : ShaCompress) :=
@@ -128,11 +304,11 @@ private abbrev RelocFn (n : Nat) (bs : List (BitVec 8)) (H : SepProp) (P : BitVe
 
 private theorem leBytes64_word64_0 (l : List (BitVec 8)) (hl : l.length = 8) :
     leBytes64 (word64OfBytesLE l 0) = l := by
-  rw [leBytes64_word64OfBytesLE_eq_take_drop l (off := 0) (by omega)]; simp [hl]
+  rw [leBytes64_word64OfBytesLE_eq_take_drop l (off := 0) (by pm_omega)]; simp [hl]
 
 private theorem leBytes128_word128_0 (l : List (BitVec 8)) (hl : l.length = 16) :
     leBytes128 (word128OfBytesLE l 0) = l := by
-  rw [leBytes128_word128OfBytesLE_eq_readSlice l (off := 0) (by omega)]; simp [hl]
+  rw [leBytes128_word128OfBytesLE_eq_readSlice l (off := 0) (by pm_omega)]; simp [hl]
 
 private theorem join_32_16_16 (addr : BitVec 64) (w0 w1 : BitVec 128) :
     (ptsTo addr .full (leBytes128 w0) ∗ ptsTo (addr + 16#64) .full (leBytes128 w1)) ⊢
@@ -148,7 +324,7 @@ private theorem ptsTo_split_at (addr : BitVec 64) (dq : Dfrac) (bs : List (BitVe
   have hcat : List.take n bs ++ List.drop n bs = bs := List.take_append_drop n bs
   have hlen : (List.take n bs).length = n := by simp [hn]
   have happ := ptsTo_append (addr := addr) (dq := dq) (bs1 := List.take n bs) (bs2 := List.drop n bs)
-    (by simp [List.length_take, List.length_drop]; omega)
+    (by simp [List.length_take, List.length_drop]; pm_omega)
   rw [hcat, hlen] at happ
   exact Entails.of_eq happ
 
@@ -176,8 +352,8 @@ private theorem join_slice_0 (base : BitVec 64) (bs : List (BitVec 8)) (n1 n2 : 
       ptsTo (base + BitVec.ofNat 64 n1) .full (List.take n2 (List.drop n1 bs))) ⊢
     ptsTo base .full (List.take (n1 + n2) bs) := by
   have h1 := ptsTo_append (addr := base) (dq := .full)
-    (bs1 := List.take n1 bs) (bs2 := List.take n2 (List.drop n1 bs)) (by simp; omega)
-  rw [← List.take_add, show (List.take n1 bs).length = n1 by simp; omega] at h1
+    (bs1 := List.take n1 bs) (bs2 := List.take n2 (List.drop n1 bs)) (by simp; pm_omega)
+  rw [← List.take_add, show (List.take n1 bs).length = n1 by simp; pm_omega] at h1
   exact Entails.of_eq h1.symm
 
 private theorem word64OfBytesLE_append_left (b1 b2 : List (BitVec 8)) (off : Nat)
@@ -186,16 +362,16 @@ private theorem word64OfBytesLE_append_left (b1 b2 : List (BitVec 8)) (off : Nat
   rw [← VDec.IR.word64OfBytesLE_readSlice (b1 ++ b2) off, ← VDec.IR.word64OfBytesLE_readSlice b1 off]
   have htk : AtomSep.Pure.readSlice (b1 ++ b2) off 8 = AtomSep.Pure.readSlice b1 off 8 := by
     simp only [AtomSep.Pure.readSlice, List.drop_append]
-    rw [List.take_append_of_le_length (by simp; omega)]
+    rw [List.take_append_of_le_length (by simp; pm_omega)]
   rw [htk]
 
 private theorem word128OfBytesLE_append_left (b1 b2 : List (BitVec 8)) (off : Nat)
     (h : off + 16 ≤ b1.length) :
     word128OfBytesLE (b1 ++ b2) off = word128OfBytesLE b1 off := by
-  have h1 := leBytes128_word128OfBytesLE_eq_readSlice (b1 ++ b2) (off := off) (by simp; omega)
+  have h1 := leBytes128_word128OfBytesLE_eq_readSlice (b1 ++ b2) (off := off) (by simp; pm_omega)
   have h2 := leBytes128_word128OfBytesLE_eq_readSlice b1 (off := off) h
   have htk : List.take 16 (List.drop off (b1 ++ b2)) = List.take 16 (List.drop off b1) := by
-    rw [List.drop_append, List.take_append_of_le_length (by simp; omega)]
+    rw [List.drop_append, List.take_append_of_le_length (by simp; pm_omega)]
   have hle : leBytes128 (word128OfBytesLE (b1 ++ b2) off) = leBytes128 (word128OfBytesLE b1 off) := by
     rw [h1, h2, htk]
   simpa only [AtomSep.Pure.word128OfBytesLE_leBytes128] using
@@ -214,8 +390,8 @@ private theorem word64OfBytesLE_append_right (b1 b2 : List (BitVec 8)) (off : Na
 private theorem word128OfBytesLE_append_right (b1 b2 : List (BitVec 8)) (off : Nat)
     (h1 : b1.length ≤ off) (h2 : off + 16 ≤ b1.length + b2.length) :
     word128OfBytesLE (b1 ++ b2) off = word128OfBytesLE b2 (off - b1.length) := by
-  have ha := leBytes128_word128OfBytesLE_eq_readSlice (b1 ++ b2) (off := off) (by simp; omega)
-  have hb := leBytes128_word128OfBytesLE_eq_readSlice b2 (off := off - b1.length) (by omega)
+  have ha := leBytes128_word128OfBytesLE_eq_readSlice (b1 ++ b2) (off := off) (by simp; pm_omega)
+  have hb := leBytes128_word128OfBytesLE_eq_readSlice b2 (off := off - b1.length) (by pm_omega)
   have htk : List.take 16 (List.drop off (b1 ++ b2)) =
       List.take 16 (List.drop (off - b1.length) b2) := by
     rw [List.drop_append, List.drop_eq_nil_of_le h1, List.nil_append]
@@ -238,7 +414,7 @@ private theorem word64_16_8_rem_16 (w128 : BitVec 128) (w64 : BitVec 64) (rem : 
 private theorem or8_of_mod16 {a : BitVec 64} (h16 : a.toNat % 16 = 0) :
     ((a + 2672#64) ||| 8#64) = a + 2680#64 := by
   have h0 : (a + 2672#64).toNat % 16 = 0 := by
-    rw [BitVec.toNat_add]; change (a.toNat + 2672) % 2 ^ 64 % 16 = 0; omega
+    rw [BitVec.toNat_add]; change (a.toNat + 2672) % 2 ^ 64 % 16 = 0; pm_omega
   have h15 : (a + 2672#64) &&& 15#64 = 0#64 := by
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_and, show (15#64 : BitVec 64).toNat = 2 ^ 4 - 1 from rfl,
@@ -293,7 +469,7 @@ private theorem open_polyEncoderTag64Own (block : BitVec 64 → Nat → SepProp)
               (ptsTo dst .full bs ∗ H ⊢ PolyEncoderTag64Own block dst .full enc))⌝ ∗
           ptsTo ptr .full bs ∗ H := by
     intro tag sliceOwn pad1 hbnd hpad1 htag_m htag_or hrel hpack
-    have hopen := hrel (ptr + 8#64) (add_ofNat_bound (ptr := ptr) (n1 := 8) (n2 := 384) (by omega))
+    have hopen := hrel (ptr + 8#64) (add_ofNat_bound (ptr := ptr) (n1 := 8) (n2 := 384) (by pm_omega))
     refine Entails.trans (by sep_perm : _ ⊢ sliceOwn (ptr + 8#64) ∗ _) ?_
     refine Entails.trans (sepConj_mono_left _ hopen) ?_
     rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun bs384 => ?_
@@ -321,7 +497,7 @@ private theorem open_polyEncoderTag64Own (block : BitVec 64 → Nat → SepProp)
       rw [h8, h384, h4]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
     refine pure_sepConj_intro_left ⟨hlen, hw0, htag_m, htag_or, ?_⟩ ?_
     · intro dst hdst; rw [hsplit dst]
-      have hr := hrec384 (dst + 8#64) (add_ofNat_bound (ptr := dst) (n1 := 8) (n2 := 384) (by omega))
+      have hr := hrec384 (dst + 8#64) (add_ofNat_bound (ptr := dst) (n1 := 8) (n2 := 384) (by pm_omega))
       refine Entails.trans ?_ (hpack dst hdst); sep_rw [hr]; sep_perm
     · rw [hsplit ptr]
       change _ ⊢ (ptsToU64 ptr .full tag ∗ ptsTo (ptr + 8#64) .full bs384 ∗
@@ -390,7 +566,7 @@ private theorem open_authVec3Epoch (block : BitVec 64 → Nat → SepProp)
   have hrel72 := Relocatable.seq
     (Relocatable.seq (relocatable_spqrByteVecOwn block v1) (relocatable_spqrByteVecOwn block v2))
     (relocatable_spqrByteVecOwn block v3)
-  have hopen72 := hrel72 (ptr + 0x30#64) (add_ofNat_bound (ptr := ptr) (n1 := 0x30) (n2 := 72) (by omega))
+  have hopen72 := hrel72 (ptr + 0x30#64) (add_ofNat_bound (ptr := ptr) (n1 := 0x30) (n2 := 72) (by pm_omega))
   dsimp only at hopen72; simp only [BitVec.add_assoc, BitVec.reduceAdd] at hopen72
   refine Entails.trans (by sep_perm : _ ⊢
     AuthenticatorOwn block ptr .full auth ∗
@@ -415,11 +591,11 @@ private theorem open_authVec3Epoch (block : BitVec 64 → Nat → SepProp)
   refine Entails.trans ?_ (sepExists_intro _ (Ha ∗ H72))
   have hlen : bsAll.length = 128 := by simp [bsAll, hbs48, hbs72]
   have hw0 : word64OfBytesLE bsAll 0 = word64OfBytesLE bs48 0 :=
-    word64OfBytesLE_append_left bs48 _ 0 (by omega)
+    word64OfBytesLE_append_left bs48 _ 0 (by pm_omega)
   have hw120 : word64OfBytesLE bsAll 120 = ep := by
     dsimp only [bsAll]
-    rw [word64OfBytesLE_append_right bs48 _ 120 (by omega), show 120 - bs48.length = 72 by omega,
-        word64OfBytesLE_append_right bs72 _ 72 (by omega), show 72 - bs72.length = 0 by omega]
+    rw [word64OfBytesLE_append_right bs48 _ 120 (by pm_omega), show 120 - bs48.length = 72 by pm_omega,
+        word64OfBytesLE_append_right bs72 _ 72 (by pm_omega), show 72 - bs72.length = 0 by pm_omega]
     exact AtomSep.Pure.word64OfBytesLE_leBytes64 _
   have hsplit : ∀ p : BitVec 64,
       ptsTo p .full bsAll =
@@ -432,8 +608,8 @@ private theorem open_authVec3Epoch (block : BitVec 64 → Nat → SepProp)
   refine pure_sepConj_intro_left ⟨hlen, by rw [hw0]; exact hcap, hw120, ?_⟩ ?_
   · intro dst hdst; rw [hsplit dst]
     refine pure_sepConj_intro_left hdst ?_
-    have hra := hreca dst (by omega)
-    have hr72 := hrec72 (dst + 0x30#64) (add_ofNat_bound (ptr := dst) (n1 := 0x30) (n2 := 72) (by omega))
+    have hra := hreca dst (by pm_omega)
+    have hr72 := hrec72 (dst + 0x30#64) (add_ofNat_bound (ptr := dst) (n1 := 0x30) (n2 := 72) (by pm_omega))
     simp only [BitVec.add_assoc, BitVec.reduceAdd] at hr72
     sep_rw [hra, hr72]; sep_perm
   · rw [hsplit ptr]; sep_perm
@@ -486,9 +662,9 @@ private theorem pack_ct1Sampled_statesOwn {F : ShaCompress}
   have h128 : BitVec.ofNat 64 bsUc.length = 0x80#64 := by rw [huc]
   rw [h400, h128]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
   refine pure_sepConj_intro_left hout ?_
-  have hr1 := hrec_enc outPtr (by omega)
-  have hr2 := hrec_uc (outPtr + 0x190#64) (add_ofNat_bound (ptr := outPtr) (n1 := 0x190) (n2 := 128) (by omega))
-  have hr3 := hrec_dec (outPtr + 0x210#64) (add_ofNat_bound (ptr := outPtr) (n1 := 0x210) (n2 := 400) (by omega))
+  have hr1 := hrec_enc outPtr (by pm_omega)
+  have hr2 := hrec_uc (outPtr + 0x190#64) (add_ofNat_bound (ptr := outPtr) (n1 := 0x190) (n2 := 128) (by pm_omega))
+  have hr3 := hrec_dec (outPtr + 0x210#64) (add_ofNat_bound (ptr := outPtr) (n1 := 0x210) (n2 := 400) (by pm_omega))
   sep_rw [hr1, hr2, hr3]; sep_perm
 
 private theorem wpOps_call5_polyEncoderTag64 {F : ShaCompress} {K : MlKem}
@@ -529,7 +705,7 @@ private theorem wpOps_call5_polyEncoderTag64 {F : ShaCompress} {K : MlKem}
           change _ ⊢ (⌜ptr + 8#64 = ptr + 8#64 ∧ (ptr + 8#64).toNat + 0x180 ≤ 2 ^ 64⌝ ∗
             sliceOwn ∗ m.Heap physAvail slotsAvail) ∗ _
           refine Entails.trans ?_ (sepConj_mono_left _ (pure_sepConj_intro_left
-            ⟨rfl, add_ofNat_bound (ptr := ptr) (n1 := 8) (n2 := 0x180) (by omega)⟩ Entails.rfl))
+            ⟨rfl, add_ofNat_bound (ptr := ptr) (n1 := 8) (n2 := 0x180) (by pm_omega)⟩ Entails.rfl))
           sep_perm) ?_
     dsimp only [VDec.Lift.abiCallSpec, VDec.Lift.abiCallPost, dropGlueSpec]
     change VDec.IR.wpOps _ ab ops env
@@ -601,27 +777,27 @@ private theorem join_128_blk121 (base : BitVec 64) (bs : List (BitVec 8)) (hbs :
   dsimp only [ptsToU64]
   have hle64 : ∀ off, off + 8 ≤ 128 →
       leBytes64 (word64OfBytesLE (List.take 8 (List.drop off bs)) 0) = List.take 8 (List.drop off bs) :=
-    fun off hoff => leBytes64_word64_0 _ (by simp [hbs]; omega)
+    fun off hoff => leBytes64_word64_0 _ (by simp [hbs]; pm_omega)
   have hle128 : ∀ off, off + 16 ≤ 128 →
       leBytes128 (word128OfBytesLE (List.take 16 (List.drop off bs)) 0) = List.take 16 (List.drop off bs) :=
-    fun off hoff => leBytes128_word128_0 _ (by simp [hbs]; omega)
+    fun off hoff => leBytes128_word128_0 _ (by simp [hbs]; pm_omega)
   have hle112 : leBytes128 (word128OfBytesLE (List.drop 112 bs) 0) = List.take 16 (List.drop 112 bs) := by
     rw [leBytes128_word128_0 _ (by simp [hbs]), List.take_of_length_le (by simp [hbs])]
   have hle0 : leBytes64 (word64OfBytesLE (List.take 8 bs) 0) = List.take 8 bs := by
-    simpa using hle64 0 (by omega)
-  rw [hle0, hle64 8 (by omega), hle64 16 (by omega), hle64 24 (by omega),
-      hle128 32 (by omega), hle128 48 (by omega), hle128 64 (by omega),
-      hle128 80 (by omega), hle128 96 (by omega), hle112]
-  sep_rw [join_slice_0 base bs 8 8 (by omega) (by omega),
-    join_slice_0 base bs 16 8 (by omega) (by omega),
-    join_slice_0 base bs 24 8 (by omega) (by omega),
-    join_slice_0 base bs 32 16 (by omega) (by omega),
-    join_slice_0 base bs 48 16 (by omega) (by omega),
-    join_slice_0 base bs 64 16 (by omega) (by omega),
-    join_slice_0 base bs 80 16 (by omega) (by omega),
-    join_slice_0 base bs 96 16 (by omega) (by omega),
-    join_slice_0 base bs 112 16 (by omega) (by omega)]
-  rw [List.take_of_length_le (by omega : bs.length ≤ 128)]; exact Entails.rfl
+    simpa using hle64 0 (by pm_omega)
+  rw [hle0, hle64 8 (by pm_omega), hle64 16 (by pm_omega), hle64 24 (by pm_omega),
+      hle128 32 (by pm_omega), hle128 48 (by pm_omega), hle128 64 (by pm_omega),
+      hle128 80 (by pm_omega), hle128 96 (by pm_omega), hle112]
+  sep_rw [join_slice_0 base bs 8 8 (by pm_omega) (by pm_omega),
+    join_slice_0 base bs 16 8 (by pm_omega) (by pm_omega),
+    join_slice_0 base bs 24 8 (by pm_omega) (by pm_omega),
+    join_slice_0 base bs 32 16 (by pm_omega) (by pm_omega),
+    join_slice_0 base bs 48 16 (by pm_omega) (by pm_omega),
+    join_slice_0 base bs 64 16 (by pm_omega) (by pm_omega),
+    join_slice_0 base bs 80 16 (by pm_omega) (by pm_omega),
+    join_slice_0 base bs 96 16 (by pm_omega) (by pm_omega),
+    join_slice_0 base bs 112 16 (by pm_omega) (by pm_omega)]
+  rw [List.take_of_length_le (by pm_omega : bs.length ≤ 128)]; exact Entails.rfl
 
 private theorem join_56_blk122 (base : BitVec 64) (bs tail8 : List (BitVec 8))
     (hbs : bs.length = 56) :
@@ -637,10 +813,10 @@ private theorem join_56_blk122 (base : BitVec 64) (bs tail8 : List (BitVec 8))
   rw [leBytes128_word128_0 _ (by simp [hbs]), leBytes128_word128_0 _ (by simp [hbs]),
       leBytes128_word128_0 _ (by simp [hbs]), h48]
   simp only [List.drop_take, List.take_take]
-  sep_rw [join_slice_0 base bs 16 16 (by omega) (by omega),
-    join_slice_0 base bs 32 16 (by omega) (by omega),
-    join_slice_0 base bs 48 8 (by omega) (by omega)]
-  rw [List.take_of_length_le (by omega : bs.length ≤ 56)]; exact Entails.rfl
+  sep_rw [join_slice_0 base bs 16 16 (by pm_omega) (by pm_omega),
+    join_slice_0 base bs 32 16 (by pm_omega) (by pm_omega),
+    join_slice_0 base bs 48 8 (by pm_omega) (by pm_omega)]
+  rw [List.take_of_length_le (by pm_omega : bs.length ≤ 56)]; exact Entails.rfl
 
 private theorem join_128_blk119 (base : BitVec 64) (bs : List (BitVec 8)) (hbs : bs.length = 128) :
     (ptsTo base .full (leBytes128 (word128OfBytesLE (List.take 16 (List.take 32 bs)) 0)) ∗
@@ -656,14 +832,14 @@ private theorem join_128_blk119 (base : BitVec 64) (bs : List (BitVec 8)) (hbs :
   simp only [List.take_take, List.drop_take, List.drop_drop]
   rw [show List.drop 112 bs = List.take 16 (List.drop 112 bs) from
     (List.take_of_length_le (by simp [hbs])).symm]
-  sep_rw [join_slice_0 base bs 16 16 (by omega) (by omega),
-    join_slice_0 base bs 32 16 (by omega) (by omega),
-    join_slice_0 base bs 48 16 (by omega) (by omega),
-    join_slice_0 base bs 64 16 (by omega) (by omega),
-    join_slice_0 base bs 80 16 (by omega) (by omega),
-    join_slice_0 base bs 96 16 (by omega) (by omega),
-    join_slice_0 base bs 112 16 (by omega) (by omega)]
-  rw [List.take_of_length_le (by omega : bs.length ≤ 128)]; exact Entails.rfl
+  sep_rw [join_slice_0 base bs 16 16 (by pm_omega) (by pm_omega),
+    join_slice_0 base bs 32 16 (by pm_omega) (by pm_omega),
+    join_slice_0 base bs 48 16 (by pm_omega) (by pm_omega),
+    join_slice_0 base bs 64 16 (by pm_omega) (by pm_omega),
+    join_slice_0 base bs 80 16 (by pm_omega) (by pm_omega),
+    join_slice_0 base bs 96 16 (by pm_omega) (by pm_omega),
+    join_slice_0 base bs 112 16 (by pm_omega) (by pm_omega)]
+  rw [List.take_of_length_le (by pm_omega : bs.length ≤ 128)]; exact Entails.rfl
 
 /-! ## 2. Unchanged Return (`blk 114/127 → 128 → 163`) & Error Drop (`blk 30..40 → tailCall 4`) -/
 
@@ -742,9 +918,9 @@ private theorem ct1Sampled_blk128_ok (ab : AllocaId → BitVec 64) (hab : Alloca
     simp only [epilogueSliceBytes, Nat.reduceAdd] at h928
     rw [h928]
     have hpack := pack_ct1Sampled_statesOwn m.Block outPtr s bsEnc bsUc bsDec Henc Huc Hdec
-      (by omega) henc huc hdec hrec_enc hrec_uc hrec_dec
+      (by pm_omega) henc huc hdec hrec_enc hrec_uc hrec_dec
     have hopt := pack_optEpochSecret_none m.Block (outPtr + 0x3a0#64) (word64OfBytesLE bs928 480) b432
-      (add_ofNat_bound (ptr := outPtr) (n1 := 0x3a0) (n2 := 0x20) (by omega)) hb432
+      (add_ofNat_bound (ptr := outPtr) (n1 := 0x3a0) (n2 := 0x20) (by pm_omega)) hb432
     refine Entails.trans ?_ hpost
     sep_rw [hpack, hopt]; sep_perm
 
@@ -756,12 +932,12 @@ private theorem ct1_join_split928 (selfPtr : BitVec 64)
       ptsTo selfPtr .full (List.take 512 (bsEnc ++ (bsUc ++ bsDec))) ∗
       ptsTo (selfPtr + 512#64) .full (List.take 376 (List.drop 512 (bsEnc ++ (bsUc ++ bsDec)))) ∗
       ptsTo (selfPtr + 888#64) .full (List.drop 888 (bsEnc ++ (bsUc ++ bsDec))) := by
-  have h1 := join_ptsTo_pair (selfPtr + 0x190#64) .full bsUc bsDec 128 hbsUc (by omega)
+  have h1 := join_ptsTo_pair (selfPtr + 0x190#64) .full bsUc bsDec 128 hbsUc (by pm_omega)
   have h2 := join_ptsTo_pair selfPtr .full bsEnc (bsUc ++ bsDec) 400 hbsEnc
     (by simp [hbsEnc, hbsUc, hbsDec])
   simp only [BitVec.add_assoc, BitVec.reduceAdd] at h1
   have hlen : (bsEnc ++ (bsUc ++ bsDec)).length = 928 := by simp [hbsEnc, hbsUc, hbsDec]
-  have hsp1 := ptsTo_split_at selfPtr .full (bsEnc ++ (bsUc ++ bsDec)) 512 (by omega) (by omega)
+  have hsp1 := ptsTo_split_at selfPtr .full (bsEnc ++ (bsUc ++ bsDec)) 512 (by pm_omega) (by pm_omega)
   have hsp2 := ptsTo_split_at (selfPtr + 512#64) .full (List.drop 512 (bsEnc ++ (bsUc ++ bsDec))) 376
     (by simp [hlen]) (by simp [hlen])
   simp only [BitVec.add_assoc, BitVec.reduceAdd, List.drop_drop] at hsp2
@@ -788,9 +964,117 @@ private abbrev ct1SampledUnchangedGoal (ab : AllocaId → BitVec 64)
       m.Heap physAvail slotsAvail ∗ LogFilterOff pl dqLog logVal ∗
       ptsToUninit (ab 0) 4064)
 
+private theorem split_ptsTo_u64 (p : BitVec 64) (bs : List (BitVec 8)) (off rem : Nat)
+    (hlen : bs.length = off + (8 + rem)) (hrem : rem < 2 ^ 60 := by decide) :
+    ptsTo (p + BitVec.ofNat 64 off) .full (bs.drop off) =
+      (ptsToU64 (p + BitVec.ofNat 64 off) .full (word64OfBytesLE bs off) ∗
+       ptsTo (p + BitVec.ofNat 64 (off + 8)) .full (bs.drop (off + 8))) := by
+  dsimp only [ptsToU64]
+  have hd : (bs.drop off).length = 8 + rem := by rw [List.length_drop, hlen]; omega
+  have hw : leBytes64 (word64OfBytesLE bs off) = (bs.drop off).take 8 := by
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)]
+  have happ := ptsTo_append (addr := p + BitVec.ofNat 64 off) (dq := .full)
+    (bs1 := (bs.drop off).take 8) (bs2 := bs.drop (off + 8)) (by
+      rw [List.length_take_of_le (by omega), List.length_drop, hlen]; omega)
+  rw [List.length_take_of_le (by omega), BitVec.add_assoc, ← BitVec.ofNat_add] at happ
+  have hcat : (bs.drop off).take 8 ++ bs.drop (off + 8) = bs.drop off := by
+    rw [show bs.drop (off + 8) = (bs.drop off).drop 8 by rw [List.drop_drop], List.take_append_drop]
+  rw [hcat] at happ
+  rw [hw, ← happ]
+
+private theorem split_ptsTo_u128 (p : BitVec 64) (bs : List (BitVec 8)) (off rem : Nat)
+    (hlen : bs.length = off + (16 + rem)) (hrem : rem < 2 ^ 60 := by decide) :
+    ptsTo (p + BitVec.ofNat 64 off) .full (bs.drop off) =
+      (AtomSep.ptsToU128 (p + BitVec.ofNat 64 off) .full (word128OfBytesLE bs off) ∗
+       ptsTo (p + BitVec.ofNat 64 (off + 16)) .full (bs.drop (off + 16))) := by
+  dsimp only [AtomSep.ptsToU128]
+  have hd : (bs.drop off).length = 16 + rem := by rw [List.length_drop, hlen]; omega
+  have hw : leBytes128 (word128OfBytesLE bs off) = (bs.drop off).take 16 := by
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]
+  have happ := ptsTo_append (addr := p + BitVec.ofNat 64 off) (dq := .full)
+    (bs1 := (bs.drop off).take 16) (bs2 := bs.drop (off + 16)) (by
+      rw [List.length_take_of_le (by omega), List.length_drop, hlen]; omega)
+  rw [List.length_take_of_le (by omega), BitVec.add_assoc, ← BitVec.ofNat_add] at happ
+  have hcat : (bs.drop off).take 16 ++ bs.drop (off + 16) = bs.drop off := by
+    rw [show bs.drop (off + 16) = (bs.drop off).drop 16 by rw [List.drop_drop], List.take_append_drop]
+  rw [hcat] at happ
+  rw [hw, ← happ]
+
+private theorem split_512_words (p : BitVec 64) (bs : List (BitVec 8)) (hbs : 512 ≤ bs.length) :
+    ptsTo p .full (bs.take 512) =
+      (ptsToU64 p .full (word64OfBytesLE bs 0) ∗
+       ptsToU64 (p + 8#64) .full (word64OfBytesLE bs 8) ∗
+       ptsToU64 (p + 16#64) .full (word64OfBytesLE bs 16) ∗
+       ptsToU64 (p + 24#64) .full (word64OfBytesLE bs 24) ∗
+       ptsToU64 (p + 32#64) .full (word64OfBytesLE bs 32) ∗
+       AtomSep.ptsToU128 (p + 40#64) .full (word128OfBytesLE bs 40) ∗
+       ptsToU64 (p + 56#64) .full (word64OfBytesLE bs 56) ∗
+       AtomSep.ptsToU128 (p + 64#64) .full (word128OfBytesLE bs 64) ∗
+       ptsToU64 (p + 80#64) .full (word64OfBytesLE bs 80) ∗
+       AtomSep.ptsToU128 (p + 88#64) .full (word128OfBytesLE bs 88) ∗
+       ptsToU64 (p + 104#64) .full (word64OfBytesLE bs 104) ∗
+       AtomSep.ptsToU128 (p + 112#64) .full (word128OfBytesLE bs 112) ∗
+       ptsToU64 (p + 128#64) .full (word64OfBytesLE bs 128) ∗
+       AtomSep.ptsToU128 (p + 136#64) .full (word128OfBytesLE bs 136) ∗
+       AtomSep.ptsToU128 (p + 152#64) .full (word128OfBytesLE bs 152) ∗
+       AtomSep.ptsToU128 (p + 168#64) .full (word128OfBytesLE bs 168) ∗
+       AtomSep.ptsToU128 (p + 184#64) .full (word128OfBytesLE bs 184) ∗
+       AtomSep.ptsToU128 (p + 200#64) .full (word128OfBytesLE bs 200) ∗
+       AtomSep.ptsToU128 (p + 216#64) .full (word128OfBytesLE bs 216) ∗
+       AtomSep.ptsToU128 (p + 232#64) .full (word128OfBytesLE bs 232) ∗
+       AtomSep.ptsToU128 (p + 248#64) .full (word128OfBytesLE bs 248) ∗
+       AtomSep.ptsToU128 (p + 264#64) .full (word128OfBytesLE bs 264) ∗
+       AtomSep.ptsToU128 (p + 280#64) .full (word128OfBytesLE bs 280) ∗
+       AtomSep.ptsToU128 (p + 296#64) .full (word128OfBytesLE bs 296) ∗
+       AtomSep.ptsToU128 (p + 312#64) .full (word128OfBytesLE bs 312) ∗
+       AtomSep.ptsToU128 (p + 328#64) .full (word128OfBytesLE bs 328) ∗
+       AtomSep.ptsToU128 (p + 344#64) .full (word128OfBytesLE bs 344) ∗
+       AtomSep.ptsToU128 (p + 360#64) .full (word128OfBytesLE bs 360) ∗
+       AtomSep.ptsToU128 (p + 376#64) .full (word128OfBytesLE bs 376) ∗
+       AtomSep.ptsToU128 (p + 392#64) .full (word128OfBytesLE bs 392) ∗
+       AtomSep.ptsToU128 (p + 408#64) .full (word128OfBytesLE bs 408) ∗
+       AtomSep.ptsToU128 (p + 424#64) .full (word128OfBytesLE bs 424) ∗
+       AtomSep.ptsToU128 (p + 440#64) .full (word128OfBytesLE bs 440) ∗
+       ptsToU64 (p + 456#64) .full (word64OfBytesLE bs 456) ∗
+       ptsToU64 (p + 464#64) .full (word64OfBytesLE bs 464) ∗
+       ptsToU64 (p + 472#64) .full (word64OfBytesLE bs 472) ∗
+       ptsToU64 (p + 480#64) .full (word64OfBytesLE bs 480) ∗
+       AtomSep.ptsToU128 (p + 488#64) .full (word128OfBytesLE bs 488) ∗
+       ptsToU64 (p + 504#64) .full (word64OfBytesLE bs 504)) := by
+  have hl : (bs.take 512).length = 512 := List.length_take_of_le hbs
+  conv_lhs => rw [← BitVec.add_zero p, show (0#64 : BitVec 64) = BitVec.ofNat 64 0 from rfl,
+    ← List.drop_zero (l := bs.take 512)]
+  rw [split_ptsTo_u64 p _ 0 504 hl, split_ptsTo_u64 p _ 8 496 hl, split_ptsTo_u64 p _ 16 488 hl,
+    split_ptsTo_u64 p _ 24 480 hl, split_ptsTo_u64 p _ 32 472 hl, split_ptsTo_u128 p _ 40 456 hl,
+    split_ptsTo_u64 p _ 56 448 hl, split_ptsTo_u128 p _ 64 432 hl, split_ptsTo_u64 p _ 80 424 hl,
+    split_ptsTo_u128 p _ 88 408 hl, split_ptsTo_u64 p _ 104 400 hl, split_ptsTo_u128 p _ 112 384 hl,
+    split_ptsTo_u64 p _ 128 376 hl, split_ptsTo_u128 p _ 136 360 hl, split_ptsTo_u128 p _ 152 344 hl,
+    split_ptsTo_u128 p _ 168 328 hl, split_ptsTo_u128 p _ 184 312 hl, split_ptsTo_u128 p _ 200 296 hl,
+    split_ptsTo_u128 p _ 216 280 hl, split_ptsTo_u128 p _ 232 264 hl, split_ptsTo_u128 p _ 248 248 hl,
+    split_ptsTo_u128 p _ 264 232 hl, split_ptsTo_u128 p _ 280 216 hl, split_ptsTo_u128 p _ 296 200 hl,
+    split_ptsTo_u128 p _ 312 184 hl, split_ptsTo_u128 p _ 328 168 hl, split_ptsTo_u128 p _ 344 152 hl,
+    split_ptsTo_u128 p _ 360 136 hl, split_ptsTo_u128 p _ 376 120 hl, split_ptsTo_u128 p _ 392 104 hl,
+    split_ptsTo_u128 p _ 408 88 hl, split_ptsTo_u128 p _ 424 72 hl, split_ptsTo_u128 p _ 440 56 hl,
+    split_ptsTo_u64 p _ 456 48 hl, split_ptsTo_u64 p _ 464 40 hl, split_ptsTo_u64 p _ 472 32 hl,
+    split_ptsTo_u64 p _ 480 24 hl, split_ptsTo_u128 p _ 488 8 hl, split_ptsTo_u64 p _ 504 0 hl]
+  rw [List.drop_eq_nil_of_le (by rw [hl]), AtomSep.ptsTo_nil, AtomSep.sepConj_emp, BitVec.add_zero]
+  simp (discharger := decide) only [word64_take0, word128_take_k]
+
+private theorem split_40_words (p : BitVec 64) (bs : List (BitVec 8)) (hbs : bs.length = 928) :
+    ptsTo (p + 888#64) .full (bs.drop 888) =
+      (AtomSep.ptsToU128 (p + 888#64) .full (word128OfBytesLE bs 888) ∗
+       AtomSep.ptsToU128 (p + 904#64) .full (word128OfBytesLE bs 904) ∗
+       ptsToU64 (p + 920#64) .full (word64OfBytesLE bs 920)) := by
+  rw [show (888#64 : BitVec 64) = BitVec.ofNat 64 888 from rfl,
+    split_ptsTo_u128 p bs 888 24 hbs, split_ptsTo_u128 p bs 904 8 hbs, split_ptsTo_u64 p bs 920 0 hbs,
+    List.drop_eq_nil_of_le (by rw [hbs]), AtomSep.ptsTo_nil, AtomSep.sepConj_emp]
+
 local macro "ct1_unchanged_steps " ab:term "," hab:term "," selfPtr:term ","
-    bs928:term "," hlen:term : tactic =>
+    bs928:term "," hbs928:term "," hlen:term : tactic =>
   `(tactic| (
+    have h512_ge : 512 ≤ ($bs928).length := ($hbs928) ▸ (by decide : 512 ≤ 928)
+    ir_sep_rw [split_512_words $selfPtr $bs928 h512_ge,
+               split_40_words $selfPtr $bs928 $hbs928]
     ir_enter
     ir_alloca_split ($ab 0) [208, 192, 32, 64, 376, 8, 16, 3168]
     ir_alloca_split ($ab 0) [8, 8, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
@@ -799,11 +1083,11 @@ local macro "ct1_unchanged_steps " ab:term "," hab:term "," selfPtr:term ","
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
     ir_steps
     ir_memcpy_uninit (List.take 376 (List.drop 512 $bs928)), $hlen,
-      (hab_ab_bnd $hab 496 376 (by omega)),
-      (add_ofNat_bound (ptr := $selfPtr) (n1 := 512) (n2 := 376) (by omega))
+      (hab_ab_bnd $hab 496 376 (by pm_omega)),
+      (add_ofNat_bound (ptr := $selfPtr) (n1 := 512) (n2 := 376) (by pm_omega))
     simp only [BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]
     ir_steps_all
-    ir_alloca_reclaim $selfPtr 928 [512, 376, 40]
+    ir_alloca_reclaim $selfPtr 928 [8, 8, 8, 8, 8, 16, 8, 16, 8, 16, 8, 16, 8, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 8, 8, 8, 8, 16, 8, 376, 16, 16, 8]
     ir_alloca_reclaim ($ab 0) 208 [8, 8, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
     ir_alloca_reclaim ($ab 0 + 208#64) 192 [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
     ir_alloca_reclaim ($ab 0) 400 [208, 192]
@@ -847,10 +1131,10 @@ private theorem ct1Sampled_blk114_unchanged (ab : AllocaId → BitVec 64) (hab :
   ir_sep_apply (ct1_join_split928 selfPtr bsEnc bsUc bsDec hbsEnc hbsUc hbsDec)
   generalize hbs928_def : bsEnc ++ (bsUc ++ bsDec) = bs928
   have hbs928 : bs928.length = 928 := by rw [← hbs928_def]; simp [hbsEnc, hbsUc, hbsDec]
-  ct1_unchanged_steps ab, hab, selfPtr, bs928, (by simp [hbs928])
+  ct1_unchanged_steps ab, hab, selfPtr, bs928, hbs928, (by simp [hbs928])
   have hw0_928 : encTag = word64OfBytesLE bs928 0 := by
     rw [← hw0_enc, ← hbs928_def]
-    exact (word64OfBytesLE_append_left bsEnc (bsUc ++ bsDec) 0 (by omega)).symm
+    exact (word64OfBytesLE_append_left bsEnc (bsUc ++ bsDec) 0 (by pm_omega)).symm
   rw [hw0_928, ← hbs928_def]
   exact VDec.IR.IRReaches.conseq (by sep_cancel)
     (ct1Sampled_blk128_ok deps contracts ab hab _ _ _ outPtr s bsEnc bsUc bsDec Henc Huc Hdec
@@ -873,10 +1157,10 @@ private theorem ct1Sampled_blk127_unchanged (ab : AllocaId → BitVec 64) (hab :
   ir_sep_apply (ct1_join_split928 selfPtr bsEnc bsUc bsDec hbsEnc hbsUc hbsDec)
   generalize hbs928_def : bsEnc ++ (bsUc ++ bsDec) = bs928
   have hbs928 : bs928.length = 928 := by rw [← hbs928_def]; simp [hbsEnc, hbsUc, hbsDec]
-  ct1_unchanged_steps ab, hab, selfPtr, bs928, (by simp [hbs928])
+  ct1_unchanged_steps ab, hab, selfPtr, bs928, hbs928, (by simp [hbs928])
   have hw0_928 : encTag = word64OfBytesLE bs928 0 := by
     rw [← hw0_enc, ← hbs928_def]
-    exact (word64OfBytesLE_append_left bsEnc (bsUc ++ bsDec) 0 (by omega)).symm
+    exact (word64OfBytesLE_append_left bsEnc (bsUc ++ bsDec) 0 (by pm_omega)).symm
   rw [hw0_928, ← hbs928_def]
   exact VDec.IR.IRReaches.conseq (by sep_cancel)
     (ct1Sampled_blk128_ok deps contracts ab hab _ _ _ outPtr s bsEnc bsUc bsDec Henc Huc Hdec
@@ -940,7 +1224,7 @@ private theorem ct1Sampled_err_drop_ok (ab : AllocaId → BitVec 64) (outPtr sel
     refine VDec.IR.wpOps.conseq (by sep_perm : _ ⊢
       PolyEncoderTag64Own m.Block selfPtr .full s.sending_ct1 ∗ m.Heap physAvail slotsAvail ∗ _) ?_
     refine wpOps_call5_polyEncoderTag64 deps contracts ab _ _ _ _ selfPtr s.sending_ct1
-      physAvail slotsAvail _ (by rfl) (by omega) fun physMid hpmid => ?_
+      physAvail slotsAvail _ (by rfl) (by pm_omega) fun physMid hpmid => ?_
     ir_steps
     ir_call (abiCallSpec 1 0
       (dropGlueSpec m.Heap (selfPtr + 0x210#64) 0x180
@@ -948,7 +1232,7 @@ private theorem ct1Sampled_err_drop_ok (ab : AllocaId → BitVec 64) (outPtr sel
         physMid slotsAvail deps.dropSortedSet16SN))
     rotate_left 1
     · exact ⟨selfPtr + 0x210#64, s.receiving_ek.pts, physMid, slotsAvail, hdec_pts16, rfl⟩
-    · exact ⟨rfl, add_ofNat_bound (ptr := selfPtr) (n1 := 0x210) (n2 := 0x180) (by omega)⟩
+    · exact ⟨rfl, add_ofNat_bound (ptr := selfPtr) (n1 := 0x210) (n2 := 0x180) (by pm_omega)⟩
     intro rv; dsimp only [VDec.Lift.abiCallPost, dropGlueSpec]
     cases rv with
     | nil =>
@@ -1061,18 +1345,20 @@ private theorem ct1Sampled_blk129_ack_false (ab : AllocaId → BitVec 64) (hab :
     8, 8, 8, 8, 64, 376, 8, 16, 16, 8, 392, 480, 400, 480]
   ir_alloca_split (ab 0 + 3072#64) [64, 16, 16, 16, 8, 376, 448, 16, 8, 24]
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
-  ir_memcpy_uninit bsDec', (by simp [hdec']), (hab_ab_bnd hab 1792 400 (by omega)),
-    (hab_ab_bnd hab 2672 400 (by omega))
+  ir_memcpy_uninit bsDec', (by simp [hdec']), (hab_ab_bnd hab 1792 400 (by pm_omega)),
+    (hab_ab_bnd hab 2672 400 (by pm_omega))
   let bs528 := bsEnc ++ bsUc
   have hbs528 : bs528.length = 528 := by simp [bs528, henc, huc]
-  ir_sep_apply (join_ptsTo_pair selfPtr .full bsEnc bsUc 400 henc (by omega))
-  ir_sep_apply (ptsTo_split_at (ab 0 + 2672#64) .full bsDec' 8 (by omega) (by omega))
+  ir_sep_apply (join_ptsTo_pair selfPtr .full bsEnc bsUc 400 henc (by pm_omega))
+  ir_sep_apply (ptsTo_split_at selfPtr .full bs528 512 (by pm_omega) (by pm_omega))
+  ir_sep_rw [split_512_words selfPtr bs528 (by rw [hbs528]; decide)]
+  ir_sep_apply (ptsTo_split_at (ab 0 + 2672#64) .full bsDec' 8 (by pm_omega) (by pm_omega))
   simp only [BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]
   ir_steps
   simp only [BitVec.ofInt_ofNat]
   rw [or8_of_mod16 h16]
-  ir_memcpy_uninit (List.drop 8 bsDec'), (by simp [hdec']), (hab_ab_bnd hab 920 392 (by omega)),
-    (hab_ab_bnd hab 2680 392 (by omega))
+  ir_memcpy_uninit (List.drop 8 bsDec'), (by simp [hdec']), (hab_ab_bnd hab 920 392 (by pm_omega)),
+    (hab_ab_bnd hab 2680 392 (by pm_omega))
   ir_steps
   let bs928 := bs528 ++ bsDec'
   have hbs928 : bs928.length = 928 := by simp [bs928, hbs528, hdec']
@@ -1086,7 +1372,7 @@ private theorem ct1Sampled_blk129_ack_false (ab : AllocaId → BitVec 64) (hab :
         leBytes128_word128_0 _ (by simp [hbs528]), leBytes64_word64_0 _ (by simp [hdec'])]
     have hcat : List.drop 512 bs528 ++ (List.take 8 bsDec' ++ List.drop 8 bsDec') = List.drop 512 bs928 := by
       rw [List.take_append_drop]
-      exact (List.drop_append_of_le_length (by omega : 512 ≤ bs528.length)).symm
+      exact (List.drop_append_of_le_length (by pm_omega : 512 ≤ bs528.length)).symm
     rw [← hcat, ptsTo_append (by simp [hbs528, hdec']), ptsTo_append (by simp [hdec'])]
     have ha1 : BitVec.ofNat 64 (List.drop 512 bs528).length = 16#64 := by simp [hbs528]
     have ha2 : BitVec.ofNat 64 (List.take 8 bsDec').length = 8#64 := by simp [hdec']
@@ -1101,7 +1387,7 @@ private theorem ct1Sampled_blk129_ack_false (ab : AllocaId → BitVec 64) (hab :
   simp only [BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd, List.drop_drop]
   ir_enter
   ir_memcpy_uninit (List.take 376 (List.drop 512 bs928)), (by simp [hbs928]),
-    (hab_ab_bnd hab 3192 376 (by omega)), (hab_ab_bnd hab 896 376 (by omega))
+    (hab_ab_bnd hab 3192 376 (by pm_omega)), (hab_ab_bnd hab 896 376 (by pm_omega))
   ir_steps
   have hv26_zero :
       encTag - BitVec.zeroExtend 64
@@ -1116,22 +1402,19 @@ private theorem ct1Sampled_blk129_ack_false (ab : AllocaId → BitVec 64) (hab :
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
   ir_steps
   ir_memcpy_uninit (List.take 376 (List.drop 512 bs928)), (by simp [hbs928]),
-    (hab_ab_bnd hab 496 376 (by omega)), (hab_ab_bnd hab 3192 376 (by omega))
+    (hab_ab_bnd hab 496 376 (by pm_omega)), (hab_ab_bnd hab 3192 376 (by pm_omega))
   ir_steps
-  ir_sep_apply (ptsTo_split_at (ab 0 + 160#64) .full (List.take 32 (List.drop 360 (bsEnc ++ bsUc))) 16
-    (by simp [henc, huc]) (by simp [henc, huc]))
-  simp only [BitVec.add_assoc]
   ir_enter; ir_steps_all
   ir_materialize_uninit (ab 0 + 432#64) b432 hb432
-  ir_alloca_reclaim selfPtr 928 [528, 400]
-  ir_alloca_reclaim (ab 0) 400 [8, 8, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 32, 16, 16, 16, 32, 16, 16, 16, 16, 16]
+  ir_alloca_reclaim selfPtr 928 [8, 8, 8, 8, 8, 16, 8, 16, 8, 16, 8, 16, 8, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 8, 8, 8, 8, 16, 8, 16, 400]
+  ir_alloca_reclaim (ab 0) 400 [8, 8, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
   ir_alloca_reclaim (ab 0 + 896#64) 3168 [376, 32, 8, 480, 400, 480, 8, 392, 64, 16, 16, 16, 8, 376, 448, 16, 8, 24]
   have hjoin448 := join_32_16_16 (ab 0 + 448#64)
     (word128OfBytesLE (leBytes128 (word128OfBytesLE bs928 888)) 0)
     (word128OfBytesLE (leBytes128 (word128OfBytesLE bs928 904)) 0)
   simp only [BitVec.add_assoc] at hjoin448
   ir_sep_apply hjoin448
-  conv => arg 6; simp +zetaDelta (discharger := omega) only [
+  conv => arg 6; simp +zetaDelta (discharger := pm_omega) only [
     AtomSep.Pure.word128OfBytesLE_leBytes128, AtomSep.Pure.word64OfBytesLE_leBytes64,
     VDec.IR.evalSimdThreeSameVal_orr_self, BitVec.zero_or,
     word64_take_drop, word64_take0, word64_drop_k,
@@ -1153,17 +1436,17 @@ private theorem ct1Sampled_blk129_ack_false (ab : AllocaId → BitVec 64) (hab :
   · have hw0_928 : encTag = word64OfBytesLE bs928 0 := by
       rw [← hw0_enc]; dsimp only [bs928, bs528]
       rw [word64OfBytesLE_append_left (bsEnc ++ bsUc) bsDec' 0 (by simp [henc, huc]),
-          word64OfBytesLE_append_left bsEnc bsUc 0 (by omega)]
+          word64OfBytesLE_append_left bsEnc bsUc 0 (by pm_omega)]
     have hpack := pack_ct1Sampled_statesOwn m.Block outPtr
       { uc := s.uc, sending_ct1 := s.sending_ct1, receiving_ek := dec' }
-      bsEnc bsUc bsDec' Henc Huc Hdec' (by omega) henc huc hdec' hrec_enc hrec_uc hrec_dec'
+      bsEnc bsUc bsDec' Henc Huc Hdec' (by pm_omega) henc huc hdec' hrec_enc hrec_uc hrec_dec'
     have h928eq : bsEnc ++ (bsUc ++ bsDec') = bs928 := by simp [bs928, bs528, List.append_assoc]
     rw [h928eq] at hpack
     have hopt := pack_optEpochSecret_none m.Block (outPtr + 0x3a0#64) (word64OfBytesLE bs928 480) b432
-      (add_ofNat_bound (ptr := outPtr) (n1 := 0x3a0) (n2 := 0x20) (by omega)) hb432
+      (add_ofNat_bound (ptr := outPtr) (n1 := 0x3a0) (n2 := 0x20) (by pm_omega)) hb432
     dsimp only [resSt, StatesRecvResultOwn]
     rw [hw0_928]
-    simp (discharger := omega) only [
+    simp (discharger := pm_omega) only [
       show bsEnc ++ bsUc = bs528 from rfl,
       ← word64OfBytesLE_append_left bs528 bsDec', ← word128OfBytesLE_append_left bs528 bsDec',
       show bs528 ++ bsDec' = bs928 from rfl]
@@ -1195,23 +1478,23 @@ private theorem pack_ct1Ack_epilogue (block : BitVec 64 → Nat → SepProp) (ou
         (.ok { key := none, state := .ct1Acknowledged { uc := uc, receiving_ek := dec' } }) := by
   intro bs528'
   have hbs528' : bs528'.length = 528 := by simp [bs528', huc, hdec']
-  have hpref := epilogueStateBytes_take536_off 11#64 w480 bs528' b448 b520 0 (by omega)
-  rw [List.drop_zero, List.take_of_length_le (by omega : bs528'.length ≤ 528)] at hpref
+  have hpref := epilogueStateBytes_take536_off 11#64 w480 bs528' b448 b520 0 (by pm_omega)
+  rw [List.drop_zero, List.take_of_length_le (by pm_omega : bs528'.length ≤ 528)] at hpref
   refine pack_epilogue_result_none block outPtr 11#64 528
     (.ct1Acknowledged { uc := uc, receiving_ek := dec' }) _ bs528' b432 (Huc ∗ Hdec')
     (word64OfBytesLE bs528' 472) hout_bnd
     (epilogueStateBytes_length hb448 (by simp [hb520]) (by simp))
-    (by omega) hbs528' hb432
+    (by pm_omega) hbs528' hb432
     (by simpa only [BitVec.reduceZeroExtend, Nat.zero_add] using hpref) fun tail htail => ?_
   dsimp only [StatesOwn, bs528']
   refine Entails.trans ?_ (sepExists_intro _ tail)
-  refine pure_sepConj_intro_left ⟨by omega, htail⟩ ?_
+  refine pure_sepConj_intro_left ⟨by pm_omega, htail⟩ ?_
   have h536 : BitVec.ofNat 64 (8 + 528) = 0x218#64 := by decide
-  rw [h536, ptsTo_append (by omega)]
+  rw [h536, ptsTo_append (by pm_omega)]
   have h128 : BitVec.ofNat 64 bsUc.length = 0x80#64 := by rw [huc]
   rw [h128]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
-  have hr1 := hrec_uc (outPtr + 8#64) (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 128) (by omega))
-  have hr2 := hrec_dec' (outPtr + 0x88#64) (add_ofNat_bound (ptr := outPtr) (n1 := 0x88) (n2 := 400) (by omega))
+  have hr1 := hrec_uc (outPtr + 8#64) (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 128) (by pm_omega))
+  have hr2 := hrec_dec' (outPtr + 0x88#64) (add_ofNat_bound (ptr := outPtr) (n1 := 0x88) (n2 := 400) (by pm_omega))
   sep_rw [hr1, hr2]; sep_cancel
 
 private theorem ct1Sampled_blk129_ack_true (ab : AllocaId → BitVec 64) (hab : AllocaBaseOk [4064] ab)
@@ -1243,12 +1526,12 @@ private theorem ct1Sampled_blk129_ack_true (ab : AllocaId → BitVec 64) (hab : 
     8, 8, 16, 64, 16, 8, 352, 8, 16, 16, 8, 392, 1360]
   ir_alloca_split (ab 0 + 3072#64) [64, 16, 16, 16, 8, 376, 208, 16, 272]
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
-  ir_sep_apply (hrec_enc selfPtr (by omega))
+  ir_sep_apply (hrec_enc selfPtr (by pm_omega))
   ir_steps
   refine VDec.IR.wpOps.conseq (by sep_cancel; exact Entails.rfl : _ ⊢
     PolyEncoderTag64Own m.Block selfPtr .full s.sending_ct1 ∗ m.Heap physMid slotsMid ∗ _) ?_
   refine wpOps_call5_polyEncoderTag64 deps contracts ab _ _ _ _ selfPtr s.sending_ct1
-    physMid slotsMid _ (by rfl) (by omega) fun physMid2 hpmid2 => ?_
+    physMid slotsMid _ (by rfl) (by pm_omega) fun physMid2 hpmid2 => ?_
   ir_steps_all
   ir_materialize_uninit (ab 0 + 920#64) b920 hb920
   let b896_all := leBytes128 (word128OfBytesLE bsDec' 376) ++
@@ -1260,11 +1543,11 @@ private theorem ct1Sampled_blk129_ack_true (ab : AllocaId → BitVec 64) (hab : 
   dsimp only [ptsToU64]
   conv => arg 7; simp only [BitVec.ofNat_eq_ofNat]
   ir_sep_apply hjoin896
-  ir_sep_apply (ptsTo_split_at (ab 0 + 896#64) .full b896_all 376 (by omega) (by omega))
+  ir_sep_apply (ptsTo_split_at (ab 0 + 896#64) .full b896_all 376 (by pm_omega) (by pm_omega))
   simp only [BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]
   ir_enter
   ir_memcpy_uninit (List.take 376 b896_all), (by simp [hb896_all]),
-    (hab_ab_bnd hab 3192 376 (by omega)), (hab_ab_bnd hab 896 376 (by omega))
+    (hab_ab_bnd hab 3192 376 (by pm_omega)), (hab_ab_bnd hab 896 376 (by pm_omega))
   ir_steps
   refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
   ir_enter; ir_steps
@@ -1293,7 +1576,7 @@ private theorem ct1Sampled_blk129_ack_true (ab : AllocaId → BitVec 64) (hab : 
   ir_alloca_reclaim (ab 0 + 208#64) 192 [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
   ir_alloca_reclaim (ab 0) 400 [208, 192]
   ir_alloca_reclaim (ab 0 + 896#64) 3168 [16, 8, 352, 40, 1360, 400, 64, 16, 16, 16, 8, 376, 208, 16, 272]
-  conv => arg 6; simp +zetaDelta (discharger := omega) only [
+  conv => arg 6; simp +zetaDelta (discharger := pm_omega) only [
     AtomSep.Pure.word128OfBytesLE_leBytes128, AtomSep.Pure.word64OfBytesLE_leBytes64,
     VDec.IR.evalSimdThreeSameVal_orr_self, BitVec.zero_or,
     word64_take_drop, word64_take0, word64_drop_k,
@@ -1319,7 +1602,7 @@ private theorem ct1Sampled_blk129_ack_true (ab : AllocaId → BitVec 64) (hab : 
       bsUc bsDec' b432 b448 b520 Huc Hdec' hout_bnd huc hdec' hb432 hb448 hb520 hrec_uc hrec_dec'
     dsimp only at hpack
     simp only [epilogueSliceBytes, Nat.zero_add] at hpack
-    simp (discharger := omega) only [
+    simp (discharger := pm_omega) only [
       word64OfBytesLE_append_left bsUc bsDec', word128OfBytesLE_append_left bsUc bsDec',
       word64OfBytesLE_append_right bsUc bsDec', word128OfBytesLE_append_right bsUc bsDec',
       huc, Nat.reduceSub] at hpack
@@ -1374,10 +1657,10 @@ private theorem ct1Sampled_blk135_err (ab : AllocaId → BitVec 64) (hab : Alloc
   refine VDec.IR.wpOps.conseq (by sep_cancel; exact Entails.rfl : _ ⊢
     PolyEncoderTag64Own m.Block selfPtr .full s.sending_ct1 ∗ m.Heap physMid1 slotsMid ∗ _) ?_
   refine wpOps_call5_polyEncoderTag64 deps contracts ab _ _ _ _ selfPtr s.sending_ct1
-    physMid1 slotsMid _ (by rfl) (by omega) fun physMid2 hpmid2 => ?_
+    physMid1 slotsMid _ (by rfl) (by pm_omega) fun physMid2 hpmid2 => ?_
   ir_steps
   ir_drop_sorted16 m, deps, (ab 0 + 2672#64), dec'.pts, physMid2, slotsMid,
-    hdec_pts16, (hab_ab_bnd hab 2672 0x180 (by omega)), physMid3, hpmid3
+    hdec_pts16, (hab_ab_bnd hab 2672 0x180 (by pm_omega)), physMid3, hpmid3
   ir_alloca_split outPtr [8, 8, 8, 8, 928]
   ir_steps
   ir_materialize_uninit (outPtr + 32#64) outTail928 houtTail928
@@ -1392,13 +1675,13 @@ private theorem ct1Sampled_blk135_err (ab : AllocaId → BitVec 64) (hab : Alloc
     dsimp only [StatesRecvResultOwn]
     refine Entails.trans ?_ (sepExists_intro _ outTail928)
     refine pure_sepConj_intro_left ⟨hout_bnd, houtTail928⟩ ?_
-    have hrec := herr_rec (outPtr + 8#64) (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 24) (by omega))
+    have hrec := herr_rec (outPtr + 8#64) (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 24) (by pm_omega))
     simp only [BitVec.add_assoc] at hrec; sep_rw [hrec]; sep_cancel
   rw [hres_eq]
   refine Entails.trans ?_ (sepConj_mono_left _ (sepExists_intro _ physMid3))
   refine Entails.trans ?_ (sepConj_mono_left _ (sepExists_intro _ slotsMid))
   refine Entails.trans ?_ (sepConj_mono_left _
-    (pure_sepConj_intro_left ⟨by omega, hsmid⟩ Entails.rfl))
+    (pure_sepConj_intro_left ⟨by pm_omega, hsmid⟩ Entails.rfl))
   sep_rw [hres_pack]; sep_cancel
 
 private theorem pack_ekReceivedCt1Sampled_epilogue
@@ -1426,29 +1709,29 @@ private theorem pack_ekReceivedCt1Sampled_epilogue
         (.ok { key := none, state := .ekReceivedCt1Sampled { uc := uc', sending_ct1 := enc } }) := by
   intro bs528''
   have hbs528'' : bs528''.length = 528 := by simp [bs528'', hbsEnc, hbsUc']
-  have hpref := epilogueStateBytes_take536_off 10#64 w480 bs528'' b448 b520 0 (by omega)
-  rw [List.drop_zero, List.take_of_length_le (by omega : bs528''.length ≤ 528)] at hpref
+  have hpref := epilogueStateBytes_take536_off 10#64 w480 bs528'' b448 b520 0 (by pm_omega)
+  rw [List.drop_zero, List.take_of_length_le (by pm_omega : bs528''.length ≤ 528)] at hpref
   refine pack_epilogue_result_none block outPtr 10#64 528
     (.ekReceivedCt1Sampled { uc := uc', sending_ct1 := enc }) _ bs528'' b432
     (Henc ∗ Huc') (word64OfBytesLE bs528'' 472) hout_bnd
     (epilogueStateBytes_length hb448 (by simp [hb520]) (by simp))
-    (by omega) hbs528'' hb432
+    (by pm_omega) hbs528'' hb432
     (by simpa only [BitVec.reduceZeroExtend, Nat.zero_add] using hpref) fun tail htail => ?_
   dsimp only [StatesOwn, ChunkedEkReceivedCt1SampledOwn, bs528'']
   refine Entails.trans ?_ (sepExists_intro _ tail)
-  refine pure_sepConj_intro_left ⟨by omega, htail⟩ ?_
+  refine pure_sepConj_intro_left ⟨by pm_omega, htail⟩ ?_
   have h536 : BitVec.ofNat 64 (8 + 528) = 0x218#64 := by decide
-  rw [h536, ptsTo_append (by omega)]
+  rw [h536, ptsTo_append (by pm_omega)]
   have h400 : BitVec.ofNat 64 bsEnc.length = 0x190#64 := by rw [hbsEnc]
   rw [h400]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
   refine Entails.trans ?_ (sepConj_mono_right _ (sepConj_mono_left _
-    (pure_sepConj_intro_left (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 0x210) (by omega))
+    (pure_sepConj_intro_left (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 0x210) (by pm_omega))
       Entails.rfl)))
   have hr1 := Entails.trans
-    (hrec_enc (outPtr + 8#64) (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 400) (by omega)))
+    (hrec_enc (outPtr + 8#64) (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 400) (by pm_omega)))
     (polyEncoderTag64Own_entails_polyEncoderOwn block (outPtr + 8#64) .full enc)
   have hr2 := hrec_uc' (outPtr + 0x198#64)
-    (add_ofNat_bound (ptr := outPtr) (n1 := 0x198) (n2 := 128) (by omega))
+    (add_ofNat_bound (ptr := outPtr) (n1 := 0x198) (n2 := 128) (by pm_omega))
   sep_rw [hr1, hr2]; sep_cancel
 
 private theorem ct1Sampled_blk136_ack_false (ab : AllocaId → BitVec 64) (hab : AllocaBaseOk [4064] ab)
@@ -1486,7 +1769,7 @@ private theorem ct1Sampled_blk136_ack_false (ab : AllocaId → BitVec 64) (hab :
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
   ir_steps; ir_enter
   ir_drop_sorted16 m, deps, (ab 0 + 2672#64), dec'.pts, physMid1, slotsMid,
-    hdec_pts16, (hab_ab_bnd hab 2672 0x180 (by omega)), physMid2, hpmid2
+    hdec_pts16, (hab_ab_bnd hab 2672 0x180 (by pm_omega)), physMid2, hpmid2
   ir_steps
   ir_materialize_uninit (ab 0 + 920#64) b920 hb920
   let b896_all := leBytes128 (word128OfBytesLE (List.take 16 (List.drop 104 bsUc')) 0) ++
@@ -1498,14 +1781,14 @@ private theorem ct1Sampled_blk136_ack_false (ab : AllocaId → BitVec 64) (hab :
   simp only [BitVec.add_assoc, BitVec.reduceAdd] at hjoin896
   dsimp only [ptsToU64]
   ir_sep_apply hjoin896
-  ir_sep_apply (ptsTo_split_at (ab 0 + 896#64) .full b896_all 376 (by omega) (by omega))
+  ir_sep_apply (ptsTo_split_at (ab 0 + 896#64) .full b896_all 376 (by pm_omega) (by pm_omega))
   simp only [BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]
   ir_sep_apply (ptsTo_split_at (ab 0 + 1272#64) .full (List.drop 376 b896_all) 32
     (by simp [hb896_all]) (by simp [hb896_all]))
   simp only [BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd, List.drop_drop]
   ir_enter
   ir_memcpy_uninit (List.take 376 b896_all), (by simp [hb896_all]),
-    (hab_ab_bnd hab 3192 376 (by omega)), (hab_ab_bnd hab 896 376 (by omega))
+    (hab_ab_bnd hab 3192 376 (by pm_omega)), (hab_ab_bnd hab 896 376 (by pm_omega))
   ir_steps
   refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
   ir_enter; ir_steps
@@ -1542,7 +1825,7 @@ private theorem ct1Sampled_blk136_ack_false (ab : AllocaId → BitVec 64) (hab :
   ir_alloca_reclaim (ab 0 + 2672#64) 896 [384, 8, 1, 7, 64, 16, 16, 16, 8, 376]
   ir_alloca_reclaim (ab 0 + 3568#64) 496 [48, 128, 8, 24, 16, 112, 112, 16, 8, 24]
   ir_alloca_reclaim (ab 0 + 896#64) 3168 [1776, 896, 496]
-  conv => arg 6; simp +zetaDelta (discharger := omega) only [
+  conv => arg 6; simp +zetaDelta (discharger := pm_omega) only [
     AtomSep.Pure.word128OfBytesLE_leBytes128, AtomSep.Pure.word64OfBytesLE_leBytes64,
     VDec.IR.evalSimdThreeSameVal_orr_self, BitVec.zero_or,
     word64_take_drop, word64_take0, word64_drop_k,
@@ -1558,11 +1841,11 @@ private theorem ct1Sampled_blk136_ack_false (ab : AllocaId → BitVec 64) (hab :
       (.ct1Sampled s) (.ok { key := none, state := .ekReceivedCt1Sampled { uc := uc', sending_ct1 := s.sending_ct1 } })
       (Henc ∗ Huc') (MessageOwn msgPtr dqMsg msg) (LogFilterOff pl dqLog logVal)
       physAvail slotsAvail physMid2 slotsMid hout_bnd hb432 hb448 (by simp [hb520]) (by simp)
-      (by omega) hsmid ?_)
+      (by pm_omega) hsmid ?_)
   · dsimp only [ptsToU64]; simp only [BitVec.ofNat_eq_ofNat]
     sep_rw [logFilterOff_repack pl dqLog logVal hlog_le]; sep_cancel
   · have hb896_0 : word128OfBytesLE b896_all 0 = word128OfBytesLE bsUc' 104 :=
-      (word128_16_8_rem_0 _ _ _).trans (word128_take_drop_k bsUc' 104 16 0 (by omega))
+      (word128_16_8_rem_0 _ _ _).trans (word128_take_drop_k bsUc' 104 16 0 (by pm_omega))
     have hb896_16 : word64OfBytesLE b896_all 16 = word64OfBytesLE bsUc' 120 :=
       (word64_16_8_rem_16 _ _ _).trans (word64_drop_k bsUc' 120 0)
     have hpack := pack_ekReceivedCt1Sampled_epilogue m.Block outPtr (word64OfBytesLE b480 0)
@@ -1570,7 +1853,7 @@ private theorem ct1Sampled_blk136_ack_false (ab : AllocaId → BitVec 64) (hab :
       hb432 hb448 hb520 hrec_enc hrec_uc'
     dsimp only at hpack
     simp only [epilogueSliceBytes, Nat.zero_add] at hpack
-    simp (discharger := omega) only [
+    simp (discharger := pm_omega) only [
       word64OfBytesLE_append_left bsEnc bsUc', word128OfBytesLE_append_left bsEnc bsUc',
       word64OfBytesLE_append_right bsEnc bsUc', word128OfBytesLE_append_right bsEnc bsUc',
       hbsEnc, Nat.reduceSub] at hpack
@@ -1599,25 +1882,25 @@ private theorem pack_ct2Sampled_epilogue
         (.ok { key := none, state := .ct2Sampled { uc := uc2, sending_ct2 := enc2 } }) := by
   have hbs456 : bs456.length = 456 := by rw [← hbs456_def]; simp [hbsEnc2, hbsUc2]
   have hpref := epilogueStateBytes_take464_off 12#64 u64_158 w34 w0_142 w400 w480
-    bs456 b448 b496 b880 0 (by omega)
-  rw [List.drop_zero, List.take_of_length_le (by omega : bs456.length ≤ 456)] at hpref
+    bs456 b448 b496 b880 0 (by pm_omega)
+  rw [List.drop_zero, List.take_of_length_le (by pm_omega : bs456.length ≤ 456)] at hpref
   refine pack_epilogue_result_none block outPtr 12#64 456
     (.ct2Sampled { uc := uc2, sending_ct2 := enc2 }) _ bs456 b432 (Henc2 ∗ Huc2)
     w0_142 hout_bnd (epilogueStateBytes_length hb448 hb496 hb880)
-    (by omega) hbs456 hb432
+    (by pm_omega) hbs456 hb432
     (by simpa only [BitVec.reduceZeroExtend, Nat.zero_add] using hpref) fun tail htail => ?_
   dsimp only [StatesOwn, ChunkedCt2SampledOwn]
   refine Entails.trans ?_ (sepExists_intro _ tail)
-  refine pure_sepConj_intro_left ⟨by omega, htail⟩ ?_
+  refine pure_sepConj_intro_left ⟨by pm_omega, htail⟩ ?_
   have h464 : BitVec.ofNat 64 (8 + 456) = 0x1d0#64 := by decide
-  rw [h464, ← hbs456_def, ptsTo_append (by omega)]
+  rw [h464, ← hbs456_def, ptsTo_append (by pm_omega)]
   have h400 : BitVec.ofNat 64 bsEnc2.length = 0x190#64 := by rw [hbsEnc2]
   rw [h400]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
   refine Entails.trans ?_ (sepConj_mono_right _ (sepConj_mono_left _
-    (pure_sepConj_intro_left (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 0x1c8) (by omega))
+    (pure_sepConj_intro_left (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 0x1c8) (by pm_omega))
       Entails.rfl)))
-  have hr1 := hrec_enc2 (outPtr + 8#64) (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 400) (by omega))
-  have hr2 := hrec_uc2 (outPtr + 0x198#64) (add_ofNat_bound (ptr := outPtr) (n1 := 0x198) (n2 := 56) (by omega))
+  have hr1 := hrec_enc2 (outPtr + 8#64) (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 400) (by pm_omega))
+  have hr2 := hrec_uc2 (outPtr + 0x198#64) (add_ofNat_bound (ptr := outPtr) (n1 := 0x198) (n2 := 56) (by pm_omega))
   sep_rw [hr1, hr2]; sep_cancel
 
 private theorem ct1Sampled_blk123_ct2_tail (ab : AllocaId → BitVec 64) (hab : AllocaBaseOk [4064] ab)
@@ -1691,8 +1974,8 @@ private theorem ct1Sampled_blk123_ct2_tail (ab : AllocaId → BitVec 64) (hab : 
   · exact ⟨macPtr, macCap, physMid3, slotsMid3, rfl⟩
   ir_steps; ir_enter
   ir_branch_bv hct20
-  · exfalso; have := cap_eq_zero_of_bv hct2_cap (beq_iff_eq.mp hct20); omega
-  · have hct2_nz : ct2Cap ≠ 0 := by omega
+  · exfalso; have := cap_eq_zero_of_bv hct2_cap (beq_iff_eq.mp hct20); pm_omega
+  · have hct2_nz : ct2Cap ≠ 0 := by pm_omega
     ir_sep_apply (byteVecTail_reclaim m hct2_nz hct2_le hct2_cap)
     ir_enter
     ir_call (abiCallSpec 3 0 (freeBlockNoRefundSpec m.Heap m.Block ct2Ptr ct2Cap physMid3 slotsMid3 deps.deallocSN))
@@ -1702,10 +1985,10 @@ private theorem ct1Sampled_blk123_ct2_tail (ab : AllocaId → BitVec 64) (hab : 
     refine VDec.IR.wpOps.conseq (by sep_cancel; exact Entails.rfl : _ ⊢
       PolyEncoderTag64Own m.Block selfPtr .full s.sending_ct1 ∗ m.Heap physMid3 slotsMid3 ∗ _) ?_
     refine wpOps_call5_polyEncoderTag64 deps contracts ab _ _ _ _ selfPtr s.sending_ct1
-      physMid3 slotsMid3 _ (by rfl) (by omega) fun pCur2 hpCur2 => ?_
+      physMid3 slotsMid3 _ (by rfl) (by pm_omega) fun pCur2 hpCur2 => ?_
     ir_steps; ir_enter
     ir_drop_sorted16 m, deps, (ab 0 + 2672#64), dec'.pts, pCur2, slotsMid3,
-      hdec_pts16, (hab_ab_bnd hab 2672 0x180 (by omega)), pCur3, hpCur3
+      hdec_pts16, (hab_ab_bnd hab 2672 0x180 (by pm_omega)), pCur3, hpCur3
     ir_steps
     ir_alloca_split (ab 0 + 432#64) [16, 32, 8, 8, 376, 8, 16, 376, 32, 8, 1360]
     ir_alloca_split (ab 0 + 3056#64) [96, 16, 16, 8, 376, 496]
@@ -1714,8 +1997,8 @@ private theorem ct1Sampled_blk123_ct2_tail (ab : AllocaId → BitVec 64) (hab : 
     ir_materialize_uninit (ab 0 + 1272#64) b1272 hb1272
     ir_materialize_uninit (ab 0 + 1304#64) b1304 hb1304
     ir_enter
-    ir_memcpy_uninit b896, (by simp [hb896]), (hab_ab_bnd hab 3192 376 (by omega)),
-      (hab_ab_bnd hab 896 376 (by omega))
+    ir_memcpy_uninit b896, (by simp [hb896]), (hab_ab_bnd hab 3192 376 (by pm_omega)),
+      (hab_ab_bnd hab 896 376 (by pm_omega))
     ir_steps
     refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
     ir_materialize_uninit (ab 0) b0_142 hb0_142
@@ -1750,7 +2033,7 @@ private theorem ct1Sampled_blk123_ct2_tail (ab : AllocaId → BitVec 64) (hab : 
         (.ct1Sampled s) (.ok { key := none, state := .ct2Sampled { uc := uc2, sending_ct2 := enc2 } })
         (Henc2 ∗ Huc2) (MessageOwn msgPtr dqMsg msg) (LogFilterOff pl dqLog logVal)
         physAvail slotsAvail pCur3 slotsMid3 hout_bnd hb432 hb448 hb496 hb880
-        (by omega) hsa_base ?_)
+        (by pm_omega) hsa_base ?_)
     · dsimp only [ptsToU64]; simp only [BitVec.ofNat_eq_ofNat]
       sep_rw [logFilterOff_repack pl dqLog logVal hlog_le]; sep_cancel
     · simpa only [epilogueSliceBytes, Nat.zero_add] using
@@ -1807,9 +2090,9 @@ private theorem ct1Sampled_blk122_ack_true (ab : AllocaId → BitVec 64) (hab : 
       rw [henc2] at hres_eq; dsimp only at hres_eq
       have ⟨_, hct2_len128, hmac_len32⟩ := send_ct2_lengths hsend2
       have hpn2_le : contracts.sendCt2PN uc'.ct1.length ≤ physMid1 := by
-        rw [hct1_eq]; dsimp only [statesRecvPhysNeed] at hphys_need; omega
+        rw [hct1_eq]; dsimp only [statesRecvPhysNeed] at hphys_need; pm_omega
       have hsln2_le : contracts.sendCt2SlN ≤ slotsMid := by
-        dsimp only [statesRecvSlotsNeed] at hslots_need; omega
+        dsimp only [statesRecvSlotsNeed] at hslots_need; pm_omega
       ir_enter
       ir_alloca_split (ab 0 + 3904#64) [8, 104, 48]
       simp only [BitVec.add_assoc, BitVec.reduceAdd]
@@ -1819,18 +2102,18 @@ private theorem ct1Sampled_blk122_ack_true (ab : AllocaId → BitVec 64) (hab : 
       rotate_left 1
       · exact ⟨ab 0 + 3912#64, ab 0 + 3776#64, uc', (uc2, ct2, mac), dqLog, logVal, physMid1, slotsMid, rfl⟩
       · exact ⟨rfl, rfl, hsend2,
-          hab_ab_al8 hab 3912 (by decide) (by omega), hab_ab_bnd hab 3912 0x68 (by omega),
-          hab_ab_al8 hab 3776 (by decide) (by omega), hab_ab_bnd hab 3776 0x80 (by omega), hpn2_le, hsln2_le⟩
+          hab_ab_al8 hab 3912 (by decide) (by pm_omega), hab_ab_bnd hab 3912 0x68 (by pm_omega),
+          hab_ab_al8 hab 3776 (by decide) (by pm_omega), hab_ab_bnd hab 3776 0x80 (by pm_omega), hpn2_le, hsln2_le⟩
       ir_exists physMid2; ir_exists slotsMid2; ir_pure_left ⟨hpmid2, hsmid2⟩
       dsimp only [SendCt2OutOwn]; ir_pure_left _
-      ir_sep_apply (relocatable_unchunkedCt2SentOwn m.Block uc2 (ab 0 + 3912#64) (hab_ab_bnd hab 3912 56 (by omega)))
+      ir_sep_apply (relocatable_unchunkedCt2SentOwn m.Block uc2 (ab 0 + 3912#64) (hab_ab_bnd hab 3912 56 (by pm_omega)))
       ir_exists bsUc2; ir_exists Huc2; ir_pure_left ⟨hbsUc2, hrec_uc2⟩
       ir_sep_apply (spqrByteVecOwn_unpack m.Block (ab 0 + 3912#64 + 0x38#64) ct2)
       ir_exists ct2Cap; ir_exists ct2Ptr; ir_pure_left ⟨hct2_bnd, hct2_le, hct2_cap, hct2_nn, _⟩
       ir_sep_apply (spqrByteVecOwn_unpack m.Block (ab 0 + 3912#64 + 0x50#64) mac)
       ir_exists macCap; ir_exists macPtr; ir_pure_left ⟨hmac_bnd, hmac_le, hmac_cap, hmac_nn, _⟩
       ir_alloca_split (ab 0 + 1904#64) [272, 16, 16, 16, 8, 440]
-      ir_sep_apply (ptsTo_split_at (ab 0 + 3912#64) .full bsUc2 48 (by omega) (by omega))
+      ir_sep_apply (ptsTo_split_at (ab 0 + 3912#64) .full bsUc2 48 (by pm_omega) (by pm_omega))
       simp only [BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]
       have hpair3960 := join_ptsTo_pair (ab 0 + 3960#64) .full (List.drop 48 bsUc2)
         (leBytes64 (BitVec.ofNat 64 ct2Cap)) 8 (by simp [hbsUc2]) (by simp [hbsUc2])
@@ -1844,9 +2127,9 @@ private theorem ct1Sampled_blk122_ack_true (ab : AllocaId → BitVec 64) (hab : 
       ir_alloca_reclaim (ab 0 + 1776#64) 400 [128, 272]
       ir_steps
       have hpn3_le : contracts.sendCt2EncPN ≤ physMid2 := by
-        rw [hct1_eq] at hpmid2; dsimp only [statesRecvPhysNeed] at hphys_need; omega
+        rw [hct1_eq] at hpmid2; dsimp only [statesRecvPhysNeed] at hphys_need; pm_omega
       have hsln3_le : contracts.sendCt2EncSlN ≤ slotsMid2 := by
-        dsimp only [statesRecvSlotsNeed] at hslots_need; omega
+        dsimp only [statesRecvSlotsNeed] at hslots_need; pm_omega
       ir_call (abiCallSpec 5 1 (sendCt2EncoderSpec m.Heap m.Block (ab 0 + 1776#64) ct2Ptr macPtr .full .full
         ct2 mac enc2 physMid2 slotsMid2 contracts.sendCt2EncPN contracts.sendCt2EncSlN contracts.sendCt2EncSN))
         with _rvEnc2
@@ -1858,16 +2141,16 @@ private theorem ct1Sampled_blk122_ack_true (ab : AllocaId → BitVec 64) (hab : 
           by rw [word64OfBytesLE_append_right _ _ 8 (by simp)]; exact AtomSep.Pure.word64OfBytesLE_leBytes64 _,
           by rw [word64OfBytesLE_append_right _ _ 8 (by simp)]; exact AtomSep.Pure.word64OfBytesLE_leBytes64 _,
           AtomSep.Pure.word64OfBytesLE_leBytes64 _, henc2,
-          hab_ab_al8 hab 1776 (by decide) (by omega), hab_ab_bnd hab 1776 0x190 (by omega),
-          by omega, by omega, hpn3_le, hsln3_le⟩
+          hab_ab_al8 hab 1776 (by decide) (by pm_omega), hab_ab_bnd hab 1776 0x190 (by pm_omega),
+          by pm_omega, by pm_omega, hpn3_le, hsln3_le⟩
       ir_exists physMid3; ir_exists slotsMid3; ir_pure_left ⟨hpmid3, hsmid3⟩
-      ir_sep_apply (relocatable_polyEncoderOwn m.Block enc2 (ab 0 + 1776#64) (hab_ab_bnd hab 1776 400 (by omega)))
+      ir_sep_apply (relocatable_polyEncoderOwn m.Block enc2 (ab 0 + 1776#64) (hab_ab_bnd hab 1776 400 (by pm_omega)))
       ir_exists bsEnc2; ir_exists Henc2; ir_pure_left ⟨hbsEnc2, hrec_enc2⟩
       have hj56 := join_56_blk122 (ab 0 + 2176#64) bsUc2 (leBytes64 (BitVec.ofNat 64 ct2Cap)) hbsUc2
       simp only [BitVec.add_assoc] at hj56
       conv => arg 5; simp only [BitVec.ofNat_eq_ofNat]
       ir_sep_apply hj56
-      ir_sep_apply (join_ptsTo_pair (ab 0 + 1776#64) .full bsEnc2 bsUc2 400 hbsEnc2 (by omega))
+      ir_sep_apply (join_ptsTo_pair (ab 0 + 1776#64) .full bsEnc2 bsUc2 400 hbsEnc2 (by pm_omega))
       generalize hbs456_def : bsEnc2 ++ bsUc2 = bs456
       have hbs456 : bs456.length = 456 := by rw [← hbs456_def]; simp [hbsEnc2, hbsUc2]
       ir_alloca_split (ab 0) [208, 192, 32, 1344]
@@ -1885,26 +2168,26 @@ private theorem ct1Sampled_blk122_ack_true (ab : AllocaId → BitVec 64) (hab : 
       have hct2Cap_w : word64OfBytesLE (List.drop 48 bsUc2 ++ leBytes64 (BitVec.ofNat 64 ct2Cap)) 8 =
           BitVec.ofNat 64 ct2Cap := by
         have hlen8 : (List.drop 48 bsUc2).length = 8 := by simp [hbsUc2]
-        rw [word64OfBytesLE_append_right _ _ 8 (by omega), hlen8]
+        rw [word64OfBytesLE_append_right _ _ 8 (by pm_omega), hlen8]
         exact AtomSep.Pure.word64OfBytesLE_leBytes64 _
       have hct2Ptr_w : word64OfBytesLE (leBytes64 ct2Ptr ++ leBytes64 (BitVec.ofNat 64 ct2.length)) 0 =
           ct2Ptr := by
         rw [word64OfBytesLE_append_left _ _ 0 (by simp)]; exact AtomSep.Pure.word64OfBytesLE_leBytes64 _
       rw [hmacCap_w, hmacPtr_w, hct2Cap_w, hct2Ptr_w]
       ir_branch_bv hmac0
-      · exfalso; have := cap_eq_zero_of_bv hmac_cap (beq_iff_eq.mp hmac0); omega
-      · have hmac_nz : macCap ≠ 0 := by omega
+      · exfalso; have := cap_eq_zero_of_bv hmac_cap (beq_iff_eq.mp hmac0); pm_omega
+      · have hmac_nz : macCap ≠ 0 := by pm_omega
         ir_alloca_reclaim (ab 0 + 432#64) 2240 [1344, 456, 440]
         ir_alloca_reclaim (ab 0 + 3056#64) 856 [8, 1, 7, 544, 128, 8, 24, 128, 8]
         ir_alloca_reclaim (ab 0 + 3912#64) 152 [48, 16, 16, 16, 8, 48]
         ir_alloca_reclaim (ab 0 + 3056#64) 1008 [856, 152]
         have hpa_base : physAvail - statesRecvPhysNeed deps contracts (.ct1Sampled s) ≤ physMid3 := by
-          rw [hct1_eq] at hpmid2; dsimp only [statesRecvPhysNeed]; omega
+          rw [hct1_eq] at hpmid2; dsimp only [statesRecvPhysNeed]; pm_omega
         have hsa_base : slotsAvail - statesRecvSlotsNeed deps contracts (.ct1Sampled s) ≤ slotsMid3 := by
-          dsimp only [statesRecvSlotsNeed]; omega
-        conv => arg 6; simp (discharger := omega) only [
+          dsimp only [statesRecvSlotsNeed]; pm_omega
+        conv => arg 6; simp (discharger := pm_omega) only [
           word64_take_drop, word64_take0, word64_drop_k, Nat.add_zero]
-        conv => arg 7; simp (discharger := omega) only [
+        conv => arg 7; simp (discharger := pm_omega) only [
           AtomSep.Pure.word128OfBytesLE_leBytes128,
           word128_take_drop_k, word128_take_k, word128_drop_k,
           word64_take_drop, word64_take0, word64_drop_k, Nat.add_zero]
@@ -1969,9 +2252,9 @@ private theorem ct1Sampled_blk120_some_ok (ab : AllocaId → BitVec 64) (hab : A
   rotate_left 1
   · exact ⟨ab 0 + 1776#64, ab 0 + 3616#64, ab 0 + 3752#64, s.uc, msg.epoch, ek, physMid, slotsMid, rfl⟩
   · exact ⟨rfl, rfl, rfl, rfl, hrek_not_panic,
-      hab_ab_al8 hab 1776 (by decide) (by omega), hab_ab_bnd hab 1776 128 (by omega),
-      hab_ab_al8 hab 3616 (by decide) (by omega), hab_ab_bnd hab 3616 128 (by omega),
-      hab_ab_al8 hab 3752 (by decide) (by omega), hab_ab_bnd hab 3752 24 (by omega)⟩
+      hab_ab_al8 hab 1776 (by decide) (by pm_omega), hab_ab_bnd hab 1776 128 (by pm_omega),
+      hab_ab_al8 hab 3616 (by decide) (by pm_omega), hab_ab_bnd hab 3616 128 (by pm_omega),
+      hab_ab_al8 hab 3752 (by decide) (by pm_omega), hab_ab_bnd hab 3752 24 (by pm_omega)⟩
   ir_exists physMid1; ir_pure_left hpmid1
   cases hrek : s.uc.recv_ek K msg.epoch ek with
   | error e =>
@@ -1988,9 +2271,9 @@ private theorem ct1Sampled_blk120_some_ok (ab : AllocaId → BitVec 64) (hab : A
       simp only [BitVec.add_assoc]; ir_steps
       refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
       have hpm : physAvail - statesRecvPhysNeed deps contracts (.ct1Sampled s) ≤ physMid1 := by
-        dsimp only [statesRecvPhysNeed]; omega
+        dsimp only [statesRecvPhysNeed]; pm_omega
       have hsm : slotsAvail - statesRecvSlotsNeed deps contracts (.ct1Sampled s) ≤ slotsMid := by
-        dsimp only [statesRecvSlotsNeed]; omega
+        dsimp only [statesRecvSlotsNeed]; pm_omega
       exact VDec.IR.IRReaches.conseq (by dsimp only [ct1PostRekFrame]; sep_cancel)
         (ct1Sampled_blk135_err deps contracts ab hab outPtr selfPtr msgPtr dqMsg dqLog logVal
           s dec' err msg physAvail slotsAvail physMid1 slotsMid ew0 ew1 ew2 Rerr errTail96 decPad
@@ -2003,7 +2286,7 @@ private theorem ct1Sampled_blk120_some_ok (ab : AllocaId → BitVec 64) (hab : A
     ir_steps
     have hcapUc0 : (word64OfBytesLE (List.take 8 bsUc') 0).toNat < 2 ^ 63 := by
       have heq0 : word64OfBytesLE (List.take 8 bsUc') 0 = word64OfBytesLE bsUc' 0 :=
-        word64_take0 bsUc' 8 0 (by omega)
+        word64_take0 bsUc' 8 0 (by pm_omega)
       rwa [heq0]
     have hneq0 := addPState_eq_false_of_lt63 _ (k := 1#64) hcapUc0 (by decide) (by decide)
     refine ⟨fun h => absurd h (by rw [hneq0]; decide), fun _ => ?_⟩
@@ -2018,13 +2301,13 @@ private theorem ct1Sampled_blk120_some_ok (ab : AllocaId → BitVec 64) (hab : A
       refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
       ir_sep_apply hj121
       have hpm : physAvail - statesRecvPhysNeed deps contracts (.ct1Sampled s) ≤ physMid1 := by
-        dsimp only [statesRecvPhysNeed]; omega
+        dsimp only [statesRecvPhysNeed]; pm_omega
       have hsm : slotsAvail - statesRecvSlotsNeed deps contracts (.ct1Sampled s) ≤ slotsMid := by
-        dsimp only [statesRecvSlotsNeed]; omega
+        dsimp only [statesRecvSlotsNeed]; pm_omega
       have h16 : word128OfBytesLE (List.take 16 (List.drop 16 bsUc')) 0 = word128OfBytesLE bsUc' 16 :=
-        word128_take_drop_k bsUc' 16 16 0 (by omega)
+        word128_take_drop_k bsUc' 16 16 0 (by pm_omega)
       have h0 : word128OfBytesLE (List.take 16 bsUc') 0 = word128OfBytesLE bsUc' 0 :=
-        word128_take_k bsUc' 16 0 (by omega)
+        word128_take_k bsUc' 16 0 (by pm_omega)
       rw [h16, h0]
       exact VDec.IR.IRReaches.conseq (by dsimp only [ct1PostRekFrame]; sep_cancel)
         (ct1Sampled_blk136_ack_false deps contracts ab hab outPtr selfPtr msgPtr dqMsg dqLog logVal
@@ -2033,12 +2316,12 @@ private theorem ct1Sampled_blk120_some_ok (ab : AllocaId → BitVec 64) (hab : A
     · simp only [↓reduceIte] at hres_eq ⊢
       refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
       ir_sep_apply hj121
-      ir_sep_apply (hrec_uc' (ab 0 + 3776#64) (hab_ab_bnd hab 3776 128 (by omega)))
+      ir_sep_apply (hrec_uc' (ab 0 + 3776#64) (hab_ab_bnd hab 3776 128 (by pm_omega)))
       exact VDec.IR.IRReaches.conseq (by dsimp only [ct1PostRekFrame]; sep_cancel)
         (ct1Sampled_blk122_ack_true deps contracts ab hab outPtr selfPtr msgPtr dqMsg dqLog logVal
           s uc' dec' _ bsUc' decPad msg physAvail slotsAvail physMid1 slotsMid
           hout_bnd hself_bnd hbsUc' hdec_pts16 hdec_pad7 (ct1Sent_recv_ek_ct1_eq hrek)
-          hphys_need hslots_need (by omega) hsmid hres_def hres_eq)
+          hphys_need hslots_need (by pm_omega) hsmid hres_def hres_eq)
 
 /-! ## 5. `blk 119` (`.ek`/`.ekCt1Ack` chunk) & Top-Level `arm_ct1Sampled_ok` -/
 
@@ -2148,12 +2431,12 @@ private theorem ct1Sampled_blk119_chunk (ab : AllocaId → BitVec 64) (hab : All
       ir_enter
       ir_alloca_split (ab 0) [2672, 400, 544, 16, 16, 16, 16, 16, 16, 16, 16, 8, 24, 288]
       ir_steps
-      ir_memcpy_uninit bsDec, (by simp [hbsDec]), (hab_ab_bnd hab 2672 400 (by omega)),
-        (add_ofNat_bound (ptr := selfPtr) (n1 := 0x210) (n2 := 400) (by omega))
-      ir_sep_apply (hrec_dec (ab 0 + 2672#64) (hab_ab_bnd hab 2672 400 (by omega)))
+      ir_memcpy_uninit bsDec, (by simp [hbsDec]), (hab_ab_bnd hab 2672 400 (by pm_omega)),
+        (add_ofNat_bound (ptr := selfPtr) (n1 := 0x210) (n2 := 400) (by pm_omega))
+      ir_sep_apply (hrec_dec (ab 0 + 2672#64) (hab_ab_bnd hab 2672 400 (by pm_omega)))
       ir_steps
-      have hpn_add : deps.addChunkPhysNeed ≤ physAvail := by dsimp only [statesRecvPhysNeed] at hphys; omega
-      have hsln_add : deps.addChunkSlotsNeed ≤ slotsAvail := by dsimp only [statesRecvSlotsNeed] at hslots; omega
+      have hpn_add : deps.addChunkPhysNeed ≤ physAvail := by dsimp only [statesRecvPhysNeed] at hphys; pm_omega
+      have hsln_add : deps.addChunkSlotsNeed ≤ slotsAvail := by dsimp only [statesRecvSlotsNeed] at hslots; pm_omega
       have hadd' : PolyDecoder.addChunk s.receiving_ek chunk = .ok dec' := by
         dsimp only [spqrPolyApi] at hadd
         cases h : PolyDecoder.addChunk s.receiving_ek chunk <;> simp [Except.mapError, h] at hadd
@@ -2167,22 +2450,22 @@ private theorem ct1Sampled_blk119_chunk (ab : AllocaId → BitVec 64) (hab : All
       rotate_left 1
       · exact ⟨ab 0 + 2672#64, msgPtr + 0x0a#64, dqMsg, s.receiving_ek, dec', chunk, physAvail, slotsAvail, rfl⟩
       · exact ⟨rfl, rfl, hadd', hwf.1,
-          hab_ab_al8 hab 2672 (by decide) (by omega), hab_ab_bnd hab 2672 0x190 (by omega),
-          add_ofNat_bound (ptr := msgPtr) (n1 := 10) (n2 := 34) (by omega), hpn_add, hsln_add⟩
+          hab_ab_al8 hab 2672 (by decide) (by pm_omega), hab_ab_bnd hab 2672 0x190 (by pm_omega),
+          add_ofNat_bound (ptr := msgPtr) (n1 := 10) (n2 := 34) (by pm_omega), hpn_add, hsln_add⟩
       ir_exists physMid1; ir_exists slotsMid1; ir_pure_left ⟨hpmid1, hsmid1, hwf_dec', hpts_eq⟩
       ir_steps
       have hpn_dec : deps.decodedMsgPhysNeed dec'.ptsNeeded ≤ physMid1 := by
-        rw [hpts_eq]; dsimp only [statesRecvPhysNeed] at hphys; omega
+        rw [hpts_eq]; dsimp only [statesRecvPhysNeed] at hphys; pm_omega
       have hsln_dec : deps.decodedMsgSlotsNeed dec'.ptsNeeded ≤ slotsMid1 := by
-        rw [hpts_eq]; dsimp only [statesRecvSlotsNeed] at hslots; omega
+        rw [hpts_eq]; dsimp only [statesRecvSlotsNeed] at hslots; pm_omega
       ir_call (abiCallSpecSret 1 0 (polyDecoderDecodedMsgCallSpec m.Heap m.Block (ab 0 + 2672#64) (ab 0 + 3752#64) .full
         dec' optMsg physMid1 slotsMid1 (deps.decodedMsgPhysNeed dec'.ptsNeeded)
         (deps.decodedMsgSlotsNeed dec'.ptsNeeded) deps.decodedMsgSN))
       rotate_left 1
       · exact ⟨ab 0 + 2672#64, ab 0 + 3752#64, .full, dec', optMsg, physMid1, slotsMid1, rfl⟩
       · exact ⟨rfl, rfl, hdec_msg', ⟨hwf_dec', hpts_eq ▸ hwf.2⟩,
-          hab_ab_al8 hab 2672 (by decide) (by omega), hab_ab_bnd hab 2672 0x190 (by omega),
-          hab_ab_al8 hab 3752 (by decide) (by omega), hab_ab_bnd hab 3752 24 (by omega), hpn_dec, hsln_dec⟩
+          hab_ab_al8 hab 2672 (by decide) (by pm_omega), hab_ab_bnd hab 2672 0x190 (by pm_omega),
+          hab_ab_al8 hab 3752 (by decide) (by pm_omega), hab_ab_bnd hab 3752 24 (by pm_omega), hpn_dec, hsln_dec⟩
       ir_exists physMid2; ir_exists slotsMid2; ir_pure_left ⟨hpmid2, hsmid2⟩
       ir_sep_apply (messageOwn_close_chunk msgPtr dqMsg msg (if ack then 3#8 else 2#8) chunk p0 p1
         hmsg_bnd hp0 hp1 (by cases ack
@@ -2194,14 +2477,14 @@ private theorem ct1Sampled_blk119_chunk (ab : AllocaId → BitVec 64) (hab : All
         dsimp only [SpqrOptByteVecOwn]; ir_exists optTail16; ir_pure_left ⟨_, hoptTail16⟩
         ir_steps
         refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
-        ir_sep_apply (relocatable_polyDecoderOwn m.Block dec' (ab 0 + 2672#64) (hab_ab_bnd hab 2672 400 (by omega)))
+        ir_sep_apply (relocatable_polyDecoderOwn m.Block dec' (ab 0 + 2672#64) (hab_ab_bnd hab 2672 400 (by pm_omega)))
         ir_exists bsDec'; ir_exists Hdec'; ir_pure_left ⟨hbsDec', hrec_dec'⟩
         ir_alloca_reclaim (selfPtr + 0x210#64) 400 [400]
         ir_alloca_reclaim (ab 0 + 3072#64) 992 [544, 16, 16, 16, 16, 16, 16, 16, 16, 8, 8, 16, 288]
         have hpm : physAvail - statesRecvPhysNeed deps contracts (.ct1Sampled s) ≤ physMid2 := by
-          rw [hpts_eq] at hpmid2; dsimp only [statesRecvPhysNeed]; omega
+          rw [hpts_eq] at hpmid2; dsimp only [statesRecvPhysNeed]; pm_omega
         have hsm : slotsAvail - statesRecvSlotsNeed deps contracts (.ct1Sampled s) ≤ slotsMid2 := by
-          rw [hpts_eq] at hsmid2; dsimp only [statesRecvSlotsNeed]; omega
+          rw [hpts_eq] at hsmid2; dsimp only [statesRecvSlotsNeed]; pm_omega
         cases ack with
         | false =>
           rw [hrecv_unfold]; dsimp only
@@ -2221,20 +2504,20 @@ private theorem ct1Sampled_blk119_chunk (ab : AllocaId → BitVec 64) (hab : All
         ir_exists ekCap; ir_exists ekPtr; ir_pure_left ⟨hek_bnd, hek_le, hek_cap, hek_nn, hek_cap63⟩
         ir_steps
         have hneq0 := addPState_eq_false_of_lt63 (BitVec.ofNat 64 ekCap) (k := 1#64)
-          (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hek_cap) (by decide) (by decide)
+          (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega)]; exact hek_cap) (by decide) (by decide)
         refine ⟨fun h => absurd h (by rw [hneq0]; decide), fun _ => ?_⟩
         ir_sep_apply (spqrByteVecOwn_pack m.Block (ab 0 + 3752#64) ekPtr ekCap ek
           hek_bnd hek_le hek_cap hek_nn hek_cap63)
         have hj119 := join_128_blk119 (ab 0 + 3616#64) bsUc hbsUc
         simp only [BitVec.add_assoc, BitVec.reduceAdd] at hj119
         ir_sep_apply hj119
-        ir_sep_apply (hrec_uc (ab 0 + 3616#64) (hab_ab_bnd hab 3616 128 (by omega)))
-        ir_sep_apply (hrec_enc selfPtr (by omega))
+        ir_sep_apply (hrec_uc (ab 0 + 3616#64) (hab_ab_bnd hab 3616 128 (by pm_omega)))
+        ir_sep_apply (hrec_enc selfPtr (by pm_omega))
         ir_alloca_reclaim (selfPtr + 0x190#64) 528 [128, 400]
         have hpm : physAvail - (deps.addChunkPhysNeed + deps.decodedMsgPhysNeed s.receiving_ek.ptsNeeded) ≤ physMid2 := by
-          rw [hpts_eq] at hpmid2; omega
+          rw [hpts_eq] at hpmid2; pm_omega
         have hsm : slotsAvail - (deps.addChunkSlotsNeed + deps.decodedMsgSlotsNeed s.receiving_ek.ptsNeeded) ≤ slotsMid2 := by
-          rw [hpts_eq] at hsmid2; omega
+          rw [hpts_eq] at hsmid2; pm_omega
         exact VDec.IR.IRReaches.conseq (by sep_perm)
           (ct1Sampled_blk120_some_ok deps contracts ab hab outPtr selfPtr msgPtr dqMsg dqLog logVal
             s dec' ek ack encTag msg physAvail slotsAvail physMid2 slotsMid2
@@ -2275,12 +2558,12 @@ theorem arm_ct1Sampled_ok {F : ShaCompress} {K : MlKem}
   ir_sep_apply (open_unchunkedCt1SentOwn m.Block s.uc (selfPtr + 0x190#64))
   ir_exists bsUc; ir_exists Huc; ir_pure_left ⟨hbsUc, _, hepoch_uc, hrec_uc⟩
   ir_sep_apply (relocatable_polyDecoderOwn m.Block s.receiving_ek (selfPtr + 0x210#64)
-    (add_ofNat_bound (ptr := selfPtr) (n1 := 0x210) (n2 := 400) (by omega)))
+    (add_ofNat_bound (ptr := selfPtr) (n1 := 0x210) (n2 := 400) (by pm_omega)))
   ir_exists bsDec; ir_exists Hdec; ir_pure_left ⟨hbsDec, hrec_dec⟩
   have hjt : (statesRecvCalleeEnv deps contracts spqrStatesRecvMachCFG.symSigs).symAddr 23 =
       pl.atomAddr statesRecvJtAtom.id := BitVec.add_zero _
   have hw0_load : word64OfBytesLE (List.take 8 bsEnc) 0 = encTag := by
-    rw [← hw0_enc]; exact word64_take0 bsEnc 8 0 (by omega)
+    rw [← hw0_enc]; exact word64_take0 bsEnc 8 0 (by pm_omega)
   have hidx7 :
       (if Arm64.ConditionHolds .HI (subPState encTag 1#64) = true then
         encTag - 2#64 else BitVec.zeroExtend 64 7#32) = 7#64 := by
@@ -2289,8 +2572,8 @@ theorem arm_ct1Sampled_ok {F : ShaCompress} {K : MlKem}
   rw [hw0_load, hidx7]
   ir_load16_u32_slice_dq .discarded, (pl.atomAddr statesRecvJtAtom.id), 7, statesRecvJtAtom.bytes,
     (by dsimp only [VDec.IR.envGet, VDec.IR.Val.as64]; rw [hjt]; congr 1),
-    (by rw [statesRecvJtAtom_bytes_len]; omega)
-  rw [statesRecvJtAtom_entry_eq 7 (by omega)]
+    (by rw [statesRecvJtAtom_bytes_len]; pm_omega)
+  rw [statesRecvJtAtom_entry_eq 7 (by pm_omega)]
   ir_switch (231#64)
   ir_sep_rw [messageOwn_eq_split msgPtr dqMsg msg]; ir_pure_left _
   ir_enter; ir_steps_all
@@ -2364,7 +2647,7 @@ theorem arm_ct1Sampled_ok {F : ShaCompress} {K : MlKem}
       refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
       have hr : States.recv K (.ct1Sampled s) msg = .ok { key := none, state := .ct1Sampled s } := by
         have hlt_bv : msg.epoch < s.uc.epoch := by simp [BitVec.lt_def, hlt]
-        have hgt_f : ¬ (msg.epoch > s.uc.epoch) := by simp [BitVec.lt_def]; omega
+        have hgt_f : ¬ (msg.epoch > s.uc.epoch) := by simp [BitVec.lt_def]; pm_omega
         unfold States.recv; dsimp only [CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.Ct1Sampled.epoch]
         simp only [hgt_f, hlt_bv, ↓reduceIte]
       rw [hr]
@@ -2382,7 +2665,7 @@ theorem arm_ct1Sampled_ok {F : ShaCompress} {K : MlKem}
       refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
       have hgt_bv : msg.epoch > s.uc.epoch := by
         have hne_nat : msg.epoch.toNat ≠ s.uc.epoch.toNat := fun h => heq (BitVec.eq_of_toNat_eq h)
-        simp [BitVec.lt_def]; omega
+        simp [BitVec.lt_def]; pm_omega
       have hr : States.recv K (.ct1Sampled s) msg = .error (.err (.epochOutOfRange msg.epoch)) := by
         unfold States.recv; dsimp only [CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.Ct1Sampled.epoch]
         simp only [hgt_bv, ↓reduceIte]
@@ -2394,9 +2677,9 @@ theorem arm_ct1Sampled_ok {F : ShaCompress} {K : MlKem}
           StatesOwn m.Block selfPtr .full (.ct1Sampled s) := by
         dsimp only [StatesOwn]
         refine pure_sepConj_intro_left hself_bnd ?_
-        have r1 := hrec_enc selfPtr (by omega)
-        have r2 := hrec_uc (selfPtr + 0x190#64) (add_ofNat_bound (ptr := selfPtr) (n1 := 0x190) (n2 := 128) (by omega))
-        have r3 := hrec_dec (selfPtr + 0x210#64) (add_ofNat_bound (ptr := selfPtr) (n1 := 0x210) (n2 := 400) (by omega))
+        have r1 := hrec_enc selfPtr (by pm_omega)
+        have r2 := hrec_uc (selfPtr + 0x190#64) (add_ofNat_bound (ptr := selfPtr) (n1 := 0x190) (n2 := 128) (by pm_omega))
+        have r3 := hrec_dec (selfPtr + 0x210#64) (add_ofNat_bound (ptr := selfPtr) (n1 := 0x210) (n2 := 400) (by pm_omega))
         sep_rw [r1, r2, r3]; sep_perm
       ir_sep_apply hself_repack
       exact VDec.IR.IRReaches.conseq (by sep_perm)

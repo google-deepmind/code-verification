@@ -139,16 +139,19 @@ private theorem slicePair_sp (sp : BitVec 64) (off : Nat) (p0 p1 : BitVec 64)
   rw [ptsTo_append (by simp [h64_len]), ptsTo_append (by simp [h64_len]), ptsTo_append (by simp [h64_len])]
   simp only [List.length_append, h64_len, BitVec.add_assoc, ← BitVec.ofNat_add]; sep_perm
 
+private theorem take16_drop_append {bs : List (BitVec 8)} {k : Nat} :
+    (bs.drop k).take 16 ++ bs.drop (k + 16) = bs.drop k := by
+  rw [← List.drop_drop, List.take_append_drop]
+
 private theorem oct_128_bytes {bs : List (BitVec 8)} (hbs : bs.length = 128) :
     leBytes128 (word128OfBytesLE bs 0) ++ (leBytes128 (word128OfBytesLE bs 16) ++
     (leBytes128 (word128OfBytesLE bs 32) ++ (leBytes128 (word128OfBytesLE bs 48) ++
     (leBytes128 (word128OfBytesLE bs 64) ++ (leBytes128 (word128OfBytesLE bs 80) ++
     (leBytes128 (word128OfBytesLE bs 96) ++ leBytes128 (word128OfBytesLE bs 112))))))) = bs := by
   repeat rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]
-  apply List.ext_getElem; · simp [hbs]
-  intro idx h1 _
-  simp only [List.getElem_append, List.length_append, List.length_take, List.length_drop, hbs] at h1 ⊢
-  split_ifs <;> simp [List.getElem_take, List.getElem_drop] <;> congr 1 <;> omega
+  rw [List.take_of_length_le (show (bs.drop 112).length ≤ 16 by simp [hbs])]
+  rw [take16_drop_append, take16_drop_append, take16_drop_append, take16_drop_append,
+      take16_drop_append, take16_drop_append, take16_drop_append, List.drop_zero]
 
 private theorem oct_128_ptsTo (sp : BitVec 64) (off : Nat) (dq : Dfrac) {bs : List (BitVec 8)} (hbs : bs.length = 128) :
     ptsTo (sp + BitVec.ofNat 64 off) dq bs =
@@ -180,6 +183,12 @@ private theorem forget_ptsTo_at {onExit : ProcessOutcome → Prop} {pc : BitVec 
   Reaches.bupd_left
     (hp.trans (Entails.trans (AtomSep.sepConj_mono_left _ (ptsTo_uninit_of_full addr bs)) (bupd_frame_r _ _))) hcont
 
+private theorem word128OfBytesLE_replicate_zero (n k : Nat) :
+    word128OfBytesLE (List.replicate n (0#8 : BitVec 8)) k = 0#128 := by
+  have hget : ∀ i, (List.replicate n (0#8 : BitVec 8)).getD i 0#8 = 0#8 := by
+    intro i; simp only [List.getD_eq_getElem?_getD, List.getElem?_replicate]; split <;> rfl
+  unfold word128OfBytesLE AsmCore.word64OfBytesLE AsmCore.word32OfBytesLE; simp only [hget]; rfl
+
 private theorem forget_zero8_sp {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P R : SepProp} (sp : BitVec 64) (off : Nat) {post : BitVec 64 → SepProp}
     (hcont : Reaches onExit pc (ptsToUninit (sp + BitVec.ofNat 64 off) 128 ∗ R) post)
@@ -193,9 +202,8 @@ private theorem forget_zero8_sp {onExit : ProcessOutcome → Prop} {pc : BitVec 
        ptsTo (sp + BitVec.ofNat 64 (off + 96)) .full (leBytes128 0#128) ∗
        ptsTo (sp + BitVec.ofNat 64 (off + 112)) .full (leBytes128 0#128)) ∗ R := by
       (try simp only [Nat.reduceAdd]); sep_cancel; exact Entails.refl _) : Reaches onExit pc P post := by
-  have hz (k : Nat) (h : word128OfBytesLE (List.replicate 128 0#8) k = 0#128 := by decide) := h
   have ho := (oct_128_ptsTo sp off .full (bs := List.replicate 128 0#8) (by simp)).symm
-  rw [hz 0, hz 16, hz 32, hz 48, hz 64, hz 80, hz 96, hz 112] at ho
+  simp only [word128OfBytesLE_replicate_zero] at ho
   refine rw_sep_at ho ?_ hp
   refine forget_ptsTo_at (addr := sp + BitVec.ofNat 64 off) (bs := List.replicate 128 0#8) ?_
   simpa using hcont
@@ -241,50 +249,195 @@ private theorem ctx_code_zetas (pl : LinkPlacement) :
 
 /-! ## 2. Sub-Atom Slices (`+0x70ec..+0x746c`, `+0x8a30..+0x8c3c`, `+0x92e4..+0x9358`) -/
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private theorem win_subslice_eq {xs win sub : List (BitVec 8)} {base wlen off len : Nat}
+    (hwin : win = (xs.drop base).take wlen) (hbnd : off + len ≤ wlen)
+    (hsub : sub = (win.drop off).take len) :
+    sub = (xs.drop (base + off)).take len := by
+  rw [hsub, hwin, List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega)]
+
+private theorem win_call26_word {xs win : List (BitVec 8)} {base wlen off : Nat}
+    (hwin : win = (xs.drop base).take wlen) (hbnd : off + 4 ≤ wlen)
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off win) &&& 0xfc000000#32 = 0x94000000#32) :
+    word32OfBytesLE xs (base + off) &&& 0xfc000000#32 = 0x94000000#32 := by
+  have htake : (xs.drop (base + off)).take 4 = (win.drop off).take 4 := by
+    rw [hwin, List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega)]
+  have hw4 : ∀ (ys : List (BitVec 8)) (k : Nat), word32OfBytesLE ys k = word32OfBytesLE ((ys.drop k).take 4) 0 := by
+    intro ys k; simp [word32OfBytesLE, List.getD_eq_getElem?_getD]
+  rw [hw4 xs (base + off), htake, ← hw4 win off,
+      ← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
+private theorem reaches_uninit16_to_vec {onExit : ProcessOutcome → Prop} {pc addr : BitVec 64}
+    {P : SepProp} {post : BitVec 64 → SepProp}
+    (h : ∀ v : BitVec 128, Reaches onExit pc (ptsTo addr .full (leBytes128 v) ∗ P) post) :
+    Reaches onExit pc (ptsToUninit addr 16 ∗ P) post :=
+  AtomSep.Reaches.materialize_uninit addr 16 fun bs hbs => by
+    have hle : leBytes128 (word128OfBytesLE bs 0) = bs := by
+      rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
+          List.take_of_length_le (Nat.le_of_eq hbs)]
+    simpa only [hle] using h (word128OfBytesLE bs 0)
+
+private def vec16N (sp : BitVec 64) (off : Nat) (f : Nat → BitVec 128) : Nat → SepProp
+  | 0 => AtomSep.emp
+  | n + 1 => ptsTo (sp + BitVec.ofNat 64 off) .full (leBytes128 (f 0)) ∗
+             vec16N sp (off + 16) (fun k => f (k + 1)) n
+
+private theorem reaches_uninitSlots16_to_vec16N {onExit : ProcessOutcome → Prop} {pc sp : BitVec 64}
+    {off n : Nat} {P : SepProp} {post : BitVec 64 → SepProp}
+    (h : ∀ f : Nat → BitVec 128, Reaches onExit pc (vec16N sp off f n ∗ P) post) :
+    Reaches onExit pc (uninitSlots sp off 16 n ∗ P) post := by
+  induction n generalizing off P with
+  | zero => exact h (fun _ => 0#128)
+  | succ m ih =>
+    dsimp only [uninitSlots]
+    refine Reaches.mono_pre (by rw [AtomSep.sepConj_assoc]; exact Entails.refl _)
+      (reaches_uninit16_to_vec fun v =>
+        Reaches.mono_pre (by sep_perm)
+          (ih (off := off + 16) (P := ptsTo (sp + BitVec.ofNat 64 off) .full (leBytes128 v) ∗ P) fun f =>
+            Reaches.mono_pre (by dsimp only [vec16N]; sep_perm)
+              (h (fun k => match k with | 0 => v | k' + 1 => f k'))))
+
+private noncomputable def checkSlicesRN (xs : List (BitVec 8)) (pos : Nat) :
+    List (Nat × List (BitVec 8)) → Bool
+  | [] => true
+  | (start, target) :: rest =>
+    let xs' := AtomSep.Process.fastDropBytes (start - pos) xs
+    (AtomSep.Process.fastMatchBytes target xs').isSome && checkSlicesRN xs' start rest
+
+private def SlicesMatchRN (orig : List (BitVec 8)) : List (Nat × List (BitVec 8)) → Prop
+  | [] => True
+  | (start, target) :: rest =>
+    target = (orig.drop start).take target.length ∧ SlicesMatchRN orig rest
+
+private def slicesSortedRN (pos : Nat) : List (Nat × List (BitVec 8)) → Bool
+  | [] => true
+  | (start, _) :: rest => decide (pos ≤ start) && slicesSortedRN start rest
+
+private theorem checkSlicesRN_sound :
+    ∀ (orig : List (BitVec 8)) (pos : Nat) (slices : List (Nat × List (BitVec 8))),
+      slicesSortedRN pos slices = true →
+      checkSlicesRN (orig.drop pos) pos slices = true →
+      SlicesMatchRN orig slices
+  | _, _, [], _, _ => trivial
+  | orig, pos, (start, target) :: rest, hsort, hchk => by
+    simp only [slicesSortedRN, Bool.and_eq_true, decide_eq_true_eq] at hsort
+    simp only [checkSlicesRN, Bool.and_eq_true] at hchk
+    have hdrop : AtomSep.Process.fastDropBytes (start - pos) (orig.drop pos) = orig.drop start := by
+      rw [AtomSep.Process.fastDropBytes_eq_drop, List.drop_drop, Nat.add_sub_cancel' hsort.1]
+    refine ⟨?_, ?_⟩
+    · have h1 := hchk.1
+      rw [hdrop] at h1
+      cases hm : AtomSep.Process.fastMatchBytes target (orig.drop start) with
+      | none => simp [hm] at h1
+      | some rem =>
+        have hs := AtomSep.Process.fastMatchBytes_sound target hm
+        rw [hs, List.take_left]
+    · exact checkSlicesRN_sound orig start rest hsort.2 (hdrop ▸ hchk.2)
+
+private theorem slice_eq_of_len_rn {orig target : List (BitVec 8)} {start len : Nat}
+    (hm : target = (orig.drop start).take target.length)
+    (hl : AtomSep.Process.fastLenBytes target = len := by rfl) :
+    target = (orig.drop start).take len := by
+  rw [AtomSep.Process.fastLenBytes_eq_length] at hl; exact hl ▸ hm
+
+private def reencWin1 : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x70ec 0x0380
+private def reencWin2 : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x8a30 0x020c
+private def reencWin3 : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x92e4 0x0078
+
+set_option maxRecDepth 8000 in
+private theorem reencWins_all : SlicesMatchRN decapsulateNeonAtom.bytes
+    [(0x70ec, reencWin1), (0x8a30, reencWin2), (0x92e4, reencWin3)] :=
+  checkSlicesRN_sound decapsulateNeonAtom.bytes 0 _ (by decide) rfl
+
+private theorem reencWin1_eq : reencWin1 = (decapsulateNeonAtom.bytes.drop 0x70ec).take 0x0380 :=
+  slice_eq_of_len_rn reencWins_all.1
+private theorem reencWin2_eq : reencWin2 = (decapsulateNeonAtom.bytes.drop 0x8a30).take 0x020c :=
+  slice_eq_of_len_rn reencWins_all.2.1
+private theorem reencWin3_eq : reencWin3 = (decapsulateNeonAtom.bytes.drop 0x92e4).take 0x0078 :=
+  slice_eq_of_len_rn reencWins_all.2.2.1
+
 private def rhatPreBytes : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x70ec 0x0038
+private def rhatPreAtom : CodeAtom := subAtom 341 rhatPreBytes
+#derive_code_word_tree rhatPreAtom
 private theorem rhatPre_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded (subAtom 341 rhatPreBytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x70ec#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x0038) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
+  codeAtomLoaded_subslice_noRelocs (start := 0x70ec) (len := 0x0038)
+    (win_subslice_eq reencWin1_eq (off := 0) (by decide) (fast_slice_eq rfl rfl)) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 private def rhatPrf01Bytes : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x7128 0x00e0
+private def rhatPrf01Atom : CodeAtom := subAtom 342 rhatPrf01Bytes
+#derive_code_word_tree rhatPrf01Atom
 private theorem rhatPrf01_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded (subAtom 342 rhatPrf01Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x7128#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x00e0) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
+  codeAtomLoaded_subslice_noRelocs (start := 0x7128) (len := 0x00e0)
+    (win_subslice_eq reencWin1_eq (off := 0x3c) (by decide) (fast_slice_eq rfl rfl)) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 private def rhatPrf2Bytes : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x720c 0x0030
+private def rhatPrf2Atom : CodeAtom := subAtom 343 rhatPrf2Bytes
+#derive_code_word_tree rhatPrf2Atom
 private theorem rhatPrf2_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded (subAtom 343 rhatPrf2Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x720c#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x0030) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
+  codeAtomLoaded_subslice_noRelocs (start := 0x720c) (len := 0x0030)
+    (win_subslice_eq reencWin1_eq (off := 0x120) (by decide) (fast_slice_eq rfl rfl)) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 private def rhatRoBytes : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x7240 0x022c
 private def rhatRoRelocs : List RelocSite := slice_atom_relocs% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x7240 0x022c
+private def rhatRoAtom : CodeAtom := subAtomRel 610 rhatRoBytes rhatRoRelocs
+#derive_code_word_tree rhatRoAtom
 private theorem rhatRo_sub (pl : LinkPlacement) :
     CodeAtomLoaded decapsulateNeonAtom pl ⊢
       CodeAtomLoaded (subAtomRel 610 rhatRoBytes rhatRoRelocs) (shiftPlSub pl (subRelId 610) decapsulateNeonAtom.id 0x7240) :=
   codeAtomLoaded_subslice (idx := 610) (start := 0x7240) (len := 0x022c)
-    rfl rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega)
+    (win_subslice_eq reencWin1_eq (off := 0x154) (by decide) (fast_slice_eq rfl rfl)) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega)
     (by decide) (by decide) (by decide) (by decide)
 private def e1PreBytes : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x8a30 0x0018
+private def e1PreAtom : CodeAtom := subAtom 344 e1PreBytes
+#derive_code_word_tree e1PreAtom
 private theorem e1Pre_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded (subAtom 344 e1PreBytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x8a30#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x0018) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
+  codeAtomLoaded_subslice_noRelocs (start := 0x8a30) (len := 0x0018)
+    (win_subslice_eq reencWin2_eq (off := 0) (by decide) (fast_slice_eq rfl rfl)) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 private def e1Prf34Bytes : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x8a4c 0x00f0
+private def e1Prf34Atom : CodeAtom := subAtom 345 e1Prf34Bytes
+#derive_code_word_tree e1Prf34Atom
 private theorem e1Prf34_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded (subAtom 345 e1Prf34Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x8a4c#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x00f0) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
+  codeAtomLoaded_subslice_noRelocs (start := 0x8a4c) (len := 0x00f0)
+    (win_subslice_eq reencWin2_eq (off := 0x1c) (by decide) (fast_slice_eq rfl rfl)) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 private def e1Prf5Bytes : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x8b40 0x002c
+private def e1Prf5Atom : CodeAtom := subAtom 346 e1Prf5Bytes
+#derive_code_word_tree e1Prf5Atom
 private theorem e1Prf5_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded (subAtom 346 e1Prf5Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x8b40#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x002c) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
+  codeAtomLoaded_subslice_noRelocs (start := 0x8b40) (len := 0x002c)
+    (win_subslice_eq reencWin2_eq (off := 0x110) (by decide) (fast_slice_eq rfl rfl)) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 private def e1CopyBytes : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x8b70 0x00cc
+private def e1CopyAtom : CodeAtom := subAtom 347 e1CopyBytes
+#derive_code_word_tree e1CopyAtom
 private theorem e1Copy_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded (subAtom 347 e1CopyBytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x8b70#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x00cc) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
+  codeAtomLoaded_subslice_noRelocs (start := 0x8b70) (len := 0x00cc)
+    (win_subslice_eq reencWin2_eq (off := 0x140) (by decide) (fast_slice_eq rfl rfl)) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 private def e2Prf6Bytes : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x92e4 0x0074
+private def e2Prf6Atom : CodeAtom := subAtom 348 e2Prf6Bytes
+#derive_code_word_tree e2Prf6Atom
 private theorem e2Prf6_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded (subAtom 348 e2Prf6Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x92e4#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x0074) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
+  codeAtomLoaded_subslice_noRelocs (start := 0x92e4) (len := 0x0074)
+    (win_subslice_eq reencWin3_eq (off := 0) (by decide) (fast_slice_eq rfl rfl)) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 
 /-! ## 3. Glue Segment Proofs (`+0x70ec..+0x746c`, `+0x8a30..+0x8c3c`, `+0x92e4..+0x935c`) -/
 
 section CallWords
 set_option maxHeartbeats 800000
-private theorem hw_0x7124 : word32OfBytesLE decapsulateNeonAtom.bytes 0x7124 &&& 0xfc000000#32 = 0x94000000#32 := rfl
-private theorem hw_0x7208 : word32OfBytesLE decapsulateNeonAtom.bytes 0x7208 &&& 0xfc000000#32 = 0x94000000#32 := rfl
-private theorem hw_0x723c : word32OfBytesLE decapsulateNeonAtom.bytes 0x723c &&& 0xfc000000#32 = 0x94000000#32 := rfl
-private theorem hw_0x8a48 : word32OfBytesLE decapsulateNeonAtom.bytes 0x8a48 &&& 0xfc000000#32 = 0x94000000#32 := rfl
-private theorem hw_0x8b3c : word32OfBytesLE decapsulateNeonAtom.bytes 0x8b3c &&& 0xfc000000#32 = 0x94000000#32 := rfl
-private theorem hw_0x8b6c : word32OfBytesLE decapsulateNeonAtom.bytes 0x8b6c &&& 0xfc000000#32 = 0x94000000#32 := rfl
-private theorem hw_0x9358 : word32OfBytesLE decapsulateNeonAtom.bytes 0x9358 &&& 0xfc000000#32 = 0x94000000#32 := rfl
+private theorem hw_0x7124 : word32OfBytesLE decapsulateNeonAtom.bytes 0x7124 &&& 0xfc000000#32 = 0x94000000#32 := win_call26_word reencWin1_eq (off := 0x38) (by decide) rfl
+private theorem hw_0x7208 : word32OfBytesLE decapsulateNeonAtom.bytes 0x7208 &&& 0xfc000000#32 = 0x94000000#32 := win_call26_word reencWin1_eq (off := 0x11c) (by decide) rfl
+private theorem hw_0x723c : word32OfBytesLE decapsulateNeonAtom.bytes 0x723c &&& 0xfc000000#32 = 0x94000000#32 := win_call26_word reencWin1_eq (off := 0x150) (by decide) rfl
+private theorem hw_0x8a48 : word32OfBytesLE decapsulateNeonAtom.bytes 0x8a48 &&& 0xfc000000#32 = 0x94000000#32 := win_call26_word reencWin2_eq (off := 0x18) (by decide) rfl
+private theorem hw_0x8b3c : word32OfBytesLE decapsulateNeonAtom.bytes 0x8b3c &&& 0xfc000000#32 = 0x94000000#32 := win_call26_word reencWin2_eq (off := 0x10c) (by decide) rfl
+private theorem hw_0x8b6c : word32OfBytesLE decapsulateNeonAtom.bytes 0x8b6c &&& 0xfc000000#32 = 0x94000000#32 := win_call26_word reencWin2_eq (off := 0x13c) (by decide) rfl
+private theorem hw_0x9358 : word32OfBytesLE decapsulateNeonAtom.bytes 0x9358 &&& 0xfc000000#32 = 0x94000000#32 := win_call26_word reencWin3_eq (off := 0x74) (by decide) rfl
 private theorem hrel_0x7124 : relocSiteAt decapsulateNeonAtom.relocs 0x7124 = some { offset := 0x7124, kind := .call26, target := .sym "memset" false, addend := 0 } := rfl
 private theorem hrel_0x7208 : relocSiteAt decapsulateNeonAtom.relocs 0x7208 = some { offset := 0x7208, kind := .call26, target := .atom keccak2_136_1fAtom.id 0, addend := 0 } := rfl
 private theorem hrel_0x723c : relocSiteAt decapsulateNeonAtom.relocs 0x723c = some { offset := 0x723c, kind := .call26, target := .atom keccak2_136_1fAtom.id 0, addend := 0 } := rfl
@@ -329,8 +482,9 @@ private theorem step_reenc_rhat_prf {onExit : ProcessOutcome → Prop} {pl : Lin
   rw [show rb = { rb with sp := sp, x19 := sp + 0x2ed0#64, x22 := pl.atomAddr zetasAtom.id, x29 := sp + 0x6500#64 } by cases rb; simp_all]
   rw [show (0x30 : Nat) = 16 + (16 + (1 + 15)) from rfl,
       sp_uninit_split sp 0x4b30 16 32, sp_uninit_split sp 0x4b40 16 16, sp_uninit_split sp 0x4b50 1 15]
-  refine with_decaps_subAtom (start := 0x70ec) (len := 0x0038) (endOff := 0x7124) (rhatPre_sub pl) (by decide) fun _ exitSub => ?_
-  decaps_fast_steps to 0x0038
+  refine with_decaps_subAtom (start := 0x70ec) (len := 0x0038) (endOff := 0x7124) (rhatPre_sub pl) (by decide) fun plSub exitSub => ?_
+  change Reaches _ (plSub.atomAddr rhatPreAtom.id + 0#64) (CodeAtomLoaded rhatPreAtom plSub ∗ _) _
+  sym_block to 0x0038
   refine exitSub _ _ (by sep_cancel; exact Entails.refl _) ?_
   refine bind_regs (by sep_cancel; exact Entails.refl _) fun rb0 hr0 => ?_
   have hx0_m : rb0.x0 = sp + 0x4b60#64 := by reg_eq hr0
@@ -360,13 +514,20 @@ private theorem step_reenc_rhat_prf {onExit : ProcessOutcome → Prop} {pl : Lin
       sp_uninit_split sp 0x6000 128 0x350, sp_uninit_split sp 0x6080 0x190 0x1c0,
       sp_uninit_split sp 0x6210 128 0x140, sp_uninit_split sp 0x6290 0xc0 128,
       ptsToUninit_eq_uninitSlots sp 0x6000 16 8 (by decide), ptsToUninit_eq_uninitSlots sp 0x6350 16 8 (by decide),
-      show (128 : Nat) = 16 + (16 + (1 + (16 + (16 + (1 + (16 + (16 + (1 + 29)))))))) from rfl,
-      sp_uninit_split sp 0x6210 16 112, sp_uninit_split sp 0x6220 16 96, sp_uninit_split sp 0x6230 1 95,
-      sp_uninit_split sp 0x6231 16 79, sp_uninit_split sp 0x6241 16 63, sp_uninit_split sp 0x6251 1 62,
-      sp_uninit_split sp 0x6252 16 46, sp_uninit_split sp 0x6262 16 30, sp_uninit_split sp 0x6272 1 29]
-  dsimp only [uninitSlots]
-  refine mono_step (with_decaps_subAtom (start := 0x7128) (len := 0x00e0) (endOff := 0x7208) (rhatPrf01_sub pl) (by decide) fun _ exitSub1 => ?_) (by sep_cancel; exact Entails.refl _)
-  decaps_fast_steps to 0x00e0
+      show (128 : Nat) = 32 + (1 + (32 + (1 + (32 + (1 + 29))))) from rfl,
+      sp_uninit_split sp 0x6210 32 96, ptsToUninit_eq_uninitSlots sp 0x6210 16 2 (by decide), sp_uninit_split sp 0x6230 1 95,
+      sp_uninit_split sp 0x6231 32 63, ptsToUninit_eq_uninitSlots sp 0x6231 16 2 (by decide), sp_uninit_split sp 0x6251 1 62,
+      sp_uninit_split sp 0x6252 32 30, ptsToUninit_eq_uninitSlots sp 0x6252 16 2 (by decide), sp_uninit_split sp 0x6272 1 29]
+  refine Reaches.mono_pre (by sep_frame; exact Entails.refl _) (reaches_uninitSlots16_to_vec16N (off := 0x5160) (n := 8) fun _ => ?_)
+  refine Reaches.mono_pre (by sep_frame; exact Entails.refl _) (reaches_uninitSlots16_to_vec16N (off := 0x6000) (n := 8) fun _ => ?_)
+  refine Reaches.mono_pre (by sep_frame; exact Entails.refl _) (reaches_uninitSlots16_to_vec16N (off := 0x6350) (n := 8) fun _ => ?_)
+  refine Reaches.mono_pre (by sep_frame; exact Entails.refl _) (reaches_uninitSlots16_to_vec16N (off := 0x6210) (n := 2) fun _ => ?_)
+  refine Reaches.mono_pre (by sep_frame; exact Entails.refl _) (reaches_uninitSlots16_to_vec16N (off := 0x6231) (n := 2) fun _ => ?_)
+  refine Reaches.mono_pre (by sep_frame; exact Entails.refl _) (reaches_uninitSlots16_to_vec16N (off := 0x6252) (n := 2) fun _ => ?_)
+  dsimp only [vec16N, AtomSep.sepConj_emp, Nat.reduceAdd, BitVec.ofNat_eq_ofNat]
+  refine mono_step (with_decaps_subAtom (start := 0x7128) (len := 0x00e0) (endOff := 0x7208) (rhatPrf01_sub pl) (by decide) fun plSub1 exitSub1 => ?_) (by sep_cancel; exact Entails.refl _)
+  change Reaches _ (plSub1.atomAddr rhatPrf01Atom.id + 0#64) (CodeAtomLoaded rhatPrf01Atom plSub1 ∗ _) _
+  sym_block to 0x00e0
   refine exitSub1 _ _ (by sep_cancel; exact Entails.refl _) ?_
   refine bind_regs (by sep_cancel; exact Entails.refl _) fun rb1 hr1 => ?_
   refine forget_zero8_sp sp 0x6350 ?_; refine forget_zero8_sp sp 0x6000 ?_; refine forget_zero8_sp sp 0x5160 ?_
@@ -404,8 +565,9 @@ private theorem step_reenc_rhat_prf {onExit : ProcessOutcome → Prop} {pl : Lin
   rw [show (0x180 : Nat) = 8 + (8 + (8 + (8 + 352))) from rfl,
       sp_uninit_split sp 0x5800 8 376, sp_uninit_split sp 0x5808 8 368,
       sp_uninit_split sp 0x5810 8 360, sp_uninit_split sp 0x5818 8 352]
-  refine mono_step (with_decaps_subAtom (start := 0x720c) (len := 0x0030) (endOff := 0x723c) (rhatPrf2_sub pl) (by decide) fun _ exitSub2 => ?_) (by sep_cancel; exact Entails.refl _)
-  decaps_fast_steps to 0x0030
+  refine mono_step (with_decaps_subAtom (start := 0x720c) (len := 0x0030) (endOff := 0x723c) (rhatPrf2_sub pl) (by decide) fun plSub2 exitSub2 => ?_) (by sep_cancel; exact Entails.refl _)
+  change Reaches _ (plSub2.atomAddr rhatPrf2Atom.id + 0#64) (CodeAtomLoaded rhatPrf2Atom plSub2 ∗ _) _
+  sym_block to 0x0030
   refine exitSub2 _ _ (by sep_cancel; exact Entails.refl _) ?_
   refine bind_regs (by sep_cancel; exact Entails.refl _) fun rb2 hr2 => ?_
   refine rw_sep_at (slicePair_sp sp 0x5800 (sp + 0x6252#64) (sp + 0x6252#64) hrc) ?_
@@ -455,10 +617,12 @@ private theorem step_reenc_rodata_setup {onExit : ProcessOutcome → Prop} {pl :
   rw [show rb = { rb with sp := sp, x19 := sp + 0x2ed0#64, x22 := pl.atomAddr zetasAtom.id, x23 := sp + 0x4b60#64, x29 := sp + 0x6500#64 } by cases rb; simp_all]
   refine with_decaps_subAtomRel (idx := 610) (start := 0x7240) (len := 0x022c) (endOff := 0x746c)
     (rhatRo_sub pl) (cbdRo_shiftPlSub pl) (by decide) fun exitSub => ?_
+  let plSub := shiftPlSub pl (subRelId 610) decapsulateNeonAtom.id 0x7240
+  change Reaches _ (plSub.atomAddr rhatRoAtom.id + 0#64) (CodeAtomLoaded rhatRoAtom plSub ∗ _) _
   rw [ptsToUninit_eq_uninitSlots sp 0x7f0 16 22 (by decide), ptsToUninit_eq_uninitSlots sp 0x5800 16 24 (by decide),
       oct_128_ptsTo sp 0x5160 .full hp2, oct_128_ptsTo sp 0x6000 .full hp1, oct_128_ptsTo sp 0x6350 .full hp0]
-  dsimp only [uninitSlots, Decaps768RodataCbdCtx]
-  decaps_fast_steps to 0x022c
+  dsimp only [uninitSlots, Decaps768RodataCbdCtx, AtomSep.sepConj_emp, Nat.reduceAdd, BitVec.ofNat_eq_ofNat]
+  sym_block to 0x022c
   refine exitSub _ _ (by sep_cancel; exact Entails.refl _) ?_
   refine rw_sep_at (oct_128_ptsTo sp 0x5800 .full hp0).symm ?_; refine rw_sep_at (oct_128_ptsTo sp 0x5880 .full hp1).symm ?_
   refine rw_sep_at (oct_128_ptsTo sp 0x5900 .full hp2).symm ?_; refine rw_sep_at (oct_128_ptsTo sp 0x5160 .full hp2).symm ?_
@@ -470,7 +634,7 @@ private theorem step_reenc_rodata_setup {onExit : ProcessOutcome → Prop} {pl :
   refine bind_regs (by sep_cancel; exact Entails.refl _) fun rbEnd hrEnd => ?_
   have hrOut : rbEnd =
       { nttABaseRegs rbEnd sp (sp + 0x5800#64) (sp + 0x4b70#64) (pl.atomAddr zetasAtom.id) with x17 := 0#64 } := by
-    rw [hrEnd]; dsimp only [nttABaseRegs]
+    rw [hrEnd]; dsimp only [nttABaseRegs]; rfl
   refine Reaches.mono_pre ?_ (hNext rbEnd)
   rw [← hrOut]; dsimp only [cbd2CstSlots]; sep_cancel
 
@@ -499,8 +663,9 @@ private theorem step_reenc_e1_prf {onExit : ProcessOutcome → Prop} {pl : LinkP
         ptsToUninit (sp + 0x5160#64) 0x600 ∗ ptsToUninit (sp + 0x5760#64) 0x80 ∗
         ptsToUninit (sp + 0x5800#64) 0x180 ∗ ptsToUninit (sp + 0x6000#64) 0x3d0 ∗ R) post := by
   rw [show rb = { rb with sp := sp, x22 := pl.atomAddr zetasAtom.id, x29 := sp + 0x6500#64 } by cases rb; simp_all]
-  refine with_decaps_subAtom (start := 0x8a30) (len := 0x0018) (endOff := 0x8a48) (e1Pre_sub pl) (by decide) fun _ exitSub0 => ?_
-  decaps_fast_steps to 0x0018
+  refine with_decaps_subAtom (start := 0x8a30) (len := 0x0018) (endOff := 0x8a48) (e1Pre_sub pl) (by decide) fun plSub0 exitSub0 => ?_
+  change Reaches _ (plSub0.atomAddr e1PreAtom.id + 0#64) (CodeAtomLoaded e1PreAtom plSub0 ∗ _) _
+  sym_block to 0x0018
   refine exitSub0 _ _ (by sep_cancel; exact Entails.refl _) ?_
   refine bind_regs (by sep_cancel; exact Entails.refl _) fun rb0 hr0 => ?_
   have hx0_m : rb0.x0 = sp + 0x5160#64 := by reg_eq hr0
@@ -523,18 +688,25 @@ private theorem step_reenc_e1_prf {onExit : ProcessOutcome → Prop} {pl : LinkP
   rw [show (0x200 : Nat) = 8 + (8 + (8 + (8 + 480))) from rfl,
       sp_uninit_split sp 0x2ed0 8 504, sp_uninit_split sp 0x2ed8 8 496,
       sp_uninit_split sp 0x2ee0 8 488, sp_uninit_split sp 0x2ee8 8 480,
-      show (0x80 : Nat) = 16 + (16 + (1 + (16 + (16 + (1 + (16 + (16 + (1 + 29)))))))) from rfl,
-      sp_uninit_split sp 0x5760 16 112, sp_uninit_split sp 0x5770 16 96, sp_uninit_split sp 0x5780 1 95,
-      sp_uninit_split sp 0x5781 16 79, sp_uninit_split sp 0x5791 16 63, sp_uninit_split sp 0x57a1 1 62,
-      sp_uninit_split sp 0x57a2 16 46, sp_uninit_split sp 0x57b2 16 30, sp_uninit_split sp 0x57c2 1 29,
+      show (0x80 : Nat) = 32 + (1 + (32 + (1 + (32 + (1 + 29))))) from rfl,
+      sp_uninit_split sp 0x5760 32 96, ptsToUninit_eq_uninitSlots sp 0x5760 16 2 (by decide), sp_uninit_split sp 0x5780 1 95,
+      sp_uninit_split sp 0x5781 32 63, ptsToUninit_eq_uninitSlots sp 0x5781 16 2 (by decide), sp_uninit_split sp 0x57a1 1 62,
+      sp_uninit_split sp 0x57a2 32 30, ptsToUninit_eq_uninitSlots sp 0x57a2 16 2 (by decide), sp_uninit_split sp 0x57c2 1 29,
       show (0x3d0 : Nat) = 128 + (0x190 + (128 + (0xc0 + 128))) from rfl,
       sp_uninit_split sp 0x6000 128 0x350, sp_uninit_split sp 0x6080 0x190 0x1c0,
       sp_uninit_split sp 0x6210 128 0x140, sp_uninit_split sp 0x6290 0xc0 128,
       ptsToUninit_eq_uninitSlots sp 0x6000 16 8 (by decide),
       ptsToUninit_eq_uninitSlots sp 0x6210 16 8 (by decide), ptsToUninit_eq_uninitSlots sp 0x6350 16 8 (by decide)]
-  dsimp only [uninitSlots]
-  refine mono_step (with_decaps_subAtom (start := 0x8a4c) (len := 0x00f0) (endOff := 0x8b3c) (e1Prf34_sub pl) (by decide) fun _ exitSub1 => ?_) (by sep_cancel; exact Entails.refl _)
-  decaps_fast_steps to 0x00f0
+  refine Reaches.mono_pre (by sep_frame; exact Entails.refl _) (reaches_uninitSlots16_to_vec16N (off := 0x5760) (n := 2) fun _ => ?_)
+  refine Reaches.mono_pre (by sep_frame; exact Entails.refl _) (reaches_uninitSlots16_to_vec16N (off := 0x5781) (n := 2) fun _ => ?_)
+  refine Reaches.mono_pre (by sep_frame; exact Entails.refl _) (reaches_uninitSlots16_to_vec16N (off := 0x57a2) (n := 2) fun _ => ?_)
+  refine Reaches.mono_pre (by sep_frame; exact Entails.refl _) (reaches_uninitSlots16_to_vec16N (off := 0x6000) (n := 8) fun _ => ?_)
+  refine Reaches.mono_pre (by sep_frame; exact Entails.refl _) (reaches_uninitSlots16_to_vec16N (off := 0x6210) (n := 8) fun _ => ?_)
+  refine Reaches.mono_pre (by sep_frame; exact Entails.refl _) (reaches_uninitSlots16_to_vec16N (off := 0x6350) (n := 8) fun _ => ?_)
+  dsimp only [vec16N, AtomSep.sepConj_emp, Nat.reduceAdd, BitVec.ofNat_eq_ofNat]
+  refine mono_step (with_decaps_subAtom (start := 0x8a4c) (len := 0x00f0) (endOff := 0x8b3c) (e1Prf34_sub pl) (by decide) fun plSub1 exitSub1 => ?_) (by sep_cancel; exact Entails.refl _)
+  change Reaches _ (plSub1.atomAddr e1Prf34Atom.id + 0#64) (CodeAtomLoaded e1Prf34Atom plSub1 ∗ _) _
+  sym_block to 0x00f0
   refine exitSub1 _ _ (by sep_cancel; exact Entails.refl _) ?_
   refine bind_regs (by sep_cancel; exact Entails.refl _) fun rb1 hr1 => ?_
   refine forget_zero8_sp sp 0x6210 ?_; refine forget_zero8_sp sp 0x6350 ?_; refine forget_zero8_sp sp 0x6000 ?_
@@ -571,8 +743,9 @@ private theorem step_reenc_e1_prf {onExit : ProcessOutcome → Prop} {pl : LinkP
   rw [show (0x180 : Nat) = 8 + (8 + (8 + (8 + 352))) from rfl,
       sp_uninit_split sp 0x5800 8 376, sp_uninit_split sp 0x5808 8 368,
       sp_uninit_split sp 0x5810 8 360, sp_uninit_split sp 0x5818 8 352]
-  refine mono_step (with_decaps_subAtom (start := 0x8b40) (len := 0x002c) (endOff := 0x8b6c) (e1Prf5_sub pl) (by decide) fun _ exitSub2 => ?_) (by sep_cancel; exact Entails.refl _)
-  decaps_fast_steps to 0x002c
+  refine mono_step (with_decaps_subAtom (start := 0x8b40) (len := 0x002c) (endOff := 0x8b6c) (e1Prf5_sub pl) (by decide) fun plSub2 exitSub2 => ?_) (by sep_cancel; exact Entails.refl _)
+  change Reaches _ (plSub2.atomAddr e1Prf5Atom.id + 0#64) (CodeAtomLoaded e1Prf5Atom plSub2 ∗ _) _
+  sym_block to 0x002c
   refine exitSub2 _ _ (by sep_cancel; exact Entails.refl _) ?_
   refine bind_regs (by sep_cancel; exact Entails.refl _) fun rb2 hr2 => ?_
   refine rw_sep_at (slicePair_sp sp 0x5800 (sp + 0x57a2#64) (sp + 0x57a2#64) hrc) ?_
@@ -609,9 +782,11 @@ private theorem step_reenc_e1_prf {onExit : ProcessOutcome → Prop} {pl : LinkP
   have hp5 : prf5.length = 128 := hp5_def ▸ shake256List_length _ _
   rw [ptsToUninit_eq_uninitSlots sp 0x5800 16 24 (by decide),
       oct_128_ptsTo sp 0x6210 .full hp3, oct_128_ptsTo sp 0x6350 .full hp4, oct_128_ptsTo sp 0x6000 .full hp5]
-  dsimp only [uninitSlots]
-  refine mono_step (with_decaps_subAtom (start := 0x8b70) (len := 0x00cc) (endOff := 0x8c3c) (e1Copy_sub pl) (by decide) fun _ exitSub3 => ?_) (by sep_cancel; exact Entails.refl _)
-  decaps_fast_steps to 0x00cc
+  refine Reaches.mono_pre (by sep_frame; exact Entails.refl _) (reaches_uninitSlots16_to_vec16N (off := 0x5800) (n := 24) fun _ => ?_)
+  dsimp only [vec16N, AtomSep.sepConj_emp, Nat.reduceAdd, BitVec.ofNat_eq_ofNat]
+  refine mono_step (with_decaps_subAtom (start := 0x8b70) (len := 0x00cc) (endOff := 0x8c3c) (e1Copy_sub pl) (by decide) fun plSub3 exitSub3 => ?_) (by sep_cancel; exact Entails.refl _)
+  change Reaches _ (plSub3.atomAddr e1CopyAtom.id + 0#64) (CodeAtomLoaded e1CopyAtom plSub3 ∗ _) _
+  sym_block to 0x00cc
   refine exitSub3 _ _ (by sep_cancel; exact Entails.refl _) ?_
   refine rw_sep_at (oct_128_ptsTo sp 0x5800 .full hp3).symm ?_; refine rw_sep_at (oct_128_ptsTo sp 0x5880 .full hp4).symm ?_
   refine rw_sep_at (oct_128_ptsTo sp 0x5900 .full hp5).symm ?_; refine rw_sep_at (oct_128_ptsTo sp 0x6210 .full hp3).symm ?_
@@ -649,9 +824,11 @@ private theorem step_reenc_e2_prf {onExit : ProcessOutcome → Prop} {pl : LinkP
       show (0x3d0 : Nat) = 8 + (8 + (8 + (8 + 944))) from rfl,
       sp_uninit_split sp 0x6000 8 968, sp_uninit_split sp 0x6008 8 960,
       sp_uninit_split sp 0x6010 8 952, sp_uninit_split sp 0x6018 8 944]
-  dsimp only [uninitSlots]
-  refine with_decaps_subAtom (start := 0x92e4) (len := 0x0074) (endOff := 0x9358) (e2Prf6_sub pl) (by decide) fun _ exitSub => ?_
-  decaps_fast_steps to 0x0074
+  refine Reaches.mono_pre (by sep_frame; exact Entails.refl _) (reaches_uninitSlots16_to_vec16N (off := 0x5800) (n := 8) fun _ => ?_)
+  dsimp only [vec16N, AtomSep.sepConj_emp, Nat.reduceAdd, BitVec.ofNat_eq_ofNat]
+  refine mono_step (with_decaps_subAtom (start := 0x92e4) (len := 0x0074) (endOff := 0x9358) (e2Prf6_sub pl) (by decide) fun plSub exitSub => ?_) (by sep_cancel; exact Entails.refl _)
+  change Reaches _ (plSub.atomAddr e2Prf6Atom.id + 0#64) (CodeAtomLoaded e2Prf6Atom plSub ∗ _) _
+  sym_block to 0x0074
   refine exitSub _ _ (by sep_cancel; exact Entails.refl _) ?_
   refine bind_regs (by sep_cancel; exact Entails.refl _) fun rb0 hr0 => ?_
   refine forget_zero8_sp sp 0x5800 ?_; refine rw_sep_at (coins_msg33_sp sp 0x4b30 6#8 hrc) ?_

@@ -477,6 +477,24 @@ theorem prep_inner_step_from_1b8 {onExit : ProcessOutcome → Prop} {pl : LinkPl
         have hnc : ¬ ((- BitVec.ofNat 64 (rem' + 2)).toNat + (1#64 : BitVec 64).toNat ≥ 2 ^ 64) := by
           change ¬ (_ + 1 ≥ 2 ^ 64); rw [hto]; omega
         simp_all
+private theorem multXdiffTrailingPure_succ (diff : GF16) (idx rem : Nat) (coeffs : List GF16)
+    (hi : idx < coeffs.length) (hp : idx - 1 < coeffs.length) :
+    multXdiffTrailingPure diff idx (rem + 1) coeffs =
+      multXdiffTrailingPure diff (idx + 1) rem
+        (coeffs.set (idx - 1) (GF16.sub (coeffs[idx - 1]'hp) (GF16.mul (coeffs[idx]'hi) diff))) := by
+  conv_lhs => unfold multXdiffTrailingPure
+  rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
+      List.getElem?_eq_getElem hi, List.getElem?_eq_getElem hp,
+      Option.getD_some, Option.getD_some]
+
+private theorem lagrangePrepLoopPure_succ (pts : List Pt) (offset i rem : Nat) (coeffs : List GF16)
+    (hi : i < pts.length) :
+    lagrangePrepLoopPure pts offset i (rem + 1) coeffs =
+      lagrangePrepLoopPure pts offset (i + 1) rem
+        (multXdiffTrailingPure (pts[i]'hi).x (offset - i) (i + 1) coeffs) := by
+  conv_lhs => unfold lagrangePrepLoopPure
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some]
+
 private theorem prep_inner_loop_ready {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx R : SepProp} [SepPersistent ctx]
     (hcode : ctx ⊢ CodeAtomLoaded polyLagrangePrepAtom pl) (hcode_unred : ctx ⊢ CodeAtomLoaded gf16Mul2UnreducedAtom pl)
     (hroRed : ctx ⊢ RODataAtomLoaded reduceBytesAtom pl) (hven_1b4 : pl.veneerAt polyLagrangePrepAtom.id 0x1b4 = none) (halign4 : (pl.atomAddr storageAtom.id + 16#64).toNat % 4 = 0)
@@ -508,9 +526,8 @@ private theorem prep_inner_loop_ready {onExit : ProcessOutcome → Prop} {pl : L
       h1 hsum hlen hoff_lt (by rw [hrb_u]; exact hx0_u) (by rw [hrb_u]) (by rw [hrb_u]) (by rw [hrb_u])
       (fun h0 rb1 hsimd1 hc1 hx21_1 hx22_1 => by
         subst h0; have hc' := hcont rb1 hsimd1 hc1 (hx21_1.trans (by rw [hrb_u])) (hx22_1.trans (by rw [hrb_u]))
-        simp only [multXdiffTrailingPure, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (show idx < coeffs.length by omega),
-          List.getElem?_eq_getElem (show idx - 1 < coeffs.length by omega), Option.getD_some] at hc'
-        rw [hstor_id] at hc'; dsimp only [VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE] at hc' ⊢
+        rw [multXdiffTrailingPure_succ pix idx 0 coeffs (by omega) (by omega)] at hc'
+        rw [hstor_id] at hc'; dsimp only [multXdiffTrailingPure, VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE] at hc' ⊢
         exact Reaches.mono_pre (by sep_perm) hc')
       (fun r' hr' rb1 hsimd1 hc1 hx21_1 hx22_1 hx19_1 hx25_1 hx27_1 hx28_1 => by
         have hidx_sub : (idx + 1) - 1 = idx := by omega
@@ -518,8 +535,7 @@ private theorem prep_inner_loop_ready {onExit : ProcessOutcome → Prop} {pl : L
         have hih := ih r' (by omega) (idx + 1) coeffs' rb1 (by omega) (by omega) (by dsimp [coeffs']; rw [List.length_set]; exact hlen) hsimd1 hc1
           (by rw [hidx_sub]; exact hx19_1) (hx25_1.trans (by rw [hrb_u])) (by rw [hidx_sub]; exact hx27_1) hx28_1 (fun rb2 hsimd2 hc2 hx21_2 hx22_2 => by
             have hc' := hcont rb2 hsimd2 hc2 (hx21_2.trans (hx21_1.trans (by rw [hrb_u]))) (hx22_2.trans (hx22_1.trans (by rw [hrb_u])))
-            subst hr'; simp only [multXdiffTrailingPure, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (show idx < coeffs.length by omega),
-              List.getElem?_eq_getElem (show idx - 1 < coeffs.length by omega), Option.getD_some] at hc'
+            subst hr'; rw [multXdiffTrailingPure_succ pix idx (r' + 1) coeffs (by omega) (by omega)] at hc'
             exact hc')
         rw [hstor_id] at hih; dsimp only [VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE] at hih ⊢
         exact Reaches.mono_pre (by sep_perm) hih)
@@ -585,13 +601,13 @@ theorem prep_outer_loop_ready {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       (fun _ rb3 hsimd3 hsp3 hx29_3 => by
         have hr0 : rem = 0 := by omega
         subst hr0; have hc' := hcont rb3 hsimd3 hsp3 hx29_3
-        simp only [lagrangePrepLoopPure, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some] at hc'
+        rw [lagrangePrepLoopPure_succ pts pts.length i 0 coeffs hi] at hc'
+        dsimp only [lagrangePrepLoopPure] at hc'
         exact Reaches.mono_pre (by sep_perm) hc')
       (fun _ rb3 hsimd3 hc3 hx11_3 hx21_3 hx22_3 => by
         have hr_eq : rem = (rem - 1) + 1 := by omega
         have hih := ih (rem - 1) (by omega) (i + 1) coeffs' rb3 (by omega) (by dsimp [coeffs']; rw [multXdiffTrailingPure_length]; exact hlen) hsimd3 hc3 hx11_3 hx21_3 hx22_3 fun rb4 hsimd4 hsp4 hx29_4 => by
-            have hc' := hcont rb4 hsimd4 hsp4 hx29_4; rw [hr_eq] at hc'
-            simp only [lagrangePrepLoopPure, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some] at hc'
+            have hc' := hcont rb4 hsimd4 hsp4 hx29_4; rw [hr_eq, lagrangePrepLoopPure_succ pts pts.length i ((rem - 1) + 1) coeffs hi] at hc'
             exact hc'
         exact Reaches.mono_pre (by sep_perm) hih)
     exact Reaches.mono_pre (by sep_perm) htail

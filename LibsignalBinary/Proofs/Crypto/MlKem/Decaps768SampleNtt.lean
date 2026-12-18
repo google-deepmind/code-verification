@@ -89,6 +89,74 @@ private theorem sp_off_bnd {sp : BitVec 64} (hsp_bnd : sp.toNat + 0x6560 ≤ 2 ^
   have h264 : (2 : Nat) ^ 64 = 18446744073709551616 := rfl
   rw [BitVec.toNat_add, BitVec.toNat_ofNat]; rw [h264] at hsp_bnd ⊢; omega
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private def winSetupCopy : List (BitVec 8) :=
+  slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x3fd0 0x324
+
+private theorem winSetupCopy_eq :
+    winSetupCopy = (decapsulateNeonAtom.bytes.drop 0x3fd0).take 0x324 :=
+  fast_slice_eq rfl rfl
+
+private theorem setupCopy_slice_eq (sub : List (BitVec 8)) {off len : Nat}
+    (hbound : off + len ≤ 0x324)
+    (hsub : sub = (winSetupCopy.drop off).take len) :
+    sub = (decapsulateNeonAtom.bytes.drop (0x3fd0 + off)).take len := by
+  rw [hsub, winSetupCopy_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega)]
+
+private def winEpi : List (BitVec 8) :=
+  slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x70b8 0x34
+
+private theorem winEpi_eq :
+    winEpi = (decapsulateNeonAtom.bytes.drop 0x70b8).take 0x34 :=
+  fast_slice_eq rfl rfl
+
+private theorem epi_slice_eq (sub : List (BitVec 8)) {off len : Nat}
+    (hbound : off + len ≤ 0x34)
+    (hsub : sub = (winEpi.drop off).take len) :
+    sub = (decapsulateNeonAtom.bytes.drop (0x70b8 + off)).take len := by
+  rw [hsub, winEpi_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega)]
+
+private theorem epi_word32_eq {off : Nat} {w : BitVec 32}
+    (hbound : off + 4 ≤ 0x34)
+    (hw : Arm64.word32OfBytesLE winEpi off = w) :
+    Arm64.word32OfBytesLE decapsulateNeonAtom.bytes (0x70b8 + off) = w := by
+  have htake : (decapsulateNeonAtom.bytes.drop (0x70b8 + off)).take 4 =
+      (winEpi.drop off).take 4 := by
+    rw [winEpi_eq, List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega)]
+  have hget : ∀ k, k < 4 →
+      decapsulateNeonAtom.bytes.getD (0x70b8 + off + k) 0#8 = winEpi.getD (off + k) 0#8 := by
+    intro k hk
+    have h1 := congrArg (fun l => l.getD k 0#8) htake
+    simpa [List.getD_eq_getElem?_getD, List.getElem?_take, List.getElem?_drop, hk] using h1
+  have h0 : decapsulateNeonAtom.bytes.getD (0x70b8 + off) 0#8 = winEpi.getD off 0#8 := by
+    simpa only [Nat.add_zero] using hget 0 (by decide)
+  rw [← hw]
+  unfold Arm64.word32OfBytesLE
+  simp only [h0, hget 1 (by decide), hget 2 (by decide), hget 3 (by decide)]
+
+private theorem epi_memcpy_hw :
+    Arm64.word32OfBytesLE decapsulateNeonAtom.bytes 0x70d4 &&& 0xfc000000#32 = 0x94000000#32 := by
+  rw [epi_word32_eq (off := 0x1c) (w := Arm64.word32OfBytesLE winEpi 0x1c) (by decide) rfl]
+  decide
+
+private theorem epi_memset_hw :
+    Arm64.word32OfBytesLE decapsulateNeonAtom.bytes 0x70e8 &&& 0xfc000000#32 = 0x94000000#32 := by
+  rw [epi_word32_eq (off := 0x30) (w := Arm64.word32OfBytesLE winEpi 0x30) (by decide) rfl]
+  decide
+
 private def segSetupBytes : List (BitVec 8) :=
   slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x3fd0 0x90
 private def segSetupRelocs : List RelocSite :=
@@ -96,6 +164,8 @@ private def segSetupRelocs : List RelocSite :=
 private def segSetup : CodeAtom := subAtomRel 370 segSetupBytes segSetupRelocs
 private def rowCopyBytes : List (BitVec 8) :=
   slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x4060 0x294
+private def rowCopyAtom : CodeAtom := subAtom 371 rowCopyBytes
+#derive_code_word_tree rowCopyAtom
 private def epi0Bytes : List (BitVec 8) :=
   slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x70b8 0x1c
 private def epi1Bytes : List (BitVec 8) :=
@@ -112,7 +182,8 @@ private theorem cal_segSetup_ro (pl : LinkPlacement) :
   have hSub : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded segSetup plS :=
     (decapsCtx_neonCode pl).trans
       (codeAtomLoaded_subslice (idx := 370) (start := 0x3fd0) (len := 0x90)
-        (bs := segSetupBytes) (rels := segSetupRelocs) rfl rfl
+        (bs := segSetupBytes) (rels := segSetupRelocs)
+        (setupCopy_slice_eq segSetupBytes (off := 0) (len := 0x90) (by decide) (fast_slice_eq rfl rfl)) rfl
         (hbnd := by rw [decapsulateNeonAtom_len]; decide))
   have hRo : Decaps768LoadedCtx pl ⊢
       ptsTo (plS.atomAddr libcrux_ml_kem_cst16_off430Atom.id) .discarded libcrux_ml_kem_cst16_off430Atom.bytes ∗
@@ -124,19 +195,22 @@ private theorem cal_segSetup_ro (pl : LinkPlacement) :
   exact AtomSep.sepConj_mono hSub hRo
 
 private theorem cal_row_copy (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢
-    CodeAtomLoaded (subAtom 371 rowCopyBytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x4060#64)) :=
+    CodeAtomLoaded rowCopyAtom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x4060#64)) :=
   (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 371) (start := 0x4060) (len := 0x294)
-    rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide))
+    (setupCopy_slice_eq rowCopyBytes (off := 0x90) (len := 0x294) (by decide) (fast_slice_eq rfl rfl))
+    (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide))
 
 private theorem cal_epi0 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢
     CodeAtomLoaded (subAtom 372 epi0Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x70b8#64)) :=
   (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 372) (start := 0x70b8) (len := 0x1c)
-    rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide))
+    (epi_slice_eq epi0Bytes (off := 0) (len := 0x1c) (by decide) (fast_slice_eq rfl rfl))
+    (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide))
 
 private theorem cal_epi1 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢
     CodeAtomLoaded (subAtom 373 epi1Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x70d8#64)) :=
   (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 373) (start := 0x70d8) (len := 0x10)
-    rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide))
+    (epi_slice_eq epi1Bytes (off := 0x20) (len := 0x10) (by decide) (fast_slice_eq rfl rfl))
+    (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide))
 
 attribute [local irreducible] Decaps768LoadedCtx List.replicate
 
@@ -292,7 +366,7 @@ theorem step_sample_setup {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     rw [BitVec.add_assoc]; rfl
   rw [hpc_exit]
   repeat rw [add_eq_hadd]
-  repeat rw [BitVec.add_assoc]; try dsimp only [BitVec.reduceAdd]
+  repeat rw [BitVec.add_assoc]; dsimp only [BitVec.reduceAdd]
   have horr1 : (sp + 0x5800#64) ||| 11#64 = (sp + 0x5800#64) + 11#64 :=
     orr_11_eq_add_11 (by rw [BitVec.toNat_add, show (0x5800#64 : BitVec 64).toNat = 22528 from rfl]; omega)
   have horr2 : (sp + 0x5160#64) ||| 11#64 = (sp + 0x5160#64) + 11#64 :=
@@ -343,6 +417,38 @@ private theorem poly_row_ptsTo_split (rowBase : BitVec 64) (a0 a1 a2 : Poly16) :
       ptsTo_append (by simp [poly16ToBytes_length]), poly16ToBytes_length, poly16ToBytes_length]
   have ha : rowBase + 512#64 + 512#64 = rowBase + 0x400#64 := by rw [BitVec.add_assoc]; rfl
   rw [ha]
+
+private theorem reaches_uninit_poly512_pairs {onExit : ProcessOutcome → Prop} {pc base : BitVec 64}
+    {P : SepProp} {post : BitVec 64 → SepProp}
+    (h : ∀ f : Fin 32 → BitVec 128, Reaches onExit pc (vec16PairsFrom base .full f 0 16 ∗ P) post) :
+    Reaches onExit pc (ptsToUninit base 512 ∗ P) post :=
+  AtomSep.Reaches.materialize_uninit base 512 fun bs hbs => by
+    let p : Poly16 := bytesToPoly16 bs
+    have hpb : poly16ToBytes p = bs := poly16ToBytes_bytesToPoly16 hbs
+    rw [← hpb, show poly16ToBytes p = Decaps768Defs.vec32ToBytes (PolyVec128 p) from rfl,
+        ptsTo_vec32ToBytes_eq_pairs32]
+    exact h (PolyVec128 p)
+
+private theorem reaches_uninit_poly512_slots {onExit : ProcessOutcome → Prop} {pc base : BitVec 64}
+    {P : SepProp} {post : BitVec 64 → SepProp}
+    (h : ∀ f : Fin 32 → BitVec 128, Reaches onExit pc (vec32SlotsFrom base .full f 0 32 ∗ P) post) :
+    Reaches onExit pc (ptsToUninit base 512 ∗ P) post :=
+  AtomSep.Reaches.materialize_uninit base 512 fun bs hbs => by
+    let p : Poly16 := bytesToPoly16 bs
+    have hpb : poly16ToBytes p = bs := poly16ToBytes_bytesToPoly16 hbs
+    rw [← hpb, show poly16ToBytes p = Decaps768Defs.vec32ToBytes (PolyVec128 p) from rfl,
+        ptsTo_vec32ToBytes_eq_slots16]
+    exact h (PolyVec128 p)
+
+private theorem eq_decapsOuterRegs (rb : MachineRegs) (pl : LinkPlacement) (sp rowVal : BitVec 64)
+    (hsp : rb.sp = sp) (hx8 : rb.x8 = rowVal) (hx19 : rb.x19 = 544#64)
+    (hx21 : rb.x21 = pl.atomAddr keccakRcAtom.id) (hx22 : rb.x22 = pl.atomAddr zetasAtom.id)
+    (hx23 : rb.x23 = (sp + 0x5160#64) + 11#64) (hx24 : rb.x24 = sp + 0x16b0#64)
+    (hx25 : rb.x25 = sp + 0x5268#64) (hx26 : rb.x26 = 256#64)
+    (hx27 : rb.x27 = sp + 0x4b60#64) (hx28 : rb.x28 = sp + 0x5160#64) (hx29 : rb.x29 = sp + 0x6500#64) :
+    rb = decapsOuterRegs rb pl sp rowVal := by
+  cases rb; dsimp only [decapsOuterRegs] at *
+  subst hsp hx8 hx19 hx21 hx22 hx23 hx24 hx25 hx26 hx27 hx28 hx29; rfl
 
 set_option maxHeartbeats 800000 in
 attribute [local irreducible] PolyVec128 rhoDupSlots in
@@ -418,21 +524,16 @@ theorem step_row_copy {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     rw [hp2, ptsTo_append (by rw [poly16ToBytes_length, htl2]; decide), poly16ToBytes_length,
         show (sp + 0x1af0#64) + 512#64 = sp + 0x1cf0#64 by rw [BitVec.add_assoc, ← BitVec.ofNat_add],
         ← ptsTo_vec32ToBytes_eq_slots16]; rfl
-  have hdst_split : ptsToUninit rowBase 0x600 =
-      (uninitSlots rowBase 0 32 16 ∗ uninitSlots rowBase 0x200 32 16 ∗ uninitSlots rowBase 0x400 16 32) := by
+  have hdst_split3 : ptsToUninit rowBase 0x600 =
+      (ptsToUninit rowBase 512 ∗ ptsToUninit (rowBase + 0x200#64) 512 ∗ ptsToUninit (rowBase + 0x400#64) 512) := by
     rw [show (0x600 : Nat) = 512 + 1024 from rfl, ptsToUninit_add (by decide),
         show (1024 : Nat) = 512 + 512 from rfl, ptsToUninit_add (by decide),
-        show rowBase + 512#64 + 512#64 = rowBase + 0x400#64 by rw [BitVec.add_assoc]; rfl,
-        ← ptsToUninit_eq_uninitSlots rowBase 0 32 16 (by decide), BitVec.add_zero,
-        ← ptsToUninit_eq_uninitSlots rowBase 0x200 32 16 (by decide),
-        ← ptsToUninit_eq_uninitSlots rowBase 0x400 16 32 (by decide)]
-  rw [hs0, hs1, hs2, hdst_split]
-  dsimp only [vec32SlotsFrom, uninitSlots]
-  simp only [BitVec.add_assoc, BitVec.add_zero, ← BitVec.ofNat_add, Nat.reduceAdd, Nat.reduceMul, AtomSep.sepConj_emp]
-  unfold decapsSampleConstSlots decapsSampleConstKeep
-  refine reaches_with_subCtx (cal_row_copy pl) ?_
-  rw [show pl.atomAddr decapsulateNeonAtom.id + 0x4060#64 =
-      (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x4060#64)).atomAddr (subAtom 371 rowCopyBytes).id from rfl]
+        show rowBase + 512#64 + 512#64 = rowBase + 0x400#64 by rw [BitVec.add_assoc]; rfl]
+  rw [hdst_split3]
+  refine Reaches.mono_pre (by sep_frame; exact Entails.rfl) (reaches_with_subCtx (cal_row_copy pl) ?_)
+  let plRC := shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x4060#64)
+  change Reaches onExit (pl.atomAddr decapsulateNeonAtom.id + 0x4060#64) (CodeAtomLoaded rowCopyAtom plRC ∗ _) post
+  rw [show pl.atomAddr decapsulateNeonAtom.id + 0x4060#64 = plRC.atomAddr rowCopyAtom.id from rfl]
   rw [show rbDone = { rbDone with
       sp := sp, x8 := BitVec.ofNat 64 (r + 1), x19 := 544#64, x20 := BitVec.ofNat 64 r,
       x21 := pl.atomAddr keccakRcAtom.id, x22 := pl.atomAddr zetasAtom.id,
@@ -440,7 +541,52 @@ theorem step_row_copy {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       x26 := 256#64, x27 := sp + 0x4b60#64, x28 := sp + 0x5160#64, x29 := sp + 0x6500#64 } by
     cases rbDone; dsimp only at hsp hx8 hx19 hx20 hx21 hx22 hx23 hx24 hx25 hx26 hx27 hx28 hx29
     subst hsp hx8 hx19 hx20 hx21 hx22 hx23 hx24 hx25 hx26 hx27 hx28 hx29; rfl]
-  ntt768_chunk_steps (latch := false) to 0x18
+  -- Phase 1 (`0x00 .. 0xd0`): madd + copy `a0` (focused on `sp+0xf0`, `a0`, `d0` only)
+  have hconst_f0 : decapsSampleConstSlots sp rho =
+      (ptsTo (sp + 0xf0#64) .full (leBytes64 (sp + 0x34d0#64)) ∗
+        (ptsToUninit (sp + 0xb0#64) 8 ∗ ptsTo (sp + 0xb8#64) .full (leBytes64 (sp + 0x5d18#64)) ∗
+         ptsTo (sp + 0xc0#64) .full libcrux_ml_kem_cst16_off450Atom.bytes ∗
+         ptsTo (sp + 0xd0#64) .full libcrux_ml_kem_cst16_off440Atom.bytes ∗
+         ptsToUninit (sp + 0xe0#64) 8 ∗ ptsTo (sp + 0xe8#64) .full (leBytes64 ((sp + 0x5800#64) + 11#64)) ∗
+         ptsTo (sp + 0xf8#64) .full (leBytes64 (sp + 0x5908#64)) ∗ ptsToUninit (sp + 0x100#64) 0xf0 ∗
+         ptsTo (sp + 0x1f0#64) .full libcrux_ml_kem_cst16_off430Atom.bytes ∗ rhoDupSlots sp rho)) := by
+    unfold decapsSampleConstSlots decapsSampleConstKeep; sep_perm
+  rw [hconst_f0, hs0]
+  refine Reaches.mono_pre (by sep_frame; exact Entails.rfl) (reaches_uninit_poly512_pairs (base := rowBase) fun d0 => ?_)
+  refine Reaches.mono_pre (P' :=
+      CodeAtomLoaded rowCopyAtom plRC ∗ regsOwn _ ∗
+      ptsTo (sp + 0xf0#64) .full (leBytes64 (sp + 0x34d0#64)) ∗
+      vec32SlotsFrom (sp + 0x16b0#64) .full (PolyVec128 a0) 0 32 ∗
+      vec16PairsFrom rowBase .full d0 0 16 ∗
+      (Decaps768LoadedCtx pl ∗
+        (ptsToUninit (sp + 0xb0#64) 8 ∗ ptsTo (sp + 0xb8#64) .full (leBytes64 (sp + 0x5d18#64)) ∗
+         ptsTo (sp + 0xc0#64) .full libcrux_ml_kem_cst16_off450Atom.bytes ∗
+         ptsTo (sp + 0xd0#64) .full libcrux_ml_kem_cst16_off440Atom.bytes ∗
+         ptsToUninit (sp + 0xe0#64) 8 ∗ ptsTo (sp + 0xe8#64) .full (leBytes64 ((sp + 0x5800#64) + 11#64)) ∗
+         ptsTo (sp + 0xf8#64) .full (leBytes64 (sp + 0x5908#64)) ∗ ptsToUninit (sp + 0x100#64) 0xf0 ∗
+         ptsTo (sp + 0x1f0#64) .full libcrux_ml_kem_cst16_off430Atom.bytes ∗ rhoDupSlots sp rho) ∗
+        ptsToUninit (sp + 0x260#64) 0x6f0 ∗ ptsTo (sp + 0x18b0#64) .full tl0 ∗
+        ptsTo (sp + 0x18d0#64) .full (packHalfwordsLE hws1) ∗ ptsTo (sp + 0x1af0#64) .full (packHalfwordsLE hws2) ∗
+        ptsTo (sp + 0x4b60#64) .full (leBytes64 256#64) ∗ ptsTo (sp + 0x4b68#64) .full (leBytes64 256#64) ∗
+        ptsTo (sp + 0x4b70#64) .full (leBytes64 256#64) ∗
+        ptsToUninit (rowBase + 0x200#64) 512 ∗ ptsToUninit (rowBase + 0x400#64) 512 ∗ Q))
+    (by sep_cancel) ?_
+  generalize hF0 :
+    (Decaps768LoadedCtx pl ∗
+      (ptsToUninit (sp + 0xb0#64) 8 ∗ ptsTo (sp + 0xb8#64) .full (leBytes64 (sp + 0x5d18#64)) ∗
+       ptsTo (sp + 0xc0#64) .full libcrux_ml_kem_cst16_off450Atom.bytes ∗
+       ptsTo (sp + 0xd0#64) .full libcrux_ml_kem_cst16_off440Atom.bytes ∗
+       ptsToUninit (sp + 0xe0#64) 8 ∗ ptsTo (sp + 0xe8#64) .full (leBytes64 ((sp + 0x5800#64) + 11#64)) ∗
+       ptsTo (sp + 0xf8#64) .full (leBytes64 (sp + 0x5908#64)) ∗ ptsToUninit (sp + 0x100#64) 0xf0 ∗
+       ptsTo (sp + 0x1f0#64) .full libcrux_ml_kem_cst16_off430Atom.bytes ∗ rhoDupSlots sp rho) ∗
+      ptsToUninit (sp + 0x260#64) 0x6f0 ∗ ptsTo (sp + 0x18b0#64) .full tl0 ∗
+      ptsTo (sp + 0x18d0#64) .full (packHalfwordsLE hws1) ∗ ptsTo (sp + 0x1af0#64) .full (packHalfwordsLE hws2) ∗
+      ptsTo (sp + 0x4b60#64) .full (leBytes64 256#64) ∗ ptsTo (sp + 0x4b68#64) .full (leBytes64 256#64) ∗
+      ptsTo (sp + 0x4b70#64) .full (leBytes64 256#64) ∗
+      ptsToUninit (rowBase + 0x200#64) 512 ∗ ptsToUninit (rowBase + 0x400#64) 512 ∗ Q) = F0
+  dsimp only [vec32SlotsFrom, vec16PairsFrom]
+  simp only [BitVec.add_assoc, BitVec.add_zero, ← BitVec.ofNat_add, Nat.reduceAdd, Nat.reduceMul, AtomSep.sepConj_emp]
+  sym_block to 0x18
   grab_regs_own rbMadd
   have hrb_madd : rbMadd = { rbMadd with x9 := rowBase } :=
     regs_set_x9 rbMadd rowBase (by
@@ -448,12 +594,89 @@ theorem step_row_copy {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       rcases (show r = 0 ∨ r = 1 ∨ r = 2 by omega) with rfl | rfl | rfl <;> bv_omega)
   conv in regsOwn _ => change regsOwn rbMadd; rw [hrb_madd]
   dsimp only [rbMadd]
-  ntt768_chunk_steps (latch := false) to 0x290
+  sym_block to 0xd0
   have hout0 : ptsTo rowBase .full (poly16ToBytes a0) = vec16PairsFrom rowBase .full (PolyVec128 a0) 0 16 :=
     ptsTo_vec32ToBytes_eq_pairs32 rowBase .full (PolyVec128 a0)
+  grab_regs_own rbP1
+  refine Reaches.mono_pre
+    (P' := CodeAtomLoaded rowCopyAtom plRC ∗ regsOwn rbP1 ∗
+      ptsTo (sp + 0xf0#64) .full (leBytes64 (sp + 0x34d0#64)) ∗
+      vec32SlotsFrom (sp + 0x16b0#64) .full (PolyVec128 a0) 0 32 ∗
+      ptsTo rowBase .full (poly16ToBytes a0) ∗ F0)
+    (by
+      conv_rhs =>
+        rw [hout0]
+        dsimp only [vec32SlotsFrom, vec16PairsFrom]
+        simp only [BitVec.add_assoc, BitVec.add_zero, ← BitVec.ofNat_add, Nat.reduceAdd, Nat.reduceMul, AtomSep.sepConj_emp]
+      sep_perm) ?_
+  rw [← hF0]
+  -- Phase 2 (`0xd0 .. 0x190`): copy `a1` (focused on `a1`, `d1` only)
+  rw [hs1]
+  refine Reaches.mono_pre (by sep_frame; exact Entails.rfl) (reaches_uninit_poly512_pairs (base := rowBase + 0x200#64) fun d1 => ?_)
+  refine Reaches.mono_pre (P' :=
+      CodeAtomLoaded rowCopyAtom plRC ∗ regsOwn rbP1 ∗
+      vec32SlotsFrom (sp + 0x18d0#64) .full (PolyVec128 a1) 0 32 ∗
+      vec16PairsFrom (rowBase + 0x200#64) .full d1 0 16 ∗
+      (Decaps768LoadedCtx pl ∗ decapsSampleConstSlots sp rho ∗
+        ptsToUninit (sp + 0x260#64) 0x6f0 ∗
+        ptsTo (sp + 0x16b0#64) .full (packHalfwordsLE hws0) ∗ ptsTo (sp + 0x1ad0#64) .full tl1 ∗
+        ptsTo (sp + 0x1af0#64) .full (packHalfwordsLE hws2) ∗
+        ptsTo (sp + 0x4b60#64) .full (leBytes64 256#64) ∗ ptsTo (sp + 0x4b68#64) .full (leBytes64 256#64) ∗
+        ptsTo (sp + 0x4b70#64) .full (leBytes64 256#64) ∗
+        ptsTo rowBase .full (poly16ToBytes a0) ∗ ptsToUninit (rowBase + 0x400#64) 512 ∗ Q))
+    (by (conv_rhs => rw [hconst_f0, hs0]); sep_perm) ?_
+  generalize hF1 :
+    (Decaps768LoadedCtx pl ∗ decapsSampleConstSlots sp rho ∗
+      ptsToUninit (sp + 0x260#64) 0x6f0 ∗
+      ptsTo (sp + 0x16b0#64) .full (packHalfwordsLE hws0) ∗ ptsTo (sp + 0x1ad0#64) .full tl1 ∗
+      ptsTo (sp + 0x1af0#64) .full (packHalfwordsLE hws2) ∗
+      ptsTo (sp + 0x4b60#64) .full (leBytes64 256#64) ∗ ptsTo (sp + 0x4b68#64) .full (leBytes64 256#64) ∗
+      ptsTo (sp + 0x4b70#64) .full (leBytes64 256#64) ∗
+      ptsTo rowBase .full (poly16ToBytes a0) ∗ ptsToUninit (rowBase + 0x400#64) 512 ∗ Q) = F1
+  dsimp only [rbP1, vec32SlotsFrom, vec16PairsFrom]
+  simp only [BitVec.add_assoc, BitVec.add_zero, ← BitVec.ofNat_add, Nat.reduceAdd, Nat.reduceMul, AtomSep.sepConj_emp]
+  sym_block to 0x190
   have hout1 : ptsTo (rowBase + 0x200#64) .full (poly16ToBytes a1) =
       vec16PairsFrom (rowBase + 0x200#64) .full (PolyVec128 a1) 0 16 :=
     ptsTo_vec32ToBytes_eq_pairs32 (rowBase + 0x200#64) .full (PolyVec128 a1)
+  grab_regs_own rbP2
+  refine Reaches.mono_pre
+    (P' := CodeAtomLoaded rowCopyAtom plRC ∗ regsOwn rbP2 ∗
+      vec32SlotsFrom (sp + 0x18d0#64) .full (PolyVec128 a1) 0 32 ∗
+      ptsTo (rowBase + 0x200#64) .full (poly16ToBytes a1) ∗ F1)
+    (by
+      conv_rhs =>
+        rw [hout1]
+        dsimp only [vec32SlotsFrom, vec16PairsFrom]
+        simp only [BitVec.add_assoc, BitVec.add_zero, ← BitVec.ofNat_add, Nat.reduceAdd, Nat.reduceMul, AtomSep.sepConj_emp]
+      sep_perm) ?_
+  rw [← hF1]
+  -- Phase 3 (`0x190 .. 0x290`): copy `a2` (focused on `a2`, `d2` only)
+  rw [hs2]
+  refine Reaches.mono_pre (by sep_frame; exact Entails.rfl) (reaches_uninit_poly512_slots (base := rowBase + 0x400#64) fun d2 => ?_)
+  refine Reaches.mono_pre (P' :=
+      CodeAtomLoaded rowCopyAtom plRC ∗ regsOwn rbP2 ∗
+      vec32SlotsFrom (sp + 0x1af0#64) .full (PolyVec128 a2) 0 32 ∗
+      vec32SlotsFrom (rowBase + 0x400#64) .full d2 0 32 ∗
+      (Decaps768LoadedCtx pl ∗ decapsSampleConstSlots sp rho ∗
+        ptsToUninit (sp + 0x260#64) 0x6f0 ∗
+        ptsTo (sp + 0x16b0#64) .full (packHalfwordsLE hws0) ∗
+        ptsTo (sp + 0x18d0#64) .full (packHalfwordsLE hws1) ∗ ptsTo (sp + 0x1cf0#64) .full tl2 ∗
+        ptsTo (sp + 0x4b60#64) .full (leBytes64 256#64) ∗ ptsTo (sp + 0x4b68#64) .full (leBytes64 256#64) ∗
+        ptsTo (sp + 0x4b70#64) .full (leBytes64 256#64) ∗
+        ptsTo rowBase .full (poly16ToBytes a0) ∗ ptsTo (rowBase + 0x200#64) .full (poly16ToBytes a1) ∗ Q))
+    (by (conv_rhs => rw [hs1]); sep_perm) ?_
+  generalize hF2 :
+    (Decaps768LoadedCtx pl ∗ decapsSampleConstSlots sp rho ∗
+      ptsToUninit (sp + 0x260#64) 0x6f0 ∗
+      ptsTo (sp + 0x16b0#64) .full (packHalfwordsLE hws0) ∗
+      ptsTo (sp + 0x18d0#64) .full (packHalfwordsLE hws1) ∗ ptsTo (sp + 0x1cf0#64) .full tl2 ∗
+      ptsTo (sp + 0x4b60#64) .full (leBytes64 256#64) ∗ ptsTo (sp + 0x4b68#64) .full (leBytes64 256#64) ∗
+      ptsTo (sp + 0x4b70#64) .full (leBytes64 256#64) ∗
+      ptsTo rowBase .full (poly16ToBytes a0) ∗ ptsTo (rowBase + 0x200#64) .full (poly16ToBytes a1) ∗ Q) = F2
+  dsimp only [rbP2, vec32SlotsFrom]
+  simp only [BitVec.add_assoc, BitVec.add_zero, ← BitVec.ofNat_add, Nat.reduceAdd, Nat.reduceMul, AtomSep.sepConj_emp]
+  sym_block to 0x290
   have hout2 : ptsTo (rowBase + 0x400#64) .full (poly16ToBytes a2) =
       vec32SlotsFrom (rowBase + 0x400#64) .full (PolyVec128 a2) 0 32 :=
     ptsTo_vec32ToBytes_eq_slots16 (rowBase + 0x400#64) .full (PolyVec128 a2)
@@ -465,7 +688,18 @@ theorem step_row_copy {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     rw [uninit_split_at sp 0x4b60 8 16 (by decide), uninit_split_at sp 0x4b68 8 8 (by decide)]
   grab_regs_own rbPreBr
   refine Reaches.mono_pre
-    (P' := CodeAtomLoaded (subAtom 371 rowCopyBytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x4060#64)) ∗
+    (P' := CodeAtomLoaded rowCopyAtom plRC ∗ regsOwn rbPreBr ∗
+      vec32SlotsFrom (sp + 0x1af0#64) .full (PolyVec128 a2) 0 32 ∗
+      ptsTo (rowBase + 0x400#64) .full (poly16ToBytes a2) ∗ F2)
+    (by
+      conv_rhs =>
+        rw [hout2]
+        dsimp only [vec32SlotsFrom]
+        simp only [BitVec.add_assoc, BitVec.add_zero, ← BitVec.ofNat_add, Nat.reduceAdd, Nat.reduceMul, AtomSep.sepConj_emp]
+      sep_perm) ?_
+  rw [← hF2]
+  refine Reaches.mono_pre
+    (P' := CodeAtomLoaded rowCopyAtom plRC ∗
       regsOwn rbPreBr ∗
       ptsTo (sp + 0x16b0#64) .full (packHalfwordsLE hws0) ∗
       ptsTo (sp + 0x18d0#64) .full (packHalfwordsLE hws1) ∗
@@ -476,13 +710,7 @@ theorem step_row_copy {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       ptsTo rowBase .full (poly16ToBytes a0 ++ poly16ToBytes a1 ++ poly16ToBytes a2) ∗
       Decaps768LoadedCtx pl ∗ decapsSampleConstSlots sp rho ∗
       ptsToUninit (sp + 0x260#64) 0x6f0 ∗ Q)
-    (by
-      conv_rhs =>
-        rw [hs0, hs1, hs2, poly_row_ptsTo_split, hout0, hout1, hout2]
-        dsimp only [vec32SlotsFrom, vec16PairsFrom]
-        simp only [BitVec.add_assoc, BitVec.add_zero, ← BitVec.ofNat_add, Nat.reduceAdd, Nat.reduceMul, AtomSep.sepConj_emp]
-        unfold decapsSampleConstSlots decapsSampleConstKeep
-      sep_cancel) ?_
+    (by (conv_rhs => rw [hs2, poly_row_ptsTo_split]); sep_perm) ?_
   refine reaches_forget_ptsTo (addr := sp + 0x16b0#64) (bs := packHalfwordsLE hws0) (by sep_frame; exact Entails.rfl) ?_
   refine reaches_forget_ptsTo (addr := sp + 0x18d0#64) (bs := packHalfwordsLE hws1) (by sep_frame; exact Entails.rfl) ?_
   refine reaches_forget_ptsTo (addr := sp + 0x1af0#64) (bs := packHalfwordsLE hws2) (by sep_frame; exact Entails.rfl) ?_
@@ -496,7 +724,7 @@ theorem step_row_copy {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     have hr2_eq : r = 2 := by
       rcases (show r = 0 ∨ r = 1 ∨ r = 2 by omega) with rfl | rfl | rfl <;> first | rfl | exact absurd hbr (by decide)
     subst hr2_eq
-    rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x4060#64)).atomAddr (subAtom 371 rowCopyBytes).id + 0x3058#64 =
+    rw [show plRC.atomAddr rowCopyAtom.id + 0x3058#64 =
       pl.atomAddr decapsulateNeonAtom.id + 0x70b8#64 by
         change (pl.atomAddr decapsulateNeonAtom.id + 0x4060#64) + 0x3058#64 = _; rw [BitVec.add_assoc, ← BitVec.ofNat_add]]
     grab_regs_own rbEx
@@ -506,11 +734,13 @@ theorem step_row_copy {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   · change (BitVec.ofNat 64 (r + 1) == 3#64) = false at hbr
     have hr_lt2 : r < 2 := by
       rcases (show r = 0 ∨ r = 1 ∨ r = 2 by omega) with rfl | rfl | rfl <;> first | decide | exact absurd hbr (by decide)
-    rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x4060#64)).atomAddr (subAtom 371 rowCopyBytes).id + 0x294#64 =
+    rw [show plRC.atomAddr rowCopyAtom.id + 0x294#64 =
       pl.atomAddr decapsulateNeonAtom.id + 0x42f4#64 by
         change (pl.atomAddr decapsulateNeonAtom.id + 0x4060#64) + 0x294#64 = _; rw [BitVec.add_assoc, ← BitVec.ofNat_add]]
     grab_regs_own rbNx
-    have hrb_nx : rbNx = decapsOuterRegs rbNx pl sp (BitVec.ofNat 64 (r + 1)) := by rfl
+    have hrb_nx : rbNx = decapsOuterRegs rbNx pl sp (BitVec.ofNat 64 (r + 1)) :=
+      eq_decapsOuterRegs rbNx pl sp (BitVec.ofNat 64 (r + 1))
+        rfl rfl rfl rfl rfl (by rw [BitVec.add_assoc]; rfl) rfl rfl rfl rfl rfl rfl
     refine Reaches.mono_pre ?_ (hnextRow hr_lt2 a0 a1 a2 rbNx hb0 hr0 hb1 hr1 hb2 hr2)
     rw [← hrb_nx]; conv_rhs => rw [← hm16b0, ← hm4b60]
     sep_cancel
@@ -574,7 +804,7 @@ private theorem step_sample_epilogue {onExit : ProcessOutcome → Prop} {pl : Li
       (decapsSampleConstSlots sp rho ∗ ptsToUninit (sp + 0x46f0#64) 0x470 ∗ Q))
     (by rw [AtomSep.stackBelow_zero, hc1_x0, hc1_x1, hc1_x2, ← hsrc_merge]; sep_cancel) ?_
   refine step_decaps_memcpy_uninit hpl .full srcBs (off := 0x70d4) (nextOff := 0x70d8) (cap := 0)
-    (hrel := rfl) (hsp := by rw [hc1_sp]; exact hsp_align)
+    (hrel := rfl) (hw := epi_memcpy_hw) (hsp := by rw [hc1_sp]; exact hsp_align)
     (hlen := by rw [hsrc_len, hc1_x2])
     (hdst_bnd := by rw [hc1_x0, hc1_x2]; exact sp_off_bnd hsp_bnd 0x16b0 0x1820)
     (hsrc_bnd := by rw [hc1_x1, hc1_x2]; exact sp_off_bnd hsp_bnd 0x2ed0 0x1820)
@@ -619,7 +849,7 @@ private theorem step_sample_epilogue {onExit : ProcessOutcome → Prop} {pl : Li
         ptsToUninit (sp + 0x4b30#64) 0x30 ∗ Q))
     (by rw [AtomSep.stackBelow_zero, hc2_x0, hc2_x2, ← hm2eb0, uninit_split_at sp 0x46f0 0x440 0x30 (by decide)]; sep_cancel) ?_
   refine step_decaps_memset_uninit hpl (off := 0x70e8) (nextOff := 0x70ec) (cap := 0)
-    (hrel := rfl) (hsp := by rw [hc2_sp]; exact hsp_align)
+    (hrel := rfl) (hw := epi_memset_hw) (hsp := by rw [hc2_sp]; exact hsp_align)
     (hdst_bnd := by rw [hc2_x0, hc2_x2]; exact sp_off_bnd hsp_bnd 0x46f0 0x440)
     (hcont := fun rbOut hcs2 _ => ?_)
   rw [AtomSep.stackBelow_zero, hc2_x0, hc2_x1, hc2_x2]

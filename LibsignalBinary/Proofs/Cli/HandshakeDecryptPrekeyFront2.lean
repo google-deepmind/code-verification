@@ -9,8 +9,10 @@ limitations under the License.
 
 module
 
+meta import Lean
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2f -- proof-setup: allow-public-import
 import VerifiedLibraries.RustStd
+import LibsignalBinary.Proofs.Common.RflKernel
 import LibsignalBinary.Proofs.Runtime.Spec
 import LibsignalBinary.Proofs.Protocol.DefsLayout
 import LibsignalBinary.Proofs.Protocol.DefsSpecsWire
@@ -62,6 +64,7 @@ open CryptoGames.LibsignalSession (ShaCompress PublicKey IdentityKey KeyPair)
 open CryptoGames.LibsignalSessionApi (KyberPayload PreKeySignalMessage)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open LibsignalBinary.Generated.Cli (lanon_003f00a79e91920624d59726495b7b90_46Atom lanon_003f00a79e91920624d59726495b7b90_47Atom lanon_003f00a79e91920624d59726495b7b90_48Atom lanon_003f00a79e91920624d59726495b7b90_49Atom)
+open scoped LibsignalBinary.Proofs.Common.RflKernel
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx RuntimeSatisfiesModule)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (resultOkNeg2Word RustBoxSliceOwn PublicKeyAt IdentityKeyAt KeyPairAt KemKeyPairOwn ProtoSessionData SessionStructureOwn SessionRecordRawOwn SignalMessageOwn)
 open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (MaxLogOffCtx)
@@ -108,18 +111,170 @@ macro "exit_mdp2_to " c:term:max targetOff:term : tactic =>
 
 @[expose] def mdpWin0994Atom : CodeAtom :=
   { id := { unit := "__mdp_front2", idx := 0x0994 }, align := 4, bytes := [ 0xf9400c29#32, 0x910fc3e8#32, 0xaa1c03e1#32, 0xd63f0120#32, 0xf941fbe8#32, 0xb1000d1f#32, 0x540008c1#32, 0x528000e8#32, 0x14000155#32 ].flatMap leBytes32, relocs := [] }
-set_option maxRecDepth 200000 in
-theorem mdpWin0994Atom_ok : checkSubCodeAtom messageDecryptPrekeyClosureAtom mdpWin0994Atom 0x994 = true := by decide
+private #derive_code_word_tree mdpWin0994Atom
+theorem mdpWin0994Atom_ok : checkSubCodeAtom messageDecryptPrekeyClosureAtom mdpWin0994Atom 0x994 = true := by rfl_kernel
 
 @[expose] def mdpWin0ac4Atom : CodeAtom :=
   { id := { unit := "__mdp_front2", idx := 0x0ac4 }, align := 4, bytes := [ 0xf9003be8#32, 0xf94203e8#32, 0xf943ca78#32, 0xf9420fe9#32, 0xb943fbf7#32, 0xb943fff6#32, 0xa908efe8#32, 0xf94207e8#32, 0xf9420bfb#32, 0xa90b57e9#32, 0xf943c675#32, 0xf9006be8#32, 0xf9400308#32, 0xb4000068#32, 0xaa1503e0#32, 0xd63f0100#32, 0xf9400701#32, 0xb4000081#32, 0xf9400b02#32, 0xaa1503e0#32, 0x94000000#32, 0xf9403be8#32, 0xb100091f#32, 0x54003cc1#32, 0xf9432a68#32, 0x910fc3e0#32, 0x9113e261#32, 0x52802b02#32, 0xb9015517#32, 0xf9423668#32, 0xf9424275#32, 0xb940e908#32, 0xb9064a68#32, 0x94000000#32, 0x910fc3e1#32, 0xaa1503e0#32, 0x94000000#32, 0xf9423668#32, 0xf9439261#32, 0xf9404909#32, 0xb940ed15#32, 0xb940a118#32, 0x294f5917#32, 0xf100013f#32, 0x1a9f07e8#32, 0xf90047e8#32, 0xb4000081#32, 0xf9438e60#32, 0x52800022#32, 0x94000000#32, 0xf9439a61#32, 0xf9006bf5#32, 0xb4000081#32, 0xf9439660#32, 0x52800022#32, 0x94000000#32, 0xf94047ea#32, 0xaa1f03fb#32, 0xaa1f03f5#32, 0x3913c67f#32, 0x9280002b#32, 0x14000292#32 ].flatMap leBytes32, relocs := [ { offset := 0x50, kind := .call26, target := .sym rustDeallocSym false, addend := 0 }, { offset := 0x84, kind := .call26, target := .sym "memcpy" false, addend := 0 }, { offset := 0x90, kind := .call26, target := .sym sessionRecordPromoteStateSym false, addend := 0 }, { offset := 0xc4, kind := .call26, target := .sym rustDeallocSym false, addend := 0 }, { offset := 0xdc, kind := .call26, target := .sym rustDeallocSym false, addend := 0 } ] }
-set_option maxRecDepth 200000 in
-theorem mdpWin0ac4Atom_ok : checkSubCodeAtom messageDecryptPrekeyClosureAtom mdpWin0ac4Atom 0xac4 = true := by decide
+private #derive_code_word_tree mdpWin0ac4Atom
+theorem mdpWin0ac4Atom_ok : checkSubCodeAtom messageDecryptPrekeyClosureAtom mdpWin0ac4Atom 0xac4 = true := by rfl_kernel
 
 @[expose] def mdpWin12b8Atom : CodeAtom :=
   { id := { unit := "__mdp_front2", idx := 0x12b8 }, align := 4, bytes := [ 0x9113e260#32, 0x94000000#32, 0x140000ad#32 ].flatMap leBytes32, relocs := [ { offset := 0x4, kind := .call26, target := .atom handshakeDropGlueSessionStructureAtom.id 0, addend := 0 } ] }
-set_option maxRecDepth 200000 in
-theorem mdpWin12b8Atom_ok : checkSubCodeAtom messageDecryptPrekeyClosureAtom mdpWin12b8Atom 0x12b8 = true := by decide
+private #derive_code_word_tree mdpWin12b8Atom
+theorem mdpWin12b8Atom_ok : checkSubCodeAtom messageDecryptPrekeyClosureAtom mdpWin12b8Atom 0x12b8 = true := by rfl_kernel
+
+private meta def isArithProp (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``LE.le || h.isConstOf ``LT.lt || h.isConstOf ``GE.ge ||
+  h.isConstOf ``GT.gt || h.isConstOf ``Eq || h.isConstOf ``Ne ||
+  h.isConstOf ``Not || h.isConstOf ``And || h.isConstOf ``Or
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let some g ← g.falseOrByContra | return
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let mut negFVar? : Option Lean.FVarId := none
+    let mut cands : Array (Lean.Expr × Lean.Expr × Lean.FVarIdSet × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      negFVar? := some decl.fvarId
+    let some negFVar := negFVar? | throwError "pm_omega: empty context"
+    let negExpr := Lean.mkFVar negFVar
+    let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+    let seed0 := (Lean.collectFVars {} negTy).fvarSet
+    let mut ignoreSet : Lean.FVarIdSet := {}
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      let s := decl.userName.toString
+      if s == "onExit" || s == "pl" || s == "ctx" || s == "m" || s == "a" || s == "Frame" || s == "post" || s == "hpl" || s == "hctx" || s == "hrt_ctx" || s == "hm" || s == "hp" || s == "hs" || s == "ha" then
+        ignoreSet := ignoreSet.insert decl.fvarId
+    let seedTight := seed0.foldl (init := ({} : Lean.FVarIdSet)) fun acc fv =>
+      if ignoreSet.contains fv then acc else acc.insert fv
+    for decl in lctx do
+      if decl.isImplementationDetail || decl.fvarId == negFVar then continue
+      let ty ← Lean.instantiateMVars decl.type
+      if !(← Lean.Meta.isProp ty) then continue
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      cands := cands.push (decl.toExpr, ty, fvs, !isAnd)
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    if (← tryFacts [negExpr]) then return
+    let mut t1a : Array Lean.Expr := #[negExpr]
+    let mut t1b : Array Lean.Expr := #[negExpr]
+    let mut fvs1 := seedTight
+    for (e, _, fvs, nonAnd) in cands do
+      if fvarsOverlap fvs seedTight then
+        t1b := t1b.push e
+        if nonAnd then t1a := t1a.push e
+        fvs1 := fvs.foldl (init := fvs1) fun acc fv => if ignoreSet.contains fv then acc else acc.insert fv
+    if t1a.size > 1 && (← tryFacts t1a.toList) then return
+    if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+    let mut t2 : Array Lean.Expr := #[negExpr]
+    for (e, _, fvs, _) in cands do
+      if fvarsOverlap fvs fvs1 then
+        t2 := t2.push e
+    if t2.size > t1b.size && (← tryFacts t2.toList) then return
+    let mut t3 : Array Lean.Expr := #[negExpr]
+    for (e, _, fvs, _) in cands do
+      if fvarsOverlap fvs seed0 then
+        t3 := t3.push e
+    if t3.size > 1 && (← tryFacts t3.toList) then return
+    let allFacts := #[negExpr] ++ cands.map (·.1)
+    if (← tryFacts allFacts.toList) then return
+    throwError "pm_omega: failed"
+
+local elab "pm_omega" : tactic => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+
+private theorem bv_sub_al16 (x : BitVec 64) (d : Nat) {d0 : Nat} (hx : x.toNat % 16 = 0) (hle : d0 ≤ x.toNat)
+    (hdd : d ≤ d0 := by decide) (hd : d % 16 = 0 := by decide) (hd64 : d < 2 ^ 64 := by decide) :
+    (x - BitVec.ofNat 64 d).toNat % 16 = 0 := by
+  have hle' : d ≤ x.toNat := Nat.le_trans hdd hle
+  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]; exact hle')]
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]; omega
+
+private theorem bv_sub_bnd (x : BitVec 64) (d sz : Nat) {d0 : Nat} (hle : d0 ≤ x.toNat)
+    (hdd : d ≤ d0 := by decide) (hfit : sz ≤ d := by decide) (hd64 : d < 2 ^ 64 := by decide) :
+    (x - BitVec.ofNat 64 d).toNat + sz ≤ 2 ^ 64 := by
+  have hle' : d ≤ x.toNat := Nat.le_trans hdd hle
+  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]; exact hle')]
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]; have := x.isLt; omega
+
+private theorem bv_sub_add_al8 (x : BitVec 64) (d k : Nat) {d0 : Nat} (hx : x.toNat % 16 = 0) (hle : d0 ≤ x.toNat)
+    (hdd : d ≤ d0 := by decide) (hdk : k ≤ d := by decide) (hd16 : d % 16 = 0 := by decide) (hk8 : k % 8 = 0 := by decide)
+    (hd64 : d < 2 ^ 64 := by decide) :
+    ((x - BitVec.ofNat 64 d) + BitVec.ofNat 64 k).toNat % 8 = 0 := by
+  have hle' : d ≤ x.toNat := Nat.le_trans hdd hle
+  have hd_le : BitVec.ofNat 64 d ≤ x := by rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]; exact hle'
+  have hk64 : k < 2 ^ 64 := by omega
+  have hsub : (x - BitVec.ofNat 64 d).toNat = x.toNat - d := by
+    rw [BitVec.toNat_sub_of_le hd_le, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]
+  have hsum : (x - BitVec.ofNat 64 d).toNat + k < 2 ^ 64 := by rw [hsub]; have := x.isLt; omega
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk64, Nat.mod_eq_of_lt hsum, hsub]; omega
+
+private theorem bv_sub_add_bnd (x : BitVec 64) (d k sz : Nat) {d0 : Nat} (hle : d0 ≤ x.toNat)
+    (hdd : d ≤ d0 := by decide) (hfit : k + sz ≤ d := by decide) (hd64 : d < 2 ^ 64 := by decide) :
+    ((x - BitVec.ofNat 64 d) + BitVec.ofNat 64 k).toNat + sz ≤ 2 ^ 64 := by
+  have hle' : d ≤ x.toNat := Nat.le_trans hdd hle
+  have hd_le : BitVec.ofNat 64 d ≤ x := by rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]; exact hle'
+  have hk64 : k < 2 ^ 64 := by omega
+  have hsub : (x - BitVec.ofNat 64 d).toNat = x.toNat - d := by
+    rw [BitVec.toNat_sub_of_le hd_le, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]
+  have hsum : (x - BitVec.ofNat 64 d).toNat + k < 2 ^ 64 := by rw [hsub]; have := x.isLt; omega
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk64, Nat.mod_eq_of_lt hsum, hsub]
+  have := x.isLt; omega
+
+private theorem bv_add_bnd (x : BitVec 64) (off sz bound : Nat) (hx : x.toNat + bound ≤ 2 ^ 64)
+    (hfit : off + sz ≤ bound := by decide) :
+    (x + BitVec.ofNat 64 off).toNat + sz ≤ 2 ^ 64 := by
+  by_cases h1 : off < 2 ^ 64
+  · by_cases h2 : x.toNat + off < 2 ^ 64
+    · rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt h2]; omega
+    · have : sz = 0 := by omega
+      rw [this, Nat.add_zero]; exact Nat.le_of_lt (BitVec.isLt _)
+  · have : sz = 0 := by omega
+    rw [this, Nat.add_zero]; exact Nat.le_of_lt (BitVec.isLt _)
+
+private theorem bv_add_ne0 (x : BitVec 64) (off bound : Nat) (hx : x.toNat + bound ≤ 2 ^ 64)
+    (hpos : 0 < off := by decide) (hfit : off < bound := by decide) :
+    x + BitVec.ofNat 64 off ≠ 0#64 := by
+  intro heq
+  have h0 := congrArg BitVec.toNat heq
+  have h1 : off < 2 ^ 64 := by omega
+  have h2 : x.toNat + off < 2 ^ 64 := by omega
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt h2] at h0
+  change _ = 0 at h0; omega
+
+private theorem bv_add_al8 (x : BitVec 64) (off bound : Nat) (hal : x.toNat % 16 = 0)
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hoff8 : off % 8 = 0 := by decide) (hfit : off < bound := by decide) :
+    (x + BitVec.ofNat 64 off).toNat % 8 = 0 := by
+  have h1 : off < 2 ^ 64 := by omega
+  have h2 : x.toNat + off < 2 ^ 64 := by omega
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt h2]; omega
+
+private theorem bv_add_assoc_eq (x a b c : BitVec 64) (h : a + b = c := by decide) :
+    (x + a) + b = x + c := by
+  rw [BitVec.add_assoc, h]
 
 @[local simp] private theorem readSlice8_leBytes32_pair (d0 d1 : BitVec 32) :
     AtomSep.Pure.readSlice (leBytes32 d0 ++ leBytes32 d1) 0 8 = leBytes32 d0 ++ leBytes32 d1 := rfl
@@ -224,7 +379,7 @@ private theorem pksm_pko_lens (block : BitVec 64 → Nat → SepProp) (ctPtr : B
   unfold PreKeySignalMessageOwn
   refine sepExists_elim fun pad7 => pure_sepConj_elim_left fun ⟨h248, hl7⟩ => ?_
   rw [hkp]
-  refine Entails.trans (by sep_frame; try exact Entails.rfl :
+  refine Entails.trans (by sep_frame; exact Entails.rfl :
     _ ⊢ OptKyberPayloadOwn block (ctPtr + 0x90#64) dqCt (some kp) ∗ _) ?_
   dsimp only [OptKyberPayloadOwn]
   refine sepExists_mul_elim fun pad4 => pure_mul_elim fun ⟨h24, hl4⟩ => ?_
@@ -235,7 +390,7 @@ private theorem pksm_pko_lens (block : BitVec 64 → Nat → SepProp) (ctPtr : B
   refine Entails.trans ?_ (sepExists_intro _ d0)
   refine Entails.trans ?_ (sepExists_intro _ d1)
   refine Entails.trans ?_ (sepExists_intro _ kpCtPtr)
-  rw [pure_eq_emp ⟨hne, hd01⟩, emp_sepConj, show (ctPtr + 0x90#64) + 16#64 = ctPtr + 0xa0#64 by bv_omega]
+  rw [pure_eq_emp ⟨hne, hd01⟩, emp_sepConj, bv_add_assoc_eq ctPtr 0x90#64 16#64 0xa0#64]
   let Rest :=
     SignalMessageOwn block ctPtr dqCt pm.message innerAddrs ∗
     (ptsTo (ctPtr + 0x78#64) dqCt (leBytes32 d0 ++ leBytes32 d1) -∗ OptPreKeyIdAt (ctPtr + 0x78#64) dqCt pm.preKeyId) ∗
@@ -277,7 +432,7 @@ private theorem pksm_pko_lens (block : BitVec 64 → Nat → SepProp) (ctPtr : B
 
 private theorem split_tail36_u32_qwords4 (p : BitVec 64) {tail36 : List (BitVec 8)} (hlen : tail36.length = 36) :
     ptsTo p .full tail36 = (ptsToU32 p .full (word32OfBytesLE tail36 0) ∗ ptsToU64 (p + 4#64) .full (word64OfBytesLE (tail36.drop 4) 0) ∗ ptsToU64 (p + 12#64) .full (word64OfBytesLE (tail36.drop 12) 0) ∗ ptsToU64 (p + 20#64) .full (word64OfBytesLE (tail36.drop 20) 0) ∗ ptsToU64 (p + 28#64) .full (word64OfBytesLE (tail36.drop 28) 0)) := by
-  rw [split_ptsTo_word32 p (n := 32) (by omega), split_ptsTo_word64 (p + 4#64) (n := 24) (by simp [hlen]), split_ptsTo_word64 ((p + 4#64) + 8#64) (n := 16) (by simp [hlen]), split_ptsTo_word64 (((p + 4#64) + 8#64) + 8#64) (n := 8) (by simp [hlen]), split_ptsTo_word64 ((((p + 4#64) + 8#64) + 8#64) + 8#64) (n := 0) (by simp [hlen])]
+  rw [split_ptsTo_word32 p (n := 32) (by pm_omega), split_ptsTo_word64 (p + 4#64) (n := 24) (by simp [hlen]), split_ptsTo_word64 ((p + 4#64) + 8#64) (n := 16) (by simp [hlen]), split_ptsTo_word64 (((p + 4#64) + 8#64) + 8#64) (n := 8) (by simp [hlen]), split_ptsTo_word64 ((((p + 4#64) + 8#64) + 8#64) + 8#64) (n := 0) (by simp [hlen])]
   have hnil : List.drop 8 (List.drop 8 (List.drop 8 (List.drop 8 (List.drop 4 tail36)))) = [] := by simp [hlen]
   rw [hnil, AtomSep.ptsTo_nil, sepConj_emp]; simp only [List.drop_drop, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
 
@@ -306,11 +461,11 @@ private theorem mdp_ppi_promote_and_ok_0b24 {onExit : ProcessOutcome → Prop} {
       (ctx ∗ regsOwn rb ∗ StackBelow spF rem ∗ ptsToUninit a.pollSretPtr 48 ∗ ptsToUninit a.futPtr 0x70 ∗ MdpArgsBlock pl (a.futPtr + 0x70#64) a ∗ SessionRecordRawOwn m.Block (a.futPtr + 0xe0#64) .full [] curr' ∗ ptsToUninit (a.futPtr + 0x250#64) 0x70 ∗ ptsToUninit (a.futPtr + 0x2c0#64) 1 ∗ ptsToUninit (a.futPtr + 0x2c1#64) 7 ∗ MdpPpiEnv pl a ∗ KeyPairAt (a.futPtr + 0x398#64) .full ourSpkKp ∗ ptsToUninit (a.futPtr + 0x3d8#64) 0x20 ∗ ptsToUninit (a.futPtr + 0x488#64) 0x69 ∗ ptsToU8 (a.futPtr + 0x4f1#64) .full 0#8 ∗ ptsToU8 (a.futPtr + 0x4f2#64) .full 0#8 ∗ ptsToUninit (a.futPtr + 0x4f3#64) 5 ∗ SessionStructureOwn m.Block (a.futPtr + 0x4f8#64) .full bobSd0 ∗ ptsToU64 (a.futPtr + 0x650#64) .full (a.futPtr + 0x4f8#64) ∗ ptsToUninit (a.futPtr + 0x658#64) 0xc0 ∗ KemKeyPairOwn m.Block (a.futPtr + 0x718#64) .full kpkPub kpkSec ∗ ptsToUninit (a.futPtr + 0x738#64) 0xa0 ∗ PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗ ptsToUninit spF 0x88 ∗ ptsToUninit (spF + 0x88#64) 8 ∗ ptsToU64 (spF + 0x90#64) .full (a.futPtr + 0x398#64) ∗ ptsToUninit (spF + 0x98#64) 0x18 ∗ ptsToUninit (spF + 0xb0#64) 8 ∗ ptsToUninit (spF + 0xb8#64) 0x18 ∗ ptsToUninit (spF + 0xd0#64) 8 ∗ ptsToUninit (spF + 0xd8#64) 0xba8 ∗ MdpSavedRegs (rb0.sp - 0x70#64) rb0 ∗ m.Heap pa sa ∗ Frame) post := by
   dsimp only [MdpPpiEnv, KemKeyPairOwn, RustBoxSliceOwn]; set spF := rb0.sp - 0xcf0#64
   let bobSd : ProtoSessionData := { bobSd0 with remoteRegistrationId := pm.registrationId, localRegistrationId := localRegId }
-  have hfut_lt : a.futPtr.toNat + 0x7d8 ≤ 2 ^ 64 := ha.2.2.2.2.2.1; have hsp_lt : spF.toNat + 0xc80 ≤ 2 ^ 64 := by dsimp only [spF]; bv_omega
-  have hspF_al : spF.toNat % 16 = 0 := by dsimp only [spF]; bv_omega
-  have h3f0_344 : (spF + 1008#64).toNat + 344 ≤ 2 ^ 64 := by dsimp only [spF]; bv_omega
-  have hfree_rem : m.freeStackNeed ≤ rem := by omega
-  have hcall_rem : pops.callStack ≤ rem := by omega
+  have hfut_lt : a.futPtr.toNat + 0x7d8 ≤ 2 ^ 64 := ha.2.2.2.2.2.1; have hsp_lt : spF.toNat + 0xc80 ≤ 2 ^ 64 := bv_sub_bnd rb0.sp 0xcf0 0xc80 hf_le
+  have hspF_al : spF.toNat % 16 = 0 := bv_sub_al16 rb0.sp 0xcf0 hsp0 hf_le
+  have h3f0_344 : (spF + 1008#64).toNat + 344 ≤ 2 ^ 64 := bv_sub_add_bnd rb0.sp 0xcf0 1008 344 hf_le
+  have hfree_rem : m.freeStackNeed ≤ rem := by pm_omega
+  have hcall_rem : pops.callStack ≤ rem := by pm_omega
   have hd8_sp : ptsToUninit (spF + 0xd8#64) 0xba8 = (ptsToUninit (spF + 0xd8#64) 0x318 ∗ ptsToUninit (spF + 1008#64) 344 ∗ ptsToUninit (spF + 0x548#64) 0x738) := by
     rw [split_uninit (spF + 0xd8#64) 0x318 0x890 0xba8, show (spF + 0xd8#64) + 0x318#64 = spF + 1008#64 by simp only [BitVec.add_assoc, BitVec.reduceAdd], split_uninit (spF + 1008#64) 344 0x738 0x890, show (spF + 1008#64) + 0x158#64 = spF + 0x548#64 by simp only [BitVec.add_assoc, BitVec.reduceAdd]]
   sep_rw [Entails.of_eq hd8_sp]
@@ -334,14 +489,14 @@ private theorem mdp_ppi_promote_and_ok_0b24 {onExit : ProcessOutcome → Prop} {
   refine reaches_apply_sub (reloc_sessionStructure m.Block .full bobSd (a.futPtr + 0x4f8#64) (spF + 1008#64) h3f0_344) (by sep_frame; exact Entails.rfl) ?_
   sym_open_inv as ⟨bs344, hl344⟩
   have hmc_len : bs344.length = (BitVec.zeroExtend 64 (BitVec.truncate 32 344#64)).toNat := by simp [hl344]
-  have hmc_dst : (spF + 1008#64).toNat + (BitVec.zeroExtend 64 (BitVec.truncate 32 344#64)).toNat ≤ 2 ^ 64 := by dsimp only [spF]; bv_omega
-  have hmc_src : (a.futPtr + 1272#64).toNat + (BitVec.zeroExtend 64 (BitVec.truncate 32 344#64)).toNat ≤ 2 ^ 64 := by bv_omega
+  have hmc_dst : (spF + 1008#64).toNat + (BitVec.zeroExtend 64 (BitVec.truncate 32 344#64)).toNat ≤ 2 ^ 64 := bv_sub_add_bnd rb0.sp 0xcf0 1008 344 hf_le
+  have hmc_src : (a.futPtr + 1272#64).toNat + (BitVec.zeroExtend 64 (BitVec.truncate 32 344#64)).toNat ≤ 2 ^ 64 := bv_add_bnd a.futPtr 1272 344 0x7d8 hfut_lt
   sym_call (liftMdpSymOk mdpWin0ac4Atom 0x0ac4 (hrm_memcpy_uninit_ok .full bs344 hpl hctx))
   sym_bind_regs rMc; have hsimdMc : SimdV10To15Eq rb0 rMc := simdV10To15Eq_upd (simdV10To15Eq_step hsimd ‹CalleeSavedPreserved _ _›)
   refine reaches_apply_sub (sepImp_mp_swap (ptsTo (spF + 1008#64) .full bs344) (SessionStructureOwn m.Block (spF + 1008#64) .full bobSd)) (by sep_frame; exact Entails.rfl) ?_
   refine reaches_forget_ptsTo_len (a.futPtr + 0x4f8#64) (bs := bs344) 344 hl344 (by sep_frame; exact Entails.rfl) ?_
-  have hrec_ne : a.futPtr + 0xe0#64 ≠ 0#64 := by bv_omega
-  have hrec_al : (a.futPtr + 0xe0#64).toNat % 8 = 0 := by have := ha.2.2.2.2.1; bv_omega
+  have hrec_ne : a.futPtr + 0xe0#64 ≠ 0#64 := bv_add_ne0 a.futPtr 0xe0 0x7d8 hfut_lt
+  have hrec_al : (a.futPtr + 0xe0#64).toNat % 8 = 0 := bv_add_al8 a.futPtr 0xe0 0x7d8 ha.2.2.2.2.1 hfut_lt
   sym_steps; sym_call (liftMdpSymOk mdpWin0ac4Atom 0x0ac4 (hp.session_record_promote_state_ok (a.futPtr + 0xe0#64) (spF + 1008#64) [] curr' bobSd pa sa))
   sym_bind_regs rPr; have hsimdPr : SimdV10To15Eq rb0 rPr := simdV10To15Eq_upd (simdV10To15Eq_step hsimdMc ‹CalleeSavedPreserved _ _›)
   sym_open_inv as ⟨paP, saP, hpaP, hsaP⟩
@@ -351,7 +506,7 @@ private theorem mdp_ppi_promote_and_ok_0b24 {onExit : ProcessOutcome → Prop} {
   sym_bind_regs rF2; have hsimdF2 : SimdV10To15Eq rb0 rF2 := simdV10To15Eq_upd (simdV10To15Eq_step hsimdF1 ‹CalleeSavedPreserved _ _›)
   sym_steps; sym_bind_regs rTo1600; exit_mdp2_to ctx 0x1600#64; sep_rw [Entails.of_eq h78_u64.symm]
   refine reaches_apply_sub (sepImp_mp_swap (ptsTo (a.ctPtr + 0x78#64) dqCt (leBytes32 d0 ++ leBytes32 d1) ∗ ptsToU64 (a.ctPtr + 0x90#64) dqCt kpCtPtr ∗ ptsToU32 (a.ctPtr + 0xa0#64) dqCt kp.preKeyId ∗ ptsToU32 (a.ctPtr + 0xe8#64) dqCt pm.registrationId ∗ ptsToU32 (a.ctPtr + 0xec#64) dqCt pm.signedPreKeyId) (PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs)) (by dsimp only [ptsToU64, ptsToU32]; sep_frame; exact Entails.rfl) ?_
-  refine reaches_forget_reloc (reloc_keyPair .full ourSpkKp) (a.futPtr + 0x398#64) (by bv_omega) (by sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (a.futPtr + 0x398#64) 64 0x20 (by decide) (by sep_frame; exact Entails.rfl) ?_
+  refine reaches_forget_reloc (reloc_keyPair .full ourSpkKp) (a.futPtr + 0x398#64) (bv_add_bnd a.futPtr 0x398 64 0x7d8 hfut_lt) (by sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (a.futPtr + 0x398#64) 64 0x20 (by decide) (by sep_frame; exact Entails.rfl) ?_
   refine reaches_forget_u8 (a.futPtr + 0x4f1#64) _ (by sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (a.futPtr + 0x488#64) 0x69 1 (by decide) (by sep_frame; exact Entails.rfl) ?_
   refine reaches_forget_u8 (a.futPtr + 0x4f2#64) _ (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_u64 (a.futPtr + 0x650#64) _ (by sep_frame; exact Entails.rfl) ?_
   refine reaches_forget_u64 (a.futPtr + 0x718#64) _ (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_u64 (a.futPtr + 0x720#64) _ (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_u64 (a.futPtr + 0x728#64) _ (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_u64 (a.futPtr + 0x730#64) _ (by sep_frame; exact Entails.rfl) ?_
@@ -369,7 +524,7 @@ private theorem mdp_ppi_promote_and_ok_0b24 {onExit : ProcessOutcome → Prop} {
     · rw [hp.2.1, hd01]
     · exact ⟨hp.2.1.trans hd01.1, hp.2.2.1.trans hd01.2⟩
   exact Reaches.mono_pre (by dsimp only [MdpPpiEnv, ptsToU64, spF]; simp only [Nat.reduceAdd]; sep_perm)
-    (mdp_ppi_ok_at_1600 (Frame := Frame) (rb := rTo1600) (rem := rem) (pa := paP) (sa := saP) (dqCt := dqCt) (pm := pm) (innerAddrs := innerAddrs) (prevFinal := pops.promotePrev [] curr') (sd := bobSd) (d0 := d0) (d1 := d1) (d2 := 1#32) (d3 := kp.preKeyId) (wD0 := pm.signedPreKeyId.zeroExtend 64) m a hpl hctx ha hsp0 hf_le (by omega) rfl rfl rfl rfl rfl rfl rfl rfl hd0_eq hd1_eq hx10_1 (by simp [rTo1600]) (simdV10To15Eq_upd hsimdF2)
+    (mdp_ppi_ok_at_1600 (Frame := Frame) (rb := rTo1600) (rem := rem) (pa := paP) (sa := saP) (dqCt := dqCt) (pm := pm) (innerAddrs := innerAddrs) (prevFinal := pops.promotePrev [] curr') (sd := bobSd) (d0 := d0) (d1 := d1) (d2 := 1#32) (d3 := kp.preKeyId) (wD0 := pm.signedPreKeyId.zeroExtend 64) m a hpl hctx ha hsp0 hf_le (by pm_omega) rfl rfl rfl rfl rfl rfl rfl rfl hd0_eq hd1_eq hx10_1 (by simp [rTo1600]) (simdV10To15Eq_upd hsimdF2)
       (fun rOut => hok paP saP _ rOut hpaP hsaP hpko_m))
 
 set_option maxHeartbeats 400000 in
@@ -394,13 +549,13 @@ theorem mdp_ppi_local_reg_and_promote_0994 {onExit : ProcessOutcome → Prop} {p
       (ctx ∗ regsOwn rb ∗ StackBelow spF rem ∗ ptsToUninit a.pollSretPtr 48 ∗ ptsToUninit a.futPtr 0x70 ∗ MdpArgsBlock pl (a.futPtr + 0x70#64) a ∗ SessionRecordRawOwn m.Block (a.futPtr + 0xe0#64) .full [] curr' ∗ ptsToUninit (a.futPtr + 0x250#64) 0x70 ∗ ptsToUninit (a.futPtr + 0x2c0#64) 1 ∗ ptsToUninit (a.futPtr + 0x2c1#64) 7 ∗ MdpPpiEnv pl a ∗ KeyPairAt (a.futPtr + 0x398#64) .full ourSpkKp ∗ ptsToUninit (a.futPtr + 0x3d8#64) 0x20 ∗ ptsToUninit (a.futPtr + 0x488#64) 0x69 ∗ ptsToU8 (a.futPtr + 0x4f1#64) .full 0#8 ∗ ptsToU8 (a.futPtr + 0x4f2#64) .full 0#8 ∗ ptsToUninit (a.futPtr + 0x4f3#64) 5 ∗ SessionStructureOwn m.Block (a.futPtr + 0x4f8#64) .full bobSd0 ∗ ptsToU64 (a.futPtr + 0x650#64) .full (a.futPtr + 0x4f8#64) ∗ ptsToUninit (a.futPtr + 0x658#64) 0xc0 ∗ KemKeyPairOwn m.Block (a.futPtr + 0x718#64) .full kpkPub kpkSec ∗ ptsToUninit (a.futPtr + 0x738#64) 0x50 ∗ ptsToU64 (a.futPtr + 0x788#64) .full localRegFut ∗ ptsToU64 (a.futPtr + 0x790#64) .full (pl.atomAddr getLocalRegistrationIdFutVtAtom.id) ∗ ptsToUninit (a.futPtr + 0x798#64) 0x40 ∗ BoxedFuture16SelfOwn m.Block localRegFut a.identityStorePtr 0#8 ∗ PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗ DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗ openatCap ∗ fsEntries dqFs entries ∗ ptsToUninit spF 0x90 ∗ ptsToU64 (spF + 0x90#64) .full (a.futPtr + 0x398#64) ∗ ptsToUninit (spF + 0x98#64) 0x10 ∗ ptsToU64 (spF + 0xa8#64) .full (a.futPtr + 0x4f2#64) ∗ ptsToUninit (spF + 0xb0#64) 8 ∗ ptsToU64 (spF + 0xb8#64) .full (a.futPtr + 0x390#64) ∗ ptsToU64 (spF + 0xc0#64) .full a.cxPtr ∗ ptsToU64 (spF + 0xc8#64) .full a.pollSretPtr ∗ ptsToUninit (spF + 0xd0#64) 8 ∗ ptsToUninit (spF + 0xd8#64) 0xba8 ∗ MdpSavedRegs (rb0.sp - 0x70#64) rb0 ∗ m.Heap pa sa ∗ Frame) post := by
   dsimp only; set spF := rb0.sp - 0xcf0#64
   have hsret_48 : a.pollSretPtr.toNat + 48 ≤ 2 ^ 64 := ha.2.2.1; have hfut_lt : a.futPtr.toNat + 0x7d8 ≤ 2 ^ 64 := ha.2.2.2.2.2.1
-  have hsp_lt : spF.toNat + 0xc80 ≤ 2 ^ 64 := by dsimp only [spF]; bv_omega
-  have hspF_al : spF.toNat % 16 = 0 := by dsimp only [spF]; bv_omega
-  have h3f0_al : (spF + 1008#64).toNat % 8 = 0 := by dsimp only [spF]; bv_omega
-  have h3f0_48 : (spF + 1008#64).toNat + 48 ≤ 2 ^ 64 := by dsimp only [spF]; bv_omega
-  have h4f8_344 : (a.futPtr + 1272#64).toNat + 344 ≤ 2 ^ 64 := by bv_omega
+  have hsp_lt : spF.toNat + 0xc80 ≤ 2 ^ 64 := bv_sub_bnd rb0.sp 0xcf0 0xc80 hf_le
+  have hspF_al : spF.toNat % 16 = 0 := bv_sub_al16 rb0.sp 0xcf0 hsp0 hf_le
+  have h3f0_al : (spF + 1008#64).toNat % 8 = 0 := bv_sub_add_al8 rb0.sp 0xcf0 1008 hsp0 hf_le
+  have h3f0_48 : (spF + 1008#64).toNat + 48 ≤ 2 ^ 64 := bv_sub_add_bnd rb0.sp 0xcf0 1008 48 hf_le
+  have h4f8_344 : (a.futPtr + 1272#64).toNat + 344 ≤ 2 ^ 64 := bv_add_bnd a.futPtr 1272 344 0x7d8 ha.2.2.2.2.2.1
   have hsp_lo : ptsToUninit spF 0x90 = (ptsToUninit spF 0x70 ∗ ptsToUninit (spF + 0x70#64) 8 ∗ ptsToUninit (spF + 0x78#64) 0x10 ∗ ptsToUninit (spF + 0x88#64) 8) := by
-    rw [split_uninit spF 0x70 0x20 0x90, split_uninit (spF + 0x70#64) 8 0x18 0x20, show (spF + 0x70#64) + 8#64 = spF + 0x78#64 by bv_omega, split_uninit (spF + 0x78#64) 0x10 8 0x18, show (spF + 0x78#64) + 0x10#64 = spF + 0x88#64 by bv_omega]
+    rw [split_uninit spF 0x70 0x20 0x90, split_uninit (spF + 0x70#64) 8 0x18 0x20, bv_add_assoc_eq spF 0x70#64 8#64 0x78#64, split_uninit (spF + 0x78#64) 0x10 8 0x18, bv_add_assoc_eq spF 0x78#64 0x10#64 0x88#64]
   have hd8_sp : ptsToUninit (spF + 0xd8#64) 0xba8 = (ptsToUninit (spF + 0xd8#64) 0x318 ∗ ptsToUninit (spF + 1008#64) 48 ∗ ptsToUninit (spF + 0x420#64) 0x860) := by
     rw [split_uninit (spF + 0xd8#64) 0x318 0x890 0xba8, show (spF + 0xd8#64) + 0x318#64 = spF + 1008#64 by simp only [BitVec.add_assoc, BitVec.reduceAdd], split_uninit (spF + 1008#64) 48 0x860 0x890, show (spF + 1008#64) + 48#64 = spF + 0x420#64 by simp only [BitVec.add_assoc, BitVec.reduceAdd]]
   sep_rw [Entails.of_eq hsp_lo]; sep_rw [Entails.of_eq hd8_sp]
@@ -411,8 +566,8 @@ theorem mdp_ppi_local_reg_and_promote_0994 {onExit : ProcessOutcome → Prop} {p
   sym_steps to 0x0c; sym_step; sym_bind_regs rPollL
   have hsimdPL : SimdV10To15Eq rb0 rPollL := simdV10To15Eq_upd hsimd
   refine reaches_blr_call (rb := rPollL) (cap := rem) (nextPc := (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin0994Atom.id 0x0994).atomAddr mdpWin0994Atom.id + 0x10#64)
-    (AbiCallOk.mono_ctx (sepConj_elim_right _ _) (hs.poll_get_local_reg_ok (spF + 1008#64) localRegFut a.identityStorePtr dqIdOwn dqFs entries chIdOwn pa sa)) hspF_al rfl (by dsimp [getLocalRegistrationIdPollSpec]; omega)
-    (by rw [show rPollL.sp = spF from rfl]; dsimp only [getLocalRegistrationIdPollSpec]; rw [pure_eq_emp ⟨rfl, rfl, h3f0_al, h3f0_48, hv_reg, by omega, by omega⟩, emp_sepConj]; sep_frame; try exact Entails.rfl) fun rL2 hcsL2 => ?_
+    (AbiCallOk.mono_ctx (sepConj_elim_right _ _) (hs.poll_get_local_reg_ok (spF + 1008#64) localRegFut a.identityStorePtr dqIdOwn dqFs entries chIdOwn pa sa)) hspF_al rfl (by dsimp [getLocalRegistrationIdPollSpec]; pm_omega)
+    (by rw [show rPollL.sp = spF from rfl]; dsimp only [getLocalRegistrationIdPollSpec]; rw [pure_eq_emp ⟨rfl, rfl, h3f0_al, h3f0_48, hv_reg, by pm_omega, by pm_omega⟩, emp_sepConj]; sep_frame; exact Entails.rfl) fun rL2 hcsL2 => ?_
   rw [show rPollL.sp = spF from rfl]; dsimp only [getLocalRegistrationIdPollSpec]; sym_open_inv as ⟨paL, saL, hpaL, hsaL⟩
   have hsimdL2 : SimdV10To15Eq rb0 rL2 := simdV10To15Eq_step hsimdPL hcsL2
   refine reaches_bupd_sub (boxedFut16Self_to_raw m.Block localRegFut a.identityStorePtr 1#8) (by sep_frame; exact Entails.rfl) ?_
@@ -443,12 +598,12 @@ theorem mdp_ppi_local_reg_and_promote_0994 {onExit : ProcessOutcome → Prop} {p
           sym_branch hdz
           · sym_pack_post
           · sym_steps to 0x3c; sym_step; sym_bind_regs rCD
-            refine reaches_blr_call (rb := rCD) (cap := rem) (nextPc := (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin0ac4Atom.id 0x0ac4).atomAddr mdpWin0ac4Atom.id + 0x40#64) (AbiCallOk.mono_ctx (sepConj_elim_right _ _) hs.fut_drop_noop_ok) hspF_al rfl (by dsimp [noopRetSpec]; omega) (by rw [show rCD.sp = spF from rfl]; dsimp only [noopRetSpec]; sep_frame; exact Entails.rfl) fun rD1 _ => ?_
+            refine reaches_blr_call (rb := rCD) (cap := rem) (nextPc := (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin0ac4Atom.id 0x0ac4).atomAddr mdpWin0ac4Atom.id + 0x40#64) (AbiCallOk.mono_ctx (sepConj_elim_right _ _) hs.fut_drop_noop_ok) hspF_al rfl (by dsimp [noopRetSpec]; pm_omega) (by rw [show rCD.sp = spF from rfl]; dsimp only [noopRetSpec]; sep_frame; exact Entails.rfl) fun rD1 _ => ?_
             rw [show rCD.sp = spF from rfl]; dsimp only [noopRetSpec]; sym_pack_post)
         fun rD hcsD => ?_
       have hsimdD : SimdV10To15Eq rb0 rD := simdV10To15Eq_step hsimdPD hcsD
       rw [regs_eq_of_fields rD { rD with sp := spF, x19 := a.futPtr, x20 := a.pollSretPtr, x21 := localRegFut, x22 := ((word64OfBytesLE bs40 0 >>> 32).truncate 32).zeroExtend 64, x23 := ((word64OfBytesLE bs40 0).truncate 32).zeroExtend 64, x24 := pl.atomAddr getLocalRegistrationIdFutVtAtom.id, x25 := a.futPtr + 0x4f2#64, x26 := spF + 0x380#64, x27 := word64OfBytesLE (bs40.drop 24) 0, x28 := a.cxPtr, x29 := rb0.sp - 0x60#64 } (hsp := hcsD.sp_eq) (h19 := hcsD.x19_eq) (h20 := hcsD.x20_eq) (h21 := hcsD.x21_eq) (h22 := hcsD.x22_eq) (h23 := hcsD.x23_eq) (h24 := hcsD.x24_eq) (h25 := hcsD.x25_eq) (h26 := hcsD.x26_eq) (h27 := hcsD.x27_eq) (h28 := hcsD.x28_eq) (h29 := hcsD.x29_eq)]
-      have hfree_rem : m.freeStackNeed ≤ rem := by omega
+      have hfree_rem : m.freeStackNeed ≤ rem := by pm_omega
       sym_steps; sym_call (liftMdpSymOk mdpWin0ac4Atom 0x0ac4 (dealloc_no_refund_in_hrm_ctx m localRegFut 16 paL saL hpl hrt_ctx hm))
       sym_bind_regs rF; have hcsF := ‹CalleeSavedPreserved _ _›; have hsimdF : SimdV10To15Eq rb0 rF := simdV10To15Eq_upd (simdV10To15Eq_step hsimdD hcsF)
       sym_steps; sym_branch hbr2; swap
@@ -460,7 +615,7 @@ theorem mdp_ppi_local_reg_and_promote_0994 {onExit : ProcessOutcome → Prop} {p
         simp only [BitVec.add_assoc, BitVec.reduceAdd]
         refine reaches_with_mdpSub mdpWin12b8Atom 0x12b8 0 hpl hctx mdpWin12b8Atom_ok rfl (by sep_frame; exact Entails.rfl) fun [_] hcode12 hven12 => ?_
         have _ := hcode12; have hv4 := hven12 mdpWin12b8Atom.id 0x4; have _ := hv4
-        have hdrop_rem : 128 + m.freeStackNeed ≤ rem := by omega
+        have hdrop_rem : 128 + m.freeStackNeed ≤ rem := by pm_omega
         sym_steps
         sym_call (liftMdpAtomOk mdpWin12b8Atom 0x12b8 (handshake_drop_glue_session_structure_hrm_ok m (a.futPtr + 1272#64) bobSd0 paL saL hpl hctx hrt_ctx hm))
         sym_bind_regs rDr; have hcsDr := ‹CalleeSavedPreserved _ _›; have hsimdDr : SimdV10To15Eq rb0 rDr := simdV10To15Eq_upd (simdV10To15Eq_step (simdV10To15Eq_upd hsimdF) hcsDr)
@@ -476,7 +631,7 @@ theorem mdp_ppi_local_reg_and_promote_0994 {onExit : ProcessOutcome → Prop} {p
         refine reaches_forget_u64 (a.futPtr + 0x788#64) _ (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_u64 (a.futPtr + 0x790#64) _ (by sep_frame; exact Entails.rfl) ?_
         refine reaches_merge_uninit (a.futPtr + 0x738#64) 0x50 8 (by decide) (by sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (a.futPtr + 0x738#64) 0x58 8 (by decide) (by sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (a.futPtr + 0x738#64) 0x60 0x40 (by decide) (by sep_frame; exact Entails.rfl) ?_
         exact Reaches.mono_pre (by dsimp only [PollReadyVecResultOwn, ptsToU64, spF]; simp only [Nat.reduceAdd]; sep_perm)
-          (mdp_ppi_err_drop_kem_1574 (Frame := PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗ DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗ openatCap ∗ fsEntries dqFs entries ∗ Frame) (rb := rTo1574) (rem := rem) (pa := paL) (sa := saL) (w0 := wSpe) (tail40 := bs40) (prev := []) (curr := curr') (ourSpkKp := ourSpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) m a hpl hctx hrt_ctx hm hlog ha hsp0 hf_le (by omega) hwSpe hl40 rfl rfl rfl rfl rfl (zext64_trunc32 _) (zext64_trunc32 _) rfl (simdV10To15Eq_upd hsimdDr)
+          (mdp_ppi_err_drop_kem_1574 (Frame := PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗ DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗ openatCap ∗ fsEntries dqFs entries ∗ Frame) (rb := rTo1574) (rem := rem) (pa := paL) (sa := saL) (w0 := wSpe) (tail40 := bs40) (prev := []) (curr := curr') (ourSpkKp := ourSpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) m a hpl hctx hrt_ctx hm hlog ha hsp0 hf_le (by pm_omega) hwSpe hl40 rfl rfl rfl rfl rfl (zext64_trunc32 _) (zext64_trunc32 _) rfl (simdV10To15Eq_upd hsimdDr)
             (fun rErr => hcont_err hlr paL saL wSpe bs40 rErr hpaL hsaL hl40))
   | some localRegId =>
     dsimp only [PollReadyU32ResultOwn]; sym_open_inv as ⟨tail36, _, hl36⟩
@@ -494,12 +649,12 @@ theorem mdp_ppi_local_reg_and_promote_0994 {onExit : ProcessOutcome → Prop} {p
         sym_branch hdz
         · sym_pack_post
         · sym_steps to 0x3c; sym_step; sym_bind_regs rCD
-          refine reaches_blr_call (rb := rCD) (cap := rem) (nextPc := (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin0ac4Atom.id 0x0ac4).atomAddr mdpWin0ac4Atom.id + 0x40#64) (AbiCallOk.mono_ctx (sepConj_elim_right _ _) hs.fut_drop_noop_ok) hspF_al rfl (by dsimp [noopRetSpec]; omega) (by rw [show rCD.sp = spF from rfl]; dsimp only [noopRetSpec]; sep_frame; exact Entails.rfl) fun rD1 _ => ?_
+          refine reaches_blr_call (rb := rCD) (cap := rem) (nextPc := (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin0ac4Atom.id 0x0ac4).atomAddr mdpWin0ac4Atom.id + 0x40#64) (AbiCallOk.mono_ctx (sepConj_elim_right _ _) hs.fut_drop_noop_ok) hspF_al rfl (by dsimp [noopRetSpec]; pm_omega) (by rw [show rCD.sp = spF from rfl]; dsimp only [noopRetSpec]; sep_frame; exact Entails.rfl) fun rD1 _ => ?_
           rw [show rCD.sp = spF from rfl]; dsimp only [noopRetSpec]; sym_pack_post)
       fun rD hcsD => ?_
     have hsimdD : SimdV10To15Eq rb0 rD := simdV10To15Eq_step hsimdPD hcsD
     rw [regs_eq_of_fields rD { rD with sp := spF, x19 := a.futPtr, x20 := a.pollSretPtr, x21 := localRegFut, x22 := (word32OfBytesLE tail36 0).zeroExtend 64, x23 := localRegId.zeroExtend 64, x24 := pl.atomAddr getLocalRegistrationIdFutVtAtom.id, x25 := a.futPtr + 0x4f2#64, x26 := spF + 0x380#64, x27 := word64OfBytesLE (tail36.drop 20) 0, x28 := a.cxPtr, x29 := rb0.sp - 0x60#64 } (hsp := hcsD.sp_eq) (h19 := hcsD.x19_eq) (h20 := hcsD.x20_eq) (h21 := hcsD.x21_eq) (h22 := hcsD.x22_eq) (h23 := hcsD.x23_eq) (h24 := hcsD.x24_eq) (h25 := hcsD.x25_eq) (h26 := hcsD.x26_eq) (h27 := hcsD.x27_eq) (h28 := hcsD.x28_eq) (h29 := hcsD.x29_eq)]
-    have hfree_rem : m.freeStackNeed ≤ rem := by omega
+    have hfree_rem : m.freeStackNeed ≤ rem := by pm_omega
     sym_steps; sym_call (liftMdpSymOk mdpWin0ac4Atom 0x0ac4 (dealloc_no_refund_in_hrm_ctx m localRegFut 16 paL saL hpl hrt_ctx hm))
     sym_bind_regs rF; have hcsF := ‹CalleeSavedPreserved _ _›; have hsimdF : SimdV10To15Eq rb0 rF := simdV10To15Eq_upd (simdV10To15Eq_step hsimdD hcsF)
     sym_steps to 0x60; sym_bind_regs rTo0b24; exit_mdp2_to ctx 0x0b24#64
@@ -518,9 +673,9 @@ theorem mdp_ppi_local_reg_and_promote_0994 {onExit : ProcessOutcome → Prop} {p
     refine reaches_forget_u64 (a.futPtr + 0x788#64) _ (by sep_frame; exact Entails.rfl) ?_; refine reaches_forget_u64 (a.futPtr + 0x790#64) _ (by sep_frame; exact Entails.rfl) ?_
     refine reaches_merge_uninit (a.futPtr + 0x738#64) 0x50 8 (by decide) (by sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (a.futPtr + 0x738#64) 0x58 8 (by decide) (by sep_frame; exact Entails.rfl) ?_; refine reaches_merge_uninit (a.futPtr + 0x738#64) 0x60 0x40 (by decide) (by sep_frame; exact Entails.rfl) ?_
     exact Reaches.mono_pre (by dsimp only [ptsToU64, spF]; simp only [Nat.reduceAdd]; sep_perm)
-      (mdp_ppi_promote_and_ok_0b24 (Frame := DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗ openatCap ∗ fsEntries dqFs entries ∗ Frame) (rb := rTo0b24) (rem := rem) (pa := paL) (sa := saL) (dqCt := dqCt) (localRegId := localRegId) (pm := pm) (kp := kp) (innerAddrs := innerAddrs) (ourSpkKp := ourSpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) (bobSd0 := bobSd0) (curr' := curr') m a hpl hctx hrt_ctx hm hp ha hsp0 hf_le (by omega) (by omega) (by omega) hacb hkp rfl rfl rfl rfl rfl rfl rfl rfl (simdV10To15Eq_upd hsimdF)
+      (mdp_ppi_promote_and_ok_0b24 (Frame := DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗ openatCap ∗ fsEntries dqFs entries ∗ Frame) (rb := rTo0b24) (rem := rem) (pa := paL) (sa := saL) (dqCt := dqCt) (localRegId := localRegId) (pm := pm) (kp := kp) (innerAddrs := innerAddrs) (ourSpkKp := ourSpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) (bobSd0 := bobSd0) (curr' := curr') m a hpl hctx hrt_ctx hm hp ha hsp0 hf_le (by pm_omega) (by pm_omega) (by pm_omega) hacb hkp rfl rfl rfl rfl rfl rfl rfl rfl (simdV10To15Eq_upd hsimdF)
         (fun paP saP pko20 rOut hpaP hsaP hpko =>
-          hok localRegId paP saP pko20 rOut hlr (by omega) (by omega) hpko))
+          hok localRegId paP saP pko20 rOut hlr (by pm_omega) (by pm_omega) hpko))
 
 
 /-! ## 3. Full `+0x0830 -> +0x16b4` / `+0x3558` `process_prekey` Composition -/
@@ -571,7 +726,7 @@ private theorem eval_at_0748 {pops : CliProtocolModelOps} {entries : FsPath → 
   · rw [hno]; rfl
   · rw [hso]; dsimp only; rw [hopk]; dsimp only; rw [hopkD]; rfl
 
-set_option maxHeartbeats 400000 in
+set_option maxHeartbeats 800000 in
 /-- Composes `promote_matching_session` (`+0x0830`), `get_signed_pre_key` (`+0x0ec0`),
 `get_kyber_pre_key` (`+0x0934`), optional `get_pre_key` (`+0x0968`), `get_identity_key_pair` +
 `initialize_bob_session` (`+0x0748`), and `get_local_registration_id` + `promote_state` (`+0x0994`)
@@ -681,7 +836,7 @@ theorem mdp_front_process_prekey_from_830 {onExit : ProcessOutcome → Prop} {pl
   dsimp only; set spF := rb0.sp - 0xcf0#64
   let StoresRest := CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗ CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗ DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗ DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗ DirOwn m.Block a.signedPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 15 dqSpk chSpk ∗ DirOwn m.Block a.kyberPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 dqKpkOt chKpkOt ∗ DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 dqKpkLr chKpkLr ∗ openatCap ∗ fsEntries dqFs entries ∗ Frame
   refine Reaches.mono_pre (by dsimp only [StoresRest, spF]; sep_perm)
-    (mdp_front_promote_matching (Frame := StoresRest) (rb := rb) (rem := rem) (pa := pa) (sa := sa) (wB0 := wB0) (wD0 := wD0) (dqCt := dqCt) (pm := pm) (innerAddrs := innerAddrs) (curr := curr) m a hpl hctx hrt_ctx hm hrt hlog hp ha hsp0 hf_le (by omega) (by omega) (by omega) hpm_bnd (fun m0 p0 c0 h => ⟨(hdom_pm m0 p0 c0 h).1, (hdom_pm m0 p0 c0 h).2.1⟩) hsp hx0 hx9 hx19 hx20 hx22 hx23 hx24 hx27 hx28 hx29 hsimd
+    (mdp_front_promote_matching (Frame := StoresRest) (rb := rb) (rem := rem) (pa := pa) (sa := sa) (wB0 := wB0) (wD0 := wD0) (dqCt := dqCt) (pm := pm) (innerAddrs := innerAddrs) (curr := curr) m a hpl hctx hrt_ctx hm hrt hlog hp ha hsp0 hf_le (by pm_omega) (by pm_omega) (by pm_omega) hpm_bnd (fun m0 p0 c0 h => ⟨(hdom_pm m0 p0 c0 h).1, (hdom_pm m0 p0 c0 h).2.1⟩) hsp hx0 hx9 hx19 hx20 hx22 hx23 hx24 hx27 hx28 hx29 hsimd
       (fun herr prevE currE paE saE w0 tail40 rErr hpaE hsaE hl40 a1 a2 a3 a4 a5 a6 a7 => ?_)
       (fun sd remIk paOk saOk pko20 rOut hpm hremIk hikEq hpko hpaOk hsaOk a1 a2 a3 a4 a5 a6 a7 a8 => ?_)
       (fun curr' pa3 sa3 rPpi hpm hver3 hpa3 hsa3 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 hsimdPpi => ?_))
@@ -697,16 +852,16 @@ theorem mdp_front_process_prekey_from_830 {onExit : ProcessOutcome → Prop} {pl
         · rw [hnoneR]
         · rw [hsomeR]; dsimp only; rw [hfalse]; rfl
     exact Reaches.mono_pre (by dsimp only [MdpErr3558Pre, StoresRest]; sep_perm)
-      (hcont_err hnone prevE currE paE saE w0 tail40 rErr (by omega) (by omega) hl40 a1 a2 a3 a4 a5 a6 a7)
+      (hcont_err hnone prevE currE paE saE w0 tail40 rErr (by pm_omega) (by pm_omega) hl40 a1 a2 a3 a4 a5 a6 a7)
   · have hsome : handshakeProcessPrekeyEval pops entries pm rName lName chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk curr = some ([], sd, none, none) := by
       unfold handshakeProcessPrekeyEval; rw [heval_peer]; dsimp only
       refine Eq.trans (ite_eq_right (by revert htrust; clear heval_peer; cases peerOpt with | none => intro _ h; cases h | some _ => intro htr h; dsimp only [HandshakeDecryptPrekeyFront1.peerTrustedBool] at htr h; rw [htr] at h; cases h)) ?_
       rw [hpm]; dsimp only; rw [hremIk]; dsimp only; rw [hikEq]; rfl
     exact Reaches.mono_pre (by dsimp only [MdpStageBEntryPre, StoresRest]; sep_perm)
-      (hok [] sd none none paOk saOk pko20 rOut hsome hpko (by omega) (by omega) a1 a2 a3 a4 a5 a6 a7 a8)
+      (hok [] sd none none paOk saOk pko20 rOut hsome hpko (by pm_omega) (by pm_omega) a1 a2 a3 a4 a5 a6 a7 a8)
   · have hver_f : (pm.messageVersion == 3#8) = false := beq_false_of_ne hver3
     refine Reaches.mono_pre (by dsimp only [StoresRest]; sep_perm)
-      (mdp_ppi_get_spk_0ec0 (Frame := CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗ CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗ DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗ DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗ DirOwn m.Block a.kyberPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 dqKpkOt chKpkOt ∗ DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 dqKpkLr chKpkLr ∗ Frame) (rb := rPpi) (rem := rem) (pa := pa3) (sa := sa3) (wB0 := wB0) (wD0 := wD0) (dqCt := dqCt) (dqSpk := dqSpk) (dqFs := dqFs) (entries := entries) (chSpk := chSpk) (pm := pm) (innerAddrs := innerAddrs) (curr' := curr') m a hpl hctx hrt_ctx hm hrt hlog hp hs ha hsp0 hf_le (by omega) (by omega) (by omega) hv_spk hb_spk b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 hsimdPpi
+      (mdp_ppi_get_spk_0ec0 (Frame := CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗ CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗ DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗ DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗ DirOwn m.Block a.kyberPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 dqKpkOt chKpkOt ∗ DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 dqKpkLr chKpkLr ∗ Frame) (rb := rPpi) (rem := rem) (pa := pa3) (sa := sa3) (wB0 := wB0) (wD0 := wD0) (dqCt := dqCt) (dqSpk := dqSpk) (dqFs := dqFs) (entries := entries) (chSpk := chSpk) (pm := pm) (innerAddrs := innerAddrs) (curr' := curr') m a hpl hctx hrt_ctx hm hrt hlog hp hs ha hsp0 hf_le (by pm_omega) (by pm_omega) (by pm_omega) hv_spk hb_spk b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 hsimdPpi
         (fun herrS paE saE w0 tail40 rErr hpaE hsaE hl40 a1 a2 a3 a4 a5 a6 a7 => ?_)
         (fun spkRec ourSpkKp kp kpkFut pa4 sa4 wB0' wD0' rKpk hspk hspkDec hkp hpa4 hsa4 c1 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 hsimdKpk => ?_))
     · have hnone : handshakeProcessPrekeyEval pops entries pm rName lName chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk curr = none := by
@@ -718,7 +873,7 @@ theorem mdp_front_process_prekey_from_830 {onExit : ProcessOutcome → Prop} {pl
         · rw [h1]; dsimp only; rw [h2]
         · rw [h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
       exact Reaches.mono_pre (by dsimp only [MdpErr3558Pre]; sep_perm)
-        (hcont_err hnone [] curr' paE saE w0 tail40 rErr (by omega) (by omega) hl40 a1 a2 a3 a4 a5 a6 a7)
+        (hcont_err hnone [] curr' paE saE w0 tail40 rErr (by pm_omega) (by pm_omega) hl40 a1 a2 a3 a4 a5 a6 a7)
     · obtain ⟨hv_kot, hb_kot, hv_klr, hb_klr⟩ := hv_kpk kp hkp
       have h_from_0748 : ∀ kpkRec kpkPub kpkSec ourOpkKp idKpFut paN saN wB1 wD1 rId,
           evalGetKyberPreKey entries chKpkOt chKpkLr kp.preKeyId = some kpkRec →
@@ -759,7 +914,7 @@ theorem mdp_front_process_prekey_from_830 {onExit : ProcessOutcome → Prop} {pl
         intro kpkRec kpkPub kpkSec ourOpkKp idKpFut paN saN wB1 wD1 rId hkpk hkpkDec hopkRes hpaN hsaN d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 d12 hsimdId
         have heval748 := eval_at_0748 (lName := lName) (chIdOwn := chIdOwn) heval_peer htrust hpm hver_f hspk hspkDec hkp hkpk hkpkDec hopkRes
         refine Reaches.mono_pre (by dsimp only [StoresRest]; sep_perm)
-          (mdp_ppi_id_kp_and_bob_0748 (Frame := DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗ DirOwn m.Block a.signedPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 15 dqSpk chSpk ∗ DirOwn m.Block a.kyberPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 dqKpkOt chKpkOt ∗ DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 dqKpkLr chKpkLr ∗ Frame) (rb := rId) (rem := rem) (pa := paN) (sa := saN) (idKpFut := idKpFut) (wB0 := wB1) (wD0 := wD1) (dqCt := dqCt) (dqLoc := dqLoc) (dqRem := dqRem) (dqIdOwn := dqIdOwn) (dqFs := dqFs) (entries := entries) (chIdOwn := chIdOwn) (lName := lName) (rName := rName) (lDev := lDev) (rDev := rDev) (pm := pm) (kp := kp) (innerAddrs := innerAddrs) (ourSpkKp := ourSpkKp) (ourOpkKp := ourOpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) (curr' := curr') m a hpl hctx hrt_ctx hm hlog hp hs ha hsp0 hf_le (by omega) (by omega) (by omega) hkp (hdec_ok.imp_right fun h => h kp kpkRec kpkPub kpkSec hkp hkpk hkpkDec) (fun ourIk ourIdSk hid => hbobPre ourIk ourIdSk ourSpkKp kp kpkRec kpkPub kpkSec ourOpkKp hid ⟨spkRec, hspk, hspkDec⟩ hkp hkpk hkpkDec hopkRes) hv_id d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 d12 hsimdId
+          (mdp_ppi_id_kp_and_bob_0748 (Frame := DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗ DirOwn m.Block a.signedPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 15 dqSpk chSpk ∗ DirOwn m.Block a.kyberPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 dqKpkOt chKpkOt ∗ DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 dqKpkLr chKpkLr ∗ Frame) (rb := rId) (rem := rem) (pa := paN) (sa := saN) (idKpFut := idKpFut) (wB0 := wB1) (wD0 := wD1) (dqCt := dqCt) (dqLoc := dqLoc) (dqRem := dqRem) (dqIdOwn := dqIdOwn) (dqFs := dqFs) (entries := entries) (chIdOwn := chIdOwn) (lName := lName) (rName := rName) (lDev := lDev) (rDev := rDev) (pm := pm) (kp := kp) (innerAddrs := innerAddrs) (ourSpkKp := ourSpkKp) (ourOpkKp := ourOpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) (curr' := curr') m a hpl hctx hrt_ctx hm hlog hp hs ha hsp0 hf_le (by pm_omega) (by pm_omega) (by pm_omega) hkp (hdec_ok.imp_right fun h => h kp kpkRec kpkPub kpkSec hkp hkpk hkpkDec) (fun ourIk ourIdSk hid => hbobPre ourIk ourIdSk ourSpkKp kp kpkRec kpkPub kpkSec ourOpkKp hid ⟨spkRec, hspk, hspkDec⟩ hkp hkpk hkpkDec hopkRes) hv_id d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 d12 hsimdId
             (fun herrI paE saE w0 tail40 rErr hpaE hsaE hl40 a1 a2 a3 a4 a5 a6 a7 => ?_)
             (fun ourIk ourIdSk bobSd0 localRegFut paL saL rLr hid hbob hpaL hsaL e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 hsimdLr => ?_)
             hmlkem)
@@ -768,22 +923,22 @@ theorem mdp_front_process_prekey_from_830 {onExit : ProcessOutcome → Prop} {pl
             · rw [h0]
             · rw [h1]; dsimp only; rw [h2]
           exact Reaches.mono_pre (by dsimp only [MdpErr3558Pre]; sep_perm)
-            (hcont_err hnone [] curr' paE saE w0 tail40 rErr (by omega) (by omega) hl40 a1 a2 a3 a4 a5 a6 a7)
+            (hcont_err hnone [] curr' paE saE w0 tail40 rErr (by pm_omega) (by pm_omega) hl40 a1 a2 a3 a4 a5 a6 a7)
         · refine Reaches.mono_pre (by sep_perm)
-            (mdp_ppi_local_reg_and_promote_0994 (Frame := CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗ CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗ DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗ DirOwn m.Block a.signedPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 15 dqSpk chSpk ∗ DirOwn m.Block a.kyberPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 dqKpkOt chKpkOt ∗ DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 dqKpkLr chKpkLr ∗ Frame) (rb := rLr) (rem := rem) (pa := paL) (sa := saL) (localRegFut := localRegFut) (dqCt := dqCt) (dqIdOwn := dqIdOwn) (dqFs := dqFs) (entries := entries) (chIdOwn := chIdOwn) (pm := pm) (kp := kp) (innerAddrs := innerAddrs) (ourSpkKp := ourSpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) (bobSd0 := bobSd0) (curr' := curr') m a hpl hctx hrt_ctx hm hlog hp hs ha hsp0 hf_le (by omega) (by omega) (by omega) ((hdom_pm false [] curr' hpm).2.2 rfl) hkp hv_reg e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 hsimdLr
+            (mdp_ppi_local_reg_and_promote_0994 (Frame := CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗ CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗ DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗ DirOwn m.Block a.signedPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 15 dqSpk chSpk ∗ DirOwn m.Block a.kyberPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 dqKpkOt chKpkOt ∗ DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 dqKpkLr chKpkLr ∗ Frame) (rb := rLr) (rem := rem) (pa := paL) (sa := saL) (localRegFut := localRegFut) (dqCt := dqCt) (dqIdOwn := dqIdOwn) (dqFs := dqFs) (entries := entries) (chIdOwn := chIdOwn) (pm := pm) (kp := kp) (innerAddrs := innerAddrs) (ourSpkKp := ourSpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) (bobSd0 := bobSd0) (curr' := curr') m a hpl hctx hrt_ctx hm hlog hp hs ha hsp0 hf_le (by pm_omega) (by pm_omega) (by pm_omega) ((hdom_pm false [] curr' hpm).2.2 rfl) hkp hv_reg e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 hsimdLr
               (fun hlr paE saE w0 tail40 rErr hpaE hsaE hl40 a1 a2 a3 a4 a5 a6 a7 => ?_)
               (fun localRegId paP saP pko20 rOut hlr hpaP hsaP hpko f1 f2 f3 f4 f5 f6 f7 f8 => ?_))
           · have hnone : handshakeProcessPrekeyEval pops entries pm rName lName chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk curr = none := by
               rw [heval748, hid]; dsimp only; rw [hbob]; dsimp only; rw [hlr]
             exact Reaches.mono_pre (by dsimp only [MdpErr3558Pre]; sep_perm)
-              (hcont_err hnone [] curr' paE saE w0 tail40 rErr (by omega) (by omega) hl40 a1 a2 a3 a4 a5 a6 a7)
+              (hcont_err hnone [] curr' paE saE w0 tail40 rErr (by pm_omega) (by pm_omega) hl40 a1 a2 a3 a4 a5 a6 a7)
           · have hsome : handshakeProcessPrekeyEval pops entries pm rName lName chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk curr =
                 some (pops.promotePrev [] curr', { bobSd0 with remoteRegistrationId := pm.registrationId, localRegistrationId := localRegId }, some (kp.preKeyId, pm.signedPreKeyId), pm.preKeyId) := by
               rw [heval748, hid]; dsimp only; rw [hbob]; dsimp only; rw [hlr]
             exact Reaches.mono_pre (by dsimp only [MdpStageBEntryPre]; sep_perm)
-              (hok _ _ _ _ paP saP pko20 rOut hsome hpko (by omega) (by omega) f1 f2 f3 f4 f5 f6 f7 f8)
+              (hok _ _ _ _ paP saP pko20 rOut hsome hpko (by pm_omega) (by pm_omega) f1 f2 f3 f4 f5 f6 f7 f8)
       refine Reaches.mono_pre (by sep_perm)
-        (mdp_ppi_get_kpk_0934 (Frame := CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗ CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗ DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗ DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗ DirOwn m.Block a.signedPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 15 dqSpk chSpk ∗ Frame) (rb := rKpk) (rem := rem) (pa := pa4) (sa := sa4) (kpkFut := kpkFut) (wB0 := wB0') (wD0 := wD0') (dqCt := dqCt) (dqKpkOt := dqKpkOt) (dqKpkLr := dqKpkLr) (dqFs := dqFs) (entries := entries) (chKpkOt := chKpkOt) (chKpkLr := chKpkLr) (pm := pm) (kp := kp) (innerAddrs := innerAddrs) (ourSpkKp := ourSpkKp) (curr' := curr') m a hpl hctx hrt_ctx hm hrt hlog hp hs ha hsp0 hf_le (by omega) (by omega) (by omega) hkp hv_kot hv_klr hb_kot hb_klr c1 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 hsimdKpk
+        (mdp_ppi_get_kpk_0934 (Frame := CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗ CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗ DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗ DirOwn m.Block a.preKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) 17 dqOpk chOpk ∗ DirOwn m.Block a.signedPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 15 dqSpk chSpk ∗ Frame) (rb := rKpk) (rem := rem) (pa := pa4) (sa := sa4) (kpkFut := kpkFut) (wB0 := wB0') (wD0 := wD0') (dqCt := dqCt) (dqKpkOt := dqKpkOt) (dqKpkLr := dqKpkLr) (dqFs := dqFs) (entries := entries) (chKpkOt := chKpkOt) (chKpkLr := chKpkLr) (pm := pm) (kp := kp) (innerAddrs := innerAddrs) (ourSpkKp := ourSpkKp) (curr' := curr') m a hpl hctx hrt_ctx hm hrt hlog hp hs ha hsp0 hf_le (by pm_omega) (by pm_omega) (by pm_omega) hkp hv_kot hv_klr hb_kot hb_klr c1 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 hsimdKpk
           (fun herrK paE saE w0 tail40 rErr hpaE hsaE hl40 a1 a2 a3 a4 a5 a6 a7 => ?_)
           (fun kpkRec kpkPub kpkSec idKpFut paN saN wB1 wD1 rId hkpk hkpkDec hnoOpk hpaN hsaN d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 d12 hsimdId => ?_)
           (fun kpkRec kpkPub kpkSec opkId opkFut paO saO wB1 wD1 rOpk hkpk hkpkDec hsomeOpk hpaO hsaO d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 hsimdOpk => ?_))
@@ -796,11 +951,11 @@ theorem mdp_front_process_prekey_from_830 {onExit : ProcessOutcome → Prop} {pl
           · rw [h0]
           · rw [h1]; dsimp only; rw [h2]
         exact Reaches.mono_pre (by dsimp only [MdpErr3558Pre]; sep_perm)
-          (hcont_err hnone [] curr' paE saE w0 tail40 rErr (by omega) (by omega) hl40 a1 a2 a3 a4 a5 a6 a7)
+          (hcont_err hnone [] curr' paE saE w0 tail40 rErr (by pm_omega) (by pm_omega) hl40 a1 a2 a3 a4 a5 a6 a7)
       · exact Reaches.mono_pre (by dsimp only [StoresRest]; sep_perm)
-          (h_from_0748 kpkRec kpkPub kpkSec none idKpFut paN saN wB1 wD1 rId hkpk hkpkDec (Or.inl ⟨hnoOpk, rfl⟩) (by omega) (by omega) d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 d12 hsimdId)
+          (h_from_0748 kpkRec kpkPub kpkSec none idKpFut paN saN wB1 wD1 rId hkpk hkpkDec (Or.inl ⟨hnoOpk, rfl⟩) (by pm_omega) (by pm_omega) d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 d12 hsimdId)
       · refine Reaches.mono_pre (by sep_perm)
-          (mdp_ppi_get_opk_0968 (Frame := PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗ CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗ CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗ DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗ DirOwn m.Block a.signedPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 15 dqSpk chSpk ∗ DirOwn m.Block a.kyberPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 dqKpkOt chKpkOt ∗ DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 dqKpkLr chKpkLr ∗ Frame) (rb := rOpk) (rem := rem) (pa := paO) (sa := saO) (opkId := opkId) (opkFut := opkFut) (wB0 := wB1) (wD0 := wD1) (dqOpk := dqOpk) (dqFs := dqFs) (entries := entries) (chOpk := chOpk) (ourSpkKp := ourSpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) (curr' := curr') m a hpl hctx hrt_ctx hm hlog hp hs ha hsp0 hf_le (by omega) (by omega) (by omega) (hv_opk opkId hsomeOpk) d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 hsimdOpk
+          (mdp_ppi_get_opk_0968 (Frame := PreKeySignalMessageOwn m.Block a.ctPtr dqCt pm innerAddrs ∗ CliAddressOwn m.Block a.localAddrPtr dqLoc lName lDev ∗ CliAddressOwn m.Block a.remoteAddrPtr dqRem rName rDev ∗ DirOwn m.Block a.identityStorePtr 1#64 0 dqIdOwn chIdOwn ∗ DirOwn m.Block a.signedPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id) 15 dqSpk chSpk ∗ DirOwn m.Block a.kyberPreKeyStorePtr (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id) 23 dqKpkOt chKpkOt ∗ DirOwn m.Block (a.kyberPreKeyStorePtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id) 26 dqKpkLr chKpkLr ∗ Frame) (rb := rOpk) (rem := rem) (pa := paO) (sa := saO) (opkId := opkId) (opkFut := opkFut) (wB0 := wB1) (wD0 := wD1) (dqOpk := dqOpk) (dqFs := dqFs) (entries := entries) (chOpk := chOpk) (ourSpkKp := ourSpkKp) (kpkPub := kpkPub) (kpkSec := kpkSec) (curr' := curr') m a hpl hctx hrt_ctx hm hlog hp hs ha hsp0 hf_le (by pm_omega) (by pm_omega) (by pm_omega) (hv_opk opkId hsomeOpk) d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 hsimdOpk
             (fun herrO paE saE w0 tail40 rErr hpaE hsaE hl40 a1 a2 a3 a4 a5 a6 a7 => ?_)
             (fun opkRec ourOpkKp idKpFut paN saN wB2 wD2 rId hopk hopkDec hpaN hsaN g1 g2 g3 g4 g5 g6 g7 g8 g9 g10 g11 g12 hsimdId => ?_))
         · have hnone : handshakeProcessPrekeyEval pops entries pm rName lName chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk curr = none := by
@@ -813,8 +968,8 @@ theorem mdp_front_process_prekey_from_830 {onExit : ProcessOutcome → Prop} {pl
             · rw [h0]
             · rw [h1]; dsimp only; rw [h2]; rfl
           exact Reaches.mono_pre (by dsimp only [MdpErr3558Pre]; sep_perm)
-            (hcont_err hnone [] curr' paE saE w0 tail40 rErr (by omega) (by omega) hl40 a1 a2 a3 a4 a5 a6 a7)
+            (hcont_err hnone [] curr' paE saE w0 tail40 rErr (by pm_omega) (by pm_omega) hl40 a1 a2 a3 a4 a5 a6 a7)
         · exact Reaches.mono_pre (by dsimp only [StoresRest]; sep_perm)
-            (h_from_0748 kpkRec kpkPub kpkSec (some ourOpkKp) idKpFut paN saN wB2 wD2 rId hkpk hkpkDec (Or.inr ⟨opkId, opkRec, ourOpkKp, hsomeOpk, hopk, hopkDec, rfl⟩) (by omega) (by omega) g1 g2 g3 g4 g5 g6 g7 g8 g9 g10 g11 g12 hsimdId)
+            (h_from_0748 kpkRec kpkPub kpkSec (some ourOpkKp) idKpFut paN saN wB2 wD2 rId hkpk hkpkDec (Or.inr ⟨opkId, opkRec, ourOpkKp, hsomeOpk, hopk, hopkDec, rfl⟩) (by pm_omega) (by pm_omega) g1 g2 g3 g4 g5 g6 g7 g8 g9 g10 g11 g12 hsimdId)
 
 end LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2

@@ -428,7 +428,7 @@ theorem exprOps_aeadKDec_local {ℓ : ℕ} {Pt : Type} (C : Crypto) (encT : Pt �
   dsimp only [aeadKDecExpr, opPure, opSym, ExprOps]
   repeat' first
     | exact ExprOps.mono (fsPreOpB0_imp_fsPreOpB_local C encT) _ (exprOps_idKeyLit_local C encT _)
-    | exact ExprOps.mono (fsPreOpB0_imp_fsPreOpB_local C encT) _ (exprOps_eqWireSignalHdr_local C encT _ _ trivial (exprOps_lHeader_local C encT _ trivial))
+    | exact ExprOps.mono (fsPreOpB0_imp_fsPreOpB_local C encT) _ (exprOps_eqWireSignalHdr_local C encT _ _ ⟨trivial, trivial⟩ (exprOps_lHeader_local C encT _ trivial))
     | refine ⟨?_, ?_⟩ | rfl | trivial
 
 theorem exprOps_aeadREnc_local {ℓ : ℕ} {Pt : Type} (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) :
@@ -949,6 +949,30 @@ private theorem ts2_desOKT_Q {ℓ w n_red q : ℕ} {Pt : Type} [BitCodec Pt] [Ze
   fsRatchetCCP_desOKT_flat (spec := spec) (n := n_red) (q := q) hw0 hPtEq RAMMacros.none p 0 (fsHB ℓ n_red) _
     (fun _ _ ⟨t', ht', hbs', hvR⟩ => let ⟨_, hvf', htD'⟩ := hQok t' ht'; ⟨t', hvR, hbs', hvf', hbs' ▸ htD'⟩) hc
 
+private theorem ts2_desOKT_QO {ℓ w n_red q : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt] (hw0 : 0 < w) (hPtEq : ∀ p : Pt, (BitCodec.encode p).length = ptBitsOf Pt)
+    {ι : Type} {spec : OracleSpec ι} [BitCodec spec.Domain] [BitCodec (Σ q' : spec.Domain, spec.Range q')] (p : RAMProgram numRegs)
+    (hQok : ∀ t : (FsPubG Pt ℓ).Domain, sessPubQPred ℓ n_red t →
+    InOK w (fsHB ℓ n_red) (BitCodec.encode t) ∧ ValFitsW w (aEnc ℓ Pt) (fsRatchetQL ℓ Pt) (fsRatchetQLOfQ t) ∧
+    66 * (BitCodec.encode t).length + flatDesConst (fsRatchetQL ℓ Pt) + w + 16 ≤ fsOtherTD ℓ n_red - 108)
+    (hc : BlockAt p 0 ((fsRatchetCCO ℓ Pt w hw0 n_red q).des (fsaeadRatchetCodec ℓ Pt).Q 0)) :
+    DesOKT (spec := spec) w RAMMacros.none (aEnc ℓ Pt) p 0 ((fsRatchetCCO ℓ Pt w hw0 n_red q).desLen (fsaeadRatchetCodec ℓ Pt).Q)
+    (fsHB ℓ n_red) (fsRatchetCCO ℓ Pt w hw0 n_red q).tD (fsaeadRatchetCodec ℓ Pt).Q
+    (fun bs' vR => ∃ t' : (FsPubG Pt ℓ).Domain, sessPubQPred ℓ n_red t' ∧ bs' = BitCodec.encode t' ∧ vR = (fsaeadRatchetCodec ℓ Pt).qenc t') := by
+  let hntQ := adm_noTbl _ (fsRatchetQL_adm (ℓ := ℓ) (Pt := Pt))
+  have hdO : (fsRatchetCCO ℓ Pt w hw0 n_red q).des (fsaeadRatchetCodec ℓ Pt).Q 0 =
+      phaseDesAssoc6Code (ℓ := ℓ) (Pt := Pt) w hw0 _ _ _ _ _ _ hntQ 0 := rfl
+  have hdP : (fsRatchetCCP ℓ Pt w hw0 n_red q).des (fsaeadRatchetCodec ℓ Pt).Q 0 =
+      phaseDesAssoc6Code (ℓ := ℓ) (Pt := Pt) w hw0 _ _ _ _ _ _ hntQ 0 := rfl
+  have hlO : (fsRatchetCCO ℓ Pt w hw0 n_red q).desLen (fsaeadRatchetCodec ℓ Pt).Q =
+      phaseDesAssoc6Len (ℓ := ℓ) (Pt := Pt) w hw0 _ _ _ _ _ _ hntQ := rfl
+  have hlP : (fsRatchetCCP ℓ Pt w hw0 n_red q).desLen (fsaeadRatchetCodec ℓ Pt).Q =
+      phaseDesAssoc6Len (ℓ := ℓ) (Pt := Pt) w hw0 _ _ _ _ _ _ hntQ := rfl
+  have htO : (fsRatchetCCO ℓ Pt w hw0 n_red q).tD = fsOtherTD ℓ n_red := rfl
+  have htP : (fsRatchetCCP ℓ Pt w hw0 n_red q).tD = fsOtherTD ℓ n_red := rfl
+  rw [hlO, ← hlP, htO, ← htP]
+  rw [hdO, ← hdP] at hc
+  exact ts2_desOKT_Q (spec := spec) (q := q) hw0 hPtEq p hQok hc
+
 private theorem ts2_close_phase {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] {C : Crypto} {encT : Pt → PublicKey} {ιE : Type} (W_ext : OracleSpec ιE)
     [BitCodec W_ext.Domain] [BitCodec (Σ q' : W_ext.Domain, W_ext.Range q')] {I_ext : Iface (atomicSig ℓ Pt) (unifSpec + W_ext)}
     [BitCodec (Σ g : I_ext.Tag, (I_ext.dom g).denote)] [BitCodec (Σ q' : (Σ g : I_ext.Tag, (I_ext.dom g).denote), (wireSpec I_ext).Range q')]
@@ -1263,8 +1287,8 @@ theorem ts2_phase_post {ℓ w n_red qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inha
   let ρ_O : Env [RL.σ, (fsaeadRatchetCodec ℓ Pt).Q] := .cons st (.cons qv .nil)
   have hInO := (hQok gq htQ).1
   have hPpost := nativeRC2_compilePhase_post (w := w) E EC RL ccI ccP ccC ccR ccO ccF (fsFB ℓ n_red) (fsHB ℓ n_red) fsDst xI_t xP_t 0 xR_t 0 0
-  have hDesO : DesOKT (spec := wireSpec I_ext) w RAMMacros.none (aEnc ℓ Pt) _ 0 (ccO.desLen (fsaeadRatchetCodec ℓ Pt).Q) (fsHB ℓ n_red) ccO.tD (fsaeadRatchetCodec ℓ Pt).Q _ :=
-    ts2_desOKT_Q (spec := wireSpec I_ext) (q := q) hw0 hPtEq _ hQok
+  have hDesO :=
+    ts2_desOKT_QO (spec := wireSpec I_ext) (q := q) hw0 hPtEq _ hQok
       (blockAt_rc2_post_des w E EC RL ccI ccP ccC ccR ccO ccF (fsFB ℓ n_red) (fsHB ℓ n_red) fsDst xI_t xP_t 0 xR_t 0 0)
   have hlO := (ts2_toGenOKC hGenO).1 [0, 1] fsDst (ccO.desLen (fsaeadRatchetCodec ℓ Pt).Q + 5)
   have hblkSO := blockAt_rc2_post_ser w E EC RL ccI ccP ccC ccR ccO ccF (fsFB ℓ n_red) (fsHB ℓ n_red) fsDst xI_t xP_t 0 xR_t 0 0 hlO
@@ -1276,7 +1300,7 @@ theorem ts2_phase_post {ℓ w n_red qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inha
   have hDSO0 := desSerOKG_handleN w RAMMacros.none (aEnc ℓ Pt) A ccO (fsFB ℓ n_red) (fsHB ℓ n_red) fsDst (compReq E EC RL.handlePost) Δ (qF + qF + 1) 0 (compLen E EC RL.handlePost)
     (35 * RL.handlePost.cost + 0) RL.handlePost (compileComp w E EC RL.handlePost [0, 1] fsDst (ccO.desLen (fsaeadRatchetCodec ℓ Pt).Q + 5)) hlO
     _ (fsRatchetRTSer (ℓ := ℓ) (Pt := Pt) w []).bits id P_outO (fun bs' v => bs' = (fsRatchetRTSer (ℓ := ℓ) (Pt := Pt) w []).bits v)
-    hWH hLO hΔO hDO fuel₂' (by omega) snap st hinv (BitCodec.encode gq) qv hInO ⟨gq, htQ, rfl, rfl⟩ hPoutO hSO (fun _ _ _ hbs' => hbs')
+    hWH hLO hΔO hDO fuel₂' (Nat.add_le_add_right ((Nat.le_of_lt hk_lt).trans (Nat.le_add_right _ _)) 1) snap st hinv (BitCodec.encode gq) qv hInO ⟨gq, htQ, rfl, rfl⟩ hPoutO hSO (fun _ _ _ hbs' => hbs')
   rw [← hPpost] at hDSO0
   exact ts2_close_phase W_ext hw0 e bAns A Q_dom qBufOK E EC rc_tight.post RL.handlePost 0 qTot B_rc2 hBank snap (BitCodec.encode gq) ρ_O id _
     (fun outBits snap' => ∃ z ∈ gsupp I_ext A (wireEval RL.handlePost ρ_O), outBits = (fsRatchetRTSer (ℓ := ℓ) (Pt := Pt) w []).bits z.1 ∧ InvN w (aEnc ℓ Pt) (fsHB ℓ n_red) Δ (qF + qF + 1) RL.σ fuel₂' snap' z.2)
@@ -1476,10 +1500,14 @@ theorem ovE_sampleIdeal_ret_le_2500 {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
   simp only [Expr.size] at hhdr hsalt; simp only [Expr.size, exprWkTop1_size]; omega
 
 local macro "ts2_db_close" : tactic =>
-  `(tactic| exact ⟨by simp only [cDepth, eDepth, max_add_right_local, add_max_right_local,
-      Nat.add_assoc, Nat.reduceAdd, Nat.max_le, Nat.reduceLeDiff, true_and, and_true]; omega,
-    by simp only [cBranches, eBranches, add_max_right_local,
-      Nat.reduceAdd, Nat.max_le, Nat.reduceLeDiff, true_and, and_true]; omega⟩)
+  `(tactic| exact ⟨by dsimp only [cDepth, eDepth]
+                      simp only [max_add_right_local, add_max_right_local,
+                        Nat.add_assoc, Nat.reduceAdd, Nat.max_le, Nat.reduceLeDiff, true_and, and_true]
+                      omega,
+    by dsimp only [cBranches, eBranches]
+       simp only [add_max_right_local,
+         Nat.reduceAdd, Nat.max_le, Nat.reduceLeDiff, true_and, and_true]
+       omega⟩)
 
 local notation "HSig" CK:arg MK:arg AD:arg M:arg C:arg => fsSig CK MK AD Unit M C
 
@@ -1517,7 +1545,7 @@ theorem hybHandlePreC_cDepth_cBranches_le {CK MK AD M C' : Type}
   have hGenStep : ∀ {Δ}, cDepth (genStepKcBody (I₀ := I₀) ae G kPRG kAEAD (Γ := Δ)) ≤ 20 ∧
       cBranches (genStepKcBody (I₀ := I₀) ae G kPRG kAEAD (Γ := Δ)) ≤ 1 := fun {Δ} => by
     dsimp only [genStepKcBody, appendKcE, prgGenE, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-      Expr.v4, Expr.v5, Expr.v6, Expr.v7, cDepth, eDepth, cBranches, eBranches]; exact ⟨by omega, by omega⟩
+      Expr.v4, Expr.v5, Expr.v6, Expr.v7, cDepth, eDepth, cBranches, eBranches]; exact ⟨by decide, by decide⟩
   have hGenUp : ∀ (jp : ℕ) {Δ} (i : Expr (hybOps CK MK AD M C' ae G kPRG kAEAD) Δ .nat)
       (s : Expr (hybOps CK MK AD M C' ae G kPRG kAEAD) Δ stTy),
       cDepth (genUpToC (I₀ := I₀) ae G kPRG kAEAD maxSkip jp i s) ≤ max (eDepth i) (eDepth s) + 25 ∧
@@ -1531,7 +1559,7 @@ theorem hybHandlePreC_cDepth_cBranches_le {CK MK AD M C' : Type}
   have hPrep : ∀ {Δ}, cDepth (prependNewSkippedBody (I := I₀.withSamp (HSamp CK MK AD M C')) ae G kPRG kAEAD maxSkip (Γ := Δ)) ≤ 15 ∧
       cBranches (prependNewSkippedBody (I := I₀.withSamp (HSamp CK MK AD M C')) ae G kPRG kAEAD maxSkip (Γ := Δ)) ≤ 1 := fun {Δ} => by
     dsimp only [prependNewSkippedBody, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5,
-      cDepth, eDepth, cBranches, eBranches]; exact ⟨by omega, by omega⟩
+      cDepth, eDepth, cBranches, eBranches]; exact ⟨by decide, by decide⟩
   have hRecv : ∀ {Δ}, cDepth (receiveBody (I₀ := I₀) ae G kPRG kAEAD maxSkip jPos mSlot la sDecOpt (Γ := Δ)) ≤ dD + 20 ∧
       cBranches (receiveBody (I₀ := I₀) ae G kPRG kAEAD maxSkip jPos mSlot la sDecOpt (Γ := Δ)) ≤ max bD 2 := fun {Δ} => by
     unfold receiveBody
@@ -1552,7 +1580,7 @@ theorem hybHandlePreC_cDepth_cBranches_le {CK MK AD M C' : Type}
       cBranches (senderKeyBody (I₀ := I₀) ae G kPRG kAEAD qR (Γ := Δ)) ≤ 1 := fun {Δ} => by
     dsimp only [senderKeyBody, revealBody, chainFromC, chainFromBody, hsCorrAt, hsCorrKey,
       hsLastSent, prgGenE, callC, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5,
-      cDepth, eDepth, cBranches, eBranches]; exact ⟨by omega, by omega⟩
+      cDepth, eDepth, cBranches, eBranches]; exact ⟨by decide, by decide⟩
   have hCs : ∀ {Δ}, cDepth (corruptSenderBody (I₀ := I₀) ae G kPRG kAEAD qR la (Γ := Δ)) ≤ 35 ∧
       cBranches (corruptSenderBody (I₀ := I₀) ae G kPRG kAEAD qR la (Γ := Δ)) ≤ 2 := fun {Δ} => by
     unfold corruptSenderBody
@@ -1632,7 +1660,7 @@ theorem hybResumeC_cDepth_cBranches_le {CK MK AD M C' : Type}
       cBranches (senderKeyBody (I₀ := I₀) ae G kPRG kAEAD qR (Γ := Δ)) ≤ 1 := fun {Δ} => by
     dsimp only [senderKeyBody, revealBody, chainFromC, chainFromBody, hsCorrAt, hsCorrKey,
       hsLastSent, prgGenE, callC, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5,
-      cDepth, eDepth, cBranches, eBranches]; exact ⟨by omega, by omega⟩
+      cDepth, eDepth, cBranches, eBranches]; exact ⟨by decide, by decide⟩
   unfold hybResumeC corruptReceiverResumeBody
   dsimp only [corruptReceiverDBody, chainFromC, chainFromBody, prgGenE,
     mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf,
@@ -1640,6 +1668,7 @@ theorem hybResumeC_cDepth_cBranches_le {CK MK AD M C' : Type}
   generalize hsk0 : senderKeyBody (I₀ := I₀) ae G kPRG kAEAD qR (Γ := _) = sk0
   have hsk0_b : cDepth sk0 ≤ 25 ∧ cBranches sk0 ≤ 1 := hsk0 ▸ hSk
   dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, Expr.v7]; ts2_db_close
+
 
 theorem fs2Kit_compOps_liftC_hyb {ℓ w n_red : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     {C : Crypto} {encT : Pt → PublicKey} (idOf : Party → IdentityKey) {hw0 : 0 < w}

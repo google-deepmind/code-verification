@@ -20,6 +20,7 @@ public meta import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedDefs -- proof-set
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSubBase -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdMoves -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step -- proof-setup: allow-public-import
+public meta import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSampleNttRules -- proof-setup: allow-public-import
 import GeneratedLean.CryptoAtoms
 meta import GeneratedLean.CryptoAtoms
@@ -117,7 +118,112 @@ elab "build_atom_word_tree%" ppSpace atomId:ident : term => do
 @[expose] def kpWordTree : WordTree :=
   build_atom_word_tree% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom
 
-theorem kpWordTree_ok : checkWordTree generateKeypairAtom.bytes 0 kpWordTree = true := by decide +kernel
+private theorem shift8_or_eq_add (a b : Nat) (hb : b < 256) :
+    a <<< 8 ||| b = a * 256 + b := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [Nat.testBit_or, Nat.testBit_shiftLeft, show a * 256 + b = 2 ^ 8 * a + b by omega,
+      Nat.testBit_two_pow_mul_add a (show b < 2 ^ 8 by omega) i]
+  by_cases hi : i < 8
+  · have hge : ¬(i ≥ 8) := by omega
+    simp [hi, hge]
+  · have hge : i ≥ 8 := by omega
+    have hb0 : b.testBit i = false := Nat.testBit_lt_two_pow (by
+      have hpow : 2 ^ 8 ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) hge
+      omega)
+    simp [hi, hge, hb0]
+
+private theorem bv_append4_eq_iff (b0 b1 b2 b3 : BitVec 8) (w : BitVec 32) :
+    ((b3 ++ b2 ++ b1 ++ b0) == w) =
+      Nat.beq
+        (Nat.add b0.toFin.val
+          (Nat.mul 256 (Nat.add b1.toFin.val
+            (Nat.mul 256 (Nat.add b2.toFin.val (Nat.mul 256 b3.toFin.val))))))
+        w.toFin.val := by
+  have hval : (b3 ++ b2 ++ b1 ++ b0).toNat =
+      b0.toFin.val + 256 * (b1.toFin.val + 256 * (b2.toFin.val + 256 * b3.toFin.val)) := by
+    simp only [BitVec.toNat_append]
+    rw [shift8_or_eq_add _ _ b2.isLt, shift8_or_eq_add _ _ b1.isLt, shift8_or_eq_add _ _ b0.isLt]
+    change _ = b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat))
+    omega
+  change ((b3 ++ b2 ++ b1 ++ b0) == w) =
+    Nat.beq (b0.toFin.val + 256 * (b1.toFin.val + 256 * (b2.toFin.val + 256 * b3.toFin.val))) w.toNat
+  rw [← hval]
+  cases h : Nat.beq (b3 ++ b2 ++ b1 ++ b0).toNat w.toNat
+  · have hne : (b3 ++ b2 ++ b1 ++ b0).toNat ≠ w.toNat := Nat.ne_of_beq_eq_false h
+    rw [beq_eq_false_iff_ne]
+    intro heq; exact hne (congrArg BitVec.toNat heq)
+  · have heq : (b3 ++ b2 ++ b1 ++ b0).toNat = w.toNat := Nat.eq_of_beq_eq_true h
+    rw [BitVec.eq_of_toNat_eq heq, beq_self_eq_true]
+
+private inductive FastBytePhase where
+  | s0
+  | s1 (b0 : Nat)
+  | s2 (b0 b1 : Nat)
+  | s3 (b0 b1 b2 : Nat)
+
+private noncomputable def fastLookup : WordTree → Nat → Nat :=
+  @WordTree.rec (fun _ => Nat → Nat)
+    (fun w _ => w.toFin.val)
+    (fun _ _ ihE ihO idx =>
+      @Bool.rec (fun _ => Nat)
+        (ihO (Nat.div idx 2))
+        (ihE (Nat.div idx 2))
+        (Nat.beq (Nat.mod idx 2) 0))
+
+private theorem fastLookup_eq : ∀ (t : WordTree) (idx : Nat),
+    fastLookup t idx = (t.lookup idx).toFin.val
+  | .leaf _, _ => rfl
+  | .node even odd, idx => by
+    change @Bool.rec (fun _ => Nat) (fastLookup odd (Nat.div idx 2)) (fastLookup even (Nat.div idx 2))
+      (Nat.beq (Nat.mod idx 2) 0) = _
+    dsimp only [WordTree.lookup]
+    cases h : Nat.beq (Nat.mod idx 2) 0
+    · have : (idx % 2 == 0) = false := h
+      rw [this]; exact fastLookup_eq odd (idx / 2)
+    · have : (idx % 2 == 0) = true := h
+      rw [this]; exact fastLookup_eq even (idx / 2)
+
+private noncomputable def fastCheckWordTree (t : WordTree) :
+    List (BitVec 8) → FastBytePhase → Nat → Bool :=
+  @List.rec (BitVec 8) (fun _ => FastBytePhase → Nat → Bool)
+    (fun _ _ => true)
+    (fun b _ ih phase base =>
+      @FastBytePhase.rec (fun _ => Bool)
+        (ih (.s1 b.toFin.val) base)
+        (fun b0 => ih (.s2 b0 b.toFin.val) base)
+        (fun b0 b1 => ih (.s3 b0 b1 b.toFin.val) base)
+        (fun b0 b1 b2 =>
+          @Bool.rec (fun _ => Bool)
+            false
+            (ih .s0 (Nat.succ base))
+            (Nat.beq
+              (Nat.add b0 (Nat.mul 256 (Nat.add b1 (Nat.mul 256 (Nat.add b2 (Nat.mul 256 b.toFin.val))))))
+              (fastLookup t base)))
+        phase)
+
+private theorem fastCheckWordTree_eq (t : WordTree) : ∀ (bs : List (BitVec 8)) (base : Nat),
+    fastCheckWordTree t bs .s0 base = checkWordTree bs base t
+  | b0 :: b1 :: b2 :: b3 :: rest, base => by
+    change @Bool.rec (fun _ => Bool) false (fastCheckWordTree t rest .s0 (Nat.succ base))
+      (Nat.beq
+        (Nat.add b0.toFin.val
+          (Nat.mul 256 (Nat.add b1.toFin.val
+            (Nat.mul 256 (Nat.add b2.toFin.val (Nat.mul 256 b3.toFin.val))))))
+        (fastLookup t base)) = _
+    dsimp only [checkWordTree]
+    rw [bv_append4_eq_iff, ← fastLookup_eq]
+    cases Nat.beq
+        (Nat.add b0.toFin.val
+          (Nat.mul 256 (Nat.add b1.toFin.val
+            (Nat.mul 256 (Nat.add b2.toFin.val (Nat.mul 256 b3.toFin.val))))))
+        (fastLookup t base)
+    · rfl
+    · simp only [Bool.true_and]; exact fastCheckWordTree_eq t rest (base + 1)
+  | [], _ | [_], _ | [_, _], _ | [_, _, _], _ => rfl
+
+theorem kpWordTree_ok : checkWordTree generateKeypairAtom.bytes 0 kpWordTree = true := by
+  rw [← fastCheckWordTree_eq]; rfl
 theorem kpLen_symm : 30864 = generateKeypairAtom.bytes.length := generateKeypairAtom_len.symm
 theorem kpAlign_ok : Nat.max generateKeypairAtom.align 4 % 4 = 0 := by decide +kernel
 
@@ -446,12 +552,14 @@ meta def tryStepKpExtraFast? (mvarId : MVarId)
     let kWord := curOff / 4
     let w0 := mkApp2 (mkConst ``Arm64.word32OfBytesLE)
       (mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.bytes) atomExpr) (mkNatLit curOff)
-    let wLit ← match cached?.bind fun c => c.wordTree?.bind fun (_, _, ws) =>
+    let (wU32, wLit) ← match cached?.bind fun c => c.wordTree?.bind fun (_, _, ws) =>
         if c.atomExpr == atomExpr && kWord < ws.size then ws[kWord]? else none with
-      | some w => Pure.pure w
+      | some w =>
+        let some wBv ← evalClosedBitVecNat? 32 w | return none
+        Pure.pure (wBv.toNat.toUInt32, w)
       | none =>
         let some wBv ← evalClosedBitVecNat? 32 w0 | return none
-        Pure.pure (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wBv.toNat))
+        Pure.pure (wBv.toNat.toUInt32, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wBv.toNat))
     let decW ← whnf (mkApp (mkConst ``Arm64.decode) wLit)
     unless decW.isAppOfArity ``Option.some 2 do return none
     let instExpr ← preReduceConcreteRegs (decW.getArg! 1)
@@ -477,8 +585,7 @@ meta def tryStepKpExtraFast? (mvarId : MVarId)
           let hBnd ← mkAppM ``Eq.mp #[← mkCongrArg (← mkAppM ``LE.le #[mkNatLit (curOff + 4)]) c.hAtomLenSymm, hLeLit]
           if let some (treeE, hChk, wLits) := c.wordTree? then
             if kWord < wLits.size then
-              let some hDecLit ← mkCheckedDecideProof? (← mkEq (mkApp (mkConst ``Arm64.decode) wLit)
-                (mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr)) | return none
+              let some hDecLit ← SimdStep.mkFastDecodeProof wU32 wLit instExpr | return none
               let hMul4 ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit curOff))
                 (← mkEq (← mkAppM ``HMul.hMul #[mkNatLit 4, mkNatLit kWord]) (mkNatLit curOff))
               let hLookup ← mkExpectedTypeHint
@@ -495,8 +602,7 @@ meta def tryStepKpExtraFast? (mvarId : MVarId)
       let some hAl ← mkCheckedDecideProof? (← mkEq (← mkAppM ``HMod.hMod
         #[← mkAppM ``Nat.max #[mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.align) atomExpr, mkNatLit 4], mkNatLit 4])
         (mkNatLit 0)) | return none
-      let some hDec ← mkCheckedDecideProof? (← mkEq (mkApp (mkConst ``Arm64.decode) w0)
-        (mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr)) | return none
+      let some hDec ← SimdStep.mkFastDecodeWord0Proof wU32 w0 wLit instExpr (some (atomExpr, curOff)) | return none
       return some #[(`hctx, hCode0), (`hoff_align, hOffAlign),
         (`hoff_bound, hBnd), (`hnone, hNone), (`halign_atom, hAl), (`hdec, hDec)]
 
@@ -682,6 +788,8 @@ meta def tryStepKpPureWordTree? (mvarId : MVarId) (c : CachedAtomFacts) : MetaM 
     let kWord := curOff / 4
     if kWord ≥ wLits.size then return none
     let wLit := wLits[kWord]!
+    let some wBv ← evalClosedBitVecNat? 32 wLit | return none
+    let wU32 := wBv.toNat.toUInt32
     let decW ← whnf (mkApp (mkConst ``Arm64.decode) wLit)
     unless decW.isAppOfArity ``Option.some 2 do return none
     let instExpr ← preReduceConcreteRegs (decW.getArg! 1)
@@ -699,8 +807,7 @@ meta def tryStepKpPureWordTree? (mvarId : MVarId) (c : CachedAtomFacts) : MetaM 
     let hBnd ← mkAppM ``Eq.mp #[← mkCongrArg (← mkAppM ``LE.le #[mkNatLit (curOff + 4)]) c.hAtomLenSymm, hLeLit]
     let hOffAlign ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit 0))
       (← mkEq (← mkAppM ``HMod.hMod #[mkNatLit curOff, mkNatLit 4]) (mkNatLit 0))
-    let some hDecLit ← mkCheckedDecideProof? (← mkEq (mkApp (mkConst ``Arm64.decode) wLit)
-      (mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr)) | return none
+    let some hDecLit ← SimdStep.mkFastDecodeProof wU32 wLit instExpr | return none
     let hMul4 ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit curOff))
       (← mkEq (← mkAppM ``HMul.hMul #[mkNatLit 4, mkNatLit kWord]) (mkNatLit curOff))
     let hLookup ← mkExpectedTypeHint

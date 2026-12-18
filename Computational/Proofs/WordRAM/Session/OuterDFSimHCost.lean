@@ -21,6 +21,7 @@ import Computational.Proofs.SessionCostedFig8.DFProgFsStage2Bounds
 import Computational.Proofs.SessionCostedFig8.ProgBoundsDefs
 import Computational.Proofs.WordRAM.Compile.Auto.AstTactic
 import Computational.Proofs.WordRAM.Session.Fig8PhaseCost
+meta import Lean
 
 /-!
 # `OuterDFSimHCosts`: per-phase `hCost` for all `OuterDF` reductions (`#53–#59`)
@@ -62,6 +63,130 @@ open _root_.CryptoGames.SM (admissibleLastLeakGuesses)
 open _root_.CryptoGames.SM.Construction (healEpoch)
 
 namespace Computational.Proofs.WordRAM.Session.OuterDFSimHCost
+
+private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
+
+private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
+  let ty := ty.cleanupAnnotations
+  let h := ty.getAppFn
+  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
+     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
+    let args := ty.getAppArgs
+    args.size >= 1 && isNatLikeType args[0]!
+  else if h.isConstOf ``Not then
+    let args := ty.getAppArgs
+    args.size == 1 && isArithProp args[0]!
+  else if h.isConstOf ``And || h.isConstOf ``Or then
+    let args := ty.getAppArgs
+    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
+  else false
+
+private meta def hasRamAccess (e : Lean.Expr) : Bool :=
+  (e.find? fun t => match t with
+    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
+    | _ => false).isSome
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  if (← Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.refl; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
+  let g ← if isFalseGoal then pure g else do
+    let some g' ← g.falseOrByContra | return
+    pure g'
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    let mut negFVar? : Option Lean.FVarId := none
+    if !isFalseGoal then
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        negFVar? := some decl.fvarId
+    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if some decl.fvarId == negFVar? then continue
+      let ty := decl.type
+      let ty ← if ty.hasExprMVar then Lean.instantiateMVars ty else pure ty
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      let isRam := hasRamAccess ty
+      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
+    if let some negFVar := negFVar? then
+      let negExpr := Lean.mkFVar negFVar
+      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+      if (← tryFacts [negExpr]) then return
+      let goalRam := hasRamAccess negTy
+      let seed0 := (Lean.collectFVars {} negTy).fvarSet
+      let mut t1a : Array Lean.Expr := #[negExpr]
+      let mut t1b : Array Lean.Expr := #[negExpr]
+      let mut fvs1 := seed0
+      for (e, fvs, nonAnd, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
+          t1b := t1b.push e
+          if nonAnd then t1a := t1a.push e
+          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
+      if t1a.size > 1 && (← tryFacts t1a.toList) then return
+      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+      let mut t2 : Array Lean.Expr := #[negExpr]
+      for (e, fvs, _, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
+          t2 := t2.push e
+      if t2.size > t1b.size && (← tryFacts t2.toList) then return
+      let mut t3 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > t2.size && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if (← tryFacts t4.toList) then return
+    else
+      let mut t3 : Array Lean.Expr := #[]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > 0 && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if t4.size > 0 && (← tryFacts t4.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    let prf ← Lean.instantiateMVars g'
+    g.assign prf
+
+local syntax (name := pmOmegaTac) "pm_omega" : tactic
+
+@[local tactic pmOmegaTac]
+private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
+  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
 
 open Computational.Proofs.WordRAM.Compile.Auto.AstMetric (AstCostSpec astCompM astCompW
   astExprM astExprW)
@@ -119,22 +244,22 @@ variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
 private def natSumSpec (I : Iface S T) (opNat : O.Op → ℕ := fun _ => 0) : AstCostSpec S O I where
   cNat n := n; cMulK k := k; cDivK k := k; cModK k := k; cOp := opNat
 
-private def q0CheckSpec (I : Iface S T) (opNat : O.Op → ℕ := fun _ => 0) :
+private def q0CombinedSpec (I : Iface S T) (opNat : O.Op → ℕ := fun _ => 0) :
     AstCostSpec S O I where
-  cNat n := n; cMulK k := k; cDivK k := k; cModK k := k; cOp := opNat
-  cAppendL k := 10 ^ 9 * (k - 1); cFindB k := 10 ^ 9 * (k - 1); cAnyB k := 10 ^ 9 * (k - 1)
-  cMapB k := 10 ^ 9 * (k - 1); cFoldrB k := 10 ^ 9 * (k - 1); cIter k := 10 ^ 9 * (k - 1)
-  cFindM k := 10 ^ 9 * (k - 1); cAnyM k := 10 ^ 9 * (k - 1); cMapM k := 10 ^ 9 * (k - 1)
-  cConsumeFirstM k := 10 ^ 9 * (k - 1); cFoldM k := 10 ^ 9 * (k - 1)
-
-private def unitSpec (I : Iface S T) : AstCostSpec S O I where
-  cVar := 1; cUnit := 1; cBool := 1; cNat _ := 1; cNone := 1; cNil := 1; cOp _ := 1
+  cVar := 1; cUnit := 1; cBool := 1; cNat n := 1 + n / 65536; cNone := 1; cNil := 1
+  cOp o := 1 + opNat o / 65536
   cNot := 1; cFst := 1; cSnd := 1; cInl := 1; cInr := 1; cSome := 1; cLen := 1; cTconst := 1
-  cMulK _ := 1; cDivK _ := 1; cModK _ := 1; cAdd := 1; cSub := 1; cLt := 1; cEqN := 1; cAnd := 1
-  cPair := 1; cCons := 1; cTake := 1; cTget := 1; cLetE := 1; cAppendL _ := 1; cFindB _ := 1
-  cAnyB _ := 1; cMapB _ := 1; cFoldrB _ := 1; cIte := 1; cCaseOpt := 1; cCaseSum := 1; cTset := 1
+  cMulK k := 1 + k / 65536; cDivK k := 1 + k / 65536; cModK k := 1 + k / 65536
+  cAdd := 1; cSub := 1; cLt := 1; cEqN := 1; cAnd := 1
+  cPair := 1; cCons := 1; cTake := 1; cTget := 1; cLetE := 1
+  cAppendL k := 1 + 10 ^ 9 * (k - 1); cFindB k := 1 + 10 ^ 9 * (k - 1)
+  cAnyB k := 1 + 10 ^ 9 * (k - 1); cMapB k := 1 + 10 ^ 9 * (k - 1)
+  cFoldrB k := 1 + 10 ^ 9 * (k - 1)
+  cIte := 1; cCaseOpt := 1; cCaseSum := 1; cTset := 1
   cRet := 1; cBind := 1; cCIte := 1; cCCaseOpt := 1; cCCaseSum := 1; cSample _ := 1; cQuery _ := 1
-  cIter _ := 1; cFindM _ := 1; cAnyM _ := 1; cMapM _ := 1; cConsumeFirstM _ := 1; cFoldM _ := 1
+  cIter k := 1 + 10 ^ 9 * (k - 1); cFindM k := 1 + 10 ^ 9 * (k - 1)
+  cAnyM k := 1 + 10 ^ 9 * (k - 1); cMapM k := 1 + 10 ^ 9 * (k - 1)
+  cConsumeFirstM k := 1 + 10 ^ 9 * (k - 1); cFoldM k := 1 + 10 ^ 9 * (k - 1)
 
 private def compCostWCapSpec (I : Iface S T) (opCap : O.Op → ℕ) (sCap qCap B : ℕ) :
     AstCostSpec S O I where
@@ -152,14 +277,14 @@ private def compCostWCapSpec (I : Iface S T) (opCap : O.Op → ℕ) (sCap qCap B
 private theorem bits_le_220_of_le (x : ℕ) (hx : x ≤ 2 ^ 218) : bits x ≤ 220 := by
   have hpow : x < 2 ^ 219 := by
     have : (2 : ℕ) ^ 218 + 2 ^ 218 = 2 ^ 219 := by ring
-    omega
+    pm_omega
   rw [ReductionDsl.bits]
   by_cases h0 : x = 0
   · simp [h0]
   · by_contra hge
-    have hpow2 : 2 ^ 219 ≤ 2 ^ Nat.log 2 x := Nat.pow_le_pow_right (by decide) (by omega)
+    have hpow2 : 2 ^ 219 ≤ 2 ^ Nat.log 2 x := Nat.pow_le_pow_right (by decide) (by pm_omega)
     have := Nat.pow_log_le_self 2 h0
-    omega
+    pm_omega
 
 private theorem compCostW_eq_of_queries_zero {I : Iface S T} (opC : O.Op → ℕ)
     (sC : I.smp.Samp → ℕ) (qC : I.Tag → ℕ) {Γ t} (c : Comp O I Γ t)
@@ -173,7 +298,7 @@ private theorem compCostW_eq_of_queries_zero {I : Iface S T} (opC : O.Op → ℕ
     simp only [compCostW, ih1 hc.1, ih2 hc.2]
   | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
     simp only [Comp.queries] at hc
-    simp only [compCostW, ih1 (by omega), ih2 (by omega)]
+    simp only [compCostW, ih1 (by pm_omega), ih2 (by pm_omega)]
   | iter K _ _ ih | findM K _ _ ih | anyM K _ _ ih | mapM K _ _ ih
   | consumeFirstM K _ _ _ ih | foldM K _ _ _ ih =>
     simp only [Comp.queries, Nat.mul_eq_zero] at hc
@@ -189,29 +314,29 @@ private theorem exprCostW_le_astExprW_cap (I : Iface S T) (opC opCap opNat : O.O
   | var _ | unit | bool _ | none | nil => exact le_rfl
   | nat n => exact hM n hov
   | mulK k _ ih | divK k _ ih | modK k _ ih =>
-    dsimp only [astExprM] at hov; have := ih (by omega); have := hM k (by omega)
-    dsimp only [exprCostW, astExprW]; omega
+    dsimp only [astExprM] at hov; have := ih (by pm_omega); have := hM k (by pm_omega)
+    dsimp only [exprCostW, astExprW]; pm_omega
   | op o _ ih =>
-    dsimp only [astExprM] at hov; have := ih (by omega); have := hop o (by omega)
-    dsimp only [exprCostW, astExprW]; omega
+    dsimp only [astExprM] at hov; have := ih (by pm_omega); have := hop o (by pm_omega)
+    dsimp only [exprCostW, astExprW]; pm_omega
   | findB K _ _ i1 i2 | anyB K _ _ i1 i2 | mapB K _ _ i1 i2 =>
-    dsimp only [astExprM] at hov; have := i1 (by omega)
-    have := Nat.mul_le_mul_left K (i2 (by omega))
-    dsimp only [exprCostW, astExprW]; simp only [Nat.mul_add, Nat.mul_one]; omega
+    dsimp only [astExprM] at hov; have := i1 (by pm_omega)
+    have := Nat.mul_le_mul_left K (i2 (by pm_omega))
+    dsimp only [exprCostW, astExprW]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
   | foldrB K _ _ _ i1 i2 i3 =>
-    dsimp only [astExprM] at hov; have := i1 (by omega); have := i2 (by omega)
-    have := Nat.mul_le_mul_left K (i3 (by omega))
-    dsimp only [exprCostW, astExprW]; simp only [Nat.mul_add, Nat.mul_one]; omega
+    dsimp only [astExprM] at hov; have := i1 (by pm_omega); have := i2 (by pm_omega)
+    have := Nat.mul_le_mul_left K (i3 (by pm_omega))
+    dsimp only [exprCostW, astExprW]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
   | not _ ih | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
-    dsimp only [astExprM] at hov; have := ih (by omega); dsimp only [exprCostW, astExprW]; omega
+    dsimp only [astExprM] at hov; have := ih (by pm_omega); dsimp only [exprCostW, astExprW]; pm_omega
   | add _ _ i1 i2 | sub _ _ i1 i2 | lt _ _ i1 i2 | eqN _ _ i1 i2 | and _ _ i1 i2
   | pair _ _ i1 i2 | cons _ _ i1 i2 | take _ _ i1 i2 | tget _ _ i1 i2 | letE _ _ i1 i2
   | appendL _ _ _ i1 i2 =>
-    dsimp only [astExprM] at hov; have := i1 (by omega); have := i2 (by omega)
-    dsimp only [exprCostW, astExprW]; omega
+    dsimp only [astExprM] at hov; have := i1 (by pm_omega); have := i2 (by pm_omega)
+    dsimp only [exprCostW, astExprW]; pm_omega
   | ite _ _ _ i1 i2 i3 | caseOpt _ _ _ i1 i2 i3 | caseSum _ _ _ i1 i2 i3 | tset _ _ _ i1 i2 i3 =>
-    dsimp only [astExprM] at hov; have := i1 (by omega); have := i2 (by omega)
-    have := i3 (by omega); dsimp only [exprCostW, astExprW]; omega
+    dsimp only [astExprM] at hov; have := i1 (by pm_omega); have := i2 (by pm_omega)
+    have := i3 (by pm_omega); dsimp only [exprCostW, astExprW]; pm_omega
 
 private theorem compCostW_le_astCompW_cap {I : Iface S T} {opC opCap opNat : O.Op → ℕ}
     {sC : I.smp.Samp → ℕ} {qC : I.Tag → ℕ} {sCap qCap M B : ℕ}
@@ -223,138 +348,143 @@ private theorem compCostW_le_astCompW_cap {I : Iface S T} {opC opCap opNat : O.O
     exprCostW_le_astExprW_cap I opC opCap opNat sCap qCap hM hop e
   dsimp only [natSumSpec, compCostWCapSpec] at hex hov ⊢
   induction c with
-  | ret e => dsimp only [astCompM] at hov; have := hex e (by omega); dsimp only [compCostW, astCompW]; omega
+  | ret e => dsimp only [astCompM] at hov; have := hex e (by pm_omega); dsimp only [compCostW, astCompW]; pm_omega
   | sample s e =>
-    dsimp only [astCompM] at hov; have := hex e (by omega); have := hs s
-    dsimp only [compCostW, astCompW]; omega
+    dsimp only [astCompM] at hov; have := hex e (by pm_omega); have := hs s
+    dsimp only [compCostW, astCompW]; pm_omega
   | query g e =>
-    dsimp only [astCompM] at hov; have := hex e (by omega); have := hq g
-    dsimp only [compCostW, astCompW]; omega
+    dsimp only [astCompM] at hov; have := hex e (by pm_omega); have := hq g
+    dsimp only [compCostW, astCompW]; pm_omega
   | bind _ _ i1 i2 =>
-    dsimp only [astCompM] at hov; have := i1 (by omega); have := i2 (by omega)
-    dsimp only [compCostW, astCompW]; omega
+    dsimp only [astCompM] at hov; have := i1 (by pm_omega); have := i2 (by pm_omega)
+    dsimp only [compCostW, astCompW]; pm_omega
   | ite e _ _ i1 i2 | caseOpt e _ _ i1 i2 | caseSum e _ _ i1 i2 =>
-    dsimp only [astCompM] at hov; have := hex e (by omega); have := i1 (by omega)
-    have := i2 (by omega); dsimp only [compCostW, astCompW]; omega
+    dsimp only [astCompM] at hov; have := hex e (by pm_omega); have := i1 (by pm_omega)
+    have := i2 (by pm_omega); dsimp only [compCostW, astCompW]; pm_omega
   | iter K e _ ih | findM K e _ ih | anyM K e _ ih | mapM K e _ ih =>
-    dsimp only [astCompM] at hov; have := hex e (by omega)
-    have := Nat.mul_le_mul_left K (ih (by omega))
-    dsimp only [compCostW, astCompW]; simp only [Nat.mul_add, Nat.mul_one]; omega
+    dsimp only [astCompM] at hov; have := hex e (by pm_omega)
+    have := Nat.mul_le_mul_left K (ih (by pm_omega))
+    dsimp only [compCostW, astCompW]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
   | consumeFirstM K l _ mk ih =>
-    dsimp only [astCompM] at hov; have := hex l (by omega)
-    have := Nat.mul_le_mul_left K (ih (by omega)); have := Nat.mul_le_mul_left K (hex mk (by omega))
-    dsimp only [compCostW, astCompW]; simp only [Nat.mul_add, Nat.mul_one]; omega
+    dsimp only [astCompM] at hov; have := hex l (by pm_omega)
+    have := Nat.mul_le_mul_left K (ih (by pm_omega)); have := Nat.mul_le_mul_left K (hex mk (by pm_omega))
+    dsimp only [compCostW, astCompW]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
   | foldM K l z _ ih =>
-    dsimp only [astCompM] at hov; have := hex l (by omega); have := hex z (by omega)
-    have := Nat.mul_le_mul_left K (ih (by omega))
-    dsimp only [compCostW, astCompW]; simp only [Nat.mul_add, Nat.mul_one]; omega
+    dsimp only [astCompM] at hov; have := hex l (by pm_omega); have := hex z (by pm_omega)
+    have := Nat.mul_le_mul_left K (ih (by pm_omega))
+    dsimp only [compCostW, astCompW]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
 
 private theorem mul_le_of_le_one {K x : ℕ} (hK : K ≤ 1) : K * x ≤ x := by
   rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hK with rfl | rfl <;> simp
 
-private theorem natSum_le_q0Check_expr (I : Iface S T) (opNat : O.Op → ℕ)
+private theorem natSum_le_q0Combined_expr (I : Iface S T) (opNat : O.Op → ℕ)
     {Γ t} (e : Expr O Γ t) :
-    astExprM (natSumSpec I opNat) e ≤ astExprM (q0CheckSpec I opNat) e := by
-  dsimp only [natSumSpec, q0CheckSpec]; induction e <;> dsimp only [astExprM] <;> omega
+    astExprM (natSumSpec I opNat) e ≤ 65536 * astExprM (q0CombinedSpec I opNat) e := by
+  dsimp only [natSumSpec, q0CombinedSpec]
+  induction e <;> dsimp only [astExprM] <;> (try simp only [Nat.mul_add]) <;> pm_omega
 
-private theorem natSum_le_q0Check_comp (I : Iface S T) (opNat : O.Op → ℕ)
+private theorem natSum_le_q0Combined_comp (I : Iface S T) (opNat : O.Op → ℕ)
     {Γ t} (c : Comp O I Γ t) :
-    astCompM (natSumSpec I opNat) c ≤ astCompM (q0CheckSpec I opNat) c := by
-  have hex := fun {Γ t} (e : Expr O Γ t) => natSum_le_q0Check_expr I opNat e
-  dsimp only [natSumSpec, q0CheckSpec] at hex ⊢
+    astCompM (natSumSpec I opNat) c ≤ 65536 * astCompM (q0CombinedSpec I opNat) c := by
+  have hex := fun {Γ t} (e : Expr O Γ t) => natSum_le_q0Combined_expr I opNat e
+  dsimp only [natSumSpec, q0CombinedSpec] at hex ⊢
   induction c with
   | ret e | sample _ e | query _ e | iter _ e _ _ | findM _ e _ _ | anyM _ e _ _ | mapM _ e _ _
   | ite e _ _ _ _ | caseOpt e _ _ _ _ | caseSum e _ _ _ _ =>
-    dsimp only [astCompM]; have := hex e; omega
-  | bind _ _ _ _ => dsimp only [astCompM]; omega
-  | consumeFirstM _ l _ mk _ => dsimp only [astCompM]; have := hex l; have := hex mk; omega
-  | foldM _ l z _ _ => dsimp only [astCompM]; have := hex l; have := hex z; omega
+    dsimp only [astCompM]; have := hex e; simp only [Nat.mul_add]; pm_omega
+  | bind _ _ _ _ => dsimp only [astCompM]; simp only [Nat.mul_add]; pm_omega
+  | consumeFirstM _ l _ mk _ =>
+    dsimp only [astCompM]; have := hex l; have := hex mk; simp only [Nat.mul_add]; pm_omega
+  | foldM _ l z _ _ =>
+    dsimp only [astCompM]; have := hex l; have := hex z; simp only [Nat.mul_add]; pm_omega
 
-private theorem astExprW_cap_le_unit (I : Iface S T) (opCap opNat : O.Op → ℕ) (sCap qCap B U : ℕ)
+private theorem astExprW_cap_le_q0Combined (I : Iface S T) (opCap opNat : O.Op → ℕ) (sCap qCap B U : ℕ)
     (hU : 256 ≤ U) (hB : B ≤ U) (hop : ∀ o, opCap o ≤ U) {Γ t} (e : Expr O Γ t)
-    (hchk : astExprM (q0CheckSpec I opNat) e ≤ 10 ^ 8) :
-    astExprW (compCostWCapSpec I opCap sCap qCap B) e ≤ U * astExprM (unitSpec I) e := by
-  dsimp only [q0CheckSpec, compCostWCapSpec, unitSpec] at hchk ⊢
+    (hchk : astExprM (q0CombinedSpec I opNat) e ≤ 10 ^ 8) :
+    astExprW (compCostWCapSpec I opCap sCap qCap B) e ≤ U * astExprM (q0CombinedSpec I opNat) e := by
+  dsimp only [q0CombinedSpec, compCostWCapSpec] at hchk ⊢
   induction e with
-  | var _ | unit | bool _ | nat _ | none | nil => dsimp only [astExprW, astExprM]; omega
+  | var _ | unit | bool _ | none | nil => dsimp only [astExprW, astExprM]; pm_omega
+  | nat _ => dsimp only [astExprW, astExprM]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
   | op o _ ih =>
-    dsimp only [astExprM] at hchk; have := ih (by omega); have := hop o
-    dsimp only [astExprW, astExprM]; simp only [Nat.mul_add, Nat.mul_one]; omega
+    dsimp only [astExprM] at hchk; have := ih (by pm_omega); have := hop o
+    dsimp only [astExprW, astExprM]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
   | findB K _ b i1 i2 | anyB K _ b i1 i2 | mapB K _ b i1 i2 =>
-    dsimp only [astExprM] at hchk; have := i1 (by omega); have := i2 (by omega)
+    dsimp only [astExprM] at hchk; have := i1 (by pm_omega); have := i2 (by pm_omega)
     have hm := mul_le_of_le_one (K := K)
-      (x := astExprW (compCostWCapSpec I opCap sCap qCap B) b) (by omega)
+      (x := astExprW (compCostWCapSpec I opCap sCap qCap B) b) (by pm_omega)
     dsimp only [compCostWCapSpec] at hm
-    dsimp only [astExprW, astExprM]; simp only [Nat.mul_add, Nat.mul_one]; omega
+    dsimp only [astExprW, astExprM]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
   | foldrB K _ _ c i1 i2 i3 =>
-    dsimp only [astExprM] at hchk; have := i1 (by omega); have := i2 (by omega); have := i3 (by omega)
+    dsimp only [astExprM] at hchk; have := i1 (by pm_omega); have := i2 (by pm_omega); have := i3 (by pm_omega)
     have hm := mul_le_of_le_one (K := K)
-      (x := astExprW (compCostWCapSpec I opCap sCap qCap B) c) (by omega)
+      (x := astExprW (compCostWCapSpec I opCap sCap qCap B) c) (by pm_omega)
     dsimp only [compCostWCapSpec] at hm
-    dsimp only [astExprW, astExprM]; simp only [Nat.mul_add, Nat.mul_one]; omega
+    dsimp only [astExprW, astExprM]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
   | not _ ih | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih
   | mulK _ _ ih | divK _ _ ih | modK _ _ ih =>
-    dsimp only [astExprM] at hchk; have := ih (by omega)
-    dsimp only [astExprW, astExprM]; simp only [Nat.mul_add, Nat.mul_one]; omega
+    dsimp only [astExprM] at hchk; have := ih (by pm_omega)
+    dsimp only [astExprW, astExprM]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
   | add _ _ i1 i2 | sub _ _ i1 i2 | lt _ _ i1 i2 | eqN _ _ i1 i2 | and _ _ i1 i2
   | pair _ _ i1 i2 | cons _ _ i1 i2 | take _ _ i1 i2 | tget _ _ i1 i2 | letE _ _ i1 i2
   | appendL _ _ _ i1 i2 =>
-    dsimp only [astExprM] at hchk; have := i1 (by omega); have := i2 (by omega)
-    dsimp only [astExprW, astExprM]; simp only [Nat.mul_add, Nat.mul_one]; omega
+    dsimp only [astExprM] at hchk; have := i1 (by pm_omega); have := i2 (by pm_omega)
+    dsimp only [astExprW, astExprM]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
   | ite _ _ _ i1 i2 i3 | caseOpt _ _ _ i1 i2 i3 | caseSum _ _ _ i1 i2 i3 | tset _ _ _ i1 i2 i3 =>
-    dsimp only [astExprM] at hchk; have := i1 (by omega); have := i2 (by omega); have := i3 (by omega)
-    dsimp only [astExprW, astExprM]; simp only [Nat.mul_add, Nat.mul_one]; omega
+    dsimp only [astExprM] at hchk; have := i1 (by pm_omega); have := i2 (by pm_omega); have := i3 (by pm_omega)
+    dsimp only [astExprW, astExprM]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
 
-private theorem astCompW_cap_le_unit (I : Iface S T) (opCap opNat : O.Op → ℕ) (sCap qCap B U : ℕ)
+private theorem astCompW_cap_le_q0Combined (I : Iface S T) (opCap opNat : O.Op → ℕ) (sCap qCap B U : ℕ)
     (hU : 256 ≤ U) (hB : B ≤ U) (hop : ∀ o, opCap o ≤ U) (hs : sCap ≤ U) (hq : qCap ≤ U)
-    {Γ t} (c : Comp O I Γ t) (hchk : astCompM (q0CheckSpec I opNat) c ≤ 10 ^ 8) :
-    astCompW (compCostWCapSpec I opCap sCap qCap B) c ≤ U * astCompM (unitSpec I) c := by
+    {Γ t} (c : Comp O I Γ t) (hchk : astCompM (q0CombinedSpec I opNat) c ≤ 10 ^ 8) :
+    astCompW (compCostWCapSpec I opCap sCap qCap B) c ≤ U * astCompM (q0CombinedSpec I opNat) c := by
   have hex := fun {Γ t} (e : Expr O Γ t) =>
-    astExprW_cap_le_unit I opCap opNat sCap qCap B U hU hB hop e
-  dsimp only [q0CheckSpec, compCostWCapSpec, unitSpec] at hex hchk ⊢
+    astExprW_cap_le_q0Combined I opCap opNat sCap qCap B U hU hB hop e
+  dsimp only [q0CombinedSpec, compCostWCapSpec] at hex hchk ⊢
   induction c with
   | ret e | sample _ e | query _ e =>
-    dsimp only [astCompM] at hchk; have := hex e (by omega)
-    dsimp only [astCompW, astCompM]; simp only [Nat.mul_add, Nat.mul_one]; omega
+    dsimp only [astCompM] at hchk; have := hex e (by pm_omega)
+    dsimp only [astCompW, astCompM]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
   | bind _ _ i1 i2 =>
-    dsimp only [astCompM] at hchk; have := i1 (by omega); have := i2 (by omega)
-    dsimp only [astCompW, astCompM]; simp only [Nat.mul_add, Nat.mul_one]; omega
+    dsimp only [astCompM] at hchk; have := i1 (by pm_omega); have := i2 (by pm_omega)
+    dsimp only [astCompW, astCompM]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
   | ite e _ _ i1 i2 | caseOpt e _ _ i1 i2 | caseSum e _ _ i1 i2 =>
-    dsimp only [astCompM] at hchk; have := hex e (by omega); have := i1 (by omega); have := i2 (by omega)
-    dsimp only [astCompW, astCompM]; simp only [Nat.mul_add, Nat.mul_one]; omega
+    dsimp only [astCompM] at hchk; have := hex e (by pm_omega); have := i1 (by pm_omega); have := i2 (by pm_omega)
+    dsimp only [astCompW, astCompM]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
   | iter K e b ih | findM K e b ih | anyM K e b ih | mapM K e b ih =>
-    dsimp only [astCompM] at hchk; have := hex e (by omega); have := ih (by omega)
+    dsimp only [astCompM] at hchk; have := hex e (by pm_omega); have := ih (by pm_omega)
     have hm := mul_le_of_le_one (K := K)
-      (x := astCompW (compCostWCapSpec I opCap sCap qCap B) b) (by omega)
+      (x := astCompW (compCostWCapSpec I opCap sCap qCap B) b) (by pm_omega)
     dsimp only [compCostWCapSpec] at hm
-    dsimp only [astCompW, astCompM]; simp only [Nat.mul_add, Nat.mul_one]; omega
+    dsimp only [astCompW, astCompM]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
   | consumeFirstM K l p mk ih =>
-    dsimp only [astCompM] at hchk; have := hex l (by omega); have := ih (by omega)
-    have := hex mk (by omega)
+    dsimp only [astCompM] at hchk; have := hex l (by pm_omega); have := ih (by pm_omega)
+    have := hex mk (by pm_omega)
     have hm1 := mul_le_of_le_one (K := K)
-      (x := astCompW (compCostWCapSpec I opCap sCap qCap B) p) (by omega)
+      (x := astCompW (compCostWCapSpec I opCap sCap qCap B) p) (by pm_omega)
     have hm2 := mul_le_of_le_one (K := K)
-      (x := astExprW (compCostWCapSpec I opCap sCap qCap B) mk) (by omega)
+      (x := astExprW (compCostWCapSpec I opCap sCap qCap B) mk) (by pm_omega)
     dsimp only [compCostWCapSpec] at hm1 hm2
-    dsimp only [astCompW, astCompM]; simp only [Nat.mul_add, Nat.mul_one]; omega
+    dsimp only [astCompW, astCompM]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
   | foldM K l z f ih =>
-    dsimp only [astCompM] at hchk; have := hex l (by omega); have := hex z (by omega)
-    have := ih (by omega)
+    dsimp only [astCompM] at hchk; have := hex l (by pm_omega); have := hex z (by pm_omega)
+    have := ih (by pm_omega)
     have hm := mul_le_of_le_one (K := K)
-      (x := astCompW (compCostWCapSpec I opCap sCap qCap B) f) (by omega)
+      (x := astCompW (compCostWCapSpec I opCap sCap qCap B) f) (by pm_omega)
     dsimp only [compCostWCapSpec] at hm
-    dsimp only [astCompW, astCompM]; simp only [Nat.mul_add, Nat.mul_one]; omega
+    dsimp only [astCompW, astCompM]; simp only [Nat.mul_add, Nat.mul_one]; pm_omega
 
-private theorem compCostW_le_unit {I : Iface S T} {opC opCap opNat : O.Op → ℕ}
+private theorem compCostW_le_q0Combined {I : Iface S T} {opC opCap opNat : O.Op → ℕ}
     {sC : I.smp.Samp → ℕ} {qC : I.Tag → ℕ} {sCap qCap U : ℕ} (hU : 256 ≤ U)
     (hop1 : ∀ o, opNat o ≤ 2 ^ 218 → opC o ≤ opCap o) (hop2 : ∀ o, opCap o ≤ U)
     (hs1 : ∀ s, sC s ≤ sCap) (hs2 : sCap ≤ U) (hq1 : ∀ g, qC g ≤ qCap) (hq2 : qCap ≤ U)
-    {Γ t} (c : Comp O I Γ t) (hchk : astCompM (q0CheckSpec I opNat) c ≤ 10 ^ 8) :
-    compCostW opC sC qC c ≤ U * astCompM (unitSpec I) c := by
+    {Γ t} (c : Comp O I Γ t) (hcomb : astCompM (q0CombinedSpec I opNat) c ≤ 10 ^ 8) :
+    compCostW opC sC qC c ≤ U * astCompM (q0CombinedSpec I opNat) c := by
   have hov : astCompM (natSumSpec I opNat) c ≤ 2 ^ 218 :=
-    (natSum_le_q0Check_comp I opNat c).trans (hchk.trans (by norm_num))
+    (natSum_le_q0Combined_comp I opNat c).trans
+      ((Nat.mul_le_mul_left 65536 hcomb).trans (by norm_num))
   exact (compCostW_le_astCompW_cap bits_le_220_of_le hop1 hs1 hq1 c hov).trans
-    (astCompW_cap_le_unit I opCap opNat sCap qCap 220 U hU (by omega) hop2 hs2 hq2 c hchk)
+    (astCompW_cap_le_q0Combined I opCap opNat sCap qCap 220 U hU (by pm_omega) hop2 hs2 hq2 c hcomb)
 
 end AstBridge
 
@@ -369,10 +499,10 @@ private theorem handle_cost_le_of_totalCost {S : Sig} {O : Ops S} {ι κ : Type}
   have h1 : R.handle.cost ≤ max I.uCost (R.handle.cost + Cd.codecCost) :=
     le_trans (Nat.le_add_right _ _) (le_max_right _ _)
   have hqR : q * R.handle.cost ≤ R.totalCost q := by
-    have := Nat.mul_le_mul_left q h1; unfold ReductionDsl.CostedReduction.totalCost; omega
+    have := Nat.mul_le_mul_left q h1; unfold ReductionDsl.CostedReduction.totalCost; pm_omega
   have hbits : bits qep' ≤ 220 := bits_le_220_of_le qep' (by
     have : (2 : ℕ) ^ 192 + 5 ≤ 2 ^ 218 := by norm_num
-    omega)
+    pm_omega)
   have hbud : ratchetCostBudget q qep' ≤ q * (2 * 2 ^ 12 * 25220 * (q + 2)) := by
     have hsq : (q + 1) ^ 2 ≤ 2 * q * (q + 2) := by nlinarith
     have h0 : ratchetCostBudget q qep' ≤ 2 ^ 12 * (2 * q * (q + 2)) * (25000 + 220) := by
@@ -394,7 +524,7 @@ private def ckaOpCap (B0 : ℕ) : CKAOp → ℕ | .fsReceive _ => 20 * B0 + 2711
 private theorem ckaOpC_le_cap (B0 : ℕ) (o : CKAOp) (h : ckaOpNat o ≤ 2 ^ 218) :
     ckaOpC B0 o ≤ ckaOpCap B0 o := by
   cases o with
-  | fsReceive B' => have := bits_le_220_of_le B' h; simp only [ckaOpC, ckaOpCap]; omega
+  | fsReceive B' => have := bits_le_220_of_le B' h; simp only [ckaOpC, ckaOpCap]; pm_omega
   | _ => simp [ckaOpC, ckaOpCap]
 
 private theorem ckaOpCap_25001_le (o : CKAOp) : ckaOpCap 25001 o ≤ 3300000 := by
@@ -424,9 +554,9 @@ private theorem outerDF_hCost_of_raw [Inhabited Pt] (hWin : RAMWordWindow w)
     (hf : 20 * R₀.finish.cost ≤ outerPhaseCostCap q) :
     OuterDFHCost hWin q W C K Dh encPt encT decT lam I R₀ :=
   fig8_hCost_of_phaseLe (X := outerPhaseCostCap q / 20) hWin R₀
-    ⟨(Nat.le_div_iff_mul_le (by decide)).mpr (by omega),
-     (Nat.le_div_iff_mul_le (by decide)).mpr (by omega),
-     (Nat.le_div_iff_mul_le (by decide)).mpr (by omega)⟩
+    ⟨(Nat.le_div_iff_mul_le (by decide)).mpr (by pm_omega),
+     (Nat.le_div_iff_mul_le (by decide)).mpr (by pm_omega),
+     (Nat.le_div_iff_mul_le (by decide)).mpr (by pm_omega)⟩
     (Nat.mul_div_le _ 20)
 
 private theorem outerDF_hCost_of_srcCap {n qep : ℕ} [Inhabited Pt]
@@ -441,13 +571,13 @@ private theorem twenty_mul_le_cap {c : ℕ} (h : c ≤ 10 ^ 10 * (q + 2) + 20000
     20 * c ≤ outerPhaseCostCap q := by
   change 20 * c ≤ 2 ^ 40 * (q + 2)
   have he40 : (2 : ℕ) ^ 40 = 1099511627776 := by norm_num
-  rw [he40]; omega
+  rw [he40]; pm_omega
 
 private theorem twenty_mul_le_cap_q0 {c : ℕ} (h : c ≤ 9 * 10 ^ 10 + 200000) :
     20 * c ≤ outerPhaseCostCap 0 := by
   change 20 * c ≤ 2 ^ 40 * (0 + 2)
   have he40 : (2 : ℕ) ^ 40 = 1099511627776 := by norm_num
-  rw [he40]; omega
+  rw [he40]; pm_omega
 
 /-- Unified `OuterDFHCost` closer from per-phase upper bounds (`init`/`finish`, `q = 0` `handle`)
 plus `totalCost ≤ ratchetCostBudget` (`q ≥ 1` `handle`). -/
@@ -461,11 +591,11 @@ private theorem outerDF_hCost_of_compileCosts {n qep qep_c : ℕ} [Inhabited Pt]
     (hq0 : q = 0 → wh ≤ 9 * 10 ^ 10) (htot : R₀.totalCost q ≤ ratchetCostBudget q (qep_c + 1)) :
     OuterDFHCost hWin q W C K Dh encPt encT decT lam I R₀ := by
   have hq192 := fig8_q_lt_of_slice hWin hW
-  refine outerDF_hCost_of_raw hWin R₀ (twenty_mul_le_cap (by omega)) ?_
-    (twenty_mul_le_cap (by omega))
+  refine outerDF_hCost_of_raw hWin R₀ (twenty_mul_le_cap (by pm_omega)) ?_
+    (twenty_mul_le_cap (by pm_omega))
   rcases Nat.eq_zero_or_pos q with rfl | hq1
-  · exact twenty_mul_le_cap_q0 (by have := hq0 rfl; omega)
-  · exact handle_cost_le_of_totalCost R₀ hq1 hq192 (by omega) htot
+  · exact twenty_mul_le_cap_q0 (by have := hq0 rfl; pm_omega)
+  · exact handle_cost_le_of_totalCost R₀ hq1 hq192 (by pm_omega) htot
 
 end AutoVars
 
@@ -499,20 +629,20 @@ private theorem guardCompilePureAux_costs {S₁ S₂ : Sig} {O₁ : Ops S₁} {O
     rw [hEq]; dsimp only [compilePureAuxRed]
     refine ⟨?_, ?_, ?_⟩ <;>
       simp only [Comp.cost, Comp.renameM_cost, Expr.renameM_cost, callAdaptR_cost, Expr.cost] <;>
-      omega
+      pm_omega
   · have hEq : R' = Computational.Proofs.ReductionDsl.MacroLift.dummyRed eA eR eO := by
       dsimp only [R', Computational.Proofs.ReductionDsl.MacroLift.guardRed]; simp [hp]
     rw [hEq]
     refine ⟨?_, ?_, ?_⟩ <;>
       simp only [Computational.Proofs.ReductionDsl.MacroLift.dummyRed, Comp.cost, Expr.cost,
-        Expr.wkClosed, Expr.renameM_cost] <;> omega
+        Expr.wkClosed, Expr.renameM_cost] <;> pm_omega
 
 private theorem dummyFig8SmDFRed_phaseLe {Pt : Type} [DecidableEq Pt] [Zero Pt]
     (ℓ : ℕ) (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
     (lam : Pt) {ιT : Type} {T : OracleSpec ιT} (I : Iface (atomicSig ℓ Pt) T) (q' qep' : ℕ) :
     PhaseLe (dummyFig8SmDFRed ℓ C Dh encPt encT lam I) (fig8AtomicStepBound q' qep') := by
   have h := const_le_fig8AtomicStepBound (q := q') (qep := qep') (c := 100) (by decide)
-  refine ⟨?_, ?_, ?_⟩ <;> simp only [dummyFig8SmDFRed, Comp.cost, Expr.cost] <;> omega
+  refine ⟨?_, ?_, ?_⟩ <;> simp only [dummyFig8SmDFRed, Comp.cost, Expr.cost] <;> pm_omega
 
 section CompilersDF
 
@@ -571,14 +701,14 @@ private theorem compileSmDFAtomic_costs
     have := Computational.Proofs.ReductionDsl.Fig8Atomic.eqMExpr_cost ℓ Pt C Dh encPt encT lam
     have := Computational.Proofs.ReductionDsl.Fig8Atomic.smEqCtExpr_cost ℓ Pt C Dh encPt encT lam
     have := Computational.Proofs.ReductionDsl.Fig8Atomic.smBlankExpr_cost ℓ Pt C Dh encPt encT lam
-    cases o <;> simp only [smDFPureAuxBundle, smOpMacro, smOpC, Expr.cost] <;> omega
+    cases o <;> simp only [smDFPureAuxBundle, smOpMacro, smOpC, Expr.cost] <;> pm_omega
   · intro _ s; cases s <;> (dsimp only [smDFPureAuxBundle,
-      Computational.Proofs.SessionCostedFig8.Bundles.smDFSampMacro, smSampC, Comp.cost, Expr.cost]; omega)
-  · intro _ g; cases g <;> (dsimp only [smDFPureAuxBundle, smQueryC, Comp.cost, Expr.cost]; omega)
-  · have := fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam; dsimp only [Expr.cost]; omega
+      Computational.Proofs.SessionCostedFig8.Bundles.smDFSampMacro, smSampC, Comp.cost, Expr.cost]; pm_omega)
+  · intro _ g; cases g <;> (dsimp only [smDFPureAuxBundle, smQueryC, Comp.cost, Expr.cost]; pm_omega)
+  · have := fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam; dsimp only [Expr.cost]; pm_omega
   · have := fig8AdaptQDF_cost ℓ Pt C Dh encPt encT lam
-    have := fig8AdaptRDF_cost ℓ Pt C Dh encPt encT lam; dsimp only [Expr.cost]; omega
-  · dsimp only [Expr.cost]; omega
+    have := fig8AdaptRDF_cost ℓ Pt C Dh encPt encT lam; dsimp only [Expr.cost]; pm_omega
+  · dsimp only [Expr.cost]; pm_omega
 
 private theorem compileCkaDFAtomic_costs (B0 : ℕ)
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
@@ -594,10 +724,10 @@ private theorem compileCkaDFAtomic_costs (B0 : ℕ)
       Computational.Proofs.SessionCostedFig8.Bundles.ckaSampMacro,
       ckaSampC, Comp.cost, Expr.cost, AtomicUnifBase.cost]
   · intro _ g; cases g <;> simp [ckaQueryC, Comp.cost, Expr.cost]
-  · have := fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam; simp only [Expr.cost]; omega
+  · have := fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam; simp only [Expr.cost]; pm_omega
   · have := fig8AdaptQDF_cost ℓ Pt C Dh encPt encT lam
-    have := fig8AdaptRDF_cost ℓ Pt C Dh encPt encT lam; simp; omega
-  · simp only [Expr.cost]; omega
+    have := fig8AdaptRDF_cost ℓ Pt C Dh encPt encT lam; simp; pm_omega
+  · simp only [Expr.cost]; pm_omega
 
 private theorem compilePrngDFAtomic_costs (B0 : ℕ)
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
@@ -613,10 +743,10 @@ private theorem compilePrngDFAtomic_costs (B0 : ℕ)
       Computational.Proofs.SessionCostedFig8.Bundles.prngSampMacro,
       ckaSampC, Comp.cost, Expr.cost, AtomicUnifBase.cost]
   · intro _ g; cases g <;> simp [prngQueryC, Comp.cost, Expr.cost]
-  · have := fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam; simp only [Expr.cost]; omega
+  · have := fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam; simp only [Expr.cost]; pm_omega
   · have := fig8AdaptQDF_cost ℓ Pt C Dh encPt encT lam
-    have := fig8AdaptRDF_cost ℓ Pt C Dh encPt encT lam; simp; omega
-  · simp only [Expr.cost]; omega
+    have := fig8AdaptRDF_cost ℓ Pt C Dh encPt encT lam; simp; pm_omega
+  · simp only [Expr.cost]; pm_omega
 
 private theorem dummyPrngStage2AtomicProg_phaseLe (q qep : ℕ) :
     PhaseLe (dummyPrngStage2AtomicProg Dh encPt C ℓ encT idOf lam)
@@ -634,7 +764,7 @@ private theorem dummyPrngStage2AtomicProg_phaseLe (q qep : ℕ) :
   have hf : compCostW (ckaOpC 0) ckaSampC prngQueryC
       (dummyPrngDFShallowProg Dh encPt C ℓ encT idOf lam).finish ≤ 50 := by
     simp [dummyPrngDFShallowProg, compCostW, exprCostW]
-  exact ⟨by omega, by omega, by omega⟩
+  exact ⟨by pm_omega, by pm_omega, by pm_omega⟩
 
 private theorem comp_queries_zero_of_eq_zero {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} {Γ : List (Ty S)} {t : Ty S} (f : I.Tag → ℕ) (c : Comp O I Γ t)
@@ -645,7 +775,7 @@ private theorem comp_queries_zero_of_eq_zero {S : Sig} {O : Ops S} {ι : Type} {
   | bind _ _ ih1 ih2 =>
     simp only [Comp.queries, Nat.add_eq_zero_iff] at hc ⊢; exact ⟨ih1 hc.1, ih2 hc.2⟩
   | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
-    simp only [Comp.queries] at hc ⊢; rw [ih1 (by omega), ih2 (by omega), max_self]
+    simp only [Comp.queries] at hc ⊢; rw [ih1 (by pm_omega), ih2 (by pm_omega), max_self]
   | iter n _ _ ih | foldM n _ _ _ ih | findM n _ _ ih | anyM n _ _ ih
   | mapM n _ _ ih | consumeFirstM n _ _ _ ih =>
     simp only [Comp.queries, Nat.mul_eq_zero] at hc ⊢
@@ -669,7 +799,7 @@ private theorem compileFsMultiDFAtomic_init_finish_le (stage la : Bool) (j qep q
   by_cases hP : ℓ < 10 ^ 6 ∧ j ≤ (qep + 2) * B0 + B0 * B0 ∧ qR ≤ B0
   swap
   · rw [compileFsMultiDFAtomic, ite_eq_right_iff.mpr (fun h => absurd h hP)]
-    dsimp only [Comp.cost, Expr.cost]; omega
+    dsimp only [Comp.cost, Expr.cost]; pm_omega
   rw [← compCostW_eq_of_queries_zero (ckaOpC B0) ckaSampC (fsMultiQueryC qep qR B0) R.init hQi] at hWi
   rw [← compCostW_eq_of_queries_zero (ckaOpC B0) ckaSampC (fsMultiQueryC qep qR B0) R.finish hQf] at hWf
   let M := fsMultiPureAuxBundle ℓ Pt C Dh encPt encT idOf lam qep qR B0 ($ᵗ (BitVec 256))
@@ -680,13 +810,13 @@ private theorem compileFsMultiDFAtomic_init_finish_le (stage la : Bool) (j qep q
     cases s <;> (dsimp [M, fsMultiPureAuxBundle,
       Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.fsMultiSampMacro,
       fsaeadMultiAtomicIface, atomicSamplers, ReductionDsl.unifSamplers, ckaSampC, Comp.cost,
-      Expr.cost, AtomicUnifBase.cost]; omega)
+      Expr.cost, AtomicUnifBase.cost]; pm_omega)
   have hQueryM : ∀ g, (M.queryMacro g).cost + 2 ≤ fsMultiQueryC qep qR B0 g := fun g => by
     cases g <;>
       (dsimp [M, fsMultiPureAuxBundle, fsaeadMultiAtomicIface]
        simp only [Comp.cost, Expr.cost, fsMultiQueryC_tr, fsMultiQueryC_ch,
          fsMultiQueryC_cs, fsMultiQueryC_cr, fsMultiQueryC_dl, fsMultiQueryC_ij]
-       omega)
+       pm_omega)
   have hSplit : A.splitIn.cost ≤ 2000 :=
     (fig8SplitIn_cost ℓ Pt C Dh encPt encT idOf lam).trans (by decide)
   have hCi : (compilePureAuxRed M A R).init.cost ≤ M_i + 10000 := by
@@ -696,8 +826,8 @@ private theorem compileFsMultiDFAtomic_init_finish_le (stage la : Bool) (j qep q
     simp only [Comp.cost, Comp.renameM_cost, Expr.cost, Expr.wkTop1, Expr.renameM_cost]
     have : A.adaptAIn.cost ≤ 20 := by
       dsimp [A, Computational.Proofs.SessionCostedFig8.BundlesAdapters.ckaDFToFig8Adapters, Expr.cost]
-      omega
-    omega
+      pm_omega
+    pm_omega
   have hCf : (compilePureAuxRed M A R).finish.cost ≤ M_f + 10000 := by
     have := compilePureAuxComp_cost_le M (ckaOpC B0) ckaSampC (fsMultiQueryC qep qR B0)
       hOp hSampM hQueryM R.finish
@@ -705,38 +835,38 @@ private theorem compileFsMultiDFAtomic_init_finish_le (stage la : Bool) (j qep q
     simp only [Comp.cost, Comp.renameM_cost, Expr.cost, Expr.wkTop1, Expr.renameM_cost]
     have : A.adaptOut.cost ≤ 20 := by
       dsimp [A, Computational.Proofs.SessionCostedFig8.BundlesAdapters.ckaDFToFig8Adapters, Expr.cost]
-      omega
+      pm_omega
     have : A.adaptAOut.cost ≤ 20 := by
       dsimp [A, Computational.Proofs.SessionCostedFig8.BundlesAdapters.ckaDFToFig8Adapters, Expr.cost]
-      omega
-    omega
+      pm_omega
+    pm_omega
   have hSQ : ∀ s, (M.sampMacro s).queries (fun _ => 1) (fun _ => 0) ≤ (fun _ => 0) s :=
     fun s => by cases s <;> rfl
   have hQQ : ∀ g, (M.queryMacro g).queries (fun _ => 1) (fun _ => 0) ≤ (fun _ => 1) g :=
-    fun g => by cases g <;> (dsimp [M, fsMultiPureAuxBundle, Comp.queries]; omega)
+    fun g => by cases g <;> (dsimp [M, fsMultiPureAuxBundle, Comp.queries]; pm_omega)
   have hQi' : (compilePureAuxRed M A R).init.queries (fun _ => 1) (fun _ => 0) = 0 := by
     have := compilePureAuxComp_queries_le M _ _ _ _ hSQ hQQ R.init
     dsimp only [compilePureAuxRed, Comp.wkTop2]
-    simp only [Comp.queries, Comp.renameM_queries, zero_add, add_zero]; omega
+    simp only [Comp.queries, Comp.renameM_queries, zero_add, add_zero]; pm_omega
   have hQf' : (compilePureAuxRed M A R).finish.queries (fun _ => 1) (fun _ => 0) = 0 := by
     have := compilePureAuxComp_queries_le M _ _ _ _ hSQ hQQ R.finish
     dsimp only [compilePureAuxRed, Comp.wkTop3]
-    simp only [Comp.queries, Comp.renameM_queries, zero_add, add_zero]; omega
+    simp only [Comp.queries, Comp.renameM_queries, zero_add, add_zero]; pm_omega
   let qImpl := routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la j qR
   let qEx := fun g => (qImpl g).cost + 10
   have hsPos : ∀ s, 1 ≤ (fsaeadMultiAtomicIface ℓ Pt qep qR B0).smp.sCost s := fun s => by
     rcases s with _ | N | (_ | _) <;>
       (dsimp [fsaeadMultiAtomicIface, atomicSamplers, ReductionDsl.unifSamplers, AtomicUnifBase.cost]
        try have := ReductionDsl.one_le_bits N
-       omega)
+       pm_omega)
   have hSampS : ∀ s {Δ} (e : Expr aFig8Ops_ Δ _),
       (Comp.sample (O := aFig8Ops_) (I := fsaeadHeaderIface ℓ Pt) s e).cost ≤
         e.cost + (fsaeadMultiAtomicIface ℓ Pt qep qR B0).smp.sCost s :=
-    fun _ {_} _ => by dsimp [Comp.cost, fsaeadHeaderIface, fsaeadMultiAtomicIface]; omega
+    fun _ {_} _ => by dsimp [Comp.cost, fsaeadHeaderIface, fsaeadMultiAtomicIface]; pm_omega
   have hQueryS : ∀ g, (qImpl g).cost + 10 ≤
-      3 * (fsaeadMultiAtomicIface ℓ Pt qep qR B0).qCost g + qEx g := fun _ => by dsimp [qEx]; omega
+      3 * (fsaeadMultiAtomicIface ℓ Pt qep qR B0).qCost g + qEx g := fun _ => by dsimp [qEx]; pm_omega
   have hrInit : (initRouterStExpr ℓ Pt C Dh encPt encT lam (Γ := [.unit])).cost ≤ 10 := by
-    dsimp [initRouterStExpr, Expr.cost]; omega
+    dsimp [initRouterStExpr, Expr.cost]; pm_omega
   let R' := compilePureAuxRed M A R
   have hi := substQueryComp_cost_le (I₁ := fsaeadMultiAtomicIface ℓ Pt qep qR B0)
     (I₂ := fsaeadHeaderIface ℓ Pt)
@@ -756,7 +886,7 @@ private theorem compileFsMultiDFAtomic_init_finish_le (stage la : Bool) (j qep q
   rw [hQf', comp_queries_zero_of_eq_zero qEx R'.finish hQf'] at hf
   rw [compileFsMultiDFAtomic, ite_eq_left_iff.mpr (fun h => absurd hP h)]
   dsimp only [substQueryRed, R', qImpl, M, A, Comp.cost, Expr.cost] at hi hf hCi hCf ⊢
-  exact ⟨by omega, by omega⟩
+  exact ⟨by pm_omega, by pm_omega⟩
 
 end CompilersDF
 
@@ -767,7 +897,7 @@ private theorem mem_admissible_getD_le {Δ t : ℕ} {tL : Option ℕ}
   simp only [admissibleLastLeakGuesses, Finset.mem_insert, Finset.mem_image, Finset.mem_range] at h
   rcases h with rfl | ⟨l, hl, rfl⟩
   · simp
-  · simp; omega
+  · simp; pm_omega
 
 private theorem mem_admissible_some_le {Δ t : ℕ} {tL : Option ℕ}
     (h : tL ∈ admissibleLastLeakGuesses Δ t) : ∀ x, tL = some x → x ≤ t := by
@@ -811,13 +941,12 @@ private theorem cka_q0_handle_of_ast {ιT : Type} {TT : OracleSpec ιT}
     {sC : I'.smp.Samp → ℕ} {qC : I'.Tag → ℕ} (hs : ∀ s, sC s ≤ 200) (hq : ∀ g, qC g ≤ 200)
     {Γ' t} (c : Comp (CryptoGames.CKA.ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
       fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE) I' Γ' t)
-    (hchk : astCompM (q0CheckSpec I' ckaOpNat) c ≤ 10 ^ 8)
-    (hunit : astCompM (unitSpec I') c ≤ 25000) :
+    (hcomb : astCompM (q0CombinedSpec I' ckaOpNat) c ≤ 25000) :
     compCostW (ckaOpC 25001) sC qC c ≤ 9 * 10 ^ 10 :=
-  ((compCostW_le_unit (opCap := ckaOpCap 25001) (opNat := ckaOpNat)
+  ((compCostW_le_q0Combined (opCap := ckaOpCap 25001) (opNat := ckaOpNat)
     (sCap := 200) (qCap := 200) (U := 3300000) (by decide) (ckaOpC_le_cap 25001)
-    ckaOpCap_25001_le hs (by decide) hq (by decide) c hchk).trans
-    (Nat.mul_le_mul_left 3300000 hunit)).trans (by decide)
+    ckaOpCap_25001_le hs (by decide) hq (by decide) c (hcomb.trans (by decide))).trans
+    (Nat.mul_le_mul_left 3300000 hcomb)).trans (by decide)
 
 private theorem challSimDF_init_fin_q0_costW
     {Key St St₂ Msg Coins RCoins C : Type}
@@ -843,12 +972,12 @@ private theorem challSimDF_init_fin_q0_costW
       (fun _ => le_rfl) (fun _ => le_rfl) P.finish (by auto_ast)).trans (by auto_ast),
     fun hq0 => by
       subst hq0
-      have h1 := compCostW_le_unit (opCap := fun _ => 40000) (opNat := fun _ => 0)
+      have hcomb : astCompM (q0CombinedSpec _ (fun _ => 0)) P.handle ≤ 10000 := by auto_ast
+      have h1 := compCostW_le_q0Combined (opCap := fun _ => 40000) (opNat := fun _ => 0)
         (sC := smSampC) (qC := smQueryC) (sCap := 200) (qCap := 100000) (U := 100000) (by decide)
         smOpC_le (fun _ => by decide) (fun _ => le_rfl) (by decide) (fun _ => le_rfl) le_rfl
-        P.handle (by auto_ast)
-      exact (h1.trans (Nat.mul_le_mul_left 100000 (by auto_ast : astCompM (unitSpec _) P.handle ≤ 10000))).trans
-        (by decide)⟩
+        P.handle (hcomb.trans (by decide))
+      exact (h1.trans (Nat.mul_le_mul_left 100000 hcomb)).trans (by decide)⟩
 
 private theorem ckaShifted_init_fin_costW (B0 q qep_c Δcka l tStarH t : ℕ)
     (hq192 : q < 2 ^ 192) (hqep : qep_c ≤ q + 4) (hΔ : Δcka ≤ 1)
@@ -857,7 +986,7 @@ private theorem ckaShifted_init_fin_costW (B0 q qep_c Δcka l tStarH t : ℕ)
       (q + 1) B0 Δcka (qep_c + 1) maxForwardJumps l tStarH t
     compCostW (ckaOpC B0) ckaSampC ckaQueryC P.init ≤ 10 ^ 10 * (q + 2) ∧
     compCostW (ckaOpC B0) ckaSampC ckaQueryC P.finish ≤ 10 ^ 10 * (q + 2) := by
-  obtain ⟨l', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : l ≠ 0)
+  obtain ⟨l', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by pm_omega : l ≠ 0)
   exact ⟨cka_ast_costW (fun _ => le_rfl) _ (by auto_ast) (by auto_ast),
     cka_ast_costW (fun _ => le_rfl) _ (by auto_ast) (by auto_ast)⟩
 
@@ -866,8 +995,10 @@ private theorem ckaShifted_q0_handle_costW (Δcka qep_c l tStarH t : ℕ) (hΔ :
     let P := (withCkaArgs _root_.CryptoGames.SM.Construction.redCKAAuthDFShiftedPaperGenProg)
       1 25001 Δcka (qep_c + 1) maxForwardJumps l tStarH t
     compCostW (ckaOpC 25001) ckaSampC ckaQueryC P.handle ≤ 9 * 10 ^ 10 := by
-  obtain ⟨l', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : l ≠ 0)
-  exact cka_q0_handle_of_ast (fun _ => le_rfl) (fun _ => le_rfl) _ (by auto_ast) (by auto_ast)
+  obtain ⟨l', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by pm_omega : l ≠ 0)
+  have hPol : ({ auth := true, tL := some (l'.succ - 1), tStar := t } :
+      _root_.CryptoGames.SM.Construction.Mode).policy.tStar = t := rfl
+  exact cka_q0_handle_of_ast (fun _ => le_rfl) (fun _ => le_rfl) _ (by auto_ast)
 
 private theorem prngShifted_init_fin_costW (B0 q qep_c Δcka l t : ℕ) (authH : Bool)
     (hq192 : q < 2 ^ 192) (hqep : qep_c ≤ q + 4) (hΔ : Δcka ≤ 1)
@@ -876,33 +1007,44 @@ private theorem prngShifted_init_fin_costW (B0 q qep_c Δcka l t : ℕ) (authH :
       (q + 1) B0 Δcka (qep_c + 1) maxForwardJumps l t authH
     compCostW (ckaOpC B0) ckaSampC prngQueryC P.init ≤ 10 ^ 10 * (q + 2) ∧
     compCostW (ckaOpC B0) ckaSampC prngQueryC P.finish ≤ 10 ^ 10 * (q + 2) := by
-  obtain ⟨l', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : l ≠ 0)
-  cases authH <;>
-    exact ⟨cka_ast_costW (fun _ => le_rfl) _ (by auto_ast) (by auto_ast),
-      cka_ast_costW (fun _ => le_rfl) _ (by auto_ast) (by auto_ast)⟩
+  obtain ⟨l', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by pm_omega : l ≠ 0)
+  exact ⟨cka_ast_costW (fun _ => le_rfl) _ (by auto_ast) (by auto_ast),
+    cka_ast_costW (fun _ => le_rfl) _ (by auto_ast) (by auto_ast)⟩
 
-private theorem prngShifted_q0_chk (authH : Bool) (Δcka qep_c l' t : ℕ)
+private theorem prngShifted_q0_comb (authH : Bool) (Δcka qep_c l' t : ℕ)
     (hΔ : Δcka ≤ 1) (hqep : qep_c ≤ 4) (ht : t < qep_c + 3) (hl_t : l' + 1 ≤ t) :
-    astCompM (q0CheckSpec _ ckaOpNat)
-      ((withCkaArgs _root_.CryptoGames.SM.Construction.redPRNGAuthDFShiftedPaperGenProg)
-        1 25001 Δcka (qep_c + 1) maxForwardJumps (l' + 1) t authH).handle ≤ 10 ^ 8 := by
-  cases authH <;> auto_ast
-
-private theorem prngShifted_q0_unit (authH : Bool) (Δcka qep_c l' t : ℕ) :
-    astCompM (unitSpec _)
+    astCompM (q0CombinedSpec _ ckaOpNat)
       ((withCkaArgs _root_.CryptoGames.SM.Construction.redPRNGAuthDFShiftedPaperGenProg)
         1 25001 Δcka (qep_c + 1) maxForwardJumps (l' + 1) t authH).handle ≤ 25000 := by
-  cases authH <;> auto_ast
+  have hPol : ({ auth := true, tL := some (l' + 1 - 1), tStar := t } :
+      _root_.CryptoGames.SM.Construction.Mode).policy.tStar = t := rfl
+  have htH : ({ auth := authH, tL := some (l' + 1 - 1), tStar := t } :
+      _root_.CryptoGames.SM.Construction.Mode).tH = l' + 2 := by
+    simp [_root_.CryptoGames.SM.Construction.Mode.tH, healEpoch]
+  have hInj : ∀ {t1 t3 Γ''}, astCompM (q0CombinedSpec _ ckaOpNat)
+      (_root_.CryptoGames.SM.Engine.injectECGen (!authH)
+        ((withCkaArgs _root_.CryptoGames.SM.Construction.hooksPRNGC) 25001 ⟨authH, some (l' + 1 - 1), t⟩)
+        1 (2 + Δcka) (qep_c + 1) t
+        (_root_.CryptoGames.SM.Engine.modeCfgEC _ ⟨true, some (l' + 1 - 1), t⟩)
+        (Γ' := _ :: t1 :: .prod _ t3 :: Γ'') Expr.v2.fst Expr.v0) ≤ 2600 := by
+    intro _ _ _; cases authH <;> auto_ast
+  have hDF : ∀ {t2 Γ''}, astCompM (q0CombinedSpec _ ckaOpNat)
+      (_root_.CryptoGames.SM.Engine.deliverForgeECGen (!authH)
+        ((withCkaArgs _root_.CryptoGames.SM.Construction.hooksPRNGC) 25001 ⟨authH, some (l' + 1 - 1), t⟩)
+        1 (2 + Δcka) (qep_c + 1) t
+        (_root_.CryptoGames.SM.Engine.modeCfgEC _ ⟨true, some (l' + 1 - 1), t⟩)
+        (Γ' := _ :: .prod _ t2 :: Γ'') Expr.v1.fst Expr.v0) ≤ 2600 := by
+    intro _ _; cases authH <;> auto_ast
+  auto_ast
 
 private theorem prngShifted_q0_handle_costW (authH : Bool) (Δcka qep_c l t : ℕ) (hΔ : Δcka ≤ 1)
     (hqep : qep_c ≤ 4) (ht : t < qep_c + 3) (hl : 1 ≤ l) (hl_t : l ≤ t) :
     let P := (withCkaArgs _root_.CryptoGames.SM.Construction.redPRNGAuthDFShiftedPaperGenProg)
       1 25001 Δcka (qep_c + 1) maxForwardJumps l t authH
     compCostW (ckaOpC 25001) ckaSampC prngQueryC P.handle ≤ 9 * 10 ^ 10 := by
-  obtain ⟨l', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : l ≠ 0)
+  obtain ⟨l', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by pm_omega : l ≠ 0)
   exact cka_q0_handle_of_ast (fun _ => le_rfl) (fun _ => le_rfl) _
-    (prngShifted_q0_chk authH Δcka qep_c l' t hΔ hqep ht hl_t)
-    (prngShifted_q0_unit authH Δcka qep_c l' t)
+    (prngShifted_q0_comb authH Δcka qep_c l' t hΔ hqep ht hl_t)
 
 private theorem prngBucketSplit_init_fin_costW (B0 q qep_c : ℕ) (tL : Option ℕ)
     (par gMain : Bool) (t : ℕ) (hq192 : q < 2 ^ 192) (hqep : qep_c ≤ q + 4)
@@ -915,35 +1057,35 @@ private theorem prngBucketSplit_init_fin_costW (B0 q qep_c : ℕ) (tL : Option �
     exact ⟨cka_ast_costW (fun _ => le_rfl) _ (by auto_ast) (by auto_ast),
       cka_ast_costW (fun _ => le_rfl) _ (by auto_ast) (by auto_ast)⟩
 
-private theorem prngBucketSplit_q0_chk_none (qep_c : ℕ) (par gMain : Bool) (t : ℕ)
-    (hqep : qep_c ≤ 4) (ht : t < qep_c + 3) :
-    astCompM (q0CheckSpec _ ckaOpNat)
-      ((withCkaArgs _root_.CryptoGames.SM.Construction.redPRNGAuthDFPaperBucketSplitProg)
-        1 25001 1 (qep_c + 1) maxForwardJumps none par gMain t).handle ≤ 10 ^ 8 := by auto_ast
-
-private theorem prngBucketSplit_q0_chk_some (qep_c l : ℕ) (par gMain : Bool) (t : ℕ)
-    (hqep : qep_c ≤ 4) (ht : t < qep_c + 3) (hl : l ≤ qep_c + 3) :
-    astCompM (q0CheckSpec _ ckaOpNat)
-      ((withCkaArgs _root_.CryptoGames.SM.Construction.redPRNGAuthDFPaperBucketSplitProg)
-        1 25001 1 (qep_c + 1) maxForwardJumps (some l) par gMain t).handle ≤ 10 ^ 8 := by auto_ast
-
-private theorem prngBucketSplit_q0_unit (qep_c : ℕ) (tL : Option ℕ) (par gMain : Bool) (t : ℕ) :
-    astCompM (unitSpec _)
+private theorem prngBucketSplit_q0_comb (qep_c : ℕ) (tL : Option ℕ)
+    (par gMain : Bool) (t : ℕ) (hqep : qep_c ≤ 4) (ht : t < qep_c + 3)
+    (htL : tL.getD 0 ≤ qep_c + 3) :
+    astCompM (q0CombinedSpec _ ckaOpNat)
       ((withCkaArgs _root_.CryptoGames.SM.Construction.redPRNGAuthDFPaperBucketSplitProg)
         1 25001 1 (qep_c + 1) maxForwardJumps tL par gMain t).handle ≤ 25000 := by
-  cases tL <;> auto_ast
+  have hHeal : healEpoch tL ≤ qep_c + 5 := by
+    cases tL with
+    | none => simp [healEpoch]
+    | some x => simp only [Option.getD] at htL; simp [healEpoch]; pm_omega
+  have hOpt : ∀ {Γ'}, astExprM
+      (q0CombinedSpec (CryptoGames.PRFPRNG.prngIface KC Γ CCoins T I KR RSt K SS RS M E
+        sampKR sampKC sampCCoins sampI sampK) ckaOpNat)
+      (_root_.CryptoGames.SM.Engine.optNatLit
+        (O' := CryptoGames.CKA.ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
+          fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lam defaultE)
+        (Γ' := Γ') tL) ≤ 3 := by
+    intro _; cases tL <;> simp [_root_.CryptoGames.SM.Engine.optNatLit, astExprM, q0CombinedSpec]
+    simp only [Option.getD] at htL; pm_omega
+  auto_ast
 
 private theorem prngBucketSplit_q0_handle_costW (qep_c : ℕ) (tL : Option ℕ)
     (par gMain : Bool) (t : ℕ) (hqep : qep_c ≤ 4) (ht : t < qep_c + 3)
     (htL : tL.getD 0 ≤ qep_c + 3) :
     compCostW (ckaOpC 25001) ckaSampC prngQueryC
       ((withCkaArgs _root_.CryptoGames.SM.Construction.redPRNGAuthDFPaperBucketSplitProg)
-        1 25001 1 (qep_c + 1) maxForwardJumps tL par gMain t).handle ≤ 9 * 10 ^ 10 := by
-  refine cka_q0_handle_of_ast (fun _ => le_rfl) (fun _ => le_rfl) _ ?_
-    (prngBucketSplit_q0_unit qep_c tL par gMain t)
-  cases tL with
-  | none => exact prngBucketSplit_q0_chk_none qep_c par gMain t hqep ht
-  | some l => exact prngBucketSplit_q0_chk_some qep_c l par gMain t hqep ht htL
+        1 25001 1 (qep_c + 1) maxForwardJumps tL par gMain t).handle ≤ 9 * 10 ^ 10 :=
+  cka_q0_handle_of_ast (fun _ => le_rfl) (fun _ => le_rfl) _
+    (prngBucketSplit_q0_comb qep_c tL par gMain t hqep ht htL)
 
 private theorem initFSMultiEStateC_qzero (L : ℕ) (mo : _root_.CryptoGames.SM.Construction.Mode)
     {Γ'} (bE : Expr _ Γ' .bool) :
@@ -963,7 +1105,7 @@ private theorem fsShifted_init_fin_costW (B0 q qep_c Δcka l t : ℕ) (authH la 
     compCostW (ckaOpC B0) ckaSampC (fun _ => 0) P.finish ≤ 10 ^ 9 * (q + 2) ∧
     P.init.queries (fun _ => 1) (fun _ => 0) = 0 ∧
     P.finish.queries (fun _ => 1) (fun _ => 0) = 0 := by
-  obtain ⟨l', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : l ≠ 0)
+  obtain ⟨l', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by pm_omega : l ≠ 0)
   cases authH <;>
     refine ⟨cka_ast_costW (fun _ => le_rfl) _ (by auto_ast) (by auto_ast),
       cka_ast_costW (fun _ => le_rfl) _ (by auto_ast) (by auto_ast), ?_, rfl⟩ <;>
@@ -1032,7 +1174,7 @@ private theorem paper_challSimDF_hCost (qep_c : ℕ) (hqep : qep_c ≤ q + 4) :
       (challSimDF'PaperAtomicProg Dh encPt C ℓ encT (idsOf idA idB) lam (qep_c + 1) q) := by
   have hq192 := fig8_q_lt_of_slice hWin hW
   have hg := challSimDF'PaperAtomicProg_gRedBounded Dh encPt C ℓ encT (idsOf idA idB) lam
-    (qep_c + 1) q (by omega)
+    (qep_c + 1) q (by pm_omega)
   dsimp only [challSimDF'PaperAtomicProg] at hg ⊢
   exact outerDF_hCost_of_compileCosts hWin hW _
     (compileSmDFAtomic_costs ℓ Pt C Dh encPt encT (idsOf idA idB) lam _) hqep
@@ -1048,22 +1190,22 @@ private theorem paper_B_cka_shifted_hCost (b0 : Bool) (qep_c t : ℕ) (hqep : qe
         (some (t - if b0 then 2 else 3)) t) := by
   have hq192 := fig8_q_lt_of_slice hWin hW
   have hg := redCKAAuthDFCasePaperAtomicProg_gRedBounded Dh encPt C ℓ encT (idsOf idA idB) lam
-    (qep_c + 1) q t (some (t - if b0 then 2 else 3)) ht (by cases b0 <;> simp) (by omega)
+    (qep_c + 1) q t (some (t - if b0 then 2 else 3)) ht (by cases b0 <;> simp) (by pm_omega)
   cases b0
   · simp only [Bool.false_eq_true, ↓reduceIte] at htLo hg ⊢
-    have hne : ¬ (2 ≤ t ∧ some (t - 3) = some (t - 2)) := by intro h; simp at h; omega
+    have hne : ¬ (2 ≤ t ∧ some (t - 3) = some (t - 2)) := by intro h; simp at h; pm_omega
     have hca : 3 ≤ t ∧ some (t - 3) = some (t - 3) := ⟨htLo, rfl⟩
     dsimp only [redCKAAuthDFCasePaperAtomicProg, redCKAAuthDFShiftedPaperAtomicProg] at hg ⊢
     simp only [hne, hca, ↓reduceIte] at hg ⊢
     exact outerDF_hCost_of_compileCosts hWin hW _
       (compileCkaDFAtomic_costs ℓ Pt C Dh encPt encT (idsOf idA idB) lam _ _) hqep
       (ckaShifted_init_fin_costW _ q qep_c 1 (t - 2) t t hq192 hqep (by decide) ht
-        (by omega) (by omega) le_rfl).1
+        (by pm_omega) (by pm_omega) le_rfl).1
       (ckaShifted_init_fin_costW _ q qep_c 1 (t - 2) t t hq192 hqep (by decide) ht
-        (by omega) (by omega) le_rfl).2
+        (by pm_omega) (by pm_omega) le_rfl).2
       (fun h0 => by
         subst h0; exact ckaShifted_q0_handle_costW 1 qep_c (t - 2) t t (by decide) hqep ht
-          (by omega) (by omega) le_rfl) hg.1
+          (by pm_omega) (by pm_omega) le_rfl) hg.1
   · simp only [↓reduceIte] at htLo hg ⊢
     have hca : 2 ≤ t ∧ some (t - 2) = some (t - 2) := ⟨htLo, rfl⟩
     dsimp only [redCKAAuthDFCasePaperAtomicProg, redCKAAuthDFShiftedDir2PaperAtomicProg] at hg ⊢
@@ -1071,12 +1213,12 @@ private theorem paper_B_cka_shifted_hCost (b0 : Bool) (qep_c t : ℕ) (hqep : qe
     exact outerDF_hCost_of_compileCosts hWin hW _
       (compileCkaDFAtomic_costs ℓ Pt C Dh encPt encT (idsOf idA idB) lam _ _) hqep
       (ckaShifted_init_fin_costW _ q qep_c 0 (t - 1) 0 t hq192 hqep (by decide) ht
-        (by omega) (by omega) (Nat.zero_le t)).1
+        (by pm_omega) (by pm_omega) (Nat.zero_le t)).1
       (ckaShifted_init_fin_costW _ q qep_c 0 (t - 1) 0 t hq192 hqep (by decide) ht
-        (by omega) (by omega) (Nat.zero_le t)).2
+        (by pm_omega) (by pm_omega) (Nat.zero_le t)).2
       (fun h0 => by
         subst h0; exact ckaShifted_q0_handle_costW 0 qep_c (t - 1) 0 t (by decide) hqep ht
-          (by omega) (by omega) (Nat.zero_le t)) hg.1
+          (by pm_omega) (by pm_omega) (Nat.zero_le t)) hg.1
 
 include hW in
 private theorem paper_B_prng_shifted_hCost (authH : Bool) (qep_c t : ℕ) (hqep : qep_c ≤ q + 4)
@@ -1086,7 +1228,7 @@ private theorem paper_B_prng_shifted_hCost (authH : Bool) (qep_c t : ℕ) (hqep 
         (some (t - if authH then 3 else 2)) t) := by
   have hq192 := fig8_q_lt_of_slice hWin hW
   have hg := redPRNGAuthDFCasePaperAtomicProg_gRedBounded Dh encPt C ℓ encT (idsOf idA idB) lam
-    (qep_c + 1) q t (some (t - if authH then 3 else 2)) ht (by cases authH <;> simp) (by omega)
+    (qep_c + 1) q t (some (t - if authH then 3 else 2)) ht (by cases authH <;> simp) (by pm_omega)
   cases authH
   · simp only [Bool.false_eq_true, ↓reduceIte] at htLo hg ⊢
     have hca : 2 ≤ t ∧ some (t - 2) = some (t - 2) := ⟨htLo, rfl⟩
@@ -1095,26 +1237,26 @@ private theorem paper_B_prng_shifted_hCost (authH : Bool) (qep_c t : ℕ) (hqep 
     exact outerDF_hCost_of_compileCosts hWin hW _
       (compilePrngDFAtomic_costs ℓ Pt C Dh encPt encT (idsOf idA idB) lam _ _) hqep
       (prngShifted_init_fin_costW _ q qep_c 0 (t - 1) t false hq192 hqep (by decide) ht
-        (by omega) (by omega)).1
+        (by pm_omega) (by pm_omega)).1
       (prngShifted_init_fin_costW _ q qep_c 0 (t - 1) t false hq192 hqep (by decide) ht
-        (by omega) (by omega)).2
+        (by pm_omega) (by pm_omega)).2
       (fun h0 => by
         subst h0; exact prngShifted_q0_handle_costW false 0 qep_c (t - 1) t (by decide)
-          hqep ht (by omega) (by omega)) hg.1
+          hqep ht (by pm_omega) (by pm_omega)) hg.1
   · simp only [↓reduceIte] at htLo hg ⊢
-    have hne : ¬ (2 ≤ t ∧ some (t - 3) = some (t - 2)) := by intro h; simp at h; omega
+    have hne : ¬ (2 ≤ t ∧ some (t - 3) = some (t - 2)) := by intro h; simp at h; pm_omega
     have hca : 3 ≤ t ∧ some (t - 3) = some (t - 3) := ⟨htLo, rfl⟩
     dsimp only [redPRNGAuthDFCasePaperAtomicProg, redPRNGAuthDFShiftedPaperAtomicProg] at hg ⊢
     rw [ite_eq_right_of_eq_false _ _ (eq_false hne), ite_eq_left_of_eq_true _ _ (eq_true hca)] at hg ⊢
     exact outerDF_hCost_of_compileCosts hWin hW _
       (compilePrngDFAtomic_costs ℓ Pt C Dh encPt encT (idsOf idA idB) lam _ _) hqep
       (prngShifted_init_fin_costW _ q qep_c 1 (t - 2) t true hq192 hqep (by decide) ht
-        (by omega) (by omega)).1
+        (by pm_omega) (by pm_omega)).1
       (prngShifted_init_fin_costW _ q qep_c 1 (t - 2) t true hq192 hqep (by decide) ht
-        (by omega) (by omega)).2
+        (by pm_omega) (by pm_omega)).2
       (fun h0 => by
         subst h0; exact prngShifted_q0_handle_costW true 1 qep_c (t - 2) t (by decide)
-          hqep ht (by omega) (by omega)) hg.1
+          hqep ht (by pm_omega) (by pm_omega)) hg.1
 
 include hW in
 private theorem paper_B_cka_u_hCost (qep_c : ℕ) (hqep : qep_c ≤ q + 4) (tL : Option ℕ)
@@ -1122,11 +1264,11 @@ private theorem paper_B_cka_u_hCost (qep_c : ℕ) (hqep : qep_c ≤ q + 4) (tL :
     OuterDFHCost hWin q (CkaG Pt) C K Dh encPt encT decT lam (ckaTargetIface ℓ Pt)
       (redCKAAuthDFPaperBucketAtomicProg Dh encPt C ℓ encT (idsOf idA idB) lam (qep_c + 1) q
         tL par) := by
-  have hgd : tL.getD 0 ≤ (qep_c + 1) + 2 := (mem_admissible_getD_le htL).trans (by omega)
+  have hgd : tL.getD 0 ≤ (qep_c + 1) + 2 := (mem_admissible_getD_le htL).trans (by pm_omega)
   refine outerDF_hCost_of_srcCap hWin hW _ ?_
   dsimp only [redCKAAuthDFPaperBucketAtomicProg]
   refine (show PhaseLe _ (fig8AtomicStepBound q (qep_c + 1)) from ?_).mono
-    (fig8AtomicStepBound_mono (by omega))
+    (fig8AtomicStepBound_mono (by pm_omega))
   let B0 := (q + 1) * (maxForwardJumps + 1)
   let R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0)
       (CryptoGames.CKA.ckaIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
@@ -1151,7 +1293,7 @@ private theorem paper_B_cka_u_hCost (qep_c : ℕ) (hqep : qep_c ≤ q + 4) (tL :
     redCKAAuthDFPaperBucketProg_parts_le B0 q (qep_c + 1) tL par rfl hgd
   change PhaseLe (compileCkaDFAtomic ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0 R)
     (fig8AtomicStepBound q (qep_c + 1))
-  exact ⟨by omega, by omega, by omega⟩
+  exact ⟨by pm_omega, by pm_omega, by pm_omega⟩
 
 include hW in
 private theorem paper_B_prng_u_hCost (qep_c : ℕ) (hqep : qep_c ≤ q + 4) (tL : Option ℕ)
@@ -1162,9 +1304,9 @@ private theorem paper_B_prng_u_hCost (qep_c : ℕ) (hqep : qep_c ≤ q + 4) (tL 
         (qep_c + 1) q tL par t) := by
   have hq192 := fig8_q_lt_of_slice hWin hW
   rw [Finset.mem_Ico] at ht
-  have hgd : tL.getD 0 ≤ qep_c + 3 := (mem_admissible_getD_le htL).trans (by omega)
+  have hgd : tL.getD 0 ≤ qep_c + 3 := (mem_admissible_getD_le htL).trans (by pm_omega)
   have hg := redPRNGAuthDFPaperBucketHybridAtomicProg_gRedBounded Dh encPt C ℓ encT
-    (idsOf idA idB) lam (qep_c + 1) q tL par t ht.2 (by omega) (by omega)
+    (idsOf idA idB) lam (qep_c + 1) q tL par t ht.2 (by pm_omega) (by pm_omega)
   dsimp only [redPRNGAuthDFPaperBucketHybridAtomicProg] at hg ⊢
   split_ifs at hg ⊢ with h1 h2
   · exact outerDF_hCost_of_compileCosts hWin hW _
@@ -1176,14 +1318,14 @@ private theorem paper_B_prng_u_hCost (qep_c : ℕ) (hqep : qep_c ≤ q + 4) (tL 
       hg.1
   · exact outerDF_hCost_of_compileCosts hWin hW _
       (compilePrngDFAtomic_costs ℓ Pt C Dh encPt encT (idsOf idA idB) lam _ _) hqep
-      (prngBucketSplit_init_fin_costW _ q qep_c tL par true (t - 1) hq192 hqep (by omega) hgd).1
-      (prngBucketSplit_init_fin_costW _ q qep_c tL par true (t - 1) hq192 hqep (by omega) hgd).2
+      (prngBucketSplit_init_fin_costW _ q qep_c tL par true (t - 1) hq192 hqep (by pm_omega) hgd).1
+      (prngBucketSplit_init_fin_costW _ q qep_c tL par true (t - 1) hq192 hqep (by pm_omega) hgd).2
       (fun h0 => by
-        subst h0; exact prngBucketSplit_q0_handle_costW qep_c tL par true (t - 1) hqep (by omega) hgd)
+        subst h0; exact prngBucketSplit_q0_handle_costW qep_c tL par true (t - 1) hqep (by pm_omega) hgd)
       hg.1
   · exact outerDF_hCost_of_srcCap hWin hW _
       ((dummyPrngStage2AtomicProg_phaseLe ℓ Pt C Dh encPt encT (idsOf idA idB) lam q
-        (qep_c + 1)).mono (fig8AtomicStepBound_mono (by omega)))
+        (qep_c + 1)).mono (fig8AtomicStepBound_mono (by pm_omega)))
 
 include hW in
 private theorem paper_B_fs_shifted_hCost (authH : Bool) (qep_c t j : ℕ) (stage la : Bool)
@@ -1195,7 +1337,7 @@ private theorem paper_B_fs_shifted_hCost (authH : Bool) (qep_c t j : ℕ) (stage
         (some (t - if authH then 3 else 2)) t) := by
   have hq192 := fig8_q_lt_of_slice hWin hW
   let B0 := (q + 1) * (maxForwardJumps + 1); let qR := min (2 * q) (q + 2)
-  have hcond : t ≤ (qep_c + 1) + 3 ∧ qR ≤ 2 * q + 2 := by dsimp only [qR]; omega
+  have hcond : t ≤ (qep_c + 1) + 3 ∧ qR ≤ 2 * q + 2 := by dsimp only [qR]; pm_omega
   have hcore : ∀ (Δ l : ℕ) (_hΔ : Δ ≤ 1) (_hl : 1 ≤ l) (_hlt : l ≤ t),
       let P : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0)
           fsMultiIface_ smSpecDF_ prngSMCodecDF_ .unit .unit .bool .bool :=
@@ -1213,27 +1355,27 @@ private theorem paper_B_fs_shifted_hCost (authH : Bool) (qep_c t j : ℕ) (stage
     have hres := compileFsMultiDFAtomic_init_finish_le ℓ Pt C Dh encPt encT (idsOf idA idB) lam
       stage la j (qep_c + 1) qR B0 P hAll.1 hAll.2.1 hAll.2.2.1 hAll.2.2.2
     refine outerDF_hCost_of_raw hWin _ ?_ ?_ ?_
-    · exact twenty_mul_le_cap (hres.1.trans (by omega))
-    · exact handle_cost_le_of_totalCost R (by omega : 1 ≤ q) hq192 (by omega) htot
-    · exact twenty_mul_le_cap (hres.2.trans (by omega))
+    · exact twenty_mul_le_cap (hres.1.trans (by pm_omega))
+    · exact handle_cost_le_of_totalCost R (by pm_omega : 1 ≤ q) hq192 (by pm_omega) htot
+    · exact twenty_mul_le_cap (hres.2.trans (by pm_omega))
   cases authH
   · simp only [Bool.false_eq_true, ↓reduceIte] at htLo ⊢
     have hc : 2 ≤ t ∧ some (t - 2) = some (t - 2) := ⟨htLo, rfl⟩
     dsimp only [redFSAuthDFCasePaperMultiAtomicProg]
     rw [ite_eq_left_of_eq_true _ _ (eq_true hc)]
     have hg := redFSAuthDFShiftedDir2PaperMultiAtomicProg_gRedBounded
-      ℓ Pt C Dh encPt encT (idsOf idA idB) lam stage la j qR q (qep_c + 1) t (by omega)
+      ℓ Pt C Dh encPt encT (idsOf idA idB) lam stage la j qR q (qep_c + 1) t (by pm_omega)
     rw [redFSAuthDFShiftedDir2PaperMultiAtomicProg, ite_eq_left_of_eq_true _ _ (eq_true hcond)] at hg ⊢
-    exact hcore 0 (t - 1) (by decide) (by omega) (by omega) hg.1
+    exact hcore 0 (t - 1) (by decide) (by pm_omega) (by pm_omega) hg.1
   · simp only [↓reduceIte] at htLo ⊢
-    have hne : ¬ (2 ≤ t ∧ some (t - 3) = some (t - 2)) := by intro h; simp at h; omega
+    have hne : ¬ (2 ≤ t ∧ some (t - 3) = some (t - 2)) := by intro h; simp at h; pm_omega
     have hc : 3 ≤ t ∧ some (t - 3) = some (t - 3) := ⟨htLo, rfl⟩
     dsimp only [redFSAuthDFCasePaperMultiAtomicProg]
     rw [ite_eq_right_of_eq_false _ _ (eq_false hne), ite_eq_left_of_eq_true _ _ (eq_true hc)]
     have hg := redFSAuthDFShiftedPaperMultiAtomicProg_gRedBounded
-      ℓ Pt C Dh encPt encT (idsOf idA idB) lam stage la j qR q (qep_c + 1) t (by omega)
+      ℓ Pt C Dh encPt encT (idsOf idA idB) lam stage la j qR q (qep_c + 1) t (by pm_omega)
     rw [redFSAuthDFShiftedPaperMultiAtomicProg, ite_eq_left_of_eq_true _ _ (eq_true hcond)] at hg ⊢
-    exact hcore 1 (t - 2) (by decide) (by omega) (by omega) hg.1
+    exact hcore 1 (t - 2) (by decide) (by pm_omega) (by pm_omega) hg.1
 
 include hW in
 private theorem paper_B_fs_u_hCost (qep_c : ℕ) (tL : Option ℕ) (par : Bool) (t j : ℕ)
@@ -1247,16 +1389,16 @@ private theorem paper_B_fs_u_hCost (qep_c : ℕ) (tL : Option ℕ) (par : Bool) 
        else dummyFsStage2AtomicProg Dh encPt C ℓ encT (idsOf idA idB) lam) := by
   have hq192 := fig8_q_lt_of_slice hWin hW
   rw [Finset.mem_Ico] at ht
-  have hmin : min (qep_c + 1) (q + 11) = qep_c + 1 := Nat.min_eq_left (by omega)
-  have hcond : healEpoch tL ≤ t ∧ t ≤ min (qep_c + 1) (q + 11) + 3 ∧ j < q := by omega
+  have hmin : min (qep_c + 1) (q + 11) = qep_c + 1 := Nat.min_eq_left (by pm_omega)
+  have hcond : healEpoch tL ≤ t ∧ t ≤ min (qep_c + 1) (q + 11) + 3 ∧ j < q := by pm_omega
   split_ifs
-  have hgd : tL.getD 0 ≤ qep_c + 3 := (mem_admissible_getD_le htL).trans (by omega)
+  have hgd : tL.getD 0 ≤ qep_c + 3 := (mem_admissible_getD_le htL).trans (by pm_omega)
   have htLs : ∀ x, tL = some x → x ≤ min (qep_c + 1) (q + 11) + 3 := fun x hx =>
-    (mem_admissible_some_le htL x hx).trans (by omega)
+    (mem_admissible_some_le htL x hx).trans (by pm_omega)
   have hg := redFSAuthDFPaperMultiBucketAtomicProg_gRedBounded
     ℓ Pt C Dh encPt encT (idsOf idA idB) lam stage la (q * (t - healEpoch tL) + j)
     (min (2 * q) (q + 2)) q (qep_c + 1) tL par
-  have hh := handle_cost_le_of_totalCost _ (by omega : 1 ≤ q) hq192 (by omega) hg.1
+  have hh := handle_cost_le_of_totalCost _ (by pm_omega : 1 ≤ q) hq192 (by pm_omega) hg.1
   let B0 := (q + 1) * (maxForwardJumps + 1); let qR := min (2 * q) (q + 2)
   let jIdx := q * (t - healEpoch tL) + j
   let mkR (b : Bool) : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0)
@@ -1277,10 +1419,10 @@ private theorem paper_B_fs_u_hCost (qep_c : ℕ) (tL : Option ℕ) (par : Bool) 
   let P := ckaCoinBranchDFRed ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0 (mkR true) (mkR false)
   have hWi : compCostW (ckaOpC B0) ckaSampC (fun _ => 0) P.init ≤ 2 * 10 ^ 9 * (q + 2) + 500 := by
     change compCostW (ckaOpC B0) ckaSampC (fun _ => 0) (coinBranchRed cCoin (mkR true) (mkR false)).init ≤ _
-    have := hcW.1; dsimp only [mkR] at this; omega
+    have := hcW.1; dsimp only [mkR] at this; pm_omega
   have hWf : compCostW (ckaOpC B0) ckaSampC (fun _ => 0) P.finish ≤ 2 * 10 ^ 9 * (q + 2) + 500 := by
     change compCostW (ckaOpC B0) ckaSampC (fun _ => 0) (coinBranchRed cCoin (mkR true) (mkR false)).finish ≤ _
-    have := hcW.2.2; dsimp only [mkR] at this; omega
+    have := hcW.2.2; dsimp only [mkR] at this; pm_omega
   have hQi : P.init.queries (fun _ => 1) (fun _ => 0) = 0 := by
     dsimp only [P, ckaCoinBranchDFRed, coinBranchRed]
     simp only [Comp.queries,
@@ -1296,14 +1438,16 @@ private theorem paper_B_fs_u_hCost (qep_c : ℕ) (tL : Option ℕ) (par : Bool) 
       _root_.CryptoGames.SM.Construction.redFSAuthDFPaperMultiBucketModeProgGen, add_zero, max_self]
   have hres := compileFsMultiDFAtomic_init_finish_le ℓ Pt C Dh encPt encT (idsOf idA idB) lam
     stage la jIdx (qep_c + 1) qR B0 P hWi hWf hQi hQf
-  have heq := redFSAuthDFPaperMultiBucketAtomicProg_eq_compile ℓ Pt C Dh encPt encT (idsOf idA idB) lam
-    stage la jIdx qR q (qep_c + 1) tL par htLs (by omega)
-  refine outerDF_hCost_of_raw hWin _ ?_ hh ?_ <;>
-    · rw [show redFSAuthDFPaperMultiBucketAtomicProg ℓ Pt C Dh encPt encT (idsOf idA idB) lam
-          stage la jIdx qR q (qep_c + 1) tL par =
-        compileFsMultiDFAtomic ℓ Pt C Dh encPt encT (idsOf idA idB) lam stage la jIdx (qep_c + 1)
-          qR B0 P by simpa [hmin, P, mkR, B0, qR, jIdx] using heq]
-      exact twenty_mul_le_cap (by omega)
+  have heq' : redFSAuthDFPaperMultiBucketAtomicProg ℓ Pt C Dh encPt encT (idsOf idA idB) lam
+      stage la jIdx qR q (qep_c + 1) tL par =
+      compileFsMultiDFAtomic ℓ Pt C Dh encPt encT (idsOf idA idB) lam stage la jIdx (qep_c + 1)
+        qR B0 P := by
+    have heq := redFSAuthDFPaperMultiBucketAtomicProg_eq_compile ℓ Pt C Dh encPt encT (idsOf idA idB)
+      lam stage la jIdx qR q (qep_c + 1) tL par htLs (by pm_omega)
+    simpa [hmin, P, mkR, B0, qR, jIdx] using heq
+  rw [heq'] at hh ⊢
+  exact outerDF_hCost_of_raw hWin _ (twenty_mul_le_cap (by pm_omega)) hh
+    (twenty_mul_le_cap (by pm_omega))
 
 local macro "clamped_df_hCost0" hpaper:term : tactic =>
   `(tactic| (

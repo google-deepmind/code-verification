@@ -67,8 +67,53 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttB (
   step_subAtom_lift_regs
 )
 
-private theorem parent_len : decapsulateNeonAtom.bytes.length = 56724 := rfl
-private theorem zetas_len : zetasAtom.bytes.length = 256 := rfl
+private theorem parent_len : decapsulateNeonAtom.bytes.length = 56724 :=
+  Decaps768Defs.decapsulateNeonAtom_len
+private theorem zetas_len : zetasAtom.bytes.length = 256 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+
+private noncomputable def checkSlicesLoops (xs : List (BitVec 8)) (pos : Nat) :
+    List (Nat × List (BitVec 8)) → Bool
+  | [] => true
+  | (start, target) :: rest =>
+    let xs' := AtomSep.Process.fastDropBytes (start - pos) xs
+    (AtomSep.Process.fastMatchBytes target xs').isSome && checkSlicesLoops xs' start rest
+
+private def SlicesMatchLoops (orig : List (BitVec 8)) : List (Nat × List (BitVec 8)) → Prop
+  | [] => True
+  | (start, target) :: rest =>
+    target = (orig.drop start).take target.length ∧ SlicesMatchLoops orig rest
+
+private def slicesSortedLoops (pos : Nat) : List (Nat × List (BitVec 8)) → Bool
+  | [] => true
+  | (start, _) :: rest => decide (pos ≤ start) && slicesSortedLoops start rest
+
+private theorem checkSlicesLoops_sound :
+    ∀ (orig : List (BitVec 8)) (pos : Nat) (slices : List (Nat × List (BitVec 8))),
+      slicesSortedLoops pos slices = true →
+      checkSlicesLoops (orig.drop pos) pos slices = true →
+      SlicesMatchLoops orig slices
+  | _, _, [], _, _ => trivial
+  | orig, pos, (start, target) :: rest, hsort, hchk => by
+    simp only [slicesSortedLoops, Bool.and_eq_true, decide_eq_true_eq] at hsort
+    simp only [checkSlicesLoops, Bool.and_eq_true] at hchk
+    have hdrop : AtomSep.Process.fastDropBytes (start - pos) (orig.drop pos) = orig.drop start := by
+      rw [AtomSep.Process.fastDropBytes_eq_drop, List.drop_drop, Nat.add_sub_cancel' hsort.1]
+    refine ⟨?_, ?_⟩
+    · have h1 := hchk.1
+      rw [hdrop] at h1
+      cases hm : AtomSep.Process.fastMatchBytes target (orig.drop start) with
+      | none => simp [hm] at h1
+      | some rem =>
+        have hs := AtomSep.Process.fastMatchBytes_sound target hm
+        rw [hs, List.take_left]
+    · exact checkSlicesLoops_sound orig start rest hsort.2 (hdrop ▸ hchk.2)
+
+private theorem slice_eq_of_len_loops {orig target : List (BitVec 8)} {start len : Nat}
+    (hm : target = (orig.drop start).take target.length)
+    (hl : AtomSep.Process.fastLenBytes target = len := by rfl) :
+    target = (orig.drop start).take len := by
+  rw [AtomSep.Process.fastLenBytes_eq_length] at hl; exact hl ▸ hm
 
 /-! ## 1. Pure Stage-1 & Stage-2 32-Vector Progression Maps -/
 
@@ -208,6 +253,13 @@ private theorem bv64_sub4_124 {c : Nat} (hc : c < 16) :
 
 @[expose] def stage1Bytes : List (BitVec 8) :=
   slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x1e84 0x70
+
+@[expose] def stage2Bytes : List (BitVec 8) :=
+  slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x1f28 0x58
+
+private theorem invntt_loops_all_slices : SlicesMatchLoops decapsulateNeonAtom.bytes
+    [(0x1e84, stage1Bytes), (0x1f28, stage2Bytes), (0xc1a8, stage1Bytes), (0xc240, stage2Bytes)] :=
+  checkSlicesLoops_sound decapsulateNeonAtom.bytes 0 _ (by decide) rfl
 
 @[expose] def stage1SubAtom : CodeAtom := subAtom 301 stage1Bytes
 
@@ -425,7 +477,7 @@ theorem step_stage1_w {onExit : ProcessOutcome → Prop} {pl0 : LinkPlacement}
       (ExitPre := fun rbS' => RODataAtomLoaded zetasAtom pl0 ∗
         regsOwn (stage1Regs rb0 rbS' sp 0x200#64 (pl0.atomAddr zetasAtom.id + 120#64)) ∗
         ptsTo (sp + 0x5160#64) .full (vec32ToBytes (hwStage1Vecs v0)))
-      (codeAtomLoaded_subslice_noRelocs (len := 0x70) rfl (by decide) (by decide) (by decide)
+      (codeAtomLoaded_subslice_noRelocs (len := 0x70) (slice_eq_of_len_loops invntt_loops_all_slices.1) (by decide) (by decide) (by decide)
         (by rw [parent_len]; omega) (by decide))
       (by rw [BitVec.add_assoc]; rfl)
       (fun R' hDone => step_stage1_sub (pl0 := pl0) (sp := sp) rb0 rbS v0 hDone)
@@ -454,16 +506,13 @@ theorem step_stage1_v {onExit : ProcessOutcome → Prop} {pl0 : LinkPlacement}
       (ExitPre := fun rbS' => RODataAtomLoaded zetasAtom pl0 ∗
         regsOwn (stage1Regs rb0 rbS' sp 0x200#64 (pl0.atomAddr zetasAtom.id + 120#64)) ∗
         ptsTo (sp + 0x5160#64) .full (vec32ToBytes (hwStage1Vecs v0)))
-      (codeAtomLoaded_subslice_noRelocs (len := 0x70) rfl (by decide) (by decide) (by decide)
+      (codeAtomLoaded_subslice_noRelocs (len := 0x70) (slice_eq_of_len_loops invntt_loops_all_slices.2.2.1) (by decide) (by decide) (by decide)
         (by rw [parent_len]; omega) (by decide))
       (by rw [BitVec.add_assoc]; rfl)
       (fun R' hDone => step_stage1_sub (pl0 := pl0) (sp := sp) rb0 rbS v0 hDone)
       fun rbS' => Reaches.mono_pre (by sep_perm) (hNext rbS'))
 
 /-! ## 4. Stage-2 (`len = 4`, `22` Instructions) Sub-Atom Loop (`0x1f28..0x1f80` == `0xc240..0xc298`) -/
-
-@[expose] def stage2Bytes : List (BitVec 8) :=
-  slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x1f28 0x58
 
 @[expose] def stage2SubAtom : CodeAtom := subAtom 302 stage2Bytes
 
@@ -678,7 +727,7 @@ theorem step_stage2_w {onExit : ProcessOutcome → Prop} {pl0 : LinkPlacement}
       (ExitPre := fun rbS' => RODataAtomLoaded zetasAtom pl0 ∗
         regsOwn (stage2Regs rb0 rbS' sp 0x200#64 (pl0.atomAddr zetasAtom.id + 60#64)) ∗
         ptsTo (sp + 0x5160#64) .full (vec32ToBytes (hwStage2Vecs v1)))
-      (codeAtomLoaded_subslice_noRelocs (len := 0x58) rfl (by decide) (by decide) (by decide)
+      (codeAtomLoaded_subslice_noRelocs (len := 0x58) (slice_eq_of_len_loops invntt_loops_all_slices.2.1) (by decide) (by decide) (by decide)
         (by rw [parent_len]; omega) (by decide))
       (by rw [BitVec.add_assoc]; rfl)
       (fun R' hDone => step_stage2_sub (pl0 := pl0) (sp := sp) rb0 rbS v1 hDone)
@@ -707,7 +756,7 @@ theorem step_stage2_v {onExit : ProcessOutcome → Prop} {pl0 : LinkPlacement}
       (ExitPre := fun rbS' => RODataAtomLoaded zetasAtom pl0 ∗
         regsOwn (stage2Regs rb0 rbS' sp 0x200#64 (pl0.atomAddr zetasAtom.id + 60#64)) ∗
         ptsTo (sp + 0x5160#64) .full (vec32ToBytes (hwStage2Vecs v1)))
-      (codeAtomLoaded_subslice_noRelocs (len := 0x58) rfl (by decide) (by decide) (by decide)
+      (codeAtomLoaded_subslice_noRelocs (len := 0x58) (slice_eq_of_len_loops invntt_loops_all_slices.2.2.2.1) (by decide) (by decide) (by decide)
         (by rw [parent_len]; omega) (by decide))
       (by rw [BitVec.add_assoc]; rfl)
       (fun R' hDone => step_stage2_sub (pl0 := pl0) (sp := sp) rb0 rbS v1 hDone)

@@ -718,56 +718,103 @@ private theorem mkInit_queries_zero_of {Γ t} (c : Comp pqAtomicOps pqPrfMkIface
   refine (canonMkReSamp_queries_unit w hw c).trans ?_
   have := queries_unit_le_prim_add_chal c; omega
 
-local macro "close_mk_chal_disp" fIdent:ident hSend:ident hRecv:ident roArm:ident roRoot:ident baseArm:ident flag:ident : tactic => `(tactic| (
-  refine dispatchAuthQ_queries_le _ _ _ _ _ _ _ _ _ _ _ _ _ mkChalOnlyW (fun _ => 0) (Q := 1)
-    ?_ ?_ ?_ ?_ ($hSend true) ($hSend false) ($hRecv true) ($hRecv false)
-    (by erw [shadowArmC_queries]; unfold $roArm; simp only [Comp.queries, Nat.add_zero]
-        exact (roM5ShadowArmC_queries_zero aiPrfMk $flag ($fIdent).K_cap _ _ (w := mkChalOnlyW)).trans_le (Nat.zero_le 1))
-    (by erw [shadowArmC_queries]; unfold $roRoot; simp only [Comp.queries, Nat.add_zero]
-        exact (roRootM5ShadowArmC_queries_zero aiPrfMk $flag ($fIdent).K_cap _ _ (w := mkChalOnlyW)).trans_le (Nat.zero_le 1))
-    (by erw [shadowArmC_queries]; simp [Comp.queries]) ?_
-  all_goals
-    erw [shadowArmC_queries]; unfold $baseArm; simp only [Comp.queries, Nat.add_zero]
-    erw [liftM5PrimChal1_tlPrfMk_queries_chalOnly]; omega))
+private theorem mkSend_hSync (F : AuthKindFuels) {Γ}
+    (rs : Expr pqAtomicOps Γ (.prod authRespAtomicTy (embedTy mkSendStTy)))
+    (rb : Expr pqAtomicOps Γ roBothAvlTy) :
+    (syncMkSendShadowRespC F.K_cap rs rb).queries mkChalOnlyW (fun _ => 0) = 0 := by
+  simp only [syncMkSendShadowRespC, Comp.queries, syncRoBothC_queries_zero, Nat.add_zero]
+
+private theorem mkSend_hSend (S : Setup) (F : AuthKindFuels) (u : Bool) :
+    (mkSendArm_sendH S F u).queries mkChalOnlyW (fun _ => 0) ≤ 1 := by
+  unfold mkSendArm_sendH; refine shadowBindC_queries_le ?_ (mkSend_hSync F _ _)
+  refine (liftM5Comp1_tlPrfMk_queries_chalOnly _ _).trans ?_
+  unfold mkSendLegSendHC finishPreparedSendMkChalHC sampleMkSendChalKC
+  simp only [letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, bindV, caseOptV,
+    sampleChal, queryDeriveMk, Comp.queries, liftPrimComp_queries_mkChalOnly, mkLegChalOnlyW]; omega
+
+private theorem mkSend_hRecv (S : Setup) (F : AuthKindFuels) (u : Bool) :
+    (mkSendArm_recvH S F u).queries mkChalOnlyW (fun _ => 0) ≤ 1 := by
+  unfold mkSendArm_recvH; refine shadowBindC_queries_le ?_ (mkSend_hSync F _ _)
+  refine (liftM5Comp1_tlPrfMk_queries_chalOnly _ _).trans ?_
+  unfold mkSendLegRecvHC evalRecvScheduleMkChalKC evalTypeARecvMkChalKC evalTypeAMkChalKC
+  simp only [letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, bindV, caseOptV,
+    queryDeriveMk, Comp.queries, liftPrimComp_queries_mkChalOnly, mkLegChalOnlyW]; omega
+
+private theorem mkSend_hBase (S : Setup) {arg : PT}
+    (step : ∀ {Γ₁ Γ₂ Δ : List PT} [SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₁ Δ]
+      [SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₂ Δ],
+      ReductionDsl.Var Γ₁ SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.authM5StateTy →
+      ReductionDsl.Var Γ₂ arg → Comp pqxdhOps pqPrimIface Δ SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.RSM5) :
+    (shadowArmC (sh := Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBaseH.shA)
+      (Γ := [(authCodec S).Q]) (mkSendBaseArmC S step)).queries mkChalOnlyW (fun _ => 0) ≤ 1 := by
+  refine (shadowArmC_queries _ _ _).trans_le ?_
+  unfold mkSendBaseArmC; simp only [Comp.queries, Nat.add_zero]
+  exact (liftM5PrimChal1_tlPrfMk_queries_chalOnly _ _).trans_le (Nat.zero_le 1)
 
 private theorem mkSendKindHandleCH_queries_chalOnly (S : Setup) (F : AuthKindFuels) :
-    (mkSendKindHandleCH S F).queries mkChalOnlyW (fun _ => 0) ≤ 1 := by
-  unfold mkSendKindHandleCH
-  have hSync : ∀ {Γ} (rs : Expr pqAtomicOps Γ (.prod authRespAtomicTy (embedTy mkSendStTy)))
-      (rb : Expr pqAtomicOps Γ roBothAvlTy),
-      (syncMkSendShadowRespC F.K_cap rs rb).queries mkChalOnlyW (fun _ => 0) = 0 := fun _ _ => by
-    simp [syncMkSendShadowRespC, Comp.queries, syncRoBothC_queries_zero]
-  have hSend : ∀ u, (mkSendArm_sendH S F u).queries mkChalOnlyW (fun _ => 0) ≤ 1 := fun _ => by
-    unfold mkSendArm_sendH; refine shadowBindC_queries_le ?_ (hSync _ _)
-    refine (liftM5Comp1_tlPrfMk_queries_chalOnly _ _).trans ?_
-    unfold mkSendLegSendHC finishPreparedSendMkChalHC sampleMkSendChalKC
-    simp only [letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, bindV, caseOptV,
-      sampleChal, queryDeriveMk, Comp.queries, liftPrimComp_queries_mkChalOnly, mkLegChalOnlyW]; omega
-  have hRecv : ∀ u, (mkSendArm_recvH S F u).queries mkChalOnlyW (fun _ => 0) ≤ 1 := fun _ => by
-    unfold mkSendArm_recvH; refine shadowBindC_queries_le ?_ (hSync _ _)
-    refine (liftM5Comp1_tlPrfMk_queries_chalOnly _ _).trans ?_
-    unfold mkSendLegRecvHC evalRecvScheduleMkChalKC evalTypeARecvMkChalKC evalTypeAMkChalKC
-    simp only [letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, bindV, caseOptV,
-      queryDeriveMk, Comp.queries, liftPrimComp_queries_mkChalOnly, mkLegChalOnlyW]; omega
-  close_mk_chal_disp F hSend hRecv mkSendArm_roQuery mkSendArm_roRootQuery mkSendBaseArmC true
+    (mkSendKindHandleCH S F).queries mkChalOnlyW (fun _ => 0) ≤ 1 :=
+  dispatchAuthQ_queries_le _ _ _ _ _ _ _ _ _ _ _ _ _ mkChalOnlyW (fun _ => 0) (Q := 1)
+    (mkSend_hBase S _) (mkSend_hBase S _) (mkSend_hBase S _) (mkSend_hBase S _)
+    (mkSend_hSend S F true) (mkSend_hSend S F false) (mkSend_hRecv S F true) (mkSend_hRecv S F false)
+    (by refine (shadowArmC_queries _ _ _).trans_le ?_; unfold mkSendArm_roQuery; simp only [Comp.queries, Nat.add_zero]
+        exact (roM5ShadowArmC_queries_zero aiPrfMk true F.K_cap _ _ (w := mkChalOnlyW)).trans_le (Nat.zero_le 1))
+    (by refine (shadowArmC_queries _ _ _).trans_le ?_; unfold mkSendArm_roRootQuery; simp only [Comp.queries, Nat.add_zero]
+        exact (roRootM5ShadowArmC_queries_zero aiPrfMk true F.K_cap _ _ (w := mkChalOnlyW)).trans_le (Nat.zero_le 1))
+    (by refine (shadowArmC_queries _ _ _).trans_le ?_; simp only [Comp.queries]; exact Nat.zero_le 1)
+    (mkSend_hBase S _)
+
+private theorem mkRecv_hSync (F : AuthKindFuels) {Γ}
+    (rsm : Expr pqAtomicOps Γ (embedTy m5SlotResLegTy)) (rb : Expr pqAtomicOps Γ roBothAvlTy) :
+    (slotSyncMetaC (I := pqPrfMkIface) F.K_cap rsm rb).queries mkChalOnlyW (fun _ => 0) = 0 := by
+  simp [slotSyncMetaC, Comp.queries, syncM5ShadowRespC_queries_zero]
+
+private theorem mkRecv_hSend (S : Setup) (F : AuthKindFuels) (u : Bool) :
+    (mkRecvArm_sendH S F u).queries mkChalOnlyW (fun _ => 0) ≤ 1 := by
+  unfold mkRecvArm_sendH; refine shadowBindC_queries_le ?_ (mkRecv_hSync F _ _)
+  exact (liftM5PrimChal1_tlPrfMk_queries_chalOnly _ _).trans_le (Nat.zero_le 1)
+
+private theorem mkRecv_hRecv (S : Setup) (F : AuthKindFuels) (u : Bool) :
+    (mkRecvArm_recvH S F u).queries mkChalOnlyW (fun _ => 0) ≤ 1 := by
+  unfold mkRecvArm_recvH; refine shadowBindC_queries_le ?_ (mkRecv_hSync F _ _)
+  refine (liftM5Comp1_tlPrfMk_queries_chalOnly _ _).trans ?_
+  unfold m5SlotRecvChalClosedHC m5SlotRecvChalHC evalSlotTargetForgedChalKC
+  simp only [letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, bindV, caseOptV,
+    queryDeriveMk, Comp.queries, liftPrimComp_queries_mkChalOnly, mkLegChalOnlyW]; omega
+
+private theorem mkRecv_hRo (S : Setup) (F : AuthKindFuels) :
+    (shadowArmC (sh := Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBaseH.shA)
+      (Γ := [(authCodec S).Q]) (slotRoArmC aiPrfMk F.K_cap)).queries mkChalOnlyW (fun _ => 0) ≤ 1 := by
+  refine (shadowArmC_queries _ _ _).trans_le ?_
+  unfold slotRoArmC; simp only [Comp.queries, Nat.add_zero]
+  exact (roM5ShadowArmC_queries_zero aiPrfMk false F.K_cap _ _ (w := mkChalOnlyW)).trans_le (Nat.zero_le 1)
+
+private theorem mkRecv_hRoRoot (S : Setup) (F : AuthKindFuels) :
+    (shadowArmC (sh := Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBaseH.shA)
+      (Γ := [(authCodec S).Q]) (slotRoRootArmC aiPrfMk F.K_cap)).queries mkChalOnlyW (fun _ => 0) ≤ 1 := by
+  refine (shadowArmC_queries _ _ _).trans_le ?_
+  unfold slotRoRootArmC; simp only [Comp.queries, Nat.add_zero, Nat.zero_max]
+  exact (roRootM5ShadowArmC_queries_zero aiPrfMk false F.K_cap _ _ (w := mkChalOnlyW)).trans_le (Nat.zero_le 1)
+
+private theorem mkRecv_hBase (S : Setup) {arg : PT}
+    (step : ∀ {Γ₁ Γ₂ Δ : List PT} [SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₁ Δ]
+      [SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₂ Δ],
+      ReductionDsl.Var Γ₁ SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.authM5StateTy →
+      ReductionDsl.Var Γ₂ arg → Comp pqxdhOps pqPrimIface Δ SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.RSM5) :
+    (shadowArmC (sh := Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBaseH.shA)
+      (Γ := [(authCodec S).Q]) (slotBaseArmChalC step)).queries mkChalOnlyW (fun _ => 0) ≤ 1 := by
+  refine (shadowArmC_queries _ _ _).trans_le ?_
+  unfold slotBaseArmChalC; simp only [Comp.queries, Nat.add_zero]
+  exact (liftM5PrimChal1_tlPrfMk_queries_chalOnly _ _).trans_le (Nat.zero_le 1)
 
 private theorem prfMkRecvKindHandleCH_queries_chalOnly (S : Setup) (F : AuthKindFuels) :
-    (prfMkRecvKindHandleCH S F).queries mkChalOnlyW (fun _ => 0) ≤ 1 := by
-  unfold prfMkRecvKindHandleCH; simp only [Comp.queries, Nat.zero_max]
-  have hSync : ∀ {Γ} (rsm : Expr pqAtomicOps Γ (embedTy m5SlotResLegTy))
-      (rb : Expr pqAtomicOps Γ roBothAvlTy),
-      (slotSyncMetaC (I := pqPrfMkIface) F.K_cap rsm rb).queries mkChalOnlyW (fun _ => 0) = 0 :=
-    fun _ _ => by simp [slotSyncMetaC, Comp.queries, syncM5ShadowRespC_queries_zero]
-  have hSend : ∀ u, (mkRecvArm_sendH S F u).queries mkChalOnlyW (fun _ => 0) ≤ 1 := fun _ => by
-    unfold mkRecvArm_sendH; refine shadowBindC_queries_le ?_ (hSync _ _)
-    exact (liftM5PrimChal1_tlPrfMk_queries_chalOnly _ _).trans_le (Nat.zero_le 1)
-  have hRecv : ∀ u, (mkRecvArm_recvH S F u).queries mkChalOnlyW (fun _ => 0) ≤ 1 := fun _ => by
-    unfold mkRecvArm_recvH; refine shadowBindC_queries_le ?_ (hSync _ _)
-    refine (liftM5Comp1_tlPrfMk_queries_chalOnly _ _).trans ?_
-    unfold m5SlotRecvChalClosedHC m5SlotRecvChalHC evalSlotTargetForgedChalKC
-    simp only [letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, bindV, caseOptV,
-      queryDeriveMk, Comp.queries, liftPrimComp_queries_mkChalOnly, mkLegChalOnlyW]; omega
-  close_mk_chal_disp F hSend hRecv slotRoArmC slotRoRootArmC slotBaseArmChalC false
+    (prfMkRecvKindHandleCH S F).queries mkChalOnlyW (fun _ => 0) ≤ 1 :=
+  max_le (Nat.zero_le 1) <|
+    dispatchAuthQ_queries_le _ _ _ _ _ _ _ _ _ _ _ _ _ mkChalOnlyW (fun _ => 0) (Q := 1)
+      (mkRecv_hBase S _) (mkRecv_hBase S _) (mkRecv_hBase S _) (mkRecv_hBase S _)
+      (mkRecv_hSend S F true) (mkRecv_hSend S F false) (mkRecv_hRecv S F true) (mkRecv_hRecv S F false)
+      (mkRecv_hRo S F) (mkRecv_hRoRoot S F)
+      (by refine (shadowArmC_queries _ _ _).trans_le ?_; simp only [Comp.queries]; exact Nat.zero_le 1)
+      (mkRecv_hBase S _)
 
 private theorem ckHandle_queries_le_of (S : Setup) (b : QueryBudget) (w : ℕ) (hw : 0 < w)
     {Γ t} (c : Comp pqAtomicOps pqAuthPrimIface Γ t) {k : ℕ}

@@ -608,7 +608,15 @@ meta def buildFastNttAtomFacts? (dCache : IO.Ref (ExprMap Expr)) (mvarId : MVarI
       | some (inst, instExpr) =>
         let decProp := mkApp3 (mkConst ``Eq [Level.one]) (mkApp (mkConst ``Option [Level.zero]) (mkConst ``Arm64.Instr))
           (mkApp (mkConst ``Arm64.decode) wLit) (mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr)
-        decoded := decoded.push (some (inst, instExpr, ← mkClosedDecideFast dCache decProp))
+        let hDec ← match (← dCache.get)[decProp]? with
+          | some h => Pure.pure h
+          | none =>
+            let h ← match ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.mkFastDecodeProof wBv.toNat.toUInt32 wLit instExpr with
+              | some hFast => Pure.pure hFast
+              | none => mkClosedDecideFast dCache decProp
+            dCache.modify (·.insert decProp h)
+            Pure.pure h
+        decoded := decoded.push (some (inst, instExpr, hDec))
       | none => decoded := decoded.push none
     return some ⟨cb, treeE, hChk, wordLits, decoded⟩
 

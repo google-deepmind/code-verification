@@ -409,11 +409,37 @@ private theorem noHdr_blk103_hdr
       ir_exists bs456'; ir_exists H456'; ir_pure_left ⟨hbs456'_len, _hcap', _hep', h456'_rec⟩
       let bs480 := leBytes64 vecNoneNicheWord ++ (bs456' ++ tail16)
       have hbs480_len : bs480.length = 480 := by simp [bs480, hbs456'_len, htail16]
-      have hjoin480 := join_niche_456_tail (ab 0 + 1776#64) bs456' tail16 hbs456'_len (by omega)
-      simp only [BitVec.add_assoc, BitVec.reduceAdd] at hjoin480
+      have hjoin480 : (ptsToU64 (ab 0 + 1776#64) .full vecNoneNicheWord ∗
+          ptsTo (ab 0 + 1784#64) .full bs456' ∗ ptsTo (ab 0 + 2240#64) .full tail16) ⊢
+          ptsTo (ab 0 + 1776#64) .full bs480 := by
+        simpa only [BitVec.add_assoc, BitVec.reduceAdd] using
+          join_niche_456_tail (ab 0 + 1776#64) bs456' tail16 hbs456'_len (by omega)
       ir_sep_apply hjoin480
+      have htk456 : List.take 456 (List.drop 8 bs480) = bs456' :=
+        take456_drop8_niche bs456' tail16 hbs456'_len
+      have hwniche : word64OfBytesLE bs480 0 = vecNoneNicheWord := word64_niche_prefix _
+      have hfinish := fun (_u64 p34 : BitVec 64) (b432 b448 b480 b496 b880 : List (BitVec 8))
+          (hb432 : b432.length = 16) (hb448 : b448.length = 32)
+          (hb496 : b496.length = 376) (hb880 : b880.length = 16) =>
+        epilogue_163_finish_ok deps contracts ab hab
+          (outPtr := outPtr) (selfPtr := selfPtr) (p1 := _u64) (p34 := p34)
+          (word64OfBytesLE bs480 456) (word64OfBytesLE bs480 80)
+          (word64OfBytesLE bs480 456) (word64OfBytesLE bs480 16) (word64OfBytesLE b480 0)
+          (.noHeaderReceived s) (.ok { key := none, state := .noHeaderReceived s' })
+          H456' (MessageOwn msgPtr dqMsg msg) (LogFilterOff pl dqLog logVal)
+          physAvail slotsAvail physAfter slotsAfter hout_bnd hb432 hb448 hb496 hb880
+          hpa' hsa' (by
+            have hpack :=
+              pack_nhr_result m.Block outPtr _u64 p34 vecNoneNicheWord (word64OfBytesLE bs480 456)
+                (word64OfBytesLE b480 0) s' bs480 bs456' b432 b448 b496 b880 H456' 8 hout_bnd
+                (by omega) hbs456'_len hb432 hb448 hb496 hb880 htk456 h456'_rec
+            simpa only [epilogueSliceBytes, Nat.reduceAdd] using hpack)
+      clear_value bs480
+      clear htk456 hjoin480 hab hout_bnd hself_bnd hmsg_bnd hwf hphys hslots heq hpay hnp
+        hp0 hp1 h456_rec hgt_f hlt_f hrecv_unfold hnp_inner hpa hsa hpa' hsa'
+        hres htail16 hbs456'_len _hcap' _hep' h456'_rec
       ir_steps_all
-      rw [show word64OfBytesLE bs480 0 = vecNoneNicheWord from word64_niche_prefix _]
+      rw [hwniche]
       refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
       ir_enter; ir_steps_all
       refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
@@ -421,34 +447,52 @@ private theorem noHdr_blk103_hdr
       ir_alloca_reclaim selfPtr 928 [8, 456, 464]
       ir_alloca_reclaim (ab 0 + 896#64) 3168 [456, 424, 480, 1808]
       ir_prep_epilogue464 ab, b432, hb432, b448, hb448, b480, hb480, b496, hb496, b880, hb880
-      refine VDec.IR.IRReaches.conseq ?_
-        (epilogue_163_finish_ok deps contracts ab hab
-          (word64OfBytesLE bs480 456) (word64OfBytesLE bs480 80)
-          (word64OfBytesLE bs480 456) (word64OfBytesLE bs480 16) (word64OfBytesLE b480 0)
-          (.noHeaderReceived s) (.ok { key := none, state := .noHeaderReceived s' })
-          H456' (MessageOwn msgPtr dqMsg msg) (LogFilterOff pl dqLog logVal)
-          physAvail slotsAvail physAfter slotsAfter hout_bnd hb432 hb448 hb496 hb880
-          hpa' hsa' ?_)
-      · simp only [BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]; sep_cancel
-      · have hpack : ∀ p34, _ := fun p34 =>
-          pack_nhr_result m.Block outPtr _u64 p34 vecNoneNicheWord (word64OfBytesLE bs480 456)
-            (word64OfBytesLE b480 0) s' bs480 bs456' b432 b448 b496 b880 H456' 8 hout_bnd
-            (by omega) hbs456'_len hb432 hb448 hb496 hb880
-            (take456_drop8_niche bs456' tail16 hbs456'_len) h456'_rec
-        simp only [epilogueSliceBytes, Nat.reduceAdd] at hpack
-        exact hpack _
+      refine VDec.IR.IRReaches.conseq ?_ (hfinish _u64 _ b432 b448 b480 b496 b880 hb432 hb448 hb496 hb880)
+      simp only [BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]; sep_cancel
     | done hr =>
       dsimp only [NoHdrRecvHdrResOwn]
       ir_pure_left ⟨_, _⟩
       ir_sep_apply (open_headerReceivedOwn m.Block hr (ab 0 + 1776#64))
       ir_exists bs480; ir_exists H480; ir_pure_left ⟨hbs480_len, hcap_hr, _hep_hr, h480_rec⟩
-      ir_steps_all
       have hne_m2 := addPState_ne_true_of_lt63 (word64OfBytesLE bs480 0) hcap_hr 2#64
         (by decide) (by decide)
-      refine ⟨fun _ => ?_, fun h => absurd h (by rw [hne_m2]; decide)⟩
-      ir_enter; ir_steps_all
       have hne_m1 := addPState_eq_false_of_lt63 (word64OfBytesLE bs480 0) hcap_hr 1#64
         (by decide) (by decide)
+      have hfinish := fun (_u64 : BitVec 64) (b432 b448 b480 b496 b880 : List (BitVec 8))
+          (hb432 : b432.length = 16) (hb448 : b448.length = 32)
+          (hb496 : b496.length = 376) (hb880 : b880.length = 16) =>
+        epilogue_163_finish_ok deps contracts ab hab
+          (outPtr := outPtr) (selfPtr := selfPtr)
+          (word64OfBytesLE bs480 456) (word64OfBytesLE bs480 72)
+          (word64OfBytesLE bs480 448) (word64OfBytesLE bs480 8) (word64OfBytesLE b480 0)
+          (.noHeaderReceived s) (.ok { key := none, state := .headerReceived hr })
+          H480 (MessageOwn msgPtr dqMsg msg) (LogFilterOff pl dqLog logVal)
+          physAvail slotsAvail physAfter slotsAfter hout_bnd hb432 hb448 hb496 hb880
+          hpa' hsa' (by
+            have hpref := epilogueStateBytes_take488_off 8#64 _u64 (word64OfBytesLE b480 0)
+              bs480 b448 b496 b880 0 (by omega)
+            simp only [Nat.zero_add, List.drop_zero,
+              List.take_of_length_le (by omega : bs480.length ≤ 480)] at hpref
+            refine pack_epilogue_result_none m.Block outPtr 8#64 480 (.headerReceived hr) _ bs480
+              b432 H480 (word64OfBytesLE bs480 472) hout_bnd
+              (epilogueStateBytes_length hb448 hb496 hb880) (by omega) hbs480_len hb432
+              (by simpa only [epilogueSliceBytes, BitVec.reduceZeroExtend, Nat.zero_add] using hpref)
+              fun tail htail => ?_
+            dsimp only [StatesOwn]
+            refine Entails.trans ?_ (sepExists_intro _ tail)
+            refine pure_sepConj_intro_left ⟨by omega, htail⟩ ?_
+            have h488 : BitVec.ofNat 64 (8 + 480) = 0x1e8#64 := by decide
+            rw [h488]
+            have hrec := h480_rec (outPtr + 8#64)
+              (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 480) (by omega))
+            simp only [BitVec.add_assoc] at hrec
+            sep_rw [hrec]; sep_cancel)
+      clear hab hout_bnd hself_bnd hmsg_bnd hwf hphys hslots heq hpay hnp
+        hp0 hp1 h456_rec hgt_f hlt_f hrecv_unfold hnp_inner hpa hsa hpa' hsa'
+        hres hcap_hr _hep_hr h480_rec
+      ir_steps_all
+      refine ⟨fun _ => ?_, fun h => absurd h (by rw [hne_m2]; decide)⟩
+      ir_enter; ir_steps_all
       refine ⟨fun h => absurd h (by rw [hne_m1]; decide), fun _ => ?_⟩
       ir_open_log_filter deps, contracts, pl, dqLog, logVal, hlog_le
       ir_enter; ir_steps_all; ir_steps
@@ -458,33 +502,8 @@ private theorem noHdr_blk103_hdr
       ir_alloca_reclaim (ab 0 + 896#64) 3168 [456, 424, 480, 1808]
       ir_prep_epilogue464 ab, b432, hb432, b448, hb448, b480, hb480, b496, hb496, b880, hb880
       ir_sep_apply (logFilterOff_repack pl dqLog logVal hlog_le)
-      refine VDec.IR.IRReaches.conseq ?_
-        (epilogue_163_finish_ok deps contracts ab hab
-          (word64OfBytesLE bs480 456) (word64OfBytesLE bs480 72)
-          (word64OfBytesLE bs480 448) (word64OfBytesLE bs480 8) (word64OfBytesLE b480 0)
-          (.noHeaderReceived s) (.ok { key := none, state := .headerReceived hr })
-          H480 (MessageOwn msgPtr dqMsg msg) (LogFilterOff pl dqLog logVal)
-          physAvail slotsAvail physAfter slotsAfter hout_bnd hb432 hb448 hb496 hb880
-          hpa' hsa' ?_)
-      · simp only [BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]; sep_cancel
-      · have hpref := epilogueStateBytes_take488_off 8#64 _u64 (word64OfBytesLE b480 0)
-          bs480 b448 b496 b880 0 (by omega)
-        simp only [Nat.zero_add, List.drop_zero,
-          List.take_of_length_le (by omega : bs480.length ≤ 480)] at hpref
-        refine pack_epilogue_result_none m.Block outPtr 8#64 480 (.headerReceived hr) _ bs480
-          b432 H480 (word64OfBytesLE bs480 472) hout_bnd
-          (epilogueStateBytes_length hb448 hb496 hb880) (by omega) hbs480_len hb432
-          (by simpa only [epilogueSliceBytes, BitVec.reduceZeroExtend, Nat.zero_add] using hpref)
-          fun tail htail => ?_
-        dsimp only [StatesOwn]
-        refine Entails.trans ?_ (sepExists_intro _ tail)
-        refine pure_sepConj_intro_left ⟨by omega, htail⟩ ?_
-        have h488 : BitVec.ofNat 64 (8 + 480) = 0x1e8#64 := by decide
-        rw [h488]
-        have hrec := h480_rec (outPtr + 8#64)
-          (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 480) (by omega))
-        simp only [BitVec.add_assoc] at hrec
-        sep_rw [hrec]; sep_cancel
+      refine VDec.IR.IRReaches.conseq ?_ (hfinish _u64 b432 b448 b480 b496 b880 hb432 hb448 hb496 hb880)
+      simp only [BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]; sep_cancel
 
 private theorem noHdr_blk46_err
     (deps : SpqrRecvDeps F K onExit pl ctx m)
@@ -865,8 +884,6 @@ private theorem ct1Ack_blk79_ek
         have h528 : BitVec.ofNat 64 bs528'.length = 0x210#64 := by rw [hbs528'_len]
         rw [h528]; exact Entails.rfl
       ir_sep_apply hjoin536
-      ir_alloca_split (ab 0) [424, 8, 464]
-      ir_steps_all
       have hcap536 : (word64OfBytesLE bs536 0).toNat < 2 ^ 63 := by
         have hw0 : word64OfBytesLE bs536 0 = word64OfBytesLE bs528' 0 := by
           rw [← VDec.IR.word64OfBytesLE_readSlice bs536 0,
@@ -878,10 +895,36 @@ private theorem ct1Ack_blk79_ek
         rw [hw0]; exact hcap'
       have hne_m2 := addPState_eq_false_of_lt63 (word64OfBytesLE bs536 0) hcap536 2#64
         (by decide) (by decide)
-      refine ⟨fun h => absurd h (by rw [hne_m2]; decide), fun _ => ?_⟩
-      ir_enter; ir_steps_all
       have hne_m1 := addPState_eq_false_of_lt63 (word64OfBytesLE bs536 0) hcap536 1#64
         (by decide) (by decide)
+      have htk528 : List.take 528 bs536 = bs528' := by
+        dsimp only [bs536]; exact List.take_left' (by omega)
+      have hfinish := fun (b432 b448 b480 rem352 : List (BitVec 8))
+          (hb432 : b432.length = 16) (hb448 : b448.length = 32)
+          (hrem352 : rem352.length = 352) =>
+        epilogue_163_finish_ok deps contracts ab hab
+          (outPtr := outPtr) (selfPtr := selfPtr)
+          (word64OfBytesLE bs536 456) (word64OfBytesLE bs536 72)
+          (word64OfBytesLE bs536 448) (word64OfBytesLE bs536 8) (word64OfBytesLE b480 0)
+          (b496 := leBytes128 (word128OfBytesLE bs536 504) ++
+            (leBytes64 (word64OfBytesLE bs536 520) ++ rem352))
+          (b880 := leBytes128 (word128OfBytesLE bs536 480))
+          (.ct1Acknowledged s) (.ok { key := none, state := .ct1Acknowledged s' })
+          H528' (MessageOwn msgPtr dqMsg msg) (LogFilterOff pl dqLog logVal)
+          physAvail slotsAvail physAfter slotsAfter hout_bnd hb432 hb448 (by simp [hrem352])
+          (by simp) hpa' hsa' (by
+            simpa only [epilogueSliceBytes, Nat.zero_add] using
+              pack_ct1Ack_result m.Block outPtr (word64OfBytesLE b480 0) s' bs536 bs528'
+                b432 b448 rem352 H528' hout_bnd (by omega) hbs528'_len hb432 hb448 hrem352
+                htk528 h528'_rec)
+      clear_value bs536
+      clear htk528 hcap536 hjoin536 hab hout_bnd hself_bnd hmsg_bnd hself_al hwf hphys hslots hnp
+        htail392 h528_rec hmsg_close hrecv_unfold hnp_inner hpa hsa hpa' hsa'
+        hres htail8 hbs528'_len hcap' _hep' h528'_rec
+      ir_alloca_split (ab 0) [424, 8, 464]
+      ir_steps_all
+      refine ⟨fun h => absurd h (by rw [hne_m2]; decide), fun _ => ?_⟩
+      ir_enter; ir_steps_all
       refine ⟨fun h => absurd h (by rw [hne_m1]; decide), fun _ => ?_⟩
       ir_enter; ir_steps_all
       conv => arg 6; simp +zetaDelta only [AtomSep.Pure.word128OfBytesLE_leBytes128,
@@ -899,24 +942,8 @@ private theorem ct1Ack_blk79_ek
       ir_sep_rw [ptsTo_bytes8_eq_u64 (ab 0 + 480#64) b480 hb480]
       ir_sep_apply (join_b496_528 (ab 0) (word128OfBytesLE bs536 504)
         (word64OfBytesLE bs536 520) rem352 hrem352)
-      refine VDec.IR.IRReaches.conseq ?_
-        (epilogue_163_finish_ok deps contracts ab hab
-          (word64OfBytesLE bs536 456) (word64OfBytesLE bs536 72)
-          (word64OfBytesLE bs536 448) (word64OfBytesLE bs536 8) (word64OfBytesLE b480 0)
-          (b496 := leBytes128 (word128OfBytesLE bs536 504) ++
-            (leBytes64 (word64OfBytesLE bs536 520) ++ rem352))
-          (b880 := leBytes128 (word128OfBytesLE bs536 480))
-          (.ct1Acknowledged s) (.ok { key := none, state := .ct1Acknowledged s' })
-          H528' (MessageOwn msgPtr dqMsg msg) (LogFilterOff pl dqLog logVal)
-          physAvail slotsAvail physAfter slotsAfter hout_bnd hb432 hb448 (by simp [hrem352])
-          (by simp) hpa' hsa' ?_)
-      · simp only [BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]; sep_cancel
-      · have htk528 : List.take 528 bs536 = bs528' := by
-          dsimp only [bs536]; exact List.take_left' (by omega)
-        simpa only [epilogueSliceBytes, Nat.zero_add] using
-          pack_ct1Ack_result m.Block outPtr (word64OfBytesLE b480 0) s' bs536 bs528'
-            b432 b448 rem352 H528' hout_bnd (by omega) hbs528'_len hb432 hb448 hrem352
-            htk528 h528'_rec
+      refine VDec.IR.IRReaches.conseq ?_ (hfinish b432 b448 b480 rem352 hb432 hb448 hrem352)
+      simp only [BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]; sep_cancel
     | done ct2s =>
       dsimp only [Ct1AckRecvEkResOwn]
       ir_exists tail72; ir_pure_left ⟨_, htail72⟩
@@ -926,12 +953,59 @@ private theorem ct1Ack_blk79_ek
       ir_exists bs456; ir_exists Hct2s; ir_pure_left ⟨hbs456_len, hct2s_rec⟩
       let bsDone := leBytes64 vecNoneNicheWord ++ (bs456 ++ tail72)
       have hbsDone_len : bsDone.length = 536 := by simp [bsDone, hbs456_len, htail72]
-      have hjoinDone := join_niche_456_tail (ab 0 + 1776#64) bs456 tail72 hbs456_len (by omega)
-      simp only [BitVec.add_assoc, BitVec.reduceAdd] at hjoinDone
+      have hjoinDone : (ptsToU64 (ab 0 + 1776#64) .full vecNoneNicheWord ∗
+          ptsTo (ab 0 + 1784#64) .full bs456 ∗ ptsTo (ab 0 + 2240#64) .full tail72) ⊢
+          ptsTo (ab 0 + 1776#64) .full bsDone := by
+        simpa only [BitVec.add_assoc, BitVec.reduceAdd] using
+          join_niche_456_tail (ab 0 + 1776#64) bs456 tail72 hbs456_len (by omega)
       ir_sep_apply hjoinDone
+      have hwniche : word64OfBytesLE bsDone 0 = vecNoneNicheWord := word64_niche_prefix _
+      have htk456 : List.take 456 (List.drop 8 bsDone) = bs456 :=
+        take456_drop8_niche bs456 tail72 hbs456_len
+      have hfinish := fun (w0 w34 : BitVec 64) (b432 b448 b480 b496 b880 : List (BitVec 8))
+          (hb432 : b432.length = 16) (hb448 : b448.length = 32)
+          (hb496 : b496.length = 376) (hb880 : b880.length = 16) =>
+        epilogue_163_finish_ok deps contracts ab hab
+          (outPtr := outPtr) (selfPtr := selfPtr) (p1 := w0) (p34 := w34)
+          (word64OfBytesLE bsDone 456) (word64OfBytesLE bsDone 80)
+          (word64OfBytesLE bsDone 456) (word64OfBytesLE bsDone 16) (word64OfBytesLE b480 0)
+          (.ct1Acknowledged s) (.ok { key := none, state := .ct2Sampled ct2s })
+          Hct2s (MessageOwn msgPtr dqMsg msg) (LogFilterOff pl dqLog logVal)
+          physAvail slotsAvail physAfter slotsAfter hout_bnd hb432 hb448 hb496 hb880
+          hpa' hsa' (by
+            have hpack :
+                (ptsTo outPtr .full
+                  (epilogueSliceBytes w0 (BitVec.zeroExtend 64 12#32) w34 (word64OfBytesLE bsDone 472)
+                    (word64OfBytesLE bsDone 456) (word64OfBytesLE bsDone 456)
+                    (word64OfBytesLE b480 0) bsDone b448 b496 b880 8) ∗
+                  ptsTo (outPtr + 0x3a0#64) .full
+                    (leBytes64 18446744073709551615#64 ++
+                      (leBytes64 (word64OfBytesLE bsDone 472) ++ b432)) ∗ Hct2s) ⊢
+                  StatesRecvResultOwn (F := F) m.Block outPtr .full
+                    (.ok { key := none, state := .ct2Sampled ct2s }) := by
+              have hpref := epilogueStateBytes_take464_off 12#64 w0 w34 (word64OfBytesLE bsDone 472)
+                (word64OfBytesLE bsDone 456) (word64OfBytesLE b480 0) bsDone b448 b496 b880 8 (by omega)
+              rw [htk456] at hpref
+              refine pack_epilogue_result_none m.Block outPtr 12#64 456 (.ct2Sampled ct2s) _ bs456
+                b432 Hct2s (word64OfBytesLE bsDone 472) hout_bnd
+                (epilogueStateBytes_length hb448 hb496 hb880) (by omega) hbs456_len hb432
+                (by simpa only [BitVec.reduceZeroExtend, Nat.reduceAdd] using hpref) fun tail htail => ?_
+              dsimp only [StatesOwn]
+              refine Entails.trans ?_ (sepExists_intro _ tail)
+              refine pure_sepConj_intro_left ⟨by omega, htail⟩ ?_
+              have h464 : BitVec.ofNat 64 (8 + 456) = 0x1d0#64 := by decide
+              rw [h464]
+              sep_rw [hct2s_rec (outPtr + 8#64)
+                (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 456) (by omega))]
+              sep_cancel
+            simpa only [epilogueSliceBytes, Nat.reduceAdd] using hpack)
+      clear_value bsDone
+      clear htk456 hjoinDone hab hout_bnd hself_bnd hmsg_bnd hself_al hwf hphys hslots hnp
+        htail392 h528_rec hmsg_close hrecv_unfold hnp_inner hpa hsa hpa' hsa'
+        hres htail72 hbs456_len hct2s_rec
       ir_alloca_split (ab 0) [424, 8, 464]
       ir_steps_all
-      rw [show word64OfBytesLE bsDone 0 = vecNoneNicheWord from word64_niche_prefix _]
+      rw [hwniche]
       refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
       ir_enter; ir_steps_all
       refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
@@ -946,42 +1020,8 @@ private theorem ct1Ack_blk79_ek
       ir_alloca_reclaim (ab 0 + 896#64) 3168 [528, 352, 536, 1256, 16, 8, 8, 16, 448]
       ir_prep_epilogue464 ab, b432, hb432, b448, hb448, b480, hb480, b496, hb496, b880, hb880
       ir_sep_apply (logFilterOff_repack pl dqLog logVal hlog_le)
-      refine VDec.IR.IRReaches.conseq ?_
-        (epilogue_163_finish_ok deps contracts ab hab
-          (word64OfBytesLE bsDone 456) (word64OfBytesLE bsDone 80)
-          (word64OfBytesLE bsDone 456) (word64OfBytesLE bsDone 16) (word64OfBytesLE b480 0)
-          (.ct1Acknowledged s) (.ok { key := none, state := .ct2Sampled ct2s })
-          Hct2s (MessageOwn msgPtr dqMsg msg) (LogFilterOff pl dqLog logVal)
-          physAvail slotsAvail physAfter slotsAfter hout_bnd hb432 hb448 hb496 hb880
-          hpa' hsa' ?_)
-      · simp only [BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]; sep_cancel
-      · have hpack : ∀ w0 w34,
-            (ptsTo outPtr .full
-              (epilogueSliceBytes w0 (BitVec.zeroExtend 64 12#32) w34 (word64OfBytesLE bsDone 472)
-                (word64OfBytesLE bsDone 456) (word64OfBytesLE bsDone 456)
-                (word64OfBytesLE b480 0) bsDone b448 b496 b880 8) ∗
-              ptsTo (outPtr + 0x3a0#64) .full
-                (leBytes64 18446744073709551615#64 ++
-                  (leBytes64 (word64OfBytesLE bsDone 472) ++ b432)) ∗ Hct2s) ⊢
-              StatesRecvResultOwn (F := F) m.Block outPtr .full
-                (.ok { key := none, state := .ct2Sampled ct2s }) := fun w0 w34 => by
-          have hpref := epilogueStateBytes_take464_off 12#64 w0 w34 (word64OfBytesLE bsDone 472)
-            (word64OfBytesLE bsDone 456) (word64OfBytesLE b480 0) bsDone b448 b496 b880 8 (by omega)
-          rw [take456_drop8_niche bs456 tail72 hbs456_len] at hpref
-          refine pack_epilogue_result_none m.Block outPtr 12#64 456 (.ct2Sampled ct2s) _ bs456
-            b432 Hct2s (word64OfBytesLE bsDone 472) hout_bnd
-            (epilogueStateBytes_length hb448 hb496 hb880) (by omega) hbs456_len hb432
-            (by simpa only [BitVec.reduceZeroExtend, Nat.reduceAdd] using hpref) fun tail htail => ?_
-          dsimp only [StatesOwn]
-          refine Entails.trans ?_ (sepExists_intro _ tail)
-          refine pure_sepConj_intro_left ⟨by omega, htail⟩ ?_
-          have h464 : BitVec.ofNat 64 (8 + 456) = 0x1d0#64 := by decide
-          rw [h464]
-          sep_rw [hct2s_rec (outPtr + 8#64)
-            (add_ofNat_bound (ptr := outPtr) (n1 := 8) (n2 := 456) (by omega))]
-          sep_cancel
-        simp only [epilogueSliceBytes, Nat.reduceAdd] at hpack
-        exact hpack _ _
+      refine VDec.IR.IRReaches.conseq ?_ (hfinish _ _ b432 b448 b480 b496 b880 hb432 hb448 hb496 hb880)
+      simp only [BitVec.add_assoc, BitVec.ofNat_eq_ofNat, BitVec.reduceAdd]; sep_cancel
 
 private theorem ct1Ack_blk11_err
     (deps : SpqrRecvDeps F K onExit pl ctx m)

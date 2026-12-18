@@ -1008,17 +1008,17 @@ private theorem static_prgRed_cDepth_le [DecidableEq Pt]
         cBranches (encIdxBody (I := _) ae G 1 1 0 sampId none (Γ := Δ)) ≤ 1
       dsimp only [encIdxBody, sampId, hsKeysT, isCompromisedE, isCompromisedBody, hsCorrAt,
         aeadEncE, callE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, cDepth, eDepth,
-        cBranches, eBranches]; exact ⟨by omega, by omega⟩)
+        cBranches, eBranches]; exact ⟨by decide, by decide⟩)
     (fun {Δ} => by
       dsimp only [decIdxBody, hsKeysT, isCompromisedE, isCompromisedBody, hsCorrAt, aeadDecE,
         callE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, cDepth, eDepth, cBranches,
-        eBranches]; exact ⟨by omega, by omega⟩)
+        eBranches]; exact ⟨by decide, by decide⟩)
   let Pz := prgRedZeroProg ae G 1 1 (lIdeal C clampedProtoSignalCodec ℓ encT) 1 qR maxForwardJumps m
   exact static_hybRed_cDepth_le (I₀' := I₀') M
     (cDepth_compilePureComp_le_branches M (hybOpMacro_eDepth_le_local C encT idOf) hS (fun g => nomatch g))
     qR (isLookaheadHop m) Pz.init Pz.handlePre
-    ⟨by dsimp only [Pz, prgRedZeroProg, initHSE, mkHS, Expr.v0, Expr.v1, cDepth, eDepth]; omega,
-     by dsimp only [Pz, prgRedZeroProg, initHSE, mkHS, Expr.v0, Expr.v1, cBranches, eBranches]; omega⟩
+    ⟨by dsimp only [Pz, prgRedZeroProg, initHSE, mkHS, Expr.v0, Expr.v1, cDepth, eDepth]; decide,
+     by dsimp only [Pz, prgRedZeroProg, initHSE, mkHS, Expr.v0, Expr.v1, cBranches, eBranches]; decide⟩
     ((Nat.add_le_add (Nat.mul_le_mul_left 2 hPre.1) (Nat.mul_le_mul_left 35 hPre.2)).trans (by decide))
     _ _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -1057,17 +1057,17 @@ private theorem static_multiRed_cDepth_le [DecidableEq Pt]
         cBranches (encIdxBody (I := _) ae G 1 1 N sampId sEncOpt (Γ := Δ)) ≤ 3
       dsimp only [encIdxBody, sampId, sEncOpt, otSpecialEncC, hsKeysT, isCompromisedE,
         isCompromisedBody, hsCorrAt, aeadEncE, callE, callC, Expr.v0, Expr.v1, Expr.v2,
-        Expr.v3, Expr.v4, Expr.v5, cDepth, eDepth, cBranches, eBranches]; exact ⟨by omega, by omega⟩)
+        Expr.v3, Expr.v4, Expr.v5, cDepth, eDepth, cBranches, eBranches]; exact ⟨by decide, by decide⟩)
     (fun {Δ} => by
       change cDepth (decIdxBody (I := _) ae G 1 1 N sDecOpt (Γ := Δ)) ≤ 40 ∧
         cBranches (decIdxBody (I := _) ae G 1 1 N sDecOpt (Γ := Δ)) ≤ 3
       dsimp only [decIdxBody, sDecOpt, otSpecialDecC, hsKeysT, isCompromisedE,
         isCompromisedBody, hsCorrAt, aeadDecE, callE, callC, Expr.v0, Expr.v1, Expr.v2,
-        Expr.v3, Expr.v4, Expr.v5, cDepth, eDepth, cBranches, eBranches]; exact ⟨by omega, by omega⟩)
+        Expr.v3, Expr.v4, Expr.v5, cDepth, eDepth, cBranches, eBranches]; exact ⟨by decide, by decide⟩)
   let Pz := multiRedProg ae G 1 1 (lIdeal C clampedProtoSignalCodec ℓ encT) 1 qR maxForwardJumps N la
   exact static_hybRed_cDepth_le (I₀' := I₀') M
     (cDepth_compilePureComp_le_branches M (hybOpMacro_eDepth_le_local C encT idOf) hS hQ)
-    qR la Pz.init Pz.handlePre ⟨by change 10 ≤ 15; omega, by change 1 ≤ 1; omega⟩
+    qR la Pz.init Pz.handlePre ⟨by change 10 ≤ 15; decide, by change 1 ≤ 1; decide⟩
     ((Nat.add_le_add (Nat.mul_le_mul_left 2 hPre.1) (Nat.mul_le_mul_left 35 hPre.2)).trans (by decide))
     _ _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -1226,6 +1226,66 @@ private theorem ts2_static_tail_costs [DecidableEq Pt]
        Expr.v0, Expr.v1, compCostBound, exprCostBound]; omega),
    (hL5 _ rfl).trans (by dsimp only [hybFinishAuthC, compCostBound, exprCostBound]; omega)⟩
 
+omit [BitCodec Pt] [Zero Pt] in
+private theorem cleanC_hybHandlePreC {CK MK AD M C : Type}
+    [DecidableEq AD] [DecidableEq M] [DecidableEq C] [SampleableType MK] [SampleableType CK]
+    (ae : CryptoGames.AEADScheme MK (ℕ × AD) M C)
+    (G : ℕ → PRGScheme CK (CK × MK)) (kPRG kAEAD : ℕ)
+    {ι : Type} {T : OracleSpec ι}
+    {I₀ : Iface (CryptoGames.FSAEAD.Costed.fsSig CK MK AD Unit M C) T}
+    (maxSkip q jPos mSlot : ℕ) (la : Bool)
+    (sampleIdeal : ∀ {Δ},
+      Expr (Ops.sum
+        (CryptoGames.PRG.Costed.prgOps (S := CryptoGames.FSAEAD.Costed.fsSig CK MK AD Unit M C)
+          (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ss))
+          (.prod (CryptoGames.FSAEAD.Costed.bt .ss) (CryptoGames.FSAEAD.Costed.bt .rs))
+          (fun pw => PRGScheme.gen (G pw.1) pw.2) kPRG)
+        (CryptoGames.OTCCA.Costed.otccaOps (S := CryptoGames.FSAEAD.Costed.fsSig CK MK AD Unit M C)
+          (CryptoGames.FSAEAD.Costed.bt .rs) (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad))
+          (CryptoGames.FSAEAD.Costed.bt .ad) (CryptoGames.FSAEAD.Costed.bt .msg)
+          (CryptoGames.FSAEAD.Costed.bt .ct) ae kAEAD .unit (fun _ => ()))) Δ
+        (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad)) →
+      Comp _ (I₀.withSamp (unifSamplers (S := CryptoGames.FSAEAD.Costed.fsSig CK MK AD Unit M C)
+        fsStateSampleSort (fun _ => 1))) Δ (CryptoGames.FSAEAD.Costed.bt .ct))
+    (specialEnc : Option (∀ {Δ},
+      Expr _ Δ (.prod (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad)) (CryptoGames.FSAEAD.Costed.bt .msg)) →
+      Comp _ (I₀.withSamp (unifSamplers (S := CryptoGames.FSAEAD.Costed.fsSig CK MK AD Unit M C)
+        fsStateSampleSort (fun _ => 1))) Δ (CryptoGames.FSAEAD.Costed.bt .ct)))
+    (specialDec : Option (∀ {Δ},
+      Expr _ Δ (.prod (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad)) (CryptoGames.FSAEAD.Costed.bt .ct)) →
+      Comp _ (I₀.withSamp (unifSamplers (S := CryptoGames.FSAEAD.Costed.fsSig CK MK AD Unit M C)
+        fsStateSampleSort (fun _ => 1))) Δ (.opt (CryptoGames.FSAEAD.Costed.bt .msg))))
+    (hS : ∀ {Δ} (e : Expr _ Δ _), FsLiftCost.cleanE e = true → cleanC (sampleIdeal e) = true)
+    (hE : match specialEnc with | none => True | some f => ∀ {Δ} (e : Expr _ Δ _), FsLiftCost.cleanE e = true → cleanC (f e) = true)
+    (hD : match specialDec with | none => True | some f => ∀ {Δ} (e : Expr _ Δ _), FsLiftCost.cleanE e = true → cleanC (f e) = true) :
+    cleanC (hybHandlePreC (I₀ := I₀) ae G kPRG kAEAD
+      maxSkip q jPos mSlot la sampleIdeal specialEnc specialDec) = true := by
+  have hEnc : ∀ {Δ}, cleanC (encIdxBody (I := I₀.withSamp _) ae G kPRG kAEAD mSlot sampleIdeal specialEnc (Γ := Δ)) = true := fun {Δ} => by
+    cases specialEnc with
+    | none =>
+      dsimp only [encIdxBody, cleanC, FsLiftCost.cleanE, Bool.and_self, Bool.and_true, Bool.true_and]
+      rw [hS _ rfl]; rfl
+    | some f =>
+      dsimp only [encIdxBody, cleanC, FsLiftCost.cleanE, Bool.and_self, Bool.and_true, Bool.true_and]
+      rw [hS _ rfl, hE _ rfl]; rfl
+  have hDec : ∀ {Δ}, cleanC (decIdxBody (I := I₀.withSamp _) ae G kPRG kAEAD mSlot specialDec (Γ := Δ)) = true := fun {Δ} => by
+    cases specialDec with
+    | none => rfl
+    | some f =>
+      dsimp only [decIdxBody, cleanC, FsLiftCost.cleanE, Bool.and_self, Bool.and_true, Bool.true_and]
+      rw [hD _ rfl]; rfl
+  have hTr : ∀ {Δ}, cleanC (transmitBody (I₀ := I₀) ae G kPRG kAEAD maxSkip jPos mSlot sampleIdeal specialEnc (Γ := Δ)) = true := fun {Δ} => by
+    dsimp only [transmitBody, callC, cleanC, FsLiftCost.cleanE]; simp only [hEnc]; rfl
+  have hCh : ∀ {Δ}, cleanC (challengeBody (I₀ := I₀) ae G kPRG kAEAD maxSkip jPos mSlot sampleIdeal specialEnc (Γ := Δ)) = true := fun {Δ} => by
+    dsimp only [challengeBody, callC, cleanC, FsLiftCost.cleanE]; simp only [hEnc]; rfl
+  have hCs : ∀ {Δ}, cleanC (corruptSenderBody (I₀ := I₀) ae G kPRG kAEAD q la (Γ := Δ)) = true := fun {Δ} => rfl
+  have hDl : ∀ {Δ}, cleanC (deliverBody (I₀ := I₀) ae G kPRG kAEAD maxSkip q jPos mSlot la specialDec (Γ := Δ)) = true := fun {Δ} => by
+    dsimp only [deliverBody, receiveBody, callC, cleanC, FsLiftCost.cleanE]; simp only [hDec]; rfl
+  have hIj : ∀ {Δ}, cleanC (injectBody (I₀ := I₀) ae G kPRG kAEAD maxSkip q jPos mSlot la specialDec (Γ := Δ)) = true := fun {Δ} => by
+    dsimp only [injectBody, receiveBody, callC, cleanC, FsLiftCost.cleanE]; simp only [hDec]; rfl
+  dsimp only [hybHandlePreC, callC, cleanC, FsLiftCost.cleanE]
+  simp only [hTr, hCh, hCs, hDl, hIj]; rfl
+
 private theorem coin2_static_phase_costs [DecidableEq Pt] {m : ℕ}
     (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
     (hw0 : 0 < w) (hℓ : ℓ < 10 ^ 6) (hm : m ≤ 2 * (fsQ q + maxForwardJumps + 1)) :
@@ -1267,7 +1327,16 @@ private theorem coin2_static_phase_costs [DecidableEq Pt] {m : ℕ}
     (hL5 _ rfl).trans (Nat.mul_le_mul_left 5 (by
       dsimp only [prgRedZeroProg, initHSE, mkHS, Expr.v0, Expr.v1, compCostBound, exprCostBound, prgSC]
       rw [hb0]; omega))
-  have hcP : RLz.handlePre.cost ≤ 5 * (60000000 + 2000 * fsQ q) := (hL5 _ rfl).trans (Nat.mul_le_mul_left 5 hh)
+  have hPreEq : RLz.handlePre = K.liftC (compilePureComp (prgZeroMacroBundle C ℓ encT idOf)
+      (hybHandlePreC (I₀ := I₀') (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
+        maxForwardJumps (fsQ q) (m / 2) 0 (isLookaheadHop m)
+        (fun {Δ} ia => Comp.sample (O := HybOps' C ℓ encT idOf) (I := PrgRedZeroIface' C ℓ encT)
+          (Sum.inl (Sum.inr ()) : (Empty ⊕ Unit) ⊕ UniformSamplerTag Bool) ia) none none)) := rfl
+  have hcP : RLz.handlePre.cost ≤ 5 * (60000000 + 2000 * fsQ q) := by
+    rw [hPreEq]
+    refine (hL5 _ ?_).trans (Nat.mul_le_mul_left 5 hh)
+    refine cleanC_hybHandlePreC (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 _ _ _ _ _ _ _ _ ?_ trivial trivial
+    intro _ _ h; exact h
   obtain ⟨hcC, hcR, hcO, hcFz, hcFa⟩ := ts2_static_tail_costs (q := q) K
     (prgZeroMacroBundle C ℓ encT idOf) (sC := prgSC) (qC := Empty.elim) (by dsimp [prgSC]; omega) hL5 (isLookaheadHop m)
   exact ⟨⟨hcI, hcP, hcC, hcR, hcO, hcFz⟩, ⟨hcI, hcP, hcC, hcR, hcO, hcFa⟩⟩
@@ -1322,11 +1391,29 @@ private theorem adv2_static_handlePre_cost [DecidableEq Pt]
       (fsMultiRedAtomic (Pt := Pt) C ℓ encT idOf (fsQ q) la).handlePre)
   change (Comp.inlR _ K.Rt (liftC K.I₀R K.Emb K.tbl (noStbl K.I₀R)
     (reSampC (fsSampFn ℓ Pt w hw0) (fsMultiRedAtomic (Pt := Pt) C ℓ encT idOf (fsQ q) la).handlePre))).cost ≤ _
-  rw [hRs]
-  exact (liftC_compilePureComp_cost_le5 _ _ _ _ _ _ (hybOpMacro_cost_le C ℓ encT idOf hℓ)
+  have hPreEq : (fsMultiRedAtomic (Pt := Pt) C ℓ encT idOf (fsQ q) la).handlePre =
+      compilePureComp (multiMacroBundle (Pt := Pt) C ℓ encT idOf)
+        (hybHandlePreC (I₀ := otccaIface (S := HSig' Pt ℓ) (.prod .nat (.base .ad)) (.base .msg)
+            (.base .ct) (lIdeal C clampedProtoSignalCodec ℓ encT) 1)
+          (ReductionDsl.FsAtomicBounds.lAE C ℓ encT idOf) (ReductionDsl.FsAtomicBounds.lG C) 1 1
+          maxForwardJumps (fsQ q)
+          (if la then fsQ q + (maxForwardJumps + 1) else fsQ q)
+          (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la
+          (fun ia => Comp.sample (O := HybOps' C ℓ encT idOf) (I := MultiRedIface' C ℓ encT)
+            (Sum.inl () : Unit ⊕ UniformSamplerTag Bool) ia)
+          (some (otSpecialEncC (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
+            (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
+          (some (otSpecialDecC (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
+            (lIdeal C clampedProtoSignalCodec ℓ encT) 1))) := rfl
+  rw [hRs, hPreEq]
+  refine (liftC_compilePureComp_cost_le5 _ _ _ _ _ _ (hybOpMacro_cost_le C ℓ encT idOf hℓ)
     (hybOpMacro_lift_le_local C encT idOf _ (TEmbed.primL (sessPrimSpec ℓ Pt) (SlotG Pt ℓ)) hℓ)
     (multiSampMacro_lift_le_local C encT idOf hℓ)
-    (multiQueryMacro_lift_le_local C encT idOf hℓ) rfl).trans (Nat.mul_le_mul_left 5 hh)
+    (multiQueryMacro_lift_le_local C encT idOf hℓ) ?_).trans (Nat.mul_le_mul_left 5 hh)
+  refine cleanC_hybHandlePreC (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 _ _ _ _ _ _ _ _ ?_ ?_ ?_
+  · intro _ _ h; exact h
+  · intro _ _ h; dsimp only [otSpecialEncC, callC, cleanC]; rw [h]; rfl
+  · intro _ _ h; exact h
 
 private theorem adv2_static_phase_costs [DecidableEq Pt]
     (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)

@@ -549,6 +549,374 @@ private theorem mem_support_liftGdhArm {Γ : List (Ty pqAtomicSig)} {Arg : Ty pq
   simp only [map_eq_bind_pure_comp, Function.comp_apply, mem_support_bind_iff, mem_support_pure_iff] at hp'
   rcases hp' with ⟨rs, hrs, rfl⟩; exact ⟨rs, mem_support_liftGdhToSign hrs, rfl⟩
 
+private theorem eval_bindV {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface pqSig T}
+    {Γ : List (Ty pqSig)} {a τ : Ty pqSig}
+    (c : Comp pqxdhOps I Γ a) (k : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) τ) (ρ : Env Γ) :
+    (bindV c k).eval ρ = (c.eval ρ >>= fun x => (k .zero).eval (.cons x ρ)) := rfl
+
+private theorem eval_caseSumV_inl {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface pqSig T}
+    {Γ : List (Ty pqSig)} {a b τ : Ty pqSig}
+    (e : Expr pqxdhOps Γ (.sum a b))
+    (l : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) τ)
+    (r : Var (b :: Γ) b → Comp pqxdhOps I (b :: Γ) τ)
+    (ρ : Env Γ) {x : a.denote} (he : e.eval ρ = .inl x) :
+    (caseSumV e l r).eval ρ = (l .zero).eval (.cons x ρ) := by
+  dsimp only [caseSumV, Comp.eval]; rw [he]
+
+private theorem eval_caseSumV_inr {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface pqSig T}
+    {Γ : List (Ty pqSig)} {a b τ : Ty pqSig}
+    (e : Expr pqxdhOps Γ (.sum a b))
+    (l : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) τ)
+    (r : Var (b :: Γ) b → Comp pqxdhOps I (b :: Γ) τ)
+    (ρ : Env Γ) {y : b.denote} (he : e.eval ρ = .inr y) :
+    (caseSumV e l r).eval ρ = (r .zero).eval (.cons y ρ) := by
+  dsimp only [caseSumV, Comp.eval]; rw [he]
+
+private theorem eval_letV {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface pqSig T}
+    {Γ : List (Ty pqSig)} {a τ : Ty pqSig}
+    (e : Expr pqxdhOps Γ a) (k : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) τ) (ρ : Env Γ) :
+    (letV e k).eval ρ = (k .zero).eval (.cons (e.eval ρ) ρ) := rfl
+
+private theorem eval_iteC {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface pqSig T}
+    {Γ : List (Ty pqSig)} {τ : Ty pqSig}
+    (b : Expr pqxdhOps Γ .bool) (t e : Comp pqxdhOps I Γ τ) (ρ : Env Γ) :
+    (Comp.iteC b t e).eval ρ = if b.eval ρ = true then t.eval ρ else e.eval ρ := rfl
+
+private theorem eval_caseOptV {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface pqSig T}
+    {Γ : List (Ty pqSig)} {a τ : Ty pqSig}
+    (o : Expr pqxdhOps Γ (.opt a)) (n : Comp pqxdhOps I Γ τ)
+    (s : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) τ) (ρ : Env Γ) :
+    (caseOptV o n s).eval ρ =
+      match o.eval ρ with
+      | none => n.eval ρ
+      | some x => (s .zero).eval (.cons x ρ) := by
+  dsimp only [caseOptV, Comp.caseOptC, Comp.eval]
+  cases o.eval ρ <;> rfl
+
+private theorem eval_caseOptV_congr {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface pqSig T}
+    {Γ₁ Γ₂ : List (Ty pqSig)} {a τ : Ty pqSig}
+    {o₁ : Expr pqxdhOps Γ₁ (.opt a)} {n₁ : Comp pqxdhOps I Γ₁ τ}
+    {s₁ : Var (a :: Γ₁) a → Comp pqxdhOps I (a :: Γ₁) τ} {ρ₁ : Env Γ₁}
+    {o₂ : Expr pqxdhOps Γ₂ (.opt a)} {n₂ : Comp pqxdhOps I Γ₂ τ}
+    {s₂ : Var (a :: Γ₂) a → Comp pqxdhOps I (a :: Γ₂) τ} {ρ₂ : Env Γ₂}
+    (ho : o₁.eval ρ₁ = o₂.eval ρ₂) (hn : n₁.eval ρ₁ = n₂.eval ρ₂)
+    (hs : ∀ x, (s₁ .zero).eval (.cons x ρ₁) = (s₂ .zero).eval (.cons x ρ₂)) :
+    (caseOptV o₁ n₁ s₁).eval ρ₁ = (caseOptV o₂ n₂ s₂).eval ρ₂ := by
+  rw [eval_caseOptV, eval_caseOptV, ho]
+  cases o₂.eval ρ₂ with
+  | none => exact hn
+  | some x => exact hs x
+
+private theorem mem_support_caseOptV_elim {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface pqSig T}
+    {Γ : List (Ty pqSig)} {a τ : Ty pqSig}
+    {o : Expr pqxdhOps Γ (.opt a)} {n : Comp pqxdhOps I Γ τ}
+    {s : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) τ} {ρ : Env Γ} {r : τ.denote}
+    (hr : r ∈ support ((caseOptV o n s).eval ρ)) :
+    r ∈ support (n.eval ρ) ∨ ∃ x, r ∈ support ((s .zero).eval (.cons x ρ)) := by
+  rw [eval_caseOptV] at hr
+  cases ho : o.eval ρ with
+  | none => rw [ho] at hr; exact Or.inl hr
+  | some x => rw [ho] at hr; exact Or.inr ⟨x, hr⟩
+
+private theorem eval_letV_congr {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface pqSig T}
+    {Γ₁ Γ₂ : List (Ty pqSig)} {a τ : Ty pqSig}
+    {e₁ : Expr pqxdhOps Γ₁ a} {k₁ : Var (a :: Γ₁) a → Comp pqxdhOps I (a :: Γ₁) τ} {ρ₁ : Env Γ₁}
+    {e₂ : Expr pqxdhOps Γ₂ a} {k₂ : Var (a :: Γ₂) a → Comp pqxdhOps I (a :: Γ₂) τ} {ρ₂ : Env Γ₂}
+    (v0 : a.denote) (he₁ : e₁.eval ρ₁ = v0) (he₂ : e₂.eval ρ₂ = v0)
+    (hk : (k₁ .zero).eval (.cons v0 ρ₁) = (k₂ .zero).eval (.cons v0 ρ₂)) :
+    (letV e₁ k₁).eval ρ₁ = (letV e₂ k₂).eval ρ₂ := by
+  rw [eval_letV, eval_letV, he₁, he₂]; exact hk
+
+private theorem eval_ret {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface pqSig T}
+    {Γ : List (Ty pqSig)} {τ : Ty pqSig} (e : Expr pqxdhOps Γ τ) (ρ : Env Γ) :
+    (Comp.ret (I := I) e).eval ρ = pure (e.eval ρ) := rfl
+
+private theorem bind_eq_of_eq {ι : Type} {T : OracleSpec ι} {α β : Type}
+    {m₁ m₂ : OracleComp T α} {k₁ k₂ : α → OracleComp T β}
+    (hm : m₁ = m₂) (hk : ∀ x, k₁ x = k₂ x) :
+    (m₁ >>= k₁) = (m₂ >>= k₂) := by
+  rw [hm]; exact congrArg (m₂ >>= ·) (funext hk)
+
+private theorem mem_support_bindV_elim {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface pqSig T}
+    {Γ : List (Ty pqSig)} {a τ : Ty pqSig}
+    {c : Comp pqxdhOps I Γ a} {k : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) τ} {ρ : Env Γ} {r : τ.denote}
+    (hr : r ∈ support ((bindV c k).eval ρ)) :
+    ∃ x ∈ support (c.eval ρ), r ∈ support ((k .zero).eval (.cons x ρ)) := by
+  rw [eval_bindV, mem_support_bind_iff] at hr
+  exact hr
+
+private theorem eval_eCaseOpt_pa2TS {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
+    (pa : Var Γ₁ a1gParams2Ty) (x : Var Γ₂ (.prod .nat .nat)) (ρ : Env Δ) :
+    (eCaseOpt (pa2TS (v pa)) (.litBool false) fun bPair => nat2Eq (v x) (v bPair)).eval ρ =
+      match ((v pa).eval ρ).2.2.2 with
+      | none => false
+      | some bp => decide (((v x).eval ρ).1 = bp.1) && decide (((v x).eval ρ).2 = bp.2) := by
+  dsimp only [eCaseOpt, pa2TS, nat2Eq, natEq, Expr.eval]
+  cases ((v pa).eval ρ).2.2.2 <;> rfl
+
+private theorem eval_eCaseSum_pa2Role {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
+    (pa : Var Γ₁ a1gParams2Ty) (u : Var Γ₂ .nat) (ρ : Env Δ) :
+    (eCaseSum (pa2Role (v pa)) (fun uT => natEq (v u) (v uT)) (fun _ => .litBool false)).eval ρ =
+      match ((v pa).eval ρ).2.2.1 with
+      | Sum.inl uT => decide ((v u).eval ρ = uT)
+      | Sum.inr _ => false := by
+  dsimp only [eCaseSum, pa2Role, natEq, Expr.eval]
+  cases ((v pa).eval ρ).2.2.1 <;> rfl
+
+private theorem eval_eCaseSum_pa2Role_fst {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
+    (pa : Var Γ₁ a1gParams2Ty) (x : Var Γ₂ (.prod .nat .nat)) (ρ : Env Δ) :
+    (eCaseSum (pa2Role (v pa)) (fun uT => natEq (.fst (v x)) (v uT)) (fun _ => .litBool false)).eval ρ =
+      match ((v pa).eval ρ).2.2.1 with
+      | Sum.inl uT => decide (((v x).eval ρ).1 = uT)
+      | Sum.inr _ => false := by
+  dsimp only [eCaseSum, pa2Role, natEq, Expr.eval]
+  cases ((v pa).eval ρ).2.2.1 <;> rfl
+
+private theorem fgGenSpk2C_eval_congr {K₁ K₂ : ℕ}
+    {Γ₁ Γ₂ Γ₃ Δ₁ Γ₄ Γ₅ Γ₆ Δ₂ : List (Ty pqSig)}
+    [Ext Γ₁ Δ₁] [Ext Γ₂ Δ₁] [Ext Γ₃ Δ₁] [Ext Γ₄ Δ₂] [Ext Γ₅ Δ₂] [Ext Γ₆ Δ₂]
+    (pa₁ : Var Γ₁ a1gParams2Ty) (sim₁ : Var Γ₂ fgSimTy) (x₁ : Var Γ₃ (.prod .nat .nat)) (ρ₁ : Env Δ₁)
+    (pa₂ : Var Γ₄ a1gParams2Ty) (sim₂ : Var Γ₅ fgSimTy) (x₂ : Var Γ₆ (.prod .nat .nat)) (ρ₂ : Env Δ₂)
+    (pa0 : a1gParams2Ty.denote) (sim0 : fgSimTy.denote) (x0 : ℕ × ℕ)
+    (hp₁ : (v pa₁).eval ρ₁ = pa0) (hs₁ : (v sim₁).eval ρ₁ = sim0) (hx₁ : (v x₁).eval ρ₁ = x0)
+    (hp₂ : (v pa₂).eval ρ₂ = pa0) (hs₂ : (v sim₂).eval ρ₂ = sim0) (hx₂ : (v x₂).eval ρ₂ = x0)
+    (hSpk : List.take K₁ sim0.1.2.2.2.1 = List.take K₂ sim0.1.2.2.2.1)
+    (hPrin : List.take K₁ sim0.1.2.2.1 = List.take K₂ sim0.1.2.2.1) :
+    (fgGenSpk2C K₁ pa₁ sim₁ x₁).eval ρ₁ = (fgGenSpk2C K₂ pa₂ sim₂ x₂).eval ρ₂ := by
+  unfold fgGenSpk2C
+  rw [eval_letV, eval_letV, show (fsBase (v sim₁)).eval ρ₁ = sim0.1 from congrArg Prod.fst hs₁,
+    show (fsBase (v sim₂)).eval ρ₂ = sim0.1 from congrArg Prod.fst hs₂]
+  rw [eval_iteC, eval_iteC]
+  have hAnyEq : (eAny K₁ (stSpks (v (Var.zero : Var (authStateTy :: Δ₁) authStateTy))) fun e =>
+      nat2Eq (.fst (v e)) (v x₁)).eval (.cons sim0.1 ρ₁) =
+      (eAny K₂ (stSpks (v (Var.zero : Var (authStateTy :: Δ₂) authStateTy))) fun e =>
+      nat2Eq (.fst (v e)) (v x₂)).eval (.cons sim0.1 ρ₂) := by
+    change List.any (List.take K₁ sim0.1.2.2.2.1) (fun e => decide (e.1.1 = ((v x₁).eval ρ₁).1) && decide (e.1.2 = ((v x₁).eval ρ₁).2)) =
+      List.any (List.take K₂ sim0.1.2.2.2.1) (fun e => decide (e.1.1 = ((v x₂).eval ρ₂).1) && decide (e.1.2 = ((v x₂).eval ρ₂).2))
+    rw [hSpk, hx₁, hx₂]
+  rw [hAnyEq]
+  split_ifs
+  · rw [eval_ret, eval_ret]; exact congrArg pure (Prod.ext rfl (hs₁.trans hs₂.symm))
+  · refine eval_caseOptV_congr ?_ (by rw [eval_ret, eval_ret]; exact congrArg pure (Prod.ext rfl (hs₁.trans hs₂.symm))) fun uE => ?_
+    · change List.find? (fun e => decide (e.1 = ((v x₁).eval ρ₁).1)) (List.take K₁ sim0.1.2.2.1) =
+        List.find? (fun e => decide (e.1 = ((v x₂).eval ρ₂).1)) (List.take K₂ sim0.1.2.2.1)
+      rw [hPrin, hx₁, hx₂]
+    · set isT : Bool := match pa0.2.2.2 with | none => false | some bp => decide (x0.1 = bp.1) && decide (x0.2 = bp.2)
+      refine eval_letV_congr isT
+        (by rw [eval_eCaseOpt_pa2TS]; change (match ((v pa₁).eval ρ₁).2.2.2 with | none => false | some bp => decide (((v x₁).eval ρ₁).1 = bp.1) && decide (((v x₁).eval ρ₁).2 = bp.2)) = _; rw [hp₁, hx₁])
+        (by rw [eval_eCaseOpt_pa2TS]; change (match ((v pa₂).eval ρ₂).2.2.2 with | none => false | some bp => decide (((v x₂).eval ρ₂).1 = bp.1) && decide (((v x₂).eval ρ₂).2 = bp.2)) = _; rw [hp₂, hx₂]) ?_
+      rw [eval_bindV, eval_bindV]
+      refine bind_eq_of_eq rfl fun skRaw => ?_
+      rw [eval_bindV, eval_bindV]
+      refine bind_eq_of_eq rfl fun pkRaw => ?_
+      refine eval_letV_congr (if isT = true then [] else skRaw) rfl rfl ?_
+      refine eval_letV_congr (if isT = true then pa0.2.1 else pkRaw)
+        (by change (if isT = true then ((v pa₁).eval ρ₁).2.1 else pkRaw) = _; rw [hp₁])
+        (by change (if isT = true then ((v pa₂).eval ρ₂).2.1 else pkRaw) = _; rw [hp₂]) ?_
+      rw [eval_bindV, eval_bindV]; refine bind_eq_of_eq rfl fun r1 => ?_
+      rw [eval_bindV, eval_bindV]; refine bind_eq_of_eq rfl fun sig1 => ?_
+      rw [eval_bindV, eval_bindV]; refine bind_eq_of_eq rfl fun seed => ?_
+      rw [eval_bindV, eval_bindV]; refine bind_eq_of_eq rfl fun kp => ?_
+      rw [eval_bindV, eval_bindV]; refine bind_eq_of_eq rfl fun r2 => ?_
+      rw [eval_bindV, eval_bindV]; refine bind_eq_of_eq rfl fun sig2 => ?_
+      rw [eval_ret, eval_ret]
+      exact congrArg pure (by
+        simp only [aBundle, buMk, peIkAPk, 
+          Expr.eval, Expr.eval_u32OfNat, v, Var.vs, Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz]
+        rw [show ρ₁.get (Ext.wk x₁) = x0 from hx₁, show ρ₂.get (Ext.wk x₂) = x0 from hx₂,
+          show ρ₁.get (Ext.wk sim₁) = sim0 from hs₁, show ρ₂.get (Ext.wk sim₂) = sim0 from hs₂])
+
+private theorem fgGenSpk2C_supp {K : ℕ}
+    {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ]
+    (pa₁ : Var Γ₁ a1gParams2Ty) (sim₁ : Var Γ₂ fgSimTy) (x₁ : Var Γ₃ (.prod .nat .nat)) (ρ : Env Δ)
+    (sim0 : fgSimTy.denote) (hs : (v sim₁).eval ρ = sim0)
+    {r : (Ty.prod authRespTy fgSimTy).denote} (hr : r ∈ support ((fgGenSpk2C K pa₁ sim₁ x₁).eval ρ)) :
+    r.2 = sim0 ∨ ∃ e, r.2 =
+      ((sim0.1.1, sim0.1.2.1, sim0.1.2.2.1, e :: sim0.1.2.2.2.1, sim0.1.2.2.2.2), sim0.2) := by
+  unfold fgGenSpk2C at hr
+  rw [eval_letV, eval_iteC] at hr
+  split_ifs at hr
+  · rw [eval_ret, mem_support_pure_iff] at hr; rw [hr]; exact Or.inl hs
+  · rcases mem_support_caseOptV_elim hr with hr | ⟨uE, hr⟩
+    · rw [eval_ret, mem_support_pure_iff] at hr; rw [hr]; exact Or.inl hs
+    · rw [eval_letV] at hr
+      obtain ⟨skRaw, _, hr⟩ := mem_support_bindV_elim hr
+      obtain ⟨pkRaw, _, hr⟩ := mem_support_bindV_elim hr
+      rw [eval_letV, eval_letV] at hr
+      obtain ⟨r1, _, hr⟩ := mem_support_bindV_elim hr
+      obtain ⟨sig1, _, hr⟩ := mem_support_bindV_elim hr
+      obtain ⟨seed, _, hr⟩ := mem_support_bindV_elim hr
+      obtain ⟨kp, _, hr⟩ := mem_support_bindV_elim hr
+      obtain ⟨r2, _, hr⟩ := mem_support_bindV_elim hr
+      obtain ⟨sig2, _, hr⟩ := mem_support_bindV_elim hr
+      rw [eval_ret, mem_support_pure_iff] at hr; subst hr
+      exact Or.inr ⟨_, by
+        simp only [
+          Expr.eval, v, Var.vs, Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz]
+        rw [show ρ.get (Ext.wk sim₁) = sim0 from hs]⟩
+
+private theorem a1gGenSpk2C_eval_congr {K₁ K₂ : ℕ}
+    {Γ₁ Γ₂ Γ₃ Γ₄ Δ₁ Γ₅ Γ₆ Γ₇ Γ₈ Δ₂ : List (Ty pqSig)}
+    [Ext Γ₁ Δ₁] [Ext Γ₂ Δ₁] [Ext Γ₃ Δ₁] [Ext Γ₄ Δ₁]
+    [Ext Γ₅ Δ₂] [Ext Γ₆ Δ₂] [Ext Γ₇ Δ₂] [Ext Γ₈ Δ₂]
+    (pa₁ : Var Γ₁ a1gParams2Ty) (sim₁ : Var Γ₂ fgSimTy) (sigB₁ : Var Γ₃ .nat) (x₁ : Var Γ₄ (.prod .nat .nat)) (ρ₁ : Env Δ₁)
+    (pa₂ : Var Γ₅ a1gParams2Ty) (sim₂ : Var Γ₆ fgSimTy) (sigB₂ : Var Γ₇ .nat) (x₂ : Var Γ₈ (.prod .nat .nat)) (ρ₂ : Env Δ₂)
+    (pa0 : a1gParams2Ty.denote) (sim0 : fgSimTy.denote) (sigB0 : ℕ) (x0 : ℕ × ℕ)
+    (hp₁ : (v pa₁).eval ρ₁ = pa0) (hs₁ : (v sim₁).eval ρ₁ = sim0) (hb₁ : (v sigB₁).eval ρ₁ = sigB0) (hx₁ : (v x₁).eval ρ₁ = x0)
+    (hp₂ : (v pa₂).eval ρ₂ = pa0) (hs₂ : (v sim₂).eval ρ₂ = sim0) (hb₂ : (v sigB₂).eval ρ₂ = sigB0) (hx₂ : (v x₂).eval ρ₂ = x0)
+    (hSpk : List.take K₁ sim0.1.2.2.2.1 = List.take K₂ sim0.1.2.2.2.1)
+    (hPrin : List.take K₁ sim0.1.2.2.1 = List.take K₂ sim0.1.2.2.1) :
+    (a1gGenSpk2C K₁ pa₁ sim₁ sigB₁ x₁).eval ρ₁ = (a1gGenSpk2C K₂ pa₂ sim₂ sigB₂ x₂).eval ρ₂ := by
+  unfold a1gGenSpk2C
+  rw [eval_letV, eval_letV, show (fsBase (v sim₁)).eval ρ₁ = sim0.1 from congrArg Prod.fst hs₁,
+    show (fsBase (v sim₂)).eval ρ₂ = sim0.1 from congrArg Prod.fst hs₂, eval_iteC, eval_iteC]
+  have hAnyEq : (eAny K₁ (stSpks (v (Var.zero : Var (authStateTy :: Δ₁) authStateTy))) fun e =>
+      nat2Eq (.fst (v e)) (v x₁)).eval (.cons sim0.1 ρ₁) =
+      (eAny K₂ (stSpks (v (Var.zero : Var (authStateTy :: Δ₂) authStateTy))) fun e =>
+      nat2Eq (.fst (v e)) (v x₂)).eval (.cons sim0.1 ρ₂) := by
+    change List.any (List.take K₁ sim0.1.2.2.2.1) (fun e => decide (e.1.1 = ((v x₁).eval ρ₁).1) && decide (e.1.2 = ((v x₁).eval ρ₁).2)) =
+      List.any (List.take K₂ sim0.1.2.2.2.1) (fun e => decide (e.1.1 = ((v x₂).eval ρ₂).1) && decide (e.1.2 = ((v x₂).eval ρ₂).2))
+    rw [hSpk, hx₁, hx₂]
+  rw [hAnyEq]
+  split_ifs
+  · rw [eval_ret, eval_ret]; exact congrArg pure (Prod.ext rfl (Prod.ext (hs₁.trans hs₂.symm) (hb₁.trans hb₂.symm)))
+  · refine eval_caseOptV_congr ?_ (by rw [eval_ret, eval_ret]; exact congrArg pure (Prod.ext rfl (Prod.ext (hs₁.trans hs₂.symm) (hb₁.trans hb₂.symm)))) fun uE => ?_
+    · change List.find? (fun e => decide (e.1 = ((v x₁).eval ρ₁).1)) (List.take K₁ sim0.1.2.2.1) =
+        List.find? (fun e => decide (e.1 = ((v x₂).eval ρ₂).1)) (List.take K₂ sim0.1.2.2.1)
+      rw [hPrin, hx₁, hx₂]
+    · rw [eval_iteC, eval_iteC]
+      have hZero : (natEq (v sigB₁) (.litNat 0)).eval (.cons uE (.cons sim0.1 ρ₁)) =
+          (natEq (v sigB₂) (.litNat 0)).eval (.cons uE (.cons sim0.1 ρ₂)) := by
+        change decide ((v sigB₁).eval ρ₁ = 0) = decide ((v sigB₂).eval ρ₂ = 0); rw [hb₁, hb₂]
+      rw [hZero]; split_ifs
+      · rw [eval_ret, eval_ret]; exact congrArg pure (Prod.ext rfl (Prod.ext (hs₁.trans hs₂.symm) (hb₁.trans hb₂.symm)))
+      · set isT : Bool := match pa0.2.2.2 with | none => false | some bp => decide (x0.1 = bp.1) && decide (x0.2 = bp.2)
+        refine eval_letV_congr isT
+          (by rw [eval_eCaseOpt_pa2TS]; change (match ((v pa₁).eval ρ₁).2.2.2 with | none => false | some bp => decide (((v x₁).eval ρ₁).1 = bp.1) && decide (((v x₁).eval ρ₁).2 = bp.2)) = _; rw [hp₁, hx₁])
+          (by rw [eval_eCaseOpt_pa2TS]; change (match ((v pa₂).eval ρ₂).2.2.2 with | none => false | some bp => decide (((v x₂).eval ρ₂).1 = bp.1) && decide (((v x₂).eval ρ₂).2 = bp.2)) = _; rw [hp₂, hx₂]) ?_
+        rw [eval_bindV, eval_bindV]; refine bind_eq_of_eq rfl fun skRaw => ?_
+        rw [eval_bindV, eval_bindV]; refine bind_eq_of_eq rfl fun pkRaw => ?_
+        refine eval_letV_congr (if isT = true then [] else skRaw) rfl rfl ?_
+        refine eval_letV_congr (if isT = true then pa0.2.1 else pkRaw)
+          (by change (if isT = true then ((v pa₁).eval ρ₁).2.1 else pkRaw) = _; rw [hp₁])
+          (by change (if isT = true then ((v pa₂).eval ρ₂).2.1 else pkRaw) = _; rw [hp₂]) ?_
+        rw [eval_bindV, eval_bindV]; refine bind_eq_of_eq rfl fun sig1 => ?_
+        rw [eval_bindV, eval_bindV]; refine bind_eq_of_eq rfl fun seed => ?_
+        rw [eval_bindV, eval_bindV]; refine bind_eq_of_eq rfl fun kp => ?_
+        rw [eval_bindV, eval_bindV]; refine bind_eq_of_eq rfl fun sig2 => ?_
+        rw [eval_ret, eval_ret]
+        exact congrArg pure (by
+          simp only [aBundle, buMk, peIkAPk, 
+            Expr.eval, Expr.eval_u32OfNat, v, Var.vs, Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz]
+          rw [show ρ₁.get (Ext.wk x₁) = x0 from hx₁, show ρ₂.get (Ext.wk x₂) = x0 from hx₂,
+            show ρ₁.get (Ext.wk sim₁) = sim0 from hs₁, show ρ₂.get (Ext.wk sim₂) = sim0 from hs₂,
+            show ρ₁.get (Ext.wk sigB₁) = sigB0 from hb₁, show ρ₂.get (Ext.wk sigB₂) = sigB0 from hb₂])
+
+private theorem a1gGenSpk2C_supp {K : ℕ}
+    {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
+    (pa₁ : Var Γ₁ a1gParams2Ty) (sim₁ : Var Γ₂ fgSimTy) (sigB₁ : Var Γ₃ .nat) (x₁ : Var Γ₄ (.prod .nat .nat)) (ρ : Env Δ)
+    (sim0 : fgSimTy.denote) (hs : (v sim₁).eval ρ = sim0)
+    {r : (Ty.prod authRespTy (.prod fgSimTy .nat)).denote}
+    (hr : r ∈ support ((a1gGenSpk2C K pa₁ sim₁ sigB₁ x₁).eval ρ)) :
+    r.2.1 = sim0 ∨ ∃ e, r.2.1 =
+      ((sim0.1.1, sim0.1.2.1, sim0.1.2.2.1, e :: sim0.1.2.2.2.1, sim0.1.2.2.2.2), sim0.2) := by
+  unfold a1gGenSpk2C at hr
+  rw [eval_letV, eval_iteC] at hr
+  split_ifs at hr
+  · rw [eval_ret, mem_support_pure_iff] at hr; rw [hr]; exact Or.inl hs
+  · rcases mem_support_caseOptV_elim hr with hr | ⟨uE, hr⟩
+    · rw [eval_ret, mem_support_pure_iff] at hr; rw [hr]; exact Or.inl hs
+    · rw [eval_iteC] at hr
+      split_ifs at hr
+      · rw [eval_ret, mem_support_pure_iff] at hr; rw [hr]; exact Or.inl hs
+      · rw [eval_letV] at hr
+        obtain ⟨skRaw, _, hr⟩ := mem_support_bindV_elim hr
+        obtain ⟨pkRaw, _, hr⟩ := mem_support_bindV_elim hr
+        rw [eval_letV, eval_letV] at hr
+        obtain ⟨sig1, _, hr⟩ := mem_support_bindV_elim hr
+        obtain ⟨seed, _, hr⟩ := mem_support_bindV_elim hr
+        obtain ⟨kp, _, hr⟩ := mem_support_bindV_elim hr
+        obtain ⟨sig2, _, hr⟩ := mem_support_bindV_elim hr
+        rw [eval_ret, mem_support_pure_iff] at hr; subst hr
+        exact Or.inr ⟨_, by
+          simp only [
+            Expr.eval, v, Var.vs, Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz]
+          rw [show ρ.get (Ext.wk sim₁) = sim0 from hs]⟩
+
+private theorem a1gInitPrin2C_eval_congr {K₁ K₂ : ℕ}
+    {Γ₁ Γ₂ Γ₃ Δ₁ Γ₄ Γ₅ Γ₆ Δ₂ : List (Ty pqSig)}
+    [Ext Γ₁ Δ₁] [Ext Γ₂ Δ₁] [Ext Γ₃ Δ₁] [Ext Γ₄ Δ₂] [Ext Γ₅ Δ₂] [Ext Γ₆ Δ₂]
+    (pa₁ : Var Γ₁ a1gParams2Ty) (sim₁ : Var Γ₂ fgSimTy) (u₁ : Var Γ₃ .nat) (ρ₁ : Env Δ₁)
+    (pa₂ : Var Γ₄ a1gParams2Ty) (sim₂ : Var Γ₅ fgSimTy) (u₂ : Var Γ₆ .nat) (ρ₂ : Env Δ₂)
+    (pa0 : a1gParams2Ty.denote) (sim0 : fgSimTy.denote) (u0 : ℕ)
+    (hp₁ : (v pa₁).eval ρ₁ = pa0) (hs₁ : (v sim₁).eval ρ₁ = sim0) (hu₁ : (v u₁).eval ρ₁ = u0)
+    (hp₂ : (v pa₂).eval ρ₂ = pa0) (hs₂ : (v sim₂).eval ρ₂ = sim0) (hu₂ : (v u₂).eval ρ₂ = u0)
+    (hPrin : List.take K₁ sim0.1.2.2.1 = List.take K₂ sim0.1.2.2.1) :
+    (a1gInitPrin2C K₁ pa₁ sim₁ u₁).eval ρ₁ = (a1gInitPrin2C K₂ pa₂ sim₂ u₂).eval ρ₂ := by
+  unfold a1gInitPrin2C
+  rw [eval_letV, eval_letV, show (fsBase (v sim₁)).eval ρ₁ = sim0.1 from congrArg Prod.fst hs₁,
+    show (fsBase (v sim₂)).eval ρ₂ = sim0.1 from congrArg Prod.fst hs₂, eval_iteC, eval_iteC]
+  have hAny : (eAny K₁ (stPrin (v (Var.zero : Var (authStateTy :: Δ₁) authStateTy))) fun e =>
+      natEq (.fst (v e)) (v u₁)).eval (.cons sim0.1 ρ₁) =
+      (eAny K₂ (stPrin (v (Var.zero : Var (authStateTy :: Δ₂) authStateTy))) fun e =>
+      natEq (.fst (v e)) (v u₂)).eval (.cons sim0.1 ρ₂) := by
+    change List.any (List.take K₁ sim0.1.2.2.1) (fun e => decide (e.1 = (v u₁).eval ρ₁)) =
+      List.any (List.take K₂ sim0.1.2.2.1) (fun e => decide (e.1 = (v u₂).eval ρ₂))
+    rw [hPrin, hu₁, hu₂]
+  rw [hAny]; split_ifs
+  · rw [eval_ret, eval_ret]; exact congrArg pure (Prod.ext rfl (hs₁.trans hs₂.symm))
+  · set isT : Bool := match pa0.2.2.1 with | Sum.inl uT => decide (u0 = uT) | Sum.inr _ => false
+    refine eval_letV_congr isT
+      (by rw [eval_eCaseSum_pa2Role]; change (match ((v pa₁).eval ρ₁).2.2.1 with | Sum.inl uT => decide ((v u₁).eval ρ₁ = uT) | Sum.inr _ => false) = _; rw [hp₁, hu₁])
+      (by rw [eval_eCaseSum_pa2Role]; change (match ((v pa₂).eval ρ₂).2.2.1 with | Sum.inl uT => decide ((v u₂).eval ρ₂ = uT) | Sum.inr _ => false) = _; rw [hp₂, hu₂]) ?_
+    rw [eval_bindV, eval_bindV]; refine bind_eq_of_eq rfl fun s0 => ?_
+    rw [eval_bindV, eval_bindV]; refine bind_eq_of_eq rfl fun pk0 => ?_
+    refine eval_letV_congr (if isT = true then [] else s0) rfl rfl ?_
+    refine eval_letV_congr (if isT = true then pa0.1 else pk0)
+      (by change (if isT = true then ((v pa₁).eval ρ₁).1 else pk0) = _; rw [hp₁])
+      (by change (if isT = true then ((v pa₂).eval ρ₂).1 else pk0) = _; rw [hp₂]) ?_
+    rw [eval_ret, eval_ret]
+    exact congrArg pure (by
+      simp only [aInitPrin, 
+        Expr.eval, v, Var.vs, Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz]
+      rw [show ρ₁.get (Ext.wk u₁) = u0 from hu₁, show ρ₂.get (Ext.wk u₂) = u0 from hu₂,
+        show ρ₁.get (Ext.wk sim₁) = sim0 from hs₁, show ρ₂.get (Ext.wk sim₂) = sim0 from hs₂])
+
+private theorem fgRegisterC_eval_congr
+    {Γ₁ Γ₂ Δ₁ Γ₃ Γ₄ Δ₂ : List (Ty pqSig)}
+    [Ext Γ₁ Δ₁] [Ext Γ₂ Δ₁] [Ext Γ₃ Δ₂] [Ext Γ₄ Δ₂]
+    (sim₁ : Var Γ₁ fgSimTy) (sk₁ : Var Γ₂ (B 32)) (ρ₁ : Env Δ₁)
+    (sim₂ : Var Γ₃ fgSimTy) (sk₂ : Var Γ₄ (B 32)) (ρ₂ : Env Δ₂)
+    (sim0 : fgSimTy.denote) (sk0 : Bytes)
+    (hs₁ : (v sim₁).eval ρ₁ = sim0) (hk₁ : (v sk₁).eval ρ₁ = sk0)
+    (hs₂ : (v sim₂).eval ρ₂ = sim0) (hk₂ : (v sk₂).eval ρ₂ = sk0) :
+    (fgRegisterC sim₁ sk₁).eval ρ₁ = (fgRegisterC sim₂ sk₂).eval ρ₂ := by
+  unfold fgRegisterC
+  rw [eval_iteC, eval_iteC]
+  have hLen : (Expr.boolNot (natEq (.bytesLen (v sk₁)) (.litNat 32))).eval ρ₁ =
+      (Expr.boolNot (natEq (.bytesLen (v sk₂)) (.litNat 32))).eval ρ₂ := by
+    change (!decide (((v sk₁).eval ρ₁).length = 32)) = (!decide (((v sk₂).eval ρ₂).length = 32))
+    rw [hk₁, hk₂]
+  rw [hLen]; split_ifs
+  · rw [eval_ret, eval_ret]; exact congrArg pure (Prod.ext rfl (hs₁.trans hs₂.symm))
+  · rw [eval_bindV, eval_bindV]
+    refine bind_eq_of_eq (by rw [eval_queryPrimC, eval_queryPrimC, hk₁, hk₂]) fun pk => ?_
+    rw [eval_bindV, eval_bindV]; refine bind_eq_of_eq rfl fun w => ?_
+    rw [eval_ret, eval_ret]
+    exact congrArg pure (by
+      simp only [aPk, 
+        Expr.eval, v, Var.vs, Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz]
+      rw [show ρ₁.get (Ext.wk sim₁) = sim0 from hs₁, show ρ₂.get (Ext.wk sim₂) = sim0 from hs₂,
+        show ρ₁.get (Ext.wk sk₁) = sk0 from hk₁, show ρ₂.get (Ext.wk sk₂) = sk0 from hk₂])
+
+private theorem eval_caseSumV_v0_inl_ret {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface pqSig T}
+    {Γ : List (Ty pqSig)} {a b : Ty pqSig}
+    (r : Var (b :: (.sum a b) :: Γ) b → Comp pqxdhOps I (b :: (.sum a b) :: Γ) a)
+    (x : a.denote) (ρ : Env Γ) :
+    (caseSumV (Expr.var (Var.zero : Var ((.sum a b) :: Γ) (.sum a b))) (fun y => Comp.ret (v y)) r).eval
+      (.cons (.inl x) ρ) = pure x := by
+  rw [eval_caseSumV_inl (he := rfl)]; rfl
+
 theorem fgArmSim_initPrin (S : Setup) (b : QueryBudget) :
     FgArmSim S b AuthQuery.initPrin (armEval_initPrin S b) := by
   dsimp only [FgArmSim]; intro c pa sim sigB aux u _ hroom hInv; let F := AuthKindFuels.ofBudget S b
@@ -575,12 +943,16 @@ theorem fgArmSim_initPrin (S : Setup) (b : QueryBudget) :
   have hTake2 : List.take b.q_total sim₀.1.2.2.1 = sim₀.1.2.2.1 :=
     List.take_of_length_le (Nat.le_trans hb₀.principals_le (Nat.le_trans hKon hQtot))
   refine ⟨?_, ?_⟩
-  · simp only [a1gInitPrin2LegC, a1gInitPrin2C, legacyCoreArmComp, a1gPre2C, authQenc, aNone, aInitPrin,
-      pa2Role, pa2U, peMk, fsUpd, fsMk, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, stPrin, stUpd,
-      eAny, eCaseSum, eval_natEq, Expr.eval_litBytes, eval_sampleBytes32C, eval_queryPrimC, letV, Comp.letC,
-      bindV, caseSumV, liftGdhComp_eval, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vs,
-      Env.get_vz, v, pure_bind, map_eq_bind_pure_comp, bind_assoc]
-    rw [hTake1, hTake2]; congr 1
+  · unfold legacyCoreArmComp
+    rw [eval_bindV]; unfold a1gPre2C
+    rw [eval_caseSumV_inl (he := by dsimp only [authQenc]; rfl)]
+    rw [eval_bindV, liftGdhComp_eval, bind_assoc]
+    unfold a1gInitPrin2LegC
+    rw [eval_letV, eval_letV, eval_letV]
+    simp only [map_eq_bind_pure_comp, bind_assoc]
+    refine congrArg (fun m => liftGdhToSign m >>= _) ?_
+    exact a1gInitPrin2C_eval_congr _ _ _ _ _ _ _ _ pa₀ sim₀ u.val
+      rfl rfl rfl rfl rfl rfl (hTake1.trans hTake2.symm)
   · intro out hrs'
     dsimp only [a1gInitPrin2LegC, a1gInitPrin2C, aNone, aInitPrin, pa2Role, pa2U, peMk, fsUpd, fsMk,
       fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, stPrin, stUpd, eAny, eCaseSum] at hrs'
@@ -629,12 +1001,17 @@ theorem fgArmSim_corruptIK (S : Setup) (b : QueryBudget) :
   have hTake2 : List.take b.q_total sim₀.1.2.2.1 = sim₀.1.2.2.1 :=
     List.take_of_length_le (Nat.le_trans hb₀.principals_le (Nat.le_trans hKon hQtot))
   refine ⟨?_, ?_⟩
-  · simp only [fgCorruptLegC, legacyCoreArmComp, a1gPre2C, fgStep2C, onBaseF, corruptB, authQenc,
-      rs, aNone, aCorr, fsUpd, fsMk, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows,
-      stPrin, stUpd, peSecIKA0, peSecIKAsign, peUpd, eFind, eMap, eval_natEq,
-      letV, Comp.letC, bindV, caseOptV, Comp.caseOptC, caseSumV, Comp.eval_liftChal, liftGdhComp_eval,
-      Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz, v,
-      pure_bind, map_eq_bind_pure_comp, bind_assoc]
+  · unfold legacyCoreArmComp
+    rw [eval_bindV]; unfold a1gPre2C
+    rw [eval_caseSumV_inr (he := by dsimp only [authQenc]; rfl), eval_caseSumV_inl (he := rfl)]
+    dsimp only [Comp.eval, Expr.eval]; rw [pure_bind]
+    rw [eval_caseSumV_inr (he := rfl), eval_bindV, liftGdhComp_eval]; unfold fgStep2C
+    rw [eval_caseSumV_inr (he := by dsimp only [authQenc]; rfl), eval_caseSumV_inl (he := rfl)]
+    simp only [fgCorruptLegC, onBaseF, corruptB, rs, aNone, aCorr, fsUpd, fsMk, fsBase, fsL,
+      fsRootL, fsRaw, fsLog, fsResp, fsPows, stPrin, stUpd, peSecIKA0, peSecIKAsign, peUpd,
+      eFind, eMap, eval_natEq, letV, Comp.letC, bindV, caseOptV, Comp.caseOptC,
+      Comp.eval_liftChal, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz,
+      v, pure_bind, map_eq_bind_pure_comp, bind_assoc]
     rw [hTake1, hTake2]; congr 1
   · intro out hrs'
     dsimp only [fgCorruptLegC, onBaseF, corruptB, rs, aNone, aCorr, fsUpd, fsMk, fsBase,
@@ -738,121 +1115,54 @@ theorem fgArmSim_genSPK (S : Setup) (b : QueryBudget) :
       env.get (Ext.wk paV) = (U₀, (V₀, (role', ts₀))) → env.get (Ext.wk simV) = sim₀ → env.get (Ext.wk xV) = x0 →
       ∀ r ∈ support ((fgGenSpk2C F.K_on paV simV xV).eval env),
         FgSimShadowInv S b (bumpPred (authSimPred S) c (.genSPK p.1 p.2)) (embedVal fgSimTy r.2) aux := by
-    intro _ _ _ _ _ paV simV xV _ _ _ env hPa hSimV hXV r hr
-    simp only [fgGenSpk2C, x0, aNone, aBundle, buMk, sbMk, peIkAPk, peSecIKAsign, pa2TS, pa2V,
-      fsUpd, fsMk, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, stSpks, stPrin, stUpd,
-      eAny, eFind, eCaseOpt, nat2Eq, eval_natEq, Expr.eval_litBytes, Expr.eval_u32OfNat, encEC_eval,
-      encKEM_eval, eval_sampleBytes32C, eval_sampleRandom64C, eval_queryPrimC, letV, Comp.letC, bindV,
-      caseOptV, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vs, Var.vz, Env.get, v,
-      hPa, hSimV, hXV, pure_bind] at hr
-    rw [hSpk1, hPrin1] at hr
-    cases hAny : List.any sim₀.1.2.2.2.1 (fun e => (e.1.1 == p.1.val && e.1.2 == p.2.val)) with
-    | true =>
-      simp only [hAny, ↓reduceIte] at hr; erw [mem_support_pure_iff] at hr; rcases hr with ⟨rfl, rfl⟩
-      simpa only [hSim] using hInv.bump_unchanged (AuthQuery.genSPK p.1 p.2) hroom
-    | false =>
-      simp only [hAny, Bool.false_eq_true, ↓reduceIte] at hr
-      cases hFind : List.find? (fun a => a.1 == p.1.val) sim₀.1.2.2.1 with
-      | none =>
-        rw [hFind] at hr; erw [mem_support_pure_iff] at hr; rcases hr with ⟨rfl, rfl⟩
-        simpa only [hSim] using hInv.bump_unchanged (AuthQuery.genSPK p.1 p.2) hroom
-      | some _ =>
-        rw [hFind] at hr; dsimp only at hr
-        erw [mem_support_bind_iff] at hr; obtain ⟨skRaw, _, hr⟩ := hr
-        erw [mem_support_bind_iff] at hr; obtain ⟨pkRaw, _, hr⟩ := hr
-        erw [mem_support_bind_iff] at hr; obtain ⟨r1, _, hr⟩ := hr
-        erw [mem_support_bind_iff] at hr; obtain ⟨sig1, _, hr⟩ := hr
-        erw [mem_support_bind_iff] at hr; obtain ⟨seed, _, hr⟩ := hr
-        erw [mem_support_bind_iff] at hr; obtain ⟨kp, _, hr⟩ := hr
-        erw [mem_support_bind_iff] at hr; obtain ⟨r2, _, hr⟩ := hr
-        erw [mem_support_bind_iff] at hr; obtain ⟨sig2, _, hr⟩ := hr
-        erw [mem_support_pure_iff] at hr; rcases hr with ⟨rfl, rfl⟩
-        exact hSpkStep _ (by simpa only [List.length_cons] using Nat.succ_le_succ hb₀.spkBundles_le)
+    intro _ _ _ _ _ paV simV xV _ _ _ env _ hSimV _ r hr
+    rcases fgGenSpk2C_supp paV simV xV env sim₀ (by exact hSimV) hr with hEq | ⟨e, hCons⟩
+    · rw [hEq]; simpa only [hSim] using hInv.bump_unchanged (AuthQuery.genSPK p.1 p.2) hroom
+    · rw [hCons]; exact hSpkStep _ (by simpa only [List.length_cons] using Nat.succ_le_succ hb₀.spkBundles_le)
   refine ⟨?_, ?_⟩
-  · simp only [a1gGenSpk2LegC, legacyCoreArmComp, a1gPre2C, fgStep2C, authQenc, x0,
-      pa2Role, eCaseSum, eval_natEq, letV, Comp.letC, bindV, caseSumV,
-      Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz, v, pure_bind]
+  · unfold legacyCoreArmComp
+    rw [eval_bindV]; unfold a1gPre2C
+    rw [eval_caseSumV_inr (he := by dsimp only [authQenc]; rfl), eval_caseSumV_inr (he := rfl),
+      eval_caseSumV_inl (he := rfl)]
+    unfold a1gGenSpk2LegC
+    rw [eval_letV, eval_letV, eval_letV, eval_letV, eval_iteC, eval_iteC,
+      eval_eCaseSum_pa2Role_fst, eval_eCaseSum_pa2Role_fst]
+    change (if (match role₀ with | Sum.inl uT => decide (p.1.val = uT) | Sum.inr _ => false) = true then _ else _) =
+      ((if (match role₀ with | Sum.inl uT => decide (p.1.val = uT) | Sum.inr _ => false) = true then _ else _) >>= _)
     cases role₀ with
-    | inr _ =>
-      simp only [Bool.false_eq_true, ↓reduceIte, pure_bind, Comp.eval, Expr.eval,
-        Env.get_vs, Env.get_vz, liftGdhComp_eval]
-      congr 1; congr 1
-      simp only [fgGenSpk2C, aNone, aBundle, buMk, sbMk, peIkAPk, peSecIKAsign, pa2TS, pa2V,
-        fsUpd, fsMk, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, stSpks, stPrin, stUpd,
-        eAny, eFind, eCaseOpt, nat2Eq, eval_natEq, Expr.eval_litBytes, Expr.eval_u32OfNat, encEC_eval,
-        encKEM_eval, eval_sampleBytes32C, eval_sampleRandom64C, eval_queryPrimC, letV, Comp.letC, bindV,
-        caseOptV, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz, v, pure_bind,
-        hSpk1, hSpk2, hPrin1, hPrin2]; rfl
+    | inr r0 =>
+      simp only [Bool.false_eq_true, ↓reduceIte, eval_ret, pure_bind]
+      rw [eval_caseSumV_inr (he := rfl), eval_bindV, eval_bindV, liftGdhComp_eval, liftGdhComp_eval]; unfold fgStep2C
+      rw [eval_caseSumV_inr (he := by dsimp only [authQenc]; rfl),
+        eval_caseSumV_inr (he := rfl), eval_caseSumV_inl (he := rfl)]
+      refine congrArg (fun m => liftGdhToSign m >>= fun x : (Ty.prod authRespTy fgSimTy).denote => pure (x.1, x.2, sigB)) ?_
+      exact fgGenSpk2C_eval_congr _ _ _ _ _ _ _ _ (U₀, (V₀, (.inr r0, ts₀))) sim₀ x0
+        rfl rfl rfl rfl rfl rfl (hSpk1.trans hSpk2.symm) (hPrin1.trans hPrin2.symm)
     | inl uT =>
-      simp only
-      by_cases hEqU : (p.1.val == uT) = true
-      · simp only [hEqU, ↓reduceIte, bind_assoc, pure_bind, bind_pure]
-        simp only [a1gGenSpk2C, aNone, aBundle, buMk, sbMk, peIkAPk, pa2TS, pa2V,
-          fsUpd, fsMk, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, stSpks, stPrin, stUpd,
-          eAny, eFind, eCaseOpt, nat2Eq, eval_natEq, Expr.eval_litBytes, Expr.eval_u32OfNat,
-          encEC_eval, encKEM_eval, eval_sampleBytes32C, eval_sampleRandom64C, eval_queryPrimC,
-          sigChalQ_dsl_eval, letV, Comp.letC, bindV, caseOptV, Comp.eval, Expr.eval,
-          Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz, v, pure_bind,
-          hSpk1, hSpk2, hPrin1, hPrin2]; rfl
-      · have hEqUf : (p.1.val == uT) = false := Bool.eq_false_iff.mpr hEqU
-        simp only [hEqUf, Bool.false_eq_true, ↓reduceIte, pure_bind, Comp.eval, Expr.eval,
-          Env.get_vs, Env.get_vz, liftGdhComp_eval]
-        congr 1; congr 1
-        simp only [fgGenSpk2C, aNone, aBundle, buMk, sbMk, peIkAPk, peSecIKAsign, pa2TS, pa2V,
-          fsUpd, fsMk, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, stSpks, stPrin, stUpd,
-          eAny, eFind, eCaseOpt, nat2Eq, eval_natEq, Expr.eval_litBytes, Expr.eval_u32OfNat, encEC_eval,
-          encKEM_eval, eval_sampleBytes32C, eval_sampleRandom64C, eval_queryPrimC, letV, Comp.letC, bindV,
-          caseOptV, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz, v, pure_bind,
-          hSpk1, hSpk2, hPrin1, hPrin2]; rfl
+      by_cases hEqU : decide (p.1.val = uT) = true
+      · simp only [hEqU, ↓reduceIte, eval_bindV, bind_assoc, eval_ret, pure_bind]
+        refine Eq.trans ?_ (congrArg _ (funext fun x => (eval_caseSumV_v0_inl_ret _ x _).symm))
+        rw [bind_pure]
+        exact a1gGenSpk2C_eval_congr _ _ _ _ _ _ _ _ _ _ (U₀, (V₀, (.inl uT, ts₀))) sim₀ sigB x0
+          rfl rfl rfl rfl rfl rfl rfl rfl (hSpk1.trans hSpk2.symm) (hPrin1.trans hPrin2.symm)
+      · simp only [Bool.eq_false_iff.mpr hEqU, Bool.false_eq_true, ↓reduceIte, eval_ret, pure_bind]
+        rw [eval_caseSumV_inr (he := rfl), eval_bindV, eval_bindV, liftGdhComp_eval, liftGdhComp_eval]; unfold fgStep2C
+        rw [eval_caseSumV_inr (he := by dsimp only [authQenc]; rfl),
+          eval_caseSumV_inr (he := rfl), eval_caseSumV_inl (he := rfl)]
+        refine congrArg (fun m => liftGdhToSign m >>= fun x : (Ty.prod authRespTy fgSimTy).denote => pure (x.1, x.2, sigB)) ?_
+        exact fgGenSpk2C_eval_congr _ _ _ _ _ _ _ _ (U₀, (V₀, (.inl uT, ts₀))) sim₀ x0
+          rfl rfl rfl rfl rfl rfl (hSpk1.trans hSpk2.symm) (hPrin1.trans hPrin2.symm)
   · intro out hrsb
-    simp only [a1gGenSpk2LegC, x0, pa2Role, eCaseSum, letV, Comp.letC, bindV, eval_natEq,
-      Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vs, Var.vz, Env.get, v, pure_bind] at hrsb
-    cases role₀ with
-    | inr _ =>
-      simp only [Bool.false_eq_true, ↓reduceIte, liftGdhComp_eval] at hrsb
-      erw [mem_support_bind_iff] at hrsb; obtain ⟨r, hr0, hrsb⟩ := hrsb
-      erw [mem_support_pure_iff] at hrsb; rcases hrsb with ⟨rfl, rfl, rfl⟩
+    unfold a1gGenSpk2LegC at hrsb
+    rw [eval_letV, eval_letV, eval_letV, eval_letV, eval_iteC] at hrsb
+    split_ifs at hrsb
+    · rcases a1gGenSpk2C_supp _ _ _ _ _ sim₀ rfl hrsb with hEq | ⟨e, hCons⟩
+      · rw [hEq]; simpa only [hSim] using hInv.bump_unchanged (AuthQuery.genSPK p.1 p.2) hroom
+      · rw [hCons]; exact hSpkStep _ (by simpa only [List.length_cons] using Nat.succ_le_succ hb₀.spkBundles_le)
+    · obtain ⟨r, hr0, hrsb⟩ := mem_support_bindV_elim hrsb
+      rw [eval_ret, mem_support_pure_iff] at hrsb; rcases hrsb with ⟨rfl, rfl, rfl⟩
+      rw [liftGdhComp_eval] at hr0
       exact hFgSup _ _ _ _ _ rfl rfl rfl r (mem_support_liftGdhToSign hr0)
-    | inl uT =>
-      simp only at hrsb
-      by_cases hEqU : (p.1.val == uT) = true
-      · simp only [hEqU, ↓reduceIte, a1gGenSpk2C, aNone, aBundle, buMk, sbMk, peIkAPk, pa2TS, pa2V,
-          fsUpd, fsMk, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, stSpks, stPrin, stUpd,
-          eAny, eFind, eCaseOpt, nat2Eq, eval_natEq, Expr.eval_litBytes, Expr.eval_u32OfNat, encEC_eval,
-          encKEM_eval, eval_sampleBytes32C, eval_sampleRandom64C, eval_queryPrimC, sigChalQ_dsl_eval,
-          letV, Comp.letC, bindV, caseOptV, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
-          Var.vs, Var.vz, Env.get, v, pure_bind] at hrsb
-        rw [hSpk1, hPrin1] at hrsb
-        cases hAny : List.any sim₀.1.2.2.2.1 (fun e => (e.1.1 == p.1.val && e.1.2 == p.2.val)) with
-        | true =>
-          simp only [hAny, ↓reduceIte] at hrsb; erw [mem_support_pure_iff] at hrsb; rcases hrsb with ⟨rfl, rfl, rfl⟩
-          simpa only [hSim] using hInv.bump_unchanged (AuthQuery.genSPK p.1 p.2) hroom
-        | false =>
-          simp only [hAny, Bool.false_eq_true, ↓reduceIte] at hrsb
-          cases hFind : List.find? (fun a => a.1 == p.1.val) sim₀.1.2.2.1 with
-          | none =>
-            rw [hFind] at hrsb; erw [mem_support_pure_iff] at hrsb; rcases hrsb with ⟨rfl, rfl, rfl⟩
-            simpa only [hSim] using hInv.bump_unchanged (AuthQuery.genSPK p.1 p.2) hroom
-          | some _ =>
-            rw [hFind] at hrsb; dsimp only at hrsb
-            cases hSigB : (sigB == 0) with
-            | true =>
-              simp only [hSigB, ↓reduceIte] at hrsb; erw [mem_support_pure_iff] at hrsb; rcases hrsb with ⟨rfl, rfl, rfl⟩
-              simpa only [hSim] using hInv.bump_unchanged (AuthQuery.genSPK p.1 p.2) hroom
-            | false =>
-              simp only [hSigB, Bool.false_eq_true, ↓reduceIte] at hrsb
-              erw [mem_support_bind_iff] at hrsb; obtain ⟨skRaw, _, hrsb⟩ := hrsb
-              erw [mem_support_bind_iff] at hrsb; obtain ⟨pkRaw, _, hrsb⟩ := hrsb
-              erw [mem_support_bind_iff] at hrsb; obtain ⟨sig1, _, hrsb⟩ := hrsb
-              erw [mem_support_bind_iff] at hrsb; obtain ⟨seed, _, hrsb⟩ := hrsb
-              erw [mem_support_bind_iff] at hrsb; obtain ⟨kp, _, hrsb⟩ := hrsb
-              erw [mem_support_bind_iff] at hrsb; obtain ⟨sig2, _, hrsb⟩ := hrsb
-              erw [mem_support_pure_iff] at hrsb; rcases hrsb with ⟨rfl, rfl, rfl⟩
-              exact hSpkStep _ (by simpa only [List.length_cons] using Nat.succ_le_succ hb₀.spkBundles_le)
-      · simp only [hEqU, liftGdhComp_eval] at hrsb
-        erw [mem_support_bind_iff] at hrsb; obtain ⟨r, hr0, hrsb⟩ := hrsb
-        erw [mem_support_pure_iff] at hrsb; rcases hrsb with ⟨rfl, rfl, rfl⟩
-        exact hFgSup _ _ _ _ _ rfl rfl rfl r (mem_support_liftGdhToSign hr0)
 
 theorem fgArmSim_genOPK (S : Setup) (b : QueryBudget) :
     FgArmSim S b (fun p => AuthQuery.genOPK p.1 p.2.1 p.2.2) (armEval_genOPK S b) := by
@@ -881,11 +1191,20 @@ theorem fgArmSim_genOPK (S : Setup) (b : QueryBudget) :
   have hTake2 : List.take b.q_total sim₀.1.2.2.2.2.1 = sim₀.1.2.2.2.2.1 :=
     List.take_of_length_le (Nat.le_trans hb₀.opkEntries_le (Nat.le_trans hKon hQtot))
   refine ⟨?_, ?_⟩
-  · simp only [fgGenOpkLegC, legacyCoreArmComp, a1gPre2C, fgStep2C, onBaseF, genOpkB, authQenc, x0,
-      rs, aNone, aPk, fsUpd, fsMk, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, stOpks, stUpd,
-      oeMk, eAny, nat3Eq, nat2Eq, eval_natEq, eval_sampleBytes32, eval_queryPrim, letV, Comp.letC,
-      bindV, caseSumV, Comp.eval_liftChal, liftGdhComp_eval, Comp.eval, Expr.eval, Ext.step_wk,
-      Ext.refl_wk, Env.get_vs, Env.get_vz, v, pure_bind, map_eq_bind_pure_comp, bind_assoc]
+  · unfold legacyCoreArmComp
+    rw [eval_bindV]; unfold a1gPre2C
+    rw [eval_caseSumV_inr (he := by dsimp only [authQenc]; rfl)]
+    iterate 2 rw [eval_caseSumV_inr (he := rfl)]
+    dsimp only [Comp.eval, Expr.eval]; rw [pure_bind]
+    rw [eval_caseSumV_inr (he := rfl), eval_bindV, liftGdhComp_eval]; unfold fgStep2C
+    rw [eval_caseSumV_inr (he := by dsimp only [authQenc]; rfl)]
+    iterate 2 rw [eval_caseSumV_inr (he := rfl)]
+    rw [eval_caseSumV_inl (he := rfl)]
+    simp only [fgGenOpkLegC, onBaseF, genOpkB, x0, rs, aNone, aPk, fsUpd, fsMk, fsBase, fsL,
+      fsRootL, fsRaw, fsLog, fsResp, fsPows, stOpks, stUpd, oeMk, eAny, nat3Eq, nat2Eq,
+      eval_natEq, eval_sampleBytes32, eval_queryPrim, letV, Comp.letC, bindV,
+      Comp.eval_liftChal, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz,
+      v, pure_bind, map_eq_bind_pure_comp, bind_assoc]
     rw [hTake1, hTake2]; congr 1
   · intro out hrs'
     dsimp only [fgGenOpkLegC, onBaseF, genOpkB, rs, aNone, aPk, fsUpd, fsMk, fsBase,
@@ -912,9 +1231,18 @@ theorem fgArmSim_revealDhSecrets (S : Setup) (b : QueryBudget) :
     FgArmSim S b (fun _ => AuthQuery.revealDhSecrets) (armEval_revealDhSecrets S b) := by
   dsimp only [FgArmSim]; intro c pa sim sigB aux _ _ hroom hInv; rw [legacyCoreArmEval_eq]
   refine ⟨?_, ?_⟩
-  · simp only [armEval_revealDhSecrets, fgCoreArm_revealDh, aNoneAtomicE, legacyCoreArmComp, a1gPre2C,
-      fgStep2C, aNone, authQenc, bindV, caseSumV, liftGdhComp_eval, liftGdhToSign_pure, Comp.eval,
-      Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get, v, pure_bind, map_pure, Prod.map_apply, id_eq]
+  · unfold legacyCoreArmComp
+    rw [eval_bindV]; unfold a1gPre2C
+    rw [eval_caseSumV_inr (he := by dsimp only [authQenc]; rfl)]
+    iterate 2 rw [eval_caseSumV_inr (he := rfl)]
+    dsimp only [Comp.eval, Expr.eval]; rw [pure_bind]
+    rw [eval_caseSumV_inr (he := rfl), eval_bindV, liftGdhComp_eval]; unfold fgStep2C
+    rw [eval_caseSumV_inr (he := by dsimp only [authQenc]; rfl)]
+    iterate 9 rw [eval_caseSumV_inr (he := rfl)]
+    rw [eval_caseSumV_inl (he := rfl)]
+    simp only [armEval_revealDhSecrets, fgCoreArm_revealDh, aNoneAtomicE, aNone,
+      liftGdhToSign_pure, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get, v,
+      pure_bind, map_pure, Prod.map_apply, id_eq]
     change pure (Sum.inl (), (sim, sigB)) =
       pure (embedVal authRespTy (Sum.inl ()), (embedVal fgSimTy (projVal fgSimTy sim), sigB))
     rw [embedVal_projVal]; rfl
@@ -944,11 +1272,19 @@ theorem fgArmSim_registerKey (S : Setup) (b : QueryBudget) :
       simp only [exprRename, Expr.eval, Env.get] at hrs ⊢; rw [hPair] at hrs; exact hSup rs hrs
   intro sim₀ pa₀ hSim; obtain ⟨hb₀, _, _, hPows₀⟩ := inv_sim_bounds hInv sim₀ hSim
   refine ⟨?_, ?_⟩
-  · simp only [fgRegisterLegC, legacyCoreArmComp, a1gPre2C, fgStep2C, fgRegisterC, authQenc, aNone, aPk,
-      fsUpd, fsMk, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, stUpd, stAdv, eval_natEq,
-      Expr.eval_bytesLen, eval_queryPrimC, letV, Comp.letC, bindV, caseSumV, liftGdhComp_eval, Comp.eval,
-      Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz, v, pure_bind, map_eq_bind_pure_comp, bind_assoc]
-    congr 1
+  · unfold legacyCoreArmComp
+    rw [eval_bindV]; unfold a1gPre2C
+    rw [eval_caseSumV_inr (he := by dsimp only [authQenc]; rfl)]
+    iterate 2 rw [eval_caseSumV_inr (he := rfl)]
+    dsimp only [Comp.eval, Expr.eval]; rw [pure_bind]
+    rw [eval_caseSumV_inr (he := rfl), eval_bindV, liftGdhComp_eval]; unfold fgStep2C
+    rw [eval_caseSumV_inr (he := by dsimp only [authQenc]; rfl)]
+    iterate 10 rw [eval_caseSumV_inr (he := rfl)]
+    unfold fgRegisterLegC
+    rw [eval_letV, eval_letV]
+    simp only [map_eq_bind_pure_comp, bind_assoc]
+    refine congrArg (fun m => liftGdhToSign m >>= _) ?_
+    exact fgRegisterC_eval_congr _ _ _ _ _ _ sim₀ sk rfl rfl rfl rfl
   · intro out hrs'
     simp only [fgRegisterLegC, letV, Comp.letC, Comp.eval, Expr.eval,
       Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz, v, pure_bind] at hrs'

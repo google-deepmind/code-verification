@@ -1776,45 +1776,103 @@ theorem hooksFSL_reveal_eq [DecidableEq T] [DecidableEq I] [DecidableEq E]
     · simp [ht, hvR t (Nat.le_of_not_lt ht)]
   unfold hooksFSL hooksFS; dsimp only; simp only [hvR_eq]; rfl
 
+private theorem vSend_congr_fields [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
+    {h₁ h₂ : Hooks (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E)
+      Γ T RSt SS RS M E CCoins Γ RSt (Option SS) (Option RS)}
+    (hss : h₁.startSend = h₂.startSend) (hfs : h₁.fsSend = h₂.fsSend) :
+    vSend h₁ = vSend h₂ := by
+  funext ctx P s m pair r; unfold vSend; rw [hss, hfs]
+
+private theorem vRecv_congr_fields [DecidableEq T] [DecidableEq I] [DecidableEq E]
+    {h₁ h₂ : Hooks (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E)
+      Γ T RSt SS RS M E CCoins Γ RSt (Option SS) (Option RS)}
+    (hsr : h₁.startRecv = h₂.startRecv) (hfr : h₁.fsRecv = h₂.fsRecv) :
+    vRecv h₁ = vRecv h₂ := by
+  funext ctx P s h e rec_; unfold vRecv; rw [hsr, hfr]
+
+private theorem commitE_congr_fields [DecidableEq T] [DecidableEq I] [DecidableEq E]
+    {h₁ h₂ : Hooks (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E)
+      Γ T RSt SS RS M E CCoins Γ RSt (Option SS) (Option RS)}
+    (hcm : h₁.commit = h₂.commit) :
+    commitE h₁ = commitE h₂ := by
+  funext s P old new pos; unfold commitE; rw [hcm]
+
+private theorem transmitE_congr_vSend [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
+    {h₁ h₂ : Hooks (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E)
+      Γ T RSt SS RS M E CCoins Γ RSt (Option SS) (Option RS)}
+    (hv : vSend h₁ = vSend h₂) (Δ qep : ℕ) (π : Policy) :
+    transmitE h₁ Δ qep π = transmitE h₂ Δ qep π := by
+  funext arg; unfold transmitE; rw [hv]
+
+private theorem challE_congr_vSend [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
+    {h₁ h₂ : Hooks (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E)
+      Γ T RSt SS RS M E CCoins Γ RSt (Option SS) (Option RS)}
+    (hv : vSend h₁ = vSend h₂) (Δ qep : ℕ) (cfg : Config M) (π : Policy) :
+    challE h₁ Δ qep cfg π = challE h₂ Δ qep cfg π := by
+  funext arg; unfold challE; rw [hv]
+
+private theorem deliverE_congr_vRecv_commit [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
+    {h₁ h₂ : Hooks (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E)
+      Γ T RSt SS RS M E CCoins Γ RSt (Option SS) (Option RS)}
+    (hv : vRecv h₁ = vRecv h₂) (hc : commitE h₁ = commitE h₂) (maxSkip : ℕ) (cfg : Config M) :
+    deliverE h₁ maxSkip cfg = deliverE h₂ maxSkip cfg := by
+  funext arg; unfold deliverE; rw [hv, hc]
+
+private theorem injectE_congr_vRecv_commit [DecidableEq T] [DecidableEq I] [DecidableEq E]
+    {h₁ h₂ : Hooks (FSAEAD.spec SS RS (Header T) M E) (FSState T RSt K I SS RS E)
+      Γ T RSt SS RS M E CCoins Γ RSt (Option SS) (Option RS)}
+    (hv : vRecv h₁ = vRecv h₂) (hc : commitE h₁ = commitE h₂) (Δ qep : ℕ) (cfg : Config M) :
+    injectE h₁ Δ qep cfg = injectE h₂ Δ qep cfg := by
+  funext arg; unfold injectE; rw [hv, hc]
+
 @[simp] theorem vSend_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
     (cka : CKAS) (prng : PRNGS) (fs : FSS) (L Δcka : ℕ) (mo : Mode) (j : ℕ) :
-    vSend (hooksFSL cka prng fs L Δcka mo j) = vSend (hooksFS cka prng fs Δcka mo j) := rfl
+    vSend (hooksFSL cka prng fs L Δcka mo j) = vSend (hooksFS cka prng fs Δcka mo j) :=
+  vSend_congr_fields rfl rfl
 
 @[simp] theorem vRecv_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
     (cka : CKAS) (prng : PRNGS) (fs : FSS) (L Δcka : ℕ) (mo : Mode) (j : ℕ) :
-    vRecv (hooksFSL cka prng fs L Δcka mo j) = vRecv (hooksFS cka prng fs Δcka mo j) := rfl
+    vRecv (hooksFSL cka prng fs L Δcka mo j) = vRecv (hooksFS cka prng fs Δcka mo j) :=
+  vRecv_congr_fields rfl rfl
 
 @[simp] theorem commitE_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
     (cka : CKAS) (prng : PRNGS) (fs : FSS) (L Δcka : ℕ) (mo : Mode) (j : ℕ) :
-    commitE (hooksFSL cka prng fs L Δcka mo j) = commitE (hooksFS cka prng fs Δcka mo j) := rfl
+    commitE (hooksFSL cka prng fs L Δcka mo j) = commitE (hooksFS cka prng fs Δcka mo j) :=
+  commitE_congr_fields rfl
 
 @[simp] theorem transmitE_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
     (cka : CKAS) (prng : PRNGS) (fs : FSS) (L Δ qep : ℕ) (π : Policy) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
     transmitE (hooksFSL cka prng fs L Δcka mo j) Δ qep π =
-      transmitE (hooksFS cka prng fs Δcka mo j) Δ qep π := rfl
+      transmitE (hooksFS cka prng fs Δcka mo j) Δ qep π :=
+  transmitE_congr_vSend (vSend_hooksFSL_eq cka prng fs L Δcka mo j) Δ qep π
 
 @[simp] theorem challE_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
     (cka : CKAS) (prng : PRNGS) (fs : FSS) (L Δ qep : ℕ) (cfg : Config M) (π : Policy)
     (Δcka : ℕ) (mo : Mode) (j : ℕ) :
     challE (hooksFSL cka prng fs L Δcka mo j) Δ qep cfg π =
-      challE (hooksFS cka prng fs Δcka mo j) Δ qep cfg π := rfl
+      challE (hooksFS cka prng fs Δcka mo j) Δ qep cfg π :=
+  challE_congr_vSend (vSend_hooksFSL_eq cka prng fs L Δcka mo j) Δ qep cfg π
 
 @[simp] theorem deliverE_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
     (cka : CKAS) (prng : PRNGS) (fs : FSS) (L maxSkip : ℕ) (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
     deliverE (hooksFSL cka prng fs L Δcka mo j) maxSkip cfg =
-      deliverE (hooksFS cka prng fs Δcka mo j) maxSkip cfg := rfl
+      deliverE (hooksFS cka prng fs Δcka mo j) maxSkip cfg :=
+  deliverE_congr_vRecv_commit (vRecv_hooksFSL_eq cka prng fs L Δcka mo j)
+    (commitE_hooksFSL_eq cka prng fs L Δcka mo j) maxSkip cfg
 
 @[simp] theorem injectE_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
     (cka : CKAS) (prng : PRNGS) (fs : FSS) (L Δ qep : ℕ) (cfg : Config M) (Δcka : ℕ) (mo : Mode) (j : ℕ) :
     injectE (hooksFSL cka prng fs L Δcka mo j) Δ qep cfg =
-      injectE (hooksFS cka prng fs Δcka mo j) Δ qep cfg := rfl
+      injectE (hooksFS cka prng fs Δcka mo j) Δ qep cfg :=
+  injectE_congr_vRecv_commit (vRecv_hooksFSL_eq cka prng fs L Δcka mo j)
+    (commitE_hooksFSL_eq cka prng fs L Δcka mo j) Δ qep cfg
 
 private theorem corrE_hooksFSL_eq [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]

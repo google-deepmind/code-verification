@@ -161,9 +161,22 @@ theorem lane64_zext64_fin0 (w : BitVec 64) :
     lane64 (w.zeroExtend 128) 0 = w :=
   lane64_zext64_0 w
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true := by rfl) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
 @[expose] def encPreK6Atom : CodeAtom :=
   subAtom 1110 (slice_atom_bytes% kyberEncapsNeonAtom 0x29bc 0x4c)
-theorem encPreK6Atom_len : encPreK6Atom.bytes.length = 0x4c := by decide +kernel
+theorem encPreK6Atom_len : encPreK6Atom.bytes.length = 0x4c := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem encPreK6Atom_norel : encPreK6Atom.relocs = [] := rfl
 theorem encPreK6Atom_align : Nat.max encPreK6Atom.align 4 % 4 = 0 := rfl
 
@@ -173,12 +186,13 @@ theorem encPreK6Atom_sub (pl : LinkPlacement) :
       CodeAtomLoaded encPreK6Atom (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0x29bc#64)) := by
   rw [show encPreK6Atom = subAtom 1110 encPreK6Atom.bytes from rfl]
   exact codeAtomLoaded_subslice_noRelocs (start := 0x29bc) (len := 0x4c)
-    kyberEncapsNeonAtom_bytes_len (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    rfl (by decide +kernel) rfl
+    kyberEncapsNeonAtom_bytes_len fast_slice_eq (by decide) (by decide)
+    rfl (by decide) rfl
 
 @[expose] def encK6ToK7Atom : CodeAtom :=
   subAtom 1111 (slice_atom_bytes% kyberEncapsNeonAtom 0x2d40 0x14c)
-theorem encK6ToK7Atom_len : encK6ToK7Atom.bytes.length = 0x14c := by decide +kernel
+theorem encK6ToK7Atom_len : encK6ToK7Atom.bytes.length = 0x14c := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem encK6ToK7Atom_norel : encK6ToK7Atom.relocs = [] := rfl
 theorem encK6ToK7Atom_align : Nat.max encK6ToK7Atom.align 4 % 4 = 0 := rfl
 
@@ -188,12 +202,13 @@ theorem encK6ToK7Atom_sub (pl : LinkPlacement) :
       CodeAtomLoaded encK6ToK7Atom (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0x2d40#64)) := by
   rw [show encK6ToK7Atom = subAtom 1111 encK6ToK7Atom.bytes from rfl]
   exact codeAtomLoaded_subslice_noRelocs (start := 0x2d40) (len := 0x14c)
-    kyberEncapsNeonAtom_bytes_len (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    rfl (by decide +kernel) rfl
+    kyberEncapsNeonAtom_bytes_len fast_slice_eq (by decide) (by decide)
+    rfl (by decide) rfl
 
 @[expose] def encExtraSqzAtom : CodeAtom :=
   subAtom 1112 (slice_atom_bytes% kyberEncapsNeonAtom 0x31c8 0x1a8)
-theorem encExtraSqzAtom_len : encExtraSqzAtom.bytes.length = 0x1a8 := by decide +kernel
+theorem encExtraSqzAtom_len : encExtraSqzAtom.bytes.length = 0x1a8 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem encExtraSqzAtom_norel : encExtraSqzAtom.relocs = [] := rfl
 theorem encExtraSqzAtom_align : Nat.max encExtraSqzAtom.align 4 % 4 = 0 := rfl
 
@@ -203,8 +218,8 @@ theorem encExtraSqzAtom_sub (pl : LinkPlacement) :
       CodeAtomLoaded encExtraSqzAtom (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0x31c8#64)) := by
   rw [show encExtraSqzAtom = subAtom 1112 encExtraSqzAtom.bytes from rfl]
   exact codeAtomLoaded_subslice_noRelocs (start := 0x31c8) (len := 0x1a8)
-    kyberEncapsNeonAtom_bytes_len (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    rfl (by decide +kernel) rfl
+    kyberEncapsNeonAtom_bytes_len fast_slice_eq (by decide) (by decide)
+    rfl (by decide) rfl
 
 set_option maxRecDepth 2000 in
 theorem rejWrapEnc2Atom_sub (pl : LinkPlacement) :
@@ -212,8 +227,8 @@ theorem rejWrapEnc2Atom_sub (pl : LinkPlacement) :
       CodeAtomLoaded rejWrapEnc2Atom (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0x3370#64)) := by
   rw [show rejWrapEnc2Atom = subAtom 1003 rejWrapEnc2Atom.bytes from rfl]
   exact codeAtomLoaded_subslice_noRelocs (start := 0x3370) (len := 0x334)
-    kyberEncapsNeonAtom_bytes_len rejWrapEnc2Atom_eq (by decide +kernel) (by decide +kernel) rfl
-    (by decide +kernel) rfl
+    kyberEncapsNeonAtom_bytes_len rejWrapEnc2Atom_eq (by decide) (by decide) rfl
+    (by decide) rfl
 
 theorem enter_sub3_block {onExit : ProcessOutcome → Prop}
     {ctx a b c rAfter : SepProp} [SepPersistent ctx]
@@ -329,8 +344,9 @@ meta def tryGprQStore8MVar? (subGoal0 : MVarId) (onExit midPost : Expr)
       return some (off0Nat, off0E, mkAppN (mkConst thm) #[rbC, baseE, baseOffE, immE, off0E, hr, hsum])
     let offLit := mkNatLit curOff; let off4Lit := mkNatLit (curOff + 4)
     let wLit := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wU32.toNat)
-    let hw ← mkExpectedTypeHint (← mkEqRefl wLit) (← mkEq (mkApp2 (mkConst ``Arm64.word32OfBytesLE) atomBytesExpr offLit) wLit)
-    let hoffAl ← mkDecideProof (← mkEq (← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]) (mkNatLit 0))
+    let hw ← LibsignalBinary.Proofs.Crypto.MlKem.SimdStep.mkFastWord32EqProof atomConst atomBytesExpr curOff wLit
+    let hoffAl ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit 0))
+      (← mkEq (← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]) (mkNatLit 0))
     let hoffBnd ← mkDecideProof (← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[offLit, mkNatLit 4], segLenExpr])
     let hoff4 ← mkEqRefl off4Lit
     let nextPc := mkApp2 pcC.appFn!.appFn! baseExpr (AtomSep.SymExecImpl.mkBv64OfNat (curOff + 4))

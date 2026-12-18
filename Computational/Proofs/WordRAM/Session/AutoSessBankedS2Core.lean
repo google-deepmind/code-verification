@@ -1150,7 +1150,10 @@ theorem noLIdsC_liftStaticC {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
 theorem noLIdsE_hybOpMacroExt {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (encT : Pt → PublicKey) :
     ∀ o, noLIdsE ((multiMacroBundleExt (Pt := Pt) ℓ C encT).opMacro o) = true := by
-  rintro (⟨⟩ | (_ | _ | _ | _ | _ | _ | _)) <;> rfl
+  rintro (⟨⟩ | (_ | _ | _ | _ | _ | _ | _))
+  all_goals first
+    | exact noLIdsE_liftStaticE _
+    | rfl
 
 theorem noLIdsC_multiSampMacroExt {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (encT : Pt → PublicKey) :
@@ -1373,16 +1376,13 @@ theorem hybOpMacro_lift_le_local {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
       simp only [Expr.size] at hcg h9; dsimp only [hybOpCU]; omega
     · dsimp only [hybOpCU]; omega
     · dsimp only [hybOpCU]; omega
-    · simp [hybOpMacro, hybOpCU, ovE]
-    · have hInl : ∀ op : ReductionDsl.AtomicPureOp, (fsTbl ℓ Pt pe C encT (.inl op)).isSome = false := fun _ => rfl
-      have hPtS : (fsTbl ℓ Pt pe C encT (.inr (.inl .ptEncPk))).isSome = true := rfl
-      have hPtP : postC (fsTbl ℓ Pt pe C encT) (.inr (.inl .ptEncPk)) = 1 := rfl
-      have heqAd : ovE (fsTbl ℓ Pt pe C encT) (eqFig8PubAdExpr ℓ Pt C encT (Γ := [.prod fig8PubAdT fig8PubAdT]) (.fst (.var .zero)) (.snd (.var .zero))) ≤ 60 := by
-        simp [eqFig8PubAdExpr, optPtEqExpr, eqLpubExpr, optBytesEqExpr, opPure, opPtEncPk, ovE, qFree, hInl, hPtS, hPtP]
+    · exact Nat.le_of_ble_eq_true rfl
+    · have heqAd : ovE (fsTbl ℓ Pt pe C encT) (eqFig8PubAdExpr ℓ Pt C encT (Γ := [.prod fig8PubAdT fig8PubAdT]) (.fst (.var .zero)) (.snd (.var .zero))) ≤ 60 :=
+        Nat.le_of_ble_eq_true rfl
       dsimp only [hybOpMacro, Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps, mapTy, hybBaseTy, hybOpCU] at heqAd ⊢; omega
-    · simp [hybOpMacro, eqPlainExpr, opPure, hybOpCU, ovE, qFree, fsTbl, OpQTbl.sum, OpQTbl.none']
-    · simp [hybOpMacro, eqWireSaltCtExpr, opPure, hybOpCU, ovE, qFree, fsTbl, OpQTbl.sum, OpQTbl.none']
-    · simp [hybOpMacro, hybOpCU, ovE]
+    · exact Nat.le_of_ble_eq_true rfl
+    · exact Nat.le_of_ble_eq_true rfl
+    · exact Nat.le_of_ble_eq_true rfl
   omega
 
 /-! ## §4. `exprLitsLt_liftE`, `elimDynExpr_renameM`, `tightEN`/`swOpMacroExt`, & `slotLiftE` -/
@@ -1765,33 +1765,62 @@ theorem tightCN_elimDyn_compilePureComp_le {S₁ : Sig} {ℓ : ℕ} {Pt : Type}
   | .inl .eqSalt | .inr (.inl .eqSalt) => 6
   | _ => 320
 
+private theorem aeadKEncExprExt_tightEN_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
+    {ℓ : ℕ} (C : Crypto) (encT : Pt → PublicKey) {ιW : Type} (W : OracleSpec ιW) :
+    tightEN (fsTblAdv ℓ Pt C encT W)
+      (elimDynExpr (pureOpLiftFs ℓ Pt C encT) (aeadKEncExprExt (Pt := Pt) ℓ C encT)) ≤ 270 := by
+  dsimp only [aeadKEncExprExt, dynPartyIdKeyE, dynIdKeyE, signalEncodeSerOnlyExpr,
+    saltOfSlotAdExpr, lHeaderExpr, pkLitExpr, idKeyLitExpr, opSym, opPure, opPtEncPk,
+    liftStaticE, Expr.renameM, elimDynExpr, pureOpLiftFs]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  dsimp only [tightEN, tightENP, fsTblAdv, fsTbl, OpQTbl.sum, OpQTbl.none', Option.isSome]
+  exact Nat.le_of_ble_eq_true rfl
+
+private theorem aeadKDecExprExt_tightEN_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
+    {ℓ : ℕ} (C : Crypto) (encT : Pt → PublicKey) {ιW : Type} (W : OracleSpec ιW) :
+    tightEN (fsTblAdv ℓ Pt C encT W)
+      (elimDynExpr (pureOpLiftFs ℓ Pt C encT) (aeadKDecExprExt (Pt := Pt) ℓ C encT)) ≤ 390 := by
+  dsimp only [aeadKDecExprExt, dynPartyIdKeyE, dynIdKeyE, eqWireSignalHdrExpr, lHeaderExpr,
+    optBytesEqExpr, exprWkTop1, Expr.renameM, pkLitExpr, idKeyLitExpr, opSym, opPure, opPtEncPk,
+    liftStaticE, elimDynExpr, pureOpLiftFs]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  dsimp only [tightEN, tightENP, fsTblAdv, fsTbl, OpQTbl.sum, OpQTbl.none', Option.isSome,
+    Bool.and_self, Bool.and_true, Bool.and_false, Bool.true_and, Bool.false_and]
+  simp only [↓reduceIte]
+  exact Nat.le_of_ble_eq_true rfl
+
 theorem swOpMacroExt_tightEN_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     {ℓ : ℕ} (C : Crypto) (encT : Pt → PublicKey) {ιW : Type} (W : OracleSpec ιW) :
     ∀ o, tightEN (fsTblAdv ℓ Pt C encT W)
         (elimDynExpr (pureOpLiftFs ℓ Pt C encT) (swOpMacroExt (Pt := Pt) ℓ C encT o)) ≤
       swOpBExt o := by
   let tbl := fsTblAdv ℓ Pt C encT W; let L := pureOpLiftFs ℓ Pt C encT
+  have haK_e : tightEN tbl (elimDynExpr L (aeadKEncExprExt (Pt := Pt) ℓ C encT)) ≤ 270 :=
+    aeadKEncExprExt_tightEN_le (Pt := Pt) (ℓ := ℓ) C encT W
+  have haK_d : tightEN tbl (elimDynExpr L (aeadKDecExprExt (Pt := Pt) ℓ C encT)) ≤ 390 :=
+    aeadKDecExprExt_tightEN_le (Pt := Pt) (ℓ := ℓ) C encT W
   have hno : ∀ o, (tbl (.inl o)).isSome = false := fun _ => rfl
-  have hpt : ∀ o, (tbl (.inr (.inl o))).isSome = true := fun _ => rfl
   have hsym : ∀ s, (tbl (.inr (.inr s))).isSome = true := fun _ => rfl
-  have haK_e : tightEN tbl (elimDynExpr L (aeadKEncExprExt (Pt := Pt) ℓ C encT)) ≤ 270 := by
-    dsimp only [L, aeadKEncExprExt, dynPartyIdKeyE, dynIdKeyE, signalEncodeSerOnlyExpr,
-      saltOfSlotAdExpr, lHeaderExpr, pkLitExpr, idKeyLitExpr, opSym, opPure, opPtEncPk, liftStaticE, elimDynExpr, pureOpLiftFs]
-    simp only [tightEN, tightENP, hno, hpt, hsym, Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]; omega
-  have haK_d : tightEN tbl (elimDynExpr L (aeadKDecExprExt (Pt := Pt) ℓ C encT)) ≤ 390 := by
-    dsimp only [L, aeadKDecExprExt, dynPartyIdKeyE, dynIdKeyE, eqWireSignalHdrExpr, lHeaderExpr,
-      optBytesEqExpr, exprWkTop1, Expr.renameM, pkLitExpr, idKeyLitExpr, opSym, opPure, opPtEncPk, liftStaticE, elimDynExpr, pureOpLiftFs]
-    simp only [tightEN, tightENP, hno, hpt, hsym, Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]; omega
   have haR_e : tightEN tbl (elimDynExpr L (aeadREncExprExt (Pt := Pt) ℓ C encT)) ≤ 320 := by
     have hpK_e : (tightENP tbl (elimDynExpr L (aeadKEncExprExt (Pt := Pt) ℓ C encT))).2.2 ≤ 270 := haK_e
     have hlK_e := tightENP_fst_le tbl (elimDynExpr L (aeadKEncExprExt (Pt := Pt) ℓ C encT))
-    dsimp only [L, aeadREncExprExt, saltOfSlotAdExpr, exprWkTop1, opSym, opPure, liftStaticE, elimDynExpr] at hpK_e hlK_e ⊢
-    simp only [elimDynExpr_renameM, tightENP_renameM, tightEN, tightENP, hno, hsym, Bool.and_self, Bool.true_and, Bool.false_and, Bool.false_eq_true, ↓reduceIte]; split_ifs <;> omega
+    dsimp only [aeadREncExprExt, saltOfSlotAdExpr, exprWkTop1, opSym, opPure, liftStaticE]
+    dsimp only [elimDynExpr]
+    rw [elimDynExpr_renameM]
+    generalize elimDynExpr L (aeadKEncExprExt (Pt := Pt) ℓ C encT) = eK at hpK_e hlK_e ⊢
+    simp only [tightENP_renameM, tightEN, tightENP, hno, hsym, Bool.and_self,
+      Bool.true_and, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    split_ifs <;> omega
   have haR_d : tightEN tbl (elimDynExpr L (aeadRDecExprExt (Pt := Pt) ℓ C encT)) ≤ 470 := by
     have hpK_d : (tightENP tbl (elimDynExpr L (aeadKDecExprExt (Pt := Pt) ℓ C encT))).2.2 ≤ 390 := haK_d
     have hlK_d := tightENP_fst_le tbl (elimDynExpr L (aeadKDecExprExt (Pt := Pt) ℓ C encT))
-    dsimp only [L, aeadRDecExprExt, saltOfSlotAdExpr, exprWkTop1, opSym, opPure, liftStaticE, elimDynExpr] at hpK_d hlK_d ⊢
-    simp only [elimDynExpr_renameM, tightENP_renameM, tightEN, tightENP, hno, hsym, Bool.and_self, Bool.true_and, Bool.and_true, Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte]; split_ifs <;> omega
+    dsimp only [aeadRDecExprExt, saltOfSlotAdExpr, exprWkTop1, opSym, opPure, liftStaticE]
+    dsimp only [elimDynExpr]
+    rw [elimDynExpr_renameM]
+    generalize elimDynExpr L (aeadKDecExprExt (Pt := Pt) ℓ C encT) = eK at hpK_d hlK_d ⊢
+    simp only [tightENP_renameM, tightEN, tightENP, hno, hsym, Bool.and_self,
+      Bool.true_and, Bool.and_true, Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+    split_ifs <;> omega
   intro o; have h := swOpMacro_tightEN_le (Pt := Pt) (ℓ := ℓ) C encT defaultIdOf W o
   change tightEN tbl (elimDynExpr L _) ≤ swOpBExt o
   cases o with
@@ -1836,18 +1865,30 @@ theorem swOpMacroExt_exprNodes_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Ze
   let L := pureOpLiftFs ℓ Pt C encT
   have haK_e : exprNodes (elimDynExpr L (aeadKEncExprExt (Pt := Pt) ℓ C encT)) ≤ 220 := by
     dsimp only [L, aeadKEncExprExt, dynPartyIdKeyE, dynIdKeyE, signalEncodeSerOnlyExpr,
-      saltOfSlotAdExpr, lHeaderExpr, pkLitExpr, idKeyLitExpr, opSym, opPure, opPtEncPk, liftStaticE, elimDynExpr, pureOpLiftFs]
-    simp only [Bool.false_eq_true, ↓reduceIte, exprNodes]; omega
+      saltOfSlotAdExpr, lHeaderExpr, pkLitExpr, idKeyLitExpr, opSym, opPure, opPtEncPk,
+      liftStaticE, Expr.renameM, elimDynExpr, pureOpLiftFs]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    dsimp only [exprNodes]
+    exact Nat.le_of_ble_eq_true rfl
   have haK_d : exprNodes (elimDynExpr L (aeadKDecExprExt (Pt := Pt) ℓ C encT)) ≤ 260 := by
     dsimp only [L, aeadKDecExprExt, dynPartyIdKeyE, dynIdKeyE, eqWireSignalHdrExpr, lHeaderExpr,
-      optBytesEqExpr, exprWkTop1, Expr.renameM, pkLitExpr, idKeyLitExpr, opSym, opPure, opPtEncPk, liftStaticE, elimDynExpr, pureOpLiftFs]
-    simp only [Bool.false_eq_true, ↓reduceIte, exprNodes]; omega
+      optBytesEqExpr, exprWkTop1, Expr.renameM, pkLitExpr, idKeyLitExpr, opSym, opPure, opPtEncPk,
+      liftStaticE, elimDynExpr, pureOpLiftFs]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    dsimp only [exprNodes]
+    exact Nat.le_of_ble_eq_true rfl
   have haR_e : exprNodes (elimDynExpr L (aeadREncExprExt (Pt := Pt) ℓ C encT)) ≤ 320 := by
-    have hKe := haK_e; dsimp only [L, aeadREncExprExt, saltOfSlotAdExpr, exprWkTop1, opSym, opPure, liftStaticE, elimDynExpr] at hKe ⊢
-    simp only [elimDynExpr_renameM, exprNodes_renameM', exprNodes]; omega
+    have hKe := haK_e
+    dsimp only [aeadREncExprExt, saltOfSlotAdExpr, exprWkTop1, opSym, opPure, liftStaticE]
+    dsimp only [elimDynExpr]; rw [elimDynExpr_renameM]
+    generalize elimDynExpr L (aeadKEncExprExt (Pt := Pt) ℓ C encT) = eK at hKe ⊢
+    dsimp only [exprNodes]; rw [exprNodes_renameM']; omega
   have haR_d : exprNodes (elimDynExpr L (aeadRDecExprExt (Pt := Pt) ℓ C encT)) ≤ 320 := by
-    have hKd := haK_d; dsimp only [L, aeadRDecExprExt, saltOfSlotAdExpr, exprWkTop1, opSym, opPure, liftStaticE, elimDynExpr] at hKd ⊢
-    simp only [elimDynExpr_renameM, exprNodes_renameM', exprNodes]; omega
+    have hKd := haK_d
+    dsimp only [aeadRDecExprExt, saltOfSlotAdExpr, exprWkTop1, opSym, opPure, liftStaticE]
+    dsimp only [elimDynExpr]; rw [elimDynExpr_renameM]
+    generalize elimDynExpr L (aeadKDecExprExt (Pt := Pt) ℓ C encT) = eK at hKd ⊢
+    dsimp only [exprNodes]; rw [exprNodes_renameM']; omega
   intro o; have h := swOpMacro_exprNodes_le (Pt := Pt) (ℓ := ℓ) C encT defaultIdOf o
   have hN : swOpN o ≤ swOpNExt o := by rcases o with (_|_|_|_|_|_|_)|((_|_|_|_|_|_|_)|(_|_|_|_)) <;> (dsimp only [swOpN, swOpNExt]; decide)
   cases o with

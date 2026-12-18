@@ -177,6 +177,35 @@ theorem fwdInTE_eval (Lq : ℕ) {Γ : List (Ty ASig)}
     (decT := decT) (lam := lam) (.snd (.snd .v0)) ρi c' rfl] at htr
   dsimp only [ρi] at hany htr; rw [hany, htr]; cases s.mir.inTransit Q.other (toWire c') <;> rfl
 
+omit [SampleableType Pt] in
+private theorem eval_pSet_local {Γ : List (Ty ASig)} {τ : Ty ASig}
+    (pE : Expr AOps Γ (.prod τ τ)) (qE : Expr AOps Γ .bool) (vE : Expr AOps Γ τ) (ρ : Env Γ) :
+    (pSet pE qE vE).eval ρ =
+      if qE.eval ρ then ((pE.eval ρ).1, vE.eval ρ) else (vE.eval ρ, (pE.eval ρ).2) := by
+  dsimp only [pSet, Expr.eval, Expr.v0, Env.get]; split_ifs <;> rfl
+
+omit [SampleableType Pt] in
+private theorem eval_scMk_local {Γ : List (Ty ASig)}
+    (bE : Expr AOps Γ (simBaseT ℓ Pt))
+    (kE : Expr AOps Γ (.prod (SimFig8LoopAndCost.keptT ℓ Pt) (SimFig8LoopAndCost.keptT ℓ Pt)))
+    (seE : Expr AOps Γ (.list (SimFig8LoopAndCost.sentEntryT ℓ Pt)))
+    (snE : Expr AOps Γ (.list (SimFig8LoopAndCost.snapT ℓ Pt))) (ρ : Env Γ) :
+    (scMk bE kE seE snE).eval ρ = (bE.eval ρ, (kE.eval ρ, (seE.eval ρ, snE.eval ρ))) := rfl
+
+omit [SampleableType Pt] in
+private theorem eval_pair_local {Γ : List (Ty ASig)} {a b : Ty ASig}
+    (e1 : Expr AOps Γ a) (e2 : Expr AOps Γ b) (ρ : Env Γ) :
+    (Expr.pair e1 e2).eval ρ = (e1.eval ρ, e2.eval ρ) := rfl
+
+omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
+private theorem simFullEnc_upd_kept (sC : LibsignalToModularSchemeSimState Bytes Pt ℓ)
+    (base' : SimState Bytes Pt ℓ) (Q : Party) (kv : Kept Pt) :
+    (simBaseEnc base',
+      (if partyEnc Q then (keptEnc (sC.kept .A), keptEnc kv) else (keptEnc kv, keptEnc (sC.kept .B)),
+       (simFullEnc sC).2.2)) =
+      simFullEnc { sC with base := base', kept := Function.update sC.kept Q kv } := by
+  cases Q <;> simp [simFullEnc, partyEnc, Function.update]
+
 theorem fwdScAcceptUpdateE_eval (T : ℕ) {Γ : List (Ty ASig)}
     (sCE : Expr AOps Γ (simFullT ℓ Pt)) (base'E : Expr AOps Γ (simBaseT ℓ Pt))
     (qBE : Expr AOps Γ .bool) (cE : Expr AOps Γ (fig8CtT (ℓ := ℓ) (Pt := Pt)))
@@ -192,24 +221,22 @@ theorem fwdScAcceptUpdateE_eval (T : ℕ) {Γ : List (Ty ASig)}
             (fig := figS (ℓ := ℓ) (paramsV1 C K idA idB) Dh encPt encT lam T)
             (fs := fsS (ℓ := ℓ) (paramsV1 C K idA idB) encT T) c (sC.kept Q)) } := by
   let _ := ‹SampleableType Pt›
-  rw [← simFullDec_simFullEnc
-    { sC with
-      base := base'
-      kept := Function.update sC.kept Q
-        (Kept.recv (ℓ := ℓ) (fig := figS (ℓ := ℓ) (paramsV1 C K idA idB) Dh encPt encT lam T)
-          (fs := fsS (ℓ := ℓ) (paramsV1 C K idA idB) encT T) c (sC.kept Q)) }]
-  congr 1; dsimp only [fwdScAcceptUpdateE, eLet, Expr.eval]; rw [hsC, hb, hq, hc]
+  set kv := Kept.recv (ℓ := ℓ)
+    (fig := figS (ℓ := ℓ) (paramsV1 C K idA idB) Dh encPt encT lam T)
+    (fs := fsS (ℓ := ℓ) (paramsV1 C K idA idB) encT T) c (sC.kept Q)
+  rw [← simFullDec_simFullEnc { sC with base := base', kept := Function.update sC.kept Q kv }]
+  congr 1
+  unfold fwdScAcceptUpdateE; rw [eval_eLet]
+  rw [show (Expr.pair sCE (.pair base'E (.pair qBE cE))).eval ρ =
+      (simFullEnc sC, (simBaseEnc base', (partyEnc Q, fig8CtV c))) by
+    simp only [Expr.eval, hsC, hb, hq, hc]]
   let tupSc := Ty.prod (simFullT ℓ Pt) (.prod (simBaseT ℓ Pt) (.prod .bool (fig8CtT (ℓ := ℓ) (Pt := Pt))))
   let ρ1 : Env (tupSc :: Γ) := .cons (simFullEnc sC, (simBaseEnc base', (partyEnc Q, fig8CtV c))) ρ
   have hkr := keptRecvAtomicE_eval (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
     (decT := decT) (lam := lam) idA idB T (pGet (scKept (.fst .v0)) (.fst (.snd (.snd .v0))))
     (.snd (.snd (.snd .v0))) ρ1 (sC.kept Q) c (by cases Q <;> rfl) rfl
-  change (scMk (.fst (.snd .v0)) (pSet (scKept (.fst .v0)) (.fst (.snd (.snd .v0)))
-    (keptRecvAtomicE idA idB T (pGet (scKept (.fst .v0)) (.fst (.snd (.snd .v0))))
-      (.snd (.snd (.snd .v0))))) (scSent (.fst .v0)) (scSnaps (.fst .v0))).eval ρ1 = _
-  dsimp only [scMk, pSet, Expr.eval]; rw [hkr]
-  dsimp only [scKept, scSent, scSnaps, Expr.eval]
-  cases Q <;> simp [simFullEnc, partyEnc, Function.update, Expr.eval, Expr.v0, ρ1]
+  rw [eval_scMk_local, eval_pSet_local, hkr]
+  exact simFullEnc_upd_kept sC base' Q kv
 
 theorem fwdMkCE_eval {Γ : List (Ty ASig)}
     (honestCE : Expr AOps Γ (.opt (fig8CtT (ℓ := ℓ) (Pt := Pt))))
@@ -329,11 +356,9 @@ theorem fwdNewGuardRejectE_eval {Γ : List (Ty ASig)}
     .cons (simBaseEnc s, (partyEnc Q, i)) ρ
   rw [orE_eval, orE_eval, mInWinE_eval _ _ ρ1 s.mir Q rfl rfl]
   simp only [Expr.eval, Expr.v0, Env.get]
-  have hlt : (!decide (i < 4294967296)) = decide (2 ^ 32 ≤ i) := by
-    rw [← decide_not]; exact decide_eq_decide.mpr (by omega)
   have hlt2 : (!decide (i < 2 ^ 32)) = decide (2 ^ 32 ≤ i) := by
     rw [← decide_not]; exact decide_eq_decide.mpr (by omega)
-  first | rw [hlt] | rw [hlt2]
+  rw [hlt2]
 
 theorem fwdRefuseE_eval (Lq : ℕ) {Γ : List (Ty ASig)}
     (sE : Expr AOps Γ (simBaseT ℓ Pt)) (qBE : Expr AOps Γ .bool)
@@ -626,58 +651,64 @@ theorem fwdResyncC_eval (qep Lq T : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty AS
   let _ := hℓ; have hCh := hextra.2.1
   let tupT := Ty.prod (dfStepT ℓ Pt) (.prod .bool (.prod (B 32) (.prod (.opt .nat) (.prod PK
     (.prod (B 32) (.prod (fig8CtT (ℓ := ℓ) (Pt := Pt)) (.opt (kDecOutT ℓ Pt))))))))
+  let tupV : tupT.denote :=
+    (dfStepEnc (sC, ex), (partyEnc Q, (w, (ci?, (pk, (pq', (fig8CtV c, r.map kDecOutV)))))))
+  let ρ1 : Env (tupT :: Γ) := .cons tupV ρ
+  dsimp only [fwdResyncC, semResyncHookS]
+  rw [Comp.eval, Comp.eval, show (Expr.pair stE (.pair qBE (.pair wE (.pair ci?E
+      (.pair pkE (.pair pq'E (.pair cE rE))))))).eval ρ = tupV by
+    simp [Expr.eval, tupV, hst, hq, hw, hci, hpk, hpq, hc, hr], pure_bind, Comp.eval]
   rcases r with _ | ⟨t, i, pub, m'⟩
-  · simp only [Option.map] at hr; unfold fwdResyncC; dsimp only [Comp.eval, Expr.eval, semResyncHookS]
-    rw [hst, hq, hw, hci, hpk, hpq, hc, hr, pure_bind]
-    let ρ0 : Env (tupT :: Γ) :=
-      .cons (dfStepEnc (sC, ex), (partyEnc Q, (w, (ci?, (pk, (pq', (fig8CtV c, none))))))) ρ
-    rw [show ((Expr.v0 (O := AOps)).eval ρ0).2.2.2.2.2.2.2 = none from rfl]; dsimp only
-    rw [map_pure, fwdRejOutE_eval]
-    simp [dfStepEnc, simFullDec_simFullEnc, List.map_map, Function.comp_def, fig8CtOfV_fig8CtV, Expr.eval, Expr.v0]
-  · simp only [Option.map] at hr; unfold fwdResyncC
-    dsimp only [Comp.eval, Expr.eval, semResyncHookS, deliverForgeSemHook]
-    rw [hst, hq, hw, hci, hpk, hpq, hc, hr, pure_bind]
-    let ρ1 : Env (tupT :: Γ) := .cons (dfStepEnc (sC, ex),
-      (partyEnc Q, (w, (ci?, (pk, (pq', (fig8CtV c, some (kDecOutV (t, i, pub, m'))))))))) ρ
-    rw [show ((Expr.v0 (O := AOps)).eval ρ1).2.2.2.2.2.2.2 = some (kDecOutV (t, i, pub, m')) from rfl]
+  · rw [show (Expr.snd (.snd (.snd (.snd (.snd (.snd (.snd (Expr.v0 (O := AOps))))))))).eval ρ1 = none from rfl]
+    dsimp only; rw [Comp.eval, map_pure, fwdRejOutE_eval]
+    simp [dfStepEnc, simFullDec_simFullEnc, List.map_map, Function.comp_def, fig8CtOfV_fig8CtV, Expr.eval, Expr.v0, tupV]
+  · rw [show (Expr.snd (.snd (.snd (.snd (.snd (.snd (.snd (Expr.v0 (O := AOps))))))))).eval ρ1 =
+        some (kDecOutV (t, i, pub, m')) from rfl]
     dsimp only; let ρ2 : Env (kDecOutT ℓ Pt :: tupT :: Γ) := .cons (kDecOutV (t, i, pub, m')) ρ1
-    rw [show ((Expr.v1 (O := AOps)).eval ρ2).2.1 = partyEnc Q from rfl,
-      show ((Expr.v1 (O := AOps)).eval ρ2).2.2.2.2.2.2.1 = fig8CtV c from rfl,
-      show boolToParty (partyEnc Q) = Q by cases Q <;> rfl, fig8CtOfV_fig8CtV]
-    simp only [deliverQueryDF, bind_assoc, pure_bind, map_eq_bind_pure_comp, Function.comp_def]
+    rw [Comp.eval, Comp.eval]
+    have hq2 : (Expr.pair (.fst (.snd (Expr.v1 (O := AOps))))
+        (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v1)))))))).eval ρ2 = (partyEnc Q, fig8CtV c) := rfl
+    rw [hq2]
+    conv_lhs =>
+      arg 2; arg 1
+      dsimp only [fig8SmIfaceDF]
+      rw [show boolToParty (partyEnc Q) = Q by cases Q <;> rfl, fig8CtOfV_fig8CtV]
+    dsimp only [deliverForgeSemHook, deliverQueryDF]
+    rw [map_bind, bind_map_left]
+    simp only [map_eq_bind_pure_comp, bind_assoc]
     congr 1; funext res
     let msgPT := ReductionDsl.Ty.prod (ReductionDsl.lpubT (ℓ := ℓ) (Pt := Pt)) (PlainT (ℓ := ℓ) (Pt := Pt))
     let rrDlT := smRrT (ℓ := ℓ) (Pt := Pt) msgPT
     rcases res with _ | (_ | ⟨_, _, _⟩)
-    · dsimp only [Option.map]
+    · dsimp only [Option.map, Function.comp_def]; rw [pure_bind, Comp.eval]
       rw [show (Expr.v0 (O := AOps)).eval (Env.cons (t := .opt rrDlT) none ρ2) = none from rfl]
-      dsimp only; rw [pure_bind, fwdRejOutE_eval]
-      simp [dfStepEnc, simFullDec_simFullEnc, List.map_map, Function.comp_def, fig8CtOfV_fig8CtV, Expr.eval, Expr.v2]
-    · dsimp only [Option.map, smRrEnc]
+      dsimp only; rw [Comp.eval, pure_bind, fwdRejOutE_eval]
+      simp [dfStepEnc, simFullDec_simFullEnc, List.map_map, Function.comp_def, fig8CtOfV_fig8CtV, Expr.eval, Expr.v2, tupV]
+    · dsimp only [Option.map, smRrEnc, Function.comp_def]; rw [pure_bind, Comp.eval]
       let ρ3 : Env (.opt rrDlT :: kDecOutT ℓ Pt :: tupT :: Γ) := .cons (some (.inl ())) ρ2
-      rw [show (Expr.v0 (O := AOps)).eval ρ3 = some (.inl ()) from rfl]; dsimp only
+      rw [show (Expr.v0 (O := AOps)).eval ρ3 = some (.inl ()) from rfl]; dsimp only; rw [Comp.eval]
       let ρ4 : Env (rrDlT :: .opt rrDlT :: kDecOutT ℓ Pt :: tupT :: Γ) := .cons (.inl ()) ρ3
-      rw [show (Expr.v0 (O := AOps)).eval ρ4 = .inl () from rfl]; dsimp only
-      rw [pure_bind, fwdRejOutE_eval]
-      simp [dfStepEnc, simFullDec_simFullEnc, List.map_map, Function.comp_def, fig8CtOfV_fig8CtV, Expr.eval, Expr.v4]
+      rw [show (Expr.v0 (O := AOps)).eval ρ4 = .inl () from rfl]; dsimp only; rw [Comp.eval, pure_bind, fwdRejOutE_eval]
+      simp [dfStepEnc, simFullDec_simFullEnc, List.map_map, Function.comp_def, fig8CtOfV_fig8CtV, Expr.eval, Expr.v4, tupV]
     · have hv0 : ∀ {t : Ty ASig} {Δ : List (Ty ASig)} (x : t.denote) (ρ' : Env Δ),
           (Expr.v0 (O := AOps)).eval (.cons x ρ') = x := fun _ _ => rfl
-      dsimp only [Option.map, smRrEnc]
-      rw [hv0]; dsimp only; rw [hv0]; dsimp only
+      dsimp only [Option.map, smRrEnc, Function.comp_def]; rw [pure_bind, Comp.eval, hv0]; dsimp only
+      rw [Comp.eval, hv0]; dsimp only [Comp.eval]
       rw [fwdOnAcceptC_eval_enc C K Dh encPt encT decT lam qep Lq _ _ _ _ _ (.bool true) _ _ _ _
         _ sC.base ci? pk Q w true t i m' pq' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
         hbnd.base (hCh Q).1 (hCh Q).2, pure_bind, pure_bind]
-      rcases hon : onAcceptPure qep Q w true t i m' ci? pk pq' sC.base with ⟨rr, base'⟩
+      rcases onAcceptPure qep Q w true t i m' ci? pk pq' sC.base with ⟨rr, base'⟩
+      rw [eval_pair_local, eval_pair_local]
       dsimp only [dfRecvOutDec, dfStepDec]
-      rw [hv0, fwdScAcceptUpdateE_eval C K idA idB Dh encPt encT decT lam T
+      rw [fwdScAcceptUpdateE_eval C K idA idB Dh encPt encT decT lam T
         (.fst (.fst .v5)) (.snd .v0) (.fst (.snd .v5)) (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v5)))))))
         _ sC base' Q c rfl rfl rfl rfl]
-      change pure (Option.map (smRrDec id)
-        (Option.map (smRrEnc (msgT := PlainT) id) rr), _, List.map fig8CtOfV (List.map fig8CtV ex)) = _
-      rcases rr with _ | rr
-      · simp [List.map_map, Function.comp_def, fig8CtOfV_fig8CtV]
-      · dsimp only [Option.map]; rw [smRrDec_id_smRrEnc_id]
-        simp [List.map_map, Function.comp_def, fig8CtOfV_fig8CtV]
+      refine congrArg pure (Prod.ext ?_ (Prod.ext rfl ?_))
+      · rcases rr with _ | rr
+        · rfl
+        · dsimp only [Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get_cons_zero, Option.map]
+          exact congrArg some (smRrDec_id_smRrEnc_id rr)
+      · simp [Expr.eval, Expr.v5, dfStepEnc, List.map_map, Function.comp_def, fig8CtOfV_fig8CtV, tupV]
 
 end SkipAndGuardEval
 

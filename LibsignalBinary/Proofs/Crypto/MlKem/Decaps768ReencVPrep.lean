@@ -16,6 +16,8 @@ public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul -- pr
 public import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Defs -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768FastStep -- proof-setup: allow-public-import
+meta import Lean
+meta import ProofLib
 import GeneratedLean.CryptoAtoms
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Compress
@@ -39,9 +41,111 @@ set_option autoImplicit false
 set_option maxHeartbeats 400000
 set_option maxRecDepth 200000
 
-public section
-
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencVPrep
+
+private meta def evalVPrepNat? (e : Lean.Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  match ec with
+  | .lit (.natVal n) => some n
+  | _ =>
+    if ec.isAppOfArity ``OfNat.ofNat 3 then
+      match (ec.getArg! 1).cleanupAnnotations with
+      | .lit (.natVal n) => some n
+      | _ => none
+    else none
+
+private meta def evalVPrepBv32? (e : Lean.Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  if ec.isAppOfArity ``BitVec.ofNat 2 then
+    if evalVPrepNat? (ec.getArg! 0) == some 32 then evalVPrepNat? (ec.getArg! 1) else none
+  else if ec.isAppOfArity ``OfNat.ofNat 3 then
+    evalVPrepNat? (ec.getArg! 1)
+  else none
+
+private theorem vprep_fast_word32_eq {xs : List (BitVec 8)} {off : Nat} {w : BitVec 32}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off xs) = w) :
+    AsmCore.word32OfBytesLE xs off = w := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]; exact h
+
+private theorem vprep_fast_len_eq {xs : List (BitVec 8)} {n : Nat}
+    (h : AtomSep.Process.fastLenBytes xs = n) :
+    xs.length = n := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; exact h
+
+private meta partial def rewriteVPrepStepProof (e : Lean.Expr) :
+    Lean.MonadCacheT Lean.ExprStructEq Lean.Expr Lean.MetaM Lean.Expr :=
+  Lean.checkCache (⟨e⟩ : Lean.ExprStructEq) fun _ => do
+    if e.isAppOfArity ``id 2 then
+      let ty := (e.getArg! 0).cleanupAnnotations
+      if let some (eqTy, lhs, rhs) := ty.eq? then
+        let lhsC := lhs.cleanupAnnotations
+        if lhsC.isAppOfArity ``AsmCore.word32OfBytesLE 2 then
+          let bsArg := lhsC.getArg! 0
+          let offExpr := lhsC.getArg! 1
+          if !bsArg.hasLooseBVars && !bsArg.hasFVar && !offExpr.hasLooseBVars && !rhs.hasLooseBVars &&
+             (evalVPrepNat? offExpr).isSome then
+            let bv32Ty := Lean.mkApp (Lean.mkConst ``BitVec) (Lean.mkNatLit 32)
+            let hFast ← Lean.Meta.mkExpectedTypeHint
+              (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) bv32Ty rhs)
+              (← Lean.Meta.mkEq (Lean.mkApp (Lean.mkConst ``AtomSep.ObjLink.headWord4)
+                (Lean.mkApp2 (Lean.mkConst ``AtomSep.Process.fastDropBytes) offExpr bsArg)) rhs)
+            return Lean.mkAppN (Lean.mkConst ``vprep_fast_word32_eq) #[bsArg, offExpr, rhs, hFast]
+        else if lhsC.isAppOfArity ``List.length 2 then
+          let bsArg := lhsC.getArg! 1
+          if !bsArg.hasLooseBVars && !bsArg.hasFVar && !rhs.hasLooseBVars &&
+             (evalVPrepNat? rhs).isSome then
+            let hFast ← Lean.Meta.mkExpectedTypeHint
+              (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Nat) rhs)
+              (← Lean.Meta.mkEq (Lean.mkApp (Lean.mkConst ``AtomSep.Process.fastLenBytes) bsArg) rhs)
+            return Lean.mkAppN (Lean.mkConst ``vprep_fast_len_eq) #[bsArg, rhs, hFast]
+        else if lhsC.isAppOfArity ``Arm64.decode 1 then
+          let wArg := lhsC.getArg! 0
+          if let some wNat := evalVPrepBv32? wArg then
+            let rhsC := rhs.cleanupAnnotations
+            if rhsC.isAppOfArity ``Option.some 2 then
+              let instExpr := rhsC.getArg! 1
+              return ← AtomSep.SymExecImpl.mkFastDecodeProof
+                (some (BitVec.ofNat 32 wNat)) wArg instExpr
+        else if eqTy.cleanupAnnotations.isConstOf ``AtomSep.MachineRegs then
+          if !lhs.hasLooseBVars && !rhs.hasLooseBVars then
+            if let some prf ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.mkFastWriteRbEq? lhs rhs then
+              return prf
+    match e with
+    | .app f a =>
+      let f' ← rewriteVPrepStepProof f
+      let a' ← rewriteVPrepStepProof a
+      return e.updateApp! f' a'
+    | .lam _ t b _ =>
+      let b' ← rewriteVPrepStepProof b
+      return e.updateLambdaE! t b'
+    | .letE _ t v b _ =>
+      let v' ← rewriteVPrepStepProof v
+      let b' ← rewriteVPrepStepProof b
+      return e.updateLetE! t v' b'
+    | .mdata _ b =>
+      let b' ← rewriteVPrepStepProof b
+      return e.updateMData! b'
+    | _ => return e
+
+local syntax (name := fastDecapsStepsTo) "fast_decaps_steps " "to " num : tactic
+
+@[local tactic fastDecapsStepsTo]
+private meta def elabFastDecapsStepsTo : Lean.Elab.Tactic.Tactic
+  | `(tactic| fast_decaps_steps to $stopTok:num) => do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let mSeg ← g.withContext do
+      Lean.Meta.mkFreshExprSyntheticOpaqueMVar (← g.getType) (← g.getTag)
+    Lean.Elab.Tactic.setGoals [mSeg.mvarId!]
+    Lean.Elab.Tactic.evalTactic (← `(tactic| decaps_fast_steps to $stopTok))
+    let remaining ← Lean.Elab.Tactic.getGoals
+    g.withContext do
+      let prf ← Lean.instantiateMVars mSeg
+      let prfFast ← (rewriteVPrepStepProof prf).run
+      g.assign prfFast
+    Lean.Elab.Tactic.setGoals remaining
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+public section
 
 open Arm64 (leBytes32 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
@@ -191,6 +295,55 @@ private def prepBRelocs : List RelocSite :=
 
 private def prepBSubAtom : CodeAtom := subAtomRel 602 prepBBytes prepBRelocs
 
+private noncomputable def checkSlices (xs : List (BitVec 8)) (pos : Nat) :
+    List (Nat × List (BitVec 8)) → Bool
+  | [] => true
+  | (start, target) :: rest =>
+    let xs' := AtomSep.Process.fastDropBytes (start - pos) xs
+    (AtomSep.Process.fastMatchBytes target xs').isSome && checkSlices xs' start rest
+
+private def SlicesMatch (orig : List (BitVec 8)) : List (Nat × List (BitVec 8)) → Prop
+  | [] => True
+  | (start, target) :: rest =>
+    target = (orig.drop start).take target.length ∧ SlicesMatch orig rest
+
+private def slicesSorted (pos : Nat) : List (Nat × List (BitVec 8)) → Bool
+  | [] => true
+  | (start, _) :: rest => decide (pos ≤ start) && slicesSorted start rest
+
+private theorem checkSlices_sound :
+    ∀ (orig : List (BitVec 8)) (pos : Nat) (slices : List (Nat × List (BitVec 8))),
+      slicesSorted pos slices = true →
+      checkSlices (orig.drop pos) pos slices = true →
+      SlicesMatch orig slices
+  | _, _, [], _, _ => trivial
+  | orig, pos, (start, target) :: rest, hsort, hchk => by
+    simp only [slicesSorted, Bool.and_eq_true, decide_eq_true_eq] at hsort
+    simp only [checkSlices, Bool.and_eq_true] at hchk
+    have hdrop : AtomSep.Process.fastDropBytes (start - pos) (orig.drop pos) = orig.drop start := by
+      rw [AtomSep.Process.fastDropBytes_eq_drop, List.drop_drop, Nat.add_sub_cancel' hsort.1]
+    refine ⟨?_, ?_⟩
+    · have h1 := hchk.1
+      rw [hdrop] at h1
+      cases hm : AtomSep.Process.fastMatchBytes target (orig.drop start) with
+      | none => simp [hm] at h1
+      | some rem =>
+        have hs := AtomSep.Process.fastMatchBytes_sound target hm
+        rw [hs, List.take_left]
+    · exact checkSlices_sound orig start rest hsort.2 (hdrop ▸ hchk.2)
+
+private theorem slice_eq_of_len {orig target : List (BitVec 8)} {start len : Nat}
+    (hm : target = (orig.drop start).take target.length)
+    (hl : AtomSep.Process.fastLenBytes target = len := by rfl) :
+    target = (orig.drop start).take len := by
+  have hlen : target.length = len := by rw [← AtomSep.Process.fastLenBytes_eq_length]; exact hl
+  exact hlen ▸ hm
+
+set_option maxRecDepth 8000 in
+private theorem hPrepSlices : SlicesMatch decapsulateNeonAtom.bytes
+    [(0xb814, prepABytes), (0xba70, prepBBytes)] :=
+  checkSlices_sound decapsulateNeonAtom.bytes 0 _ (by decide) rfl
+
 private theorem rodata16_facts {pl : LinkPlacement} (hpl : Decaps768Placement pl) (id : AtomId)
     (hmem : id ∈ decapsRodata16Ids := by decide) :
     (pl.atomAddr id).toNat % 16 = 0 ∧ (pl.atomAddr id).toNat + 16 ≤ 2 ^ 64 :=
@@ -263,7 +416,8 @@ private theorem step_reencV_prep_partA {onExit : ProcessOutcome → Prop} {pl : 
     rodata16_facts hpl libcrux_ml_kem_cst16_off5c0Atom.id
   have hSub : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded prepASubAtom plSub :=
     codeAtomLoaded_subslice (idx := 601) (start := 0xb814) (len := 0x025c)
-      rfl rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega)
+      (slice_eq_of_len hPrepSlices.1) rfl (by decide) (by decide) (by decide)
+      (by rw [decapsulateNeonAtom_len]; omega)
       (by decide) (by decide) (by decide) (by decide)
   have hCtx : Decaps768LoadedCtx pl ⊢
       ptsTo (plSub.atomAddr libcrux_ml_kem_cst16_off5c0Atom.id) .discarded
@@ -285,7 +439,7 @@ private theorem step_reencV_prep_partA {onExit : ProcessOutcome → Prop} {pl : 
   rcases rb0 with ⟨x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15,
     x16, x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, rsp, pst, fpsr, sr⟩
   dsimp only at hrsp hNext; subst hrsp
-  decaps_fast_steps to 0x025c
+  fast_decaps_steps to 0x025c
   simp only [zext_mWord_trunc16, cst5c0_word, sshl_cst5c0_eq, hd1_eq]
   have hmVec : ∀ (k : Nat) (hk : k < 32),
       hwDecompress1ByteVec (m'.getD k 0#8) =
@@ -385,7 +539,8 @@ private theorem step_reencV_prep_partB {onExit : ProcessOutcome → Prop} {pl : 
   have hz_bd : (plSub.atomAddr zetasAtom.id).toNat + 256 ≤ 2 ^ 64 := hpl.zetas_bound
   have hSub : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded prepBSubAtom plSub :=
     codeAtomLoaded_subslice (idx := 602) (start := 0xba70) (len := 0x0214)
-      rfl rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega)
+      (slice_eq_of_len hPrepSlices.2.1) rfl (by decide) (by decide) (by decide)
+      (by rw [decapsulateNeonAtom_len]; omega)
       (by decide) (by decide) (by decide) (by decide)
   have hCtx : Decaps768LoadedCtx pl ⊢
       ptsTo (plSub.atomAddr zetasAtom.id) .discarded zetasAtom.bytes := by
@@ -408,7 +563,7 @@ private theorem step_reencV_prep_partB {onExit : ProcessOutcome → Prop} {pl : 
      v16, v17, v18, rv19, rv20, v21, v22, rv23, v24, v25, v26, v27, v28, v29, v30, v31⟩⟩
   dsimp only at hrsp hx8 hx11 hx12 hx13 hv0 hv1 hv2 hv3 hv4 hv5 hv19 hv20 hv23 hNext
   subst hrsp hx8 hx11 hx12 hx13 hv0 hv1 hv2 hv3 hv4 hv5 hv19 hv20 hv23
-  decaps_fast_steps to 0x0214
+  fast_decaps_steps to 0x0214
   simp only [zext_mWord_trunc16, sshl_cst5c0_eq, hd1_eq]
   have hmVec : ∀ (k : Nat) (hk : k < 32),
       hwDecompress1ByteVec (m'.getD k 0#8) =
@@ -550,5 +705,7 @@ theorem step_reencV_prep {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   sep_perm
 
 end TopIrred
+
+end
 
 end LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencVPrep

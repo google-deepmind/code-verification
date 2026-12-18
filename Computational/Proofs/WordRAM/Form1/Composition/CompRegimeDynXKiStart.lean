@@ -80,6 +80,129 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.Composition.CompRegimeDynXKiStart
 
+private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
+
+private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
+  let ty := ty.cleanupAnnotations
+  let h := ty.getAppFn
+  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
+     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
+    let args := ty.getAppArgs
+    args.size >= 1 && isNatLikeType args[0]!
+  else if h.isConstOf ``Not then
+    let args := ty.getAppArgs
+    args.size == 1 && isArithProp args[0]!
+  else if h.isConstOf ``And || h.isConstOf ``Or then
+    let args := ty.getAppArgs
+    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
+  else false
+
+private meta def hasRamAccess (e : Lean.Expr) : Bool :=
+  (e.find? fun t => match t with
+    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
+    | _ => false).isSome
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  if (← Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.refl; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
+  let g ← if isFalseGoal then pure g else do
+    let some g' ← g.falseOrByContra | return
+    pure g'
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    let mut negFVar? : Option Lean.FVarId := none
+    if !isFalseGoal then
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        negFVar? := some decl.fvarId
+    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if some decl.fvarId == negFVar? then continue
+      let ty ← Lean.instantiateMVars decl.type
+      if !(← Lean.Meta.isProp ty) then continue
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      let isRam := hasRamAccess ty
+      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
+    if let some negFVar := negFVar? then
+      let negExpr := Lean.mkFVar negFVar
+      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+      if (← tryFacts [negExpr]) then return
+      let goalRam := hasRamAccess negTy
+      let seed0 := (Lean.collectFVars {} negTy).fvarSet
+      let mut t1a : Array Lean.Expr := #[negExpr]
+      let mut t1b : Array Lean.Expr := #[negExpr]
+      let mut fvs1 := seed0
+      for (e, fvs, nonAnd, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
+          t1b := t1b.push e
+          if nonAnd then t1a := t1a.push e
+          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
+      if t1a.size > 1 && (← tryFacts t1a.toList) then return
+      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+      let mut t2 : Array Lean.Expr := #[negExpr]
+      for (e, fvs, _, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
+          t2 := t2.push e
+      if t2.size > t1b.size && (← tryFacts t2.toList) then return
+      let mut t3 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > t2.size && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if (← tryFacts t4.toList) then return
+    else
+      let mut t3 : Array Lean.Expr := #[]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > 0 && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if t4.size > 0 && (← tryFacts t4.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    let prf ← Lean.instantiateMVars g'
+    g.assign prf
+
+local syntax (name := pmOmegaTac) "pm_omega" : tactic
+
+@[local tactic pmOmegaTac]
+private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
+  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
 open scoped BigOperators
 open OracleComp OracleSpec
 open _root_.MainSecurity (BitCodec LawfulBitCodec RAMWordWindow)
@@ -389,7 +512,7 @@ private theorem eLen32 {xE : Ex Γ (EPB 32)} {L : ℕ}
   eLe (especE2E_eqN (ePbLenW 32 (by decide) (L := L) (P0 := fun x => x = (LF xE).eval ρ)
       (eOF hx ⟨hL, rfl⟩)) (eOF (e := (.nat 32)) rfl (Q := fun y => y = 32) rfl)
     (fun _ _ ⟨_, hx1, hx2⟩ hy ht => by cases hx1; cases hy; cases hx2; exact of_decide_eq_true ht))
-    (by omega)
+    (by pm_omega)
 
 private theorem eAndR {a b : Ex Γ .bool} {P : Prop} {Ba Bb : ℕ}
     (ha : EE a ρ Tr Ba) (hb : EE b ρ (fun v => v = true → P) Bb) :
@@ -473,7 +596,7 @@ private theorem especE2E_defaultPrefixCtxE :
         dsimp only [tightPureOpW, E2E.Dsl.HaltedPrefixSubprogsAux.liftPureOp, compSz,
           atomicPureOps, AtomicPureOp.cost, AtomicPureOp.dom, AtomicPureOp.cod,
           AtomicPureOp.eval, Ops.ioW, Ty.io, Sig.io, atomicSig, AtomicSort.io, BV256]
-        omega⟩) (by omega)))) (by omega)
+        pm_omega⟩) (by pm_omega)))) (by pm_omega)
 
 omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt] in
 private theorem opFree_listGetOptE (K : ℕ) {τ : Ty (e2eSig ℓ)}
@@ -510,7 +633,7 @@ private theorem eOMap {a b : Ty (e2eSig ℓ)} {e : Ex Γ (.opt a)}
     (hf : ∀ x, Qe (some x) → EE (f .zero) (.cons x ρ) (fun y => Q (some y)) Bf) :
     EE (optMapE e f) ρ Q (Be + Bf) :=
   eLe (eOptM he (fun h => eOF rfl (hn h))
-    (fun x hx => especE2E_some (hf x hx) (fun _ hy => hy))) (by omega)
+    (fun x hx => especE2E_some (hf x hx) (fun _ hy => hy))) (by pm_omega)
 
 private theorem especE2E_parsePreKeyWire {aE : Ex Γ (CryptoVerification.E2E.Costed.B 32)} {n : ℕ}
     {Q : (LT ((e2ePureOps ℓ).cod .parsePreKeyWire)).denote → Prop}
@@ -519,7 +642,7 @@ private theorem especE2E_parsePreKeyWire {aE : Ex Γ (CryptoVerification.E2E.Cos
     EE (e2ePureOp .parsePreKeyWire aE) ρ Q (40 * n + 66000) := by
   refine eLe (ePure (Bo := 40 * n + 66000) .parsePreKeyWire
     (eOF (Q := fun (bs : Bytes) => bs.length = n) ha hlen)
-    fun bs hbs => ⟨hQ _ ?_, ?_⟩) (by omega)
+    fun bs hbs => ⟨hQ _ ?_, ?_⟩) (by pm_omega)
   · change ∀ p ∈ Option.map (fun m => (m.regId, _root_.ReductionDsl.hdrV
         (_root_.ReductionDsl.e2eHdrOfPreKeyMsg m), m.inner.take bs.length))
         (_root_.ReductionDsl.e2eDecodePreKeyMsg bs), p.2.2.length ≤ n
@@ -674,7 +797,7 @@ local macro "cspec_prim " op:term:arg ha:term:arg bq:term:arg bp:term:arg : tact
   refine WSpec.mono (cspec_ret (espec_cast_op _ _ _ _ _
     (espec_op_some (O := atomicE2EOps _ _ _ _ _ _)
       (Sum.inr (Sum.inr (Sum.inr (Sum.inr ($op : AtomicPqxdhOp))))) rfl $ha
-      (Bq := $bq) (Bp := $bp) ?_ ?_))) (fun _ hy => hy) (by omega)))
+      (Bq := $bq) (Bp := $bp) ?_ ?_))) (fun _ hy => hy) (by pm_omega)))
 
 local macro "pqxdh_hq " hPq:term:arg op:term:arg x:term:arg n:term:arg bn:term:arg : tactic => `(tactic| (
   dsimp only [tightLiftSiteD0, siteDPureE2E, siteDInlR, siteDInl, tightSiteD,
@@ -891,7 +1014,7 @@ private theorem cspecE2E_sampBv256 {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Z
         dsimp only [tightLiftSiteD0, siteDPureE2E, siteDInlR, siteDInl, tightSiteD,
           AutoCompHaltedPrefixDynXCoreBase.siteDInlR, AutoCompHaltedPrefixDynXCoreBase.siteDInl]
         exact le_rfl, fun _ _ => trivial⟩))
-    (fun _ _ => trivial) (by omega))
+    (fun _ _ => trivial) (by pm_omega))
 
 section KiCore
 
@@ -917,32 +1040,32 @@ private theorem eFvH0T {N : ℕ} (hN : N ≤ 2 ^ 32) {aE : Ex Γ (EFinT N)} {Ba 
     (ha : EE aE ρ Tr Ba) : EE (finValE (H0 ℓ MP) aE) ρ Tr (Ba + 5000) := eLeT (eFvH0 hN ha) le_rfl
 
 private theorem cSBytes32 : CE (sBytes32C (H0 ℓ MP)) ρ (fun out => out.length ≤ 32) 70000 :=
-  cLe (cBind cspecE2E_sampBv256 fun _ _ => cRet (especE2E_bv256ToPbytes32 ofT)) (by omega)
+  cLe (cBind cspecE2E_sampBv256 fun _ _ => cRet (especE2E_bv256ToPbytes32 ofT)) (by pm_omega)
 
 private theorem cSRand64 : CE (sRandom64C (H0 ℓ MP)) ρ (fun out => out.length ≤ 64) 500000 :=
   cLe (cBind cSBytes32 fun _ hb1 => cBind cSBytes32 fun _ hb2 =>
-    cRet (especE2E_pbytesCat_short 32 32 (by decide) (by decide) (eOF rfl ⟨hb1, hb2⟩))) (by omega)
+    cRet (especE2E_pbytesCat_short 32 32 (by decide) (by decide) (eOF rfl ⟨hb1, hb2⟩))) (by pm_omega)
 
 private theorem cSDrKey : CE (sDrKey96C (H0 ℓ MP)) ρ (fun dk => DrKeyShort (ℓ := ℓ) (Pt := Pt) dk) 250000 :=
   cLe (cBind cSBytes32 fun _ hrk => cBind cSBytes32 fun _ hck => cBind cSBytes32 fun _ hpk =>
-    cRet (eOF rfl ⟨hrk, hck, hpk⟩)) (by omega)
+    cRet (eOF rfl ⟨hrk, hck, hpk⟩)) (by pm_omega)
 
 private theorem cSKemKG (hPq : PqxdhCodecOK MP hWin qcs) :
     CE (sKemKeyGenC (H0 ℓ MP)) ρ (fun out => out.1.length ≤ 1568 ∧ out.2.length ≤ 3168) 54000000 :=
-  cLe (cBind cSRand64 fun _ hseed => cKemKG hPq (eOF rfl hseed)) (by omega)
+  cLe (cBind cSRand64 fun _ hseed => cKemKG hPq (eOF rfl hseed)) (by pm_omega)
 
 private theorem eEncECW {pkE : Ex Γ (EPB 32)} {Ba : ℕ} (hpk : EE pkE ρ (fun pk => pk.length ≤ 32) Ba) :
     EE (encECWideE (H0 ℓ MP) pkE) ρ (fun out => out.length ≤ 33) (Ba + 5500000) := by
   dsimp only [encECWideE, H0, mkStepAPqxdhHooks]
   exact eLe (especE2E_pbytesWiden_short 33 1536 (by decide) (by decide) (cap := 33)
-    (especE2E_pbytesCons_short SignalPqxdh.TAG_EC_DJB 32 (by decide) hpk) (by decide)) (by omega)
+    (especE2E_pbytesCons_short SignalPqxdh.TAG_EC_DJB 32 (by decide) hpk) (by decide)) (by pm_omega)
 
 private theorem eDhNZ {dhE : Ex Γ (EPB 32)} {Ba : ℕ} (hdh : EE dhE ρ Tr Ba) :
     EE (dhNonZeroE (H0 ℓ MP) dhE) ρ Tr (Ba + 120000) := by
   dsimp only [dhNonZeroE, zero32E, H0, mkStepAPqxdhHooks]
   exact eLeT (eNotT (ePbS 32 32 (cap := 32)
     (ePr hdh (especE2E_pbytesLit32 (List.replicate 32 0) (by simp))
-      (fun _ z _ hz => (Nat.min_le_right _ _).trans hz)) (by decide))) (by omega)
+      (fun _ z _ hz => (Nat.min_le_right _ _).trans hz)) (by decide))) (by pm_omega)
 
 private theorem eBuildSec {dh1 dh2 dh3 : Ex Γ (EPB 32)} {dh4? : Ex Γ (.opt (EPB 32))} {ss : Ex Γ (EPB 32)}
     (h1 : OpFreeExpr (LF dh1) = true) (h1L : ((LF dh1).eval ρ).length ≤ 32)
@@ -966,19 +1089,19 @@ private theorem eBuildSec {dh1 dh2 dh3 : Ex Γ (EPB 32)} {dh4? : Ex Γ (.opt (EP
     fun _ ⟨hp1, hp4, hp5⟩ => eOptM (eOFM rfl hp4)
       (fun _ => eMono (especE2E_pbytesWiden_short 160 32 (by decide) (by decide) (cap := 160)
         (especE2E_pbytesCat_short 128 32 (by decide) (by decide) (eOF rfl ⟨hp1, hp5⟩)) (by decide))
-        (fun _ hy => by omega) le_rfl)
+        (fun _ hy => by pm_omega) le_rfl)
       (fun d hd => eMono (especE2E_pbytesCat_short 160 32 (by decide) (by decide)
         (ePr (especE2E_pbytesCat_short 128 32 (by decide) (by decide) (eOF rfl ⟨hp1, hd d rfl⟩))
           (eOF (Q := fun (x : SignalPqxdh.Bytes) => x.length ≤ 32) rfl hp5) fun _ _ h1 h2 => ⟨h1, h2⟩))
-        (fun _ hy => by dsimp only [PNat.val_ofNat] at hy; omega) le_rfl)) (by omega)
+        (fun _ hy => by dsimp only [PNat.val_ofNat] at hy; pm_omega) le_rfl)) (by pm_omega)
 
 private theorem eN2Eq {a b : Ex Γ (.prod .nat .nat)} {Ba Bb : ℕ}
     (ha : EE a ρ Tr Ba) (hb : EE b ρ Tr Bb) : EE (nat2EqE a b) ρ Tr (2 * Ba + 2 * Bb) :=
-  eLeT (eAndT (eEqNT (eFstT ha) (eFstT hb)) (eEqNT (eSndT ha) (eSndT hb))) (by omega)
+  eLeT (eAndT (eEqNT (eFstT ha) (eFstT hb)) (eEqNT (eSndT ha) (eSndT hb))) (by pm_omega)
 
 private theorem eN3Eq {a b : Ex Γ (.prod .nat (.prod .nat .nat))} {Ba Bb : ℕ}
     (ha : EE a ρ Tr Ba) (hb : EE b ρ Tr Bb) : EE (nat3EqE a b) ρ Tr (3 * Ba + 3 * Bb) :=
-  eLeT (eAndT (eEqNT (eFstT ha) (eFstT hb)) (eN2Eq (eSndT ha) (eSndT hb))) (by omega)
+  eLeT (eAndT (eEqNT (eFstT ha) (eFstT hb)) (eN2Eq (eSndT ha) (eSndT hb))) (by pm_omega)
 
 private theorem eSidEq (hS : SetupFits32 S) {a b : Ex Γ (ESidT S)}
     (ha : OpFreeExpr (LF a) = true := by rfl) (hb : OpFreeExpr (LF b) = true := by rfl) :
@@ -992,9 +1115,9 @@ private theorem eSidEq (hS : SetupFits32 S) {a b : Ex Γ (ESidT S)}
         (fun _ _ => ePrT ofT (ePrT (eFv hId ofT) (ePrT (eFv hSNoOpk ofT) ofT)))
         (fun _ _ => especE2E_eCaseSum_max ofT
           (fun _ _ => ePrT ofT (ePrT (eFv hId ofT) (ePrT (eFv hRecv ofT) (eFv hOpk ofT))))
-          (fun _ _ => ePrT ofT (ePrT (eFv hId ofT) (ePrT (eFv hRecv ofT) (eFv hNoOpk ofT))))))) (by omega)
+          (fun _ _ => ePrT ofT (ePrT (eFv hId ofT) (ePrT (eFv hRecv ofT) (eFv hNoOpk ofT))))))) (by pm_omega)
   dsimp only [sidEqE, nat4EqE]
-  exact eLeT (eAndT (eEqNT (eFstT (hSk ha)) (eFstT (hSk hb))) (eN3Eq (eSndT (hSk ha)) (eSndT (hSk hb)))) (by omega)
+  exact eLeT (eAndT (eEqNT (eFstT (hSk ha)) (eFstT (hSk hb))) (eN3Eq (eSndT (hSk ha)) (eSndT (hSk hb)))) (by pm_omega)
 
 private theorem eChkSeen (nFuel : ℕ) {usedE : Ex Γ (.list (.prod .nat (.prod EPU32 (.prod EPU32 (EPB 32)))))}
     {kE : Ex Γ .nat} {pqIdE spkIdE : Ex Γ EPU32} {ekAE : Ex Γ (EPB 32)} {Bk : ℕ}
@@ -1007,7 +1130,7 @@ private theorem eChkSeen (nFuel : ℕ) {usedE : Ex Γ (.list (.prod .nat (.prod 
       (eOFL hu huL) (ePrT hk (ePrT (eOFT hpq) (ePrT (eOFT hspk) (eOFT hek)))) fun _ _ h1 _ => h1)
     fun _ hp => eIteT (eAnyO (min nFuel S.N_recv_tot) 20000 rfl hp fun _ he =>
       eLeT (eAndT ofT (eAndT (eU32Eq ofT) (eAndT (eU32Eq ofT)
-        (eEq32L (eOF rfl he) ofT)))) (by omega)) ofT ofT) (by omega)
+        (eEq32L (eOF rfl he) ofT)))) (by pm_omega)) ofT ofT) (by pm_omega)
 
 private theorem cFindHon (hPq : PqxdhCodecOK MP hWin qcs) (nFuel : ℕ)
     {psE : Ex Γ (.list (.prod .nat e2ePrincipalEntryTy))} {ikE : Ex Γ (EPB 32)}
@@ -1024,9 +1147,9 @@ private theorem cFindHon (hPq : PqxdhCodecOK MP hWin qcs) (nFuel : ℕ)
       cFindMV (min nFuel S.N_id) (Ql := fun xs => xs = ps0 ∧ ∀ e ∈ xs, e.2.2.1.length ≤ 32) (Bp := 1303500)
         (eOF rfl ⟨hpi0, hpi1⟩)
         (fun _ hxs e he => cLeT (cBind (cPow8 hPq (eOF rfl (hxs.2 e (List.mem_of_mem_take he))))
-          fun _ _ => cRet (eEq32L (eOF rfl hpIk) ofT)) (by omega))
+          fun _ _ => cRet (eEq32L (eOF rfl hpIk) ofT)) (by pm_omega))
         (fun _ hxs => ⟨(fun _ h => nomatch h), fun _ hv0 _ hpe => by
-          cases hpe; change _ ∈ ps0; rw [← hxs.1]; exact List.mem_of_mem_take hv0⟩)) (by omega)
+          cases hpe; change _ ∈ ps0; rw [← hxs.1]; exact List.mem_of_mem_take hv0⟩)) (by pm_omega)
 
 private theorem cPow8Any (hPq : PqxdhCodecOK MP hWin qcs) {τ : Ty (e2eSig ℓ)} (K : ℕ)
     {lsE : Ex Γ (.list τ)} {pkE : Ex Γ (EPB 32)}
@@ -1055,7 +1178,7 @@ private theorem cPow8Any (hPq : PqxdhCodecOK MP hWin qcs) {τ : Ty (e2eSig ℓ)}
             cases swap <;> simp only [Bool.false_eq_true, eq_self, ↓reduceIte]
             · exact eEq32L (eOF rfl (by ev_dsimp; exact hpPk)) ofT
             · exact eEq32L (eOF rfl (by ev_dsimp; exact hhe)) ofT))
-          (by omega)) (by omega)
+          (by pm_omega)) (by pm_omega)
 
 private theorem cIsAdv (hPq : PqxdhCodecOK MP hWin qcs) (nAdv : ℕ)
     {advE : Ex Γ (.list (.prod (EPB 32) (EPB 32)))} {pkE : Ex Γ (EPB 32)}
@@ -1090,7 +1213,7 @@ private theorem cKoskBnd (hPq : PqxdhCodecOK MP hWin qcs) (nFuel : ℕ)
         (fun e => e.2.2.1) (fun o => oePk (.snd (v o)))
         true rfl (fun e he => (hsb.opk e he).2) rfl hopk1 rfl (fun _ _ => rfl)) fun _ _ =>
       cBind (cIsAdv hPq nFuel rfl (fun e he => (hsb.adv e he).2) rfl hopk1) fun _ _ => retOF0) fun _ _ => retOF0)
-    (by omega)
+    (by pm_omega)
 
 private theorem cKoskSnd (hPq : PqxdhCodecOK MP hWin qcs) (nFuel : ℕ)
     {stE : Ex Γ (e2eKeyIndStateTy ℓ S)} {ikE : Ex Γ (EPB 32)}
@@ -1102,7 +1225,7 @@ private theorem cKoskSnd (hPq : PqxdhCodecOK MP hWin qcs) (nFuel : ℕ)
       KiStInv (S := S) (ℓ := ℓ) (Pt := Pt) si.1 ∧ si.2.length ≤ 32)
     (by dsimp only [liftE2EExpr, OpFreeExpr]; rw [hst, hik]; rfl) ⟨hstInv, hikL⟩ fun _ ⟨hsi, hik1⟩ =>
     cBind (cFindHon (S := S) hPq nFuel rfl (fun e he => (hsi.prin e he).2.1) rfl hik1) fun _ _ =>
-    cBind (cIsAdv hPq nFuel rfl (fun e he => (hsi.adv e he).2) rfl hik1) fun _ _ => retOF0) (by omega)
+    cBind (cIsAdv hPq nFuel rfl (fun e he => (hsi.adv e he).2) rfl hik1) fun _ _ => retOF0) (by pm_omega)
 
 private theorem cChkProv (hPq : PqxdhCodecOK MP hWin qcs) (nFuel : ℕ)
     {stE : Ex Γ (e2eKeyIndStateTy ℓ S)} {bndE : Ex Γ EBundleT}
@@ -1122,14 +1245,14 @@ private theorem cChkProv (hPq : PqxdhCodecOK MP hWin qcs) (nFuel : ℕ)
     cBind (cPow8 hPq (eOF rfl hspk)) fun _ hpBndSpk =>
     cBind (cAnyMV (min nFuel S.N_spk_tot) (Bp := 1303500) (eOFL rfl (fun e he => (hsb.spk e he).2.1)) fun _ hxs b hb =>
       cLeT (cBind (cPow8 hPq (eOF rfl (hxs b (List.mem_of_mem_take hb))))
-        fun _ _ => cRet (eAndT ofT (eEq32R ofT (eOF rfl hpBndSpk)))) (by omega)) fun _ _ =>
+        fun _ _ => cRet (eAndT ofT (eEq32R ofT (eOF rfl hpBndSpk)))) (by pm_omega)) fun _ _ =>
     cLet (eAnyO (min nFuel S.N_spk_tot) 3500 rfl (fun e he => (hsb.spk e he).2.2.2.2.1) fun _ hb =>
-      eLeT (eAndT ofT (eEq1568L (eOF rfl hb) ofT)) (by omega)) fun _ _ =>
+      eLeT (eAndT ofT (eEq1568L (eOF rfl hb) ofT)) (by pm_omega)) fun _ _ =>
     cBind (cOptO0 rfl hopk retOF0 fun _ hopk1 => cBind (cPow8 hPq (eOF rfl hopk1)) fun _ hpOpk =>
       cAnyMV (min nFuel S.N_opk_tot) (Bp := 1303500) (eOFL rfl (fun e he => (hsb.opk e he).2)) fun _ hxs o ho =>
         cLeT (cBind (cPow8 hPq (eOF rfl (hxs o (List.mem_of_mem_take ho))))
-          fun _ _ => cRet (eAndT ofT (eEq32R ofT (eOF rfl hpOpk)))) (by omega))
-      fun _ _ => retOF0) (by omega)
+          fun _ _ => cRet (eAndT ofT (eEq32R ofT (eOF rfl hpOpk)))) (by pm_omega))
+      fun _ _ => retOF0) (by pm_omega)
 
 private theorem cPartner (hPq : PqxdhCodecOK MP hWin qcs)
     {sE : Ex Γ (e2eInitiatorEntryTy ℓ S)} {rE : Ex Γ (e2eRespEntryTy ℓ S)}
@@ -1140,7 +1263,7 @@ private theorem cPartner (hPq : PqxdhCodecOK MP hWin qcs)
       OpFreeExpr (LF pkE) = true → (∀ u ∈ (LF pkE).eval ρ', u.length ≤ 32) →
       CE (optPow8C (H0 ℓ MP) pkE) ρ' (fun out => ∀ u ∈ out, u.length ≤ 32) 1300000 := fun hpk hpkL =>
     cLe (cOptO0 hpk hpkL retNone0 fun _ hpk1 =>
-      cBind (cPow8 hPq (eOF rfl hpk1)) fun _ hp => cRet (eOF rfl fun _ hu => by cases hu; exact hp)) (by omega)
+      cBind (cPow8 hPq (eOF rfl hpk1)) fun _ hp => cRet (eOF rfl fun _ hu => by cases hu; exact hp)) (by pm_omega)
   dsimp only [partnerC, H0, mkStepAPqxdhHooks]
   exact cLe (cLetO (Qa := fun (sr : (LT (e2eInitiatorEntryTy ℓ S)).denote × (LT (e2eRespEntryTy ℓ S)).denote) =>
       InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) sr.1 ∧ RespEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) sr.2)
@@ -1159,10 +1282,10 @@ private theorem cPartner (hPq : PqxdhCodecOK MP hWin qcs)
           · apply eLetO (Qa := fun (ab : Option SignalPqxdh.Bytes × Option SignalPqxdh.Bytes) => ∀ u ∈ ab.1, u.length ≤ 32) rfl hsOpk
             intro _ hab; apply eOptO0 rfl hab ofT; intro _ hx
             exact eOptO0 rfl (fun _ _ => trivial) ofT fun _ _ => eEq32L (eOF rfl hx) ofT
-          · omega))
+          · pm_omega))
       (eEq32L (eOF rfl hs1.2.2.2.2.2.2.2.1) ofT))
       (eEq1568R ofT (eOF rfl hr1.2.2.2.1)))
-      (eEq1568L (eOF rfl hs1.2.2.2.2.2.2.2.2) ofT))) (by omega)
+      (eEq1568L (eOF rfl hs1.2.2.2.2.2.2.2.2) ofT))) (by pm_omega)
 
 private theorem cAccKeys (hPq : PqxdhCodecOK MP hWin qcs)
     {ikBSk spkBSk : Ex Γ (EPB 32)} {opkBSk? : Ex Γ (.opt (EPB 32))}
@@ -1186,9 +1309,9 @@ private theorem cAccKeys (hPq : PqxdhCodecOK MP hWin qcs)
     ⟨h1L, h2L, h3L, h4L, h7Ik, h7Ek, h7Ct⟩ fun inp ⟨hikB, hspkB, hopkB, hpqB, hikA, hekA, hct⟩ =>
     cIte0 (eNotT (eAndT ofT (eAndT ofT (eAndT
       (eEqNT (ePbLenW 32 (by decide) (L := 288) (P0 := Tr)
-        (eOF rfl ⟨by change 9 * inp.2.2.2.2.2.2.1.length ≤ 288; omega, trivial⟩)) ofT)
+        (eOF rfl ⟨by change 9 * inp.2.2.2.2.2.2.1.length ≤ 288; pm_omega, trivial⟩)) ofT)
       (eEqNT (ePbLenW 32 (by decide) (L := 288) (P0 := Tr)
-        (eOF rfl ⟨by change 9 * inp.2.2.2.2.2.2.2.1.length ≤ 288; omega, trivial⟩)) ofT)))))
+        (eOF rfl ⟨by change 9 * inp.2.2.2.2.2.2.2.1.length ≤ 288; pm_omega, trivial⟩)) ofT)))))
       (fun _ => retNone0) fun _ =>
     cBind (cIsCan hPq (eOF rfl hekA)) fun _ _ => cIteO0 rfl retNone0 <|
     cBind (cX25519 hPq (eOF rfl ⟨hspkB, hikA⟩)) fun _ hdh1 => cIte0 (eNotT (eDhNZ ofT)) (fun _ => retNone0) fun _ =>
@@ -1201,14 +1324,14 @@ private theorem cAccKeys (hPq : PqxdhCodecOK MP hWin qcs)
           cBind (cX25519 hPq (eOF rfl ⟨hosk, hekA⟩)) fun _ hdh4 =>
             cRet (eOF rfl fun _ ho => by cases ho; intro _ hd; cases hd; exact hdh4)) fun _ hdh4Opt =>
     cOptO0 rfl hdh4Opt retNone0 fun _ hdh4? =>
-    cIte0 (eNotT (by dsimp only [dhOptNonZeroE]; exact eLeT (B' := 120000) (eOptM ofT (fun _ => ofT) fun _ _ => eDhNZ ofT) (by omega)))
+    cIte0 (eNotT (by dsimp only [dhOptNonZeroE]; exact eLeT (B' := 120000) (eOptM ofT (fun _ => ofT) fun _ _ => eDhNZ ofT) (by pm_omega)))
       (fun _ => retNone0) fun _ =>
     cIte0 (eNotT (eEqNT (ePbLenW 1568 (by decide) (L := L) (P0 := Tr) (eOF rfl ⟨hct, trivial⟩)) ofT)) (fun _ => retNone0) fun _ =>
     cBind (cKemDec hPq (L := L) (eOF rfl ⟨hpqB, hct⟩)) fun _ hss? =>
     cOptO0 rfl hss? retNone0 fun _ hss =>
     cBind (cHkdf96 hPq (L := 1728)
-      (eMono (eBuildSec rfl hdh1 rfl hdh2 rfl hdh3 rfl hdh4? rfl hss) (fun _ hy => by omega) le_rfl)) fun _ hdk =>
-    cRet (eOF rfl fun _ hd => by cases hd; exact hdk)) (by omega)
+      (eMono (eBuildSec rfl hdh1 rfl hdh2 rfl hdh3 rfl hdh4? rfl hss) (fun _ hy => by pm_omega) le_rfl)) fun _ hdk =>
+    cRet (eOF rfl fun _ hd => by cases hd; exact hdk)) (by pm_omega)
 
 private theorem especE2E_kiQueryOkE (hS : SetupFits32 S) (hPq : PqxdhCodecOK MP hWin qcs) (nPrins nInst : ℕ)
     (σv : (LT (e2eDrvStateTy S ℓ)).denote) (kq : KeyIndQuery S)
@@ -1226,7 +1349,7 @@ private theorem especE2E_kiQueryOkE (hS : SetupFits32 S) (hPq : PqxdhCodecOK MP 
         (ePrC (eOF (e := bndIkB bndE) (Q := fun (x : SignalPqxdh.Bytes) => x.length ≤ 32) hbnd hbIk)
           (ePow8 hPq (eOF (e := bndIkB bndE) hbnd hbIk)))) fun _ ⟨hp1, _, _⟩ =>
       eNotT (eAnyO nPrins 1307000 rfl hp1 fun _ he => eLeT (eAndT
-        (eEq32L (ePow8 hPq (eOF rfl he)) ofT) (eNotT (eEq32L (eOF rfl he) ofT))) (by omega))) (by omega)
+        (eEq32L (ePow8 hPq (eOF rfl he)) ofT) (eNotT (eEq32L (eOF rfl he) ofT))) (by pm_omega))) (by pm_omega)
   have hOpk : ∀ uib ∈ (LF (kqAsInitiateOPK? (.var .zero : Ex [EKiQT S] (EKiQT S)))).eval
       (.cons (keyIndQenc (ℓ := ℓ) (Pt := Pt) kq) .nil), uib.2.2.1.length ≤ 32 := by
     cases kq <;> intro _ huib <;>
@@ -1256,9 +1379,9 @@ private theorem especE2E_kiQueryOkE (hS : SetupFits32 S) (hPq : PqxdhCodecOK MP 
               dsimp only [bhDrvAcceptIkOkE]
               exact eLetO (Qa := fun (p : List tMP × SignalPqxdh.Bytes) => ∀ e ∈ p.1, e.2.length ≤ 32)
                 rfl (by ev_dsimp; exact hdqMb) fun _ hp =>
-                eAnyO nPrins 3500 rfl hp fun _ he => eLeT (eEq32L (eOF rfl he) ofT) (by omega))
+                eAnyO nPrins 3500 rfl hp fun _ he => eLeT (eEq32L (eOF rfl he) ofT) (by pm_omega))
             (fun uib huib => eAndT ofT (hInitIk _ _ rfl (by ev_dsimp; exact hdqMb) rfl (by ev_dsimp; exact huib uib rfl))))
-          (fun uib huib => eAndT ofT (hInitIk _ _ rfl (by ev_dsimp; exact hdqMb) rfl (by ev_dsimp; exact huib uib rfl))))) (by omega)
+          (fun uib huib => eAndT ofT (hInitIk _ _ rfl (by ev_dsimp; exact hdqMb) rfl (by ev_dsimp; exact huib uib rfl))))) (by pm_omega)
     · exact eLeT (eOptM ofT
         (fun _ => eOptO0 rfl (fun _ _ => trivial) ofT fun _ _ => by
           dsimp only [bhOpkRespPromotedE]
@@ -1266,12 +1389,12 @@ private theorem especE2E_kiQueryOkE (hS : SetupFits32 S) (hPq : PqxdhCodecOK MP 
             eAnyO nInst 76000 rfl (fun _ _ => trivial) fun _ _ => eLeT (eAndT (eAndT
               (eOptO0 rfl (fun _ _ => trivial) ofT fun _ _ => eFinEq hS.1 ofT)
               (eOptO0 rfl (fun _ _ => trivial) ofT fun _ _ => eFinEq hS.2.1 ofT))
-              (eOptO0 rfl (fun _ _ => trivial) ofT fun _ _ => eEqNT (eU32ToN ofT) ofT)) (by omega)))
+              (eOptO0 rfl (fun _ _ => trivial) ofT fun _ _ => eEqNT (eU32ToN ofT) ofT)) (by pm_omega)))
         (fun _ _ => by
           dsimp only [bhNoOpkRespPromotedE]
           exact eNotT (eLetO (Qa := Tr) rfl trivial fun _ _ => eAnyO nInst 10000 rfl (fun _ _ => trivial) fun _ _ =>
-            eLeT (eAndT (eOptO0 rfl (fun _ _ => trivial) ofT fun _ _ => eFinEq hS.1 ofT) ofT) (by omega)))) (by omega)
-  · omega
+            eLeT (eAndT (eOptO0 rfl (fun _ _ => trivial) ofT fun _ _ => eFinEq hS.1 ofT) ofT) (by pm_omega)))) (by pm_omega)
+  · pm_omega
 
 /-! ### Per-Branch `CSpecE2E` Bounds for All 14 `pqxdh1KeyRealBodyClampedG` Arms -/
 
@@ -1291,7 +1414,7 @@ private theorem cspecE2E_genSpkBFuel (hS : SetupFits32 S) (hPq : PqxdhCodecOK MP
       cBind cSRand64 fun _ hrSpk => cBind (cSigSign hPq (ePr
         (eOF (Q := fun (x : SignalPqxdh.Bytes) => x.length ≤ 32) rfl (by dsimp only [peSecSign]; ev_dsimp; exact hsecSign))
         (ePrC (eMono (Q' := fun (y : SignalPqxdh.Bytes) => y.length ≤ 1569) (eEncECW (eOF rfl (by ev_dsimp; exact hspkPk)))
-          (fun _ hy => by omega) le_rfl) (eOF (Q := fun (x : SignalPqxdh.Bytes) => x.length ≤ 64) rfl (by ev_dsimp; exact hrSpk)))
+          (fun _ hy => by pm_omega) le_rfl) (eOF (Q := fun (x : SignalPqxdh.Bytes) => x.length ≤ 64) rfl (by ev_dsimp; exact hrSpk)))
         fun _ _ a b => ⟨a, b.1, b.2⟩)) fun _ _ =>
       cBind (cSKemKG hPq) fun _ hpqKp => cBind cSRand64 fun _ hrPq =>
       cBind (cSigSign hPq (ePr
@@ -1301,7 +1424,7 @@ private theorem cspecE2E_genSpkBFuel (hS : SetupFits32 S) (hPq : PqxdhCodecOK MP
         fun _ _ a b => ⟨a, b.1, b.2⟩)) fun _ _ =>
       cRet (ePrT (by dsimp only [rBundleE]
                      exact eInrT (eInrT (eInrT (eInrT (eInlT (ePrT ofT (ePrT (eU32N (eOF rfl huj))
-                       (ePrT ofT (ePrT ofT (ePrT ofT (ePrT (eU32N (eOF rfl huj)) ofT))))))))))) ofT)) (by omega)
+                       (ePrT ofT (ePrT ofT (ePrT ofT (ePrT (eU32N (eOF rfl huj)) ofT))))))))))) ofT)) (by pm_omega)
 
 private theorem cspecE2E_initiateCFuel (hS : SetupFits32 S) (hPq : PqxdhCodecOK MP hWin qcs)
     (nFuel L : ℕ) (stV : Var Γ (e2eKeyIndStateTy ℓ S)) (sidE : Ex Γ (ESidT S))
@@ -1347,25 +1470,25 @@ private theorem cspecE2E_initiateCFuel (hS : SetupFits32 S) (hPq : PqxdhCodecOK 
         apply cBind (cFindHon (S := S) hPq nFuel rfl (by ev_dsimp; exact h1) rfl (by ev_dsimp; exact h3))
         intro h hh; apply cRet; apply eOF rfl
         cases h with | none => exact h3 | some pe => exact h2 pe (hh pe rfl)
-      · omega)
+      · pm_omega)
     intro _ hsigPkB
     apply cLe (B' := 3910500 * min nFuel S.N_id + 1307000 * min nFuel S.N_spk_tot +
       1303500 * min nFuel S.N_opk_tot + 10430000 * min nFuel S.N_recv_tot + 306 * L + 361000000)
     · apply cBind (cSigVer hPq (L := L + 297) (ePr (eOF (Q := fun (z : SignalPqxdh.Bytes) => z.length ≤ 32) rfl (by ev_dsimp; exact hsigPkB))
         (ePr (Q := fun (p : SignalPqxdh.Bytes × SignalPqxdh.Bytes) => 9 * p.1.length + 9 * p.2.length ≤ L + 297)
           (eEncECW (eOF rfl (by dsimp only [bndSpkB]; ev_dsimp; exact hsSpk)))
-          (eOF (Q := fun (z : SignalPqxdh.Bytes) => 9 * z.length ≤ L) rfl (by dsimp only [bndSpkSig]; ev_dsimp; omega))
-          fun _ _ h1 h2 => by dsimp only; omega) fun _ _ a b => ⟨a, b⟩))
+          (eOF (Q := fun (z : SignalPqxdh.Bytes) => 9 * z.length ≤ L) rfl (by dsimp only [bndSpkSig]; ev_dsimp; pm_omega))
+          fun _ _ h1 h2 => by dsimp only; pm_omega) fun _ _ a b => ⟨a, b⟩))
       intro _ _
       apply cBind (cSigVer hPq (L := L + 9) (ePr (eOF (Q := fun (z : SignalPqxdh.Bytes) => z.length ≤ 32) rfl (by ev_dsimp; exact hsigPkB))
         (ePr (Q := fun (p : SignalPqxdh.Bytes × SignalPqxdh.Bytes) => 9 * p.1.length + 9 * p.2.length ≤ L + 9)
           (eLe (B' := 12 * L + 2600000) (especE2E_pbytesCons1568_wire SignalPqxdh.TAG_KYBER_1024
-            (L := 9 * sub.2.2.2.2.2.2.2.2.1.length) (eOF rfl (by dsimp only [bndPqB]; ev_dsimp; exact le_rfl))) (by omega))
+            (L := 9 * sub.2.2.2.2.2.2.2.2.1.length) (eOF rfl (by dsimp only [bndPqB]; ev_dsimp; exact le_rfl))) (by pm_omega))
           (eOF (Q := fun (z : SignalPqxdh.Bytes) => 9 * z.length ≤ 9 * sub.2.2.2.2.2.2.2.2.2.length)
             rfl (by dsimp only [bndPqSig]; ev_dsimp; exact le_rfl))
-          fun _ _ h1 h2 => by dsimp only; omega) fun _ _ a b => ⟨a, b⟩))
+          fun _ _ h1 h2 => by dsimp only; pm_omega) fun _ _ a b => ⟨a, b⟩))
       intro _ _; apply cIteO0 rfl retOF0
-      apply cBind (cKemEnc hPq (L := L) (eOF rfl (by dsimp only [bndPqB]; ev_dsimp; exact ⟨by omega, hkemCoins⟩)))
+      apply cBind (cKemEnc hPq (L := L) (eOF rfl (by dsimp only [bndPqB]; ev_dsimp; exact ⟨by pm_omega, hkemCoins⟩)))
       intro _ henc?; apply cOptO0 rfl henc? retOF0; rintro _ ⟨hsc1, hsc2⟩
       apply cLe (B' := 3910500 * min nFuel S.N_id + 1307000 * min nFuel S.N_spk_tot +
         1303500 * min nFuel S.N_opk_tot + 10430000 * min nFuel S.N_recv_tot + 237000000)
@@ -1380,13 +1503,13 @@ private theorem cspecE2E_initiateCFuel (hS : SetupFits32 S) (hPq : PqxdhCodecOK 
         intro _ hdh4?
         apply cBind (cHkdf96 hPq (L := 1728) (eMono (eBuildSec rfl (by ev_dsimp; exact hdh1)
           rfl (by ev_dsimp; exact hdh2) rfl (by ev_dsimp; exact hdh3) rfl (by ev_dsimp; exact hdh4?)
-          rfl (by ev_dsimp; exact hsc1)) (fun _ hy => by omega) le_rfl))
+          rfl (by ev_dsimp; exact hsc1)) (fun _ hy => by pm_omega) le_rfl))
         intro _ hdrKeyReal
         apply cBind (by
           dsimp only [honestPeerCFuel]
           exact cLeT (B' := 1303500 * min nFuel S.N_id + 1300000) (cBind (cFindHon (S := S) hPq nFuel rfl
             (by dsimp only [stPrin]; ev_dsimp; exact fun e he => (hstInv.prin e he).2.1)
-            rfl (by dsimp only [bndIkB]; ev_dsimp; exact hsIk)) fun _ _ => retOF0) (by omega))
+            rfl (by dsimp only [bndIkB]; ev_dsimp; exact hsIk)) fun _ _ => retOF0) (by pm_omega))
         intro _ _
         apply cBind (cChkProv hPq nFuel rfl (by ev_dsimp; exact hstInv) rfl
           (by ev_dsimp; exact hsIk) (by ev_dsimp; exact hsSpk)
@@ -1417,15 +1540,15 @@ private theorem cspecE2E_initiateCFuel (hS : SetupFits32 S) (hPq : PqxdhCodecOK 
             cases fnd with
             | none => exact fun _ h => nomatch h
             | some r0 => intro _ hrk; cases hrk; exact (hfnd r0 rfl).2.2.2.2.2.2
-          · omega)
+          · pm_omega)
         intro _ _
         apply cBind (cOptM ofT (fun _ => cLeT cSDrKey le_rfl) fun _ _ => retOF0); intro _ _
         exact cBind (cFindHon (S := S) hPq nFuel rfl
           (by dsimp only [stPrin]; ev_dsimp; exact fun e he => (hstInv.prin e he).2.1)
           rfl (by dsimp only [bndIkB]; ev_dsimp; exact hsIk)) fun _ _ => retOF0
-      · omega
-    · omega
-  · omega
+      · pm_omega
+    · pm_omega
+  · pm_omega
 
 local macro "accept_common_mid " hS:ident hPq:ident nFuel:ident hstInv:ident hIk32:ident
     kFound:ident hk0:ident bFound:ident hb0:ident : tactic => `(tactic| (
@@ -1435,14 +1558,14 @@ local macro "accept_common_mid " hS:ident hPq:ident nFuel:ident hstInv:ident hIk
   apply cOpt0 (eFindM (min $nFuel S.N_id) 5000 rfl
       (P := fun (e : (LT (.prod .nat e2ePrincipalEntryTy)).denote) => e.2.1.length ≤ 32 ∧ e.2.2.1.length ≤ 32)
       (by dsimp only [stPrin]; ev_dsimp; exact fun e he => ⟨($hstInv).prin e he |>.1, ($hstInv).prin e he |>.2.1⟩)
-      fun _ _ => eLeT (eEqNT ofT (eFvH0 ($hS).1 ofT)) (by omega)) (fun _ => retOF0)
+      fun _ _ => eLeT (eEqNT ofT (eFvH0 ($hS).1 ofT)) (by pm_omega)) (fun _ => retOF0)
   intro $kFound hkFound; have $hk0 := hkFound $kFound rfl
   apply cOpt0 (eFindM (min $nFuel S.N_spk_tot) 20000 rfl
       (P := fun (e : (LT (.prod (.prod .nat .nat) e2eSpkBundleEntryTy)).denote) =>
         e.2.1.length ≤ 32 ∧ e.2.2.1.length ≤ 32 ∧ e.2.2.2.2.1.length ≤ 3168 ∧ e.2.2.2.2.2.1.length ≤ 1568)
       (by dsimp only [stSpk]; ev_dsimp; exact fun e he =>
         ⟨($hstInv).spk e he |>.1, ($hstInv).spk e he |>.2.1, ($hstInv).spk e he |>.2.2.2.1, ($hstInv).spk e he |>.2.2.2.2.1⟩)
-      fun _ _ => eLeT (eN2Eq ofT (ePrT (eFvH0 ($hS).1 ofT) (eFvH0 ($hS).2.1 ofT))) (by omega)) (fun _ => retOF0)
+      fun _ _ => eLeT (eN2Eq ofT (ePrT (eFvH0 ($hS).1 ofT) (eFvH0 ($hS).2.1 ofT))) (by pm_omega)) (fun _ => retOF0)
   intro $bFound hbFound; have $hb0 := hbFound $bFound rfl))
 
 local macro "accept_common_tail " hS:ident hPq:ident nFuel:ident L:ident hstInv:ident
@@ -1466,7 +1589,7 @@ local macro "accept_common_tail " hS:ident hPq:ident nFuel:ident L:ident hstInv:
                 cBind (cFindMV (min $nFuel S.N_send_tot) (Q := Tr) (Bp := 10430000) (eOFL rfl hs1)
                     (fun _ hxs s hs0 => cPartner $hPq rfl (hxs s (List.mem_of_mem_take hs0)) rfl hr1)
                     (fun _ _ => ⟨trivial, fun _ _ => trivial⟩)) fun _ _ =>
-                  cBind (cOptM ofT (fun _ => cLeT cSDrKey le_rfl) fun _ _ => retOF0) fun _ _ => retOF0) (by omega))
+                  cBind (cOptM ofT (fun _ => cLeT cSDrKey le_rfl) fun _ _ => retOF0) fun _ _ => retOF0) (by pm_omega))
       fun _ _ => retOF0))
 
 private theorem cspecE2E_acceptOpkBFuel (hS : SetupFits32 S) (hPq : PqxdhCodecOK MP hWin qcs)
@@ -1488,19 +1611,19 @@ private theorem cspecE2E_acceptOpkBFuel (hS : SetupFits32 S) (hPq : PqxdhCodecOK
                     exact eNotF (eAndR (eU32Eq (ePrT ofT (eU32N (eFv hS.2.1 ofT))))
                       (eAndR (eU32Eq (ePrT ofT (eU32N (eFv hS.2.1 ofT))))
                         (eAndR (eLeT (B' := 20000) (eLetE (ePrT ofT (eSomeT (eU32N (eFv hS.2.2.1 ofT)))) fun _ _ =>
-                          eOptM ofT (fun _ => ofT) fun _ _ => eOptM ofT (fun _ => ofT) fun _ _ => eU32Eq ofT) (by omega))
-                          (eAndB (eLen32 (L := L) rfl (by dsimp only [hdrIkA]; ev_dsimp; omega))
-                                 (eLen32 (L := L) rfl (by dsimp only [hdrEkA]; ev_dsimp; omega))))))) (fun _ => retOF0)
+                          eOptM ofT (fun _ => ofT) fun _ _ => eOptM ofT (fun _ => ofT) fun _ _ => eU32Eq ofT) (by pm_omega))
+                          (eAndB (eLen32 (L := L) rfl (by dsimp only [hdrIkA]; ev_dsimp; pm_omega))
+                                 (eLen32 (L := L) rfl (by dsimp only [hdrEkA]; ev_dsimp; pm_omega))))))) (fun _ => retOF0)
     intro hb; have hIk32 : args.2.1.length ≤ 32 := (hb rfl).1.le
-    have hEk32 : args.2.2.1.length ≤ 32 := (hb rfl).2.le; have hCtL : 9 * args.2.2.2.2.2.2.length ≤ L := by omega
+    have hEk32 : args.2.2.1.length ≤ 32 := (hb rfl).2.le; have hCtL : 9 * args.2.2.2.2.2.2.length ≤ L := by pm_omega
     apply cIte0 (eAnyO (min nFuel S.N_opk_tot) 45000 rfl (fun _ _ => trivial) fun _ _ =>
-        eLeT (eN3Eq ofT (ePrT (eFvH0 hS.1 ofT) (ePrT (eFvH0 hS.2.1 ofT) (eFvH0 hS.2.2.1 ofT)))) (by omega))
+        eLeT (eN3Eq ofT (ePrT (eFvH0 hS.1 ofT) (ePrT (eFvH0 hS.2.1 ofT) (eFvH0 hS.2.2.1 ofT)))) (by pm_omega))
       (fun _ => retOF0)
     intro _; accept_common_mid hS hPq nFuel hstInv hIk32 kFound hk0 bFound hb0
     apply cOpt0 (eFindM (min nFuel S.N_opk_tot) 45000 rfl
         (P := fun (e : (LT (.prod (.prod .nat (.prod .nat .nat)) e2eOpkEntryTy)).denote) => e.2.1.length ≤ 32 ∧ e.2.2.1.length ≤ 32)
         (by dsimp only [stOpk]; ev_dsimp; exact hstInv.opk)
-        fun _ _ => eLeT (eN3Eq ofT (ePrT (eFvH0 hS.1 ofT) (ePrT (eFvH0 hS.2.1 ofT) (eFvH0 hS.2.2.1 ofT)))) (by omega))
+        fun _ _ => eLeT (eN3Eq ofT (ePrT (eFvH0 hS.1 ofT) (ePrT (eFvH0 hS.2.1 ofT) (eFvH0 hS.2.2.1 ofT)))) (by pm_omega))
       (fun _ => retOF0)
     intro oFound hoFound; have ho0 := hoFound oFound rfl; apply cIteO0 rfl retOF0
     accept_common_tail hS hPq nFuel L hstInv hk0 hb0 hIk32 hEk32 hCtL
@@ -1510,12 +1633,12 @@ private theorem cspecE2E_acceptOpkBFuel (hS : SetupFits32 S) (hPq : PqxdhCodecOK
           · apply eLetE (ePrC (eOF (Q := fun (st : KiStDen S ℓ Pt) =>
                 ∀ ie ∈ st.2.2.2.2.1, InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) ie) rfl (by ev_dsimp; exact hstInv.sess))
               (ePrT (especE2E_eMap (min nFuel S.N_opk_tot) (Qf := Tr) (Bf := 45000) ofT fun _ _ _ _ =>
-                eLeT (eIteT (eN3Eq ofT (ePrT (eFvH0 hS.1 ofT) (ePrT (eFvH0 hS.2.1 ofT) (eFvH0 hS.2.2.1 ofT)))) ofT ofT) (by omega))
+                eLeT (eIteT (eN3Eq ofT (ePrT (eFvH0 hS.1 ofT) (ePrT (eFvH0 hS.2.1 ofT) (eFvH0 hS.2.2.1 ofT)))) ofT ofT) (by pm_omega))
                 (ePrT (eConsT (ePrT (eFvH0 hS.1 ofT) (ePrT (eFvH0 hS.2.1 ofT) (eFvH0 hS.2.2.1 ofT))) ofT) ofT)))
             intro _ hp; apply eOF rfl; exact hp.1
-          · omega)
+          · pm_omega)
       (fun _ hpk => by cases hpk; exact ho0.2)
-  · omega
+  · pm_omega
 
 private theorem cspecE2E_acceptNoOpkBFuel (hS : SetupFits32 S) (hPq : PqxdhCodecOK MP hWin qcs)
     (nFuel L : ℕ) (stV : Var Γ (e2eKeyIndStateTy ℓ S))
@@ -1535,12 +1658,12 @@ private theorem cspecE2E_acceptNoOpkBFuel (hS : SetupFits32 S) (hPq : PqxdhCodec
     apply cIte0 (by dsimp only [finValE, H0, mkStepAPqxdhHooks]
                     exact eNotF (eAndR (eU32Eq (ePrT ofT (eU32N (eFv hS.2.1 ofT))))
                       (eAndR (eU32Eq (ePrT ofT (eU32N (eFv hS.2.1 ofT))))
-                        (eAndR ofT (eAndB (eLen32 (L := L) rfl (by dsimp only [hdrIkA]; ev_dsimp; omega))
-                                          (eLen32 (L := L) rfl (by dsimp only [hdrEkA]; ev_dsimp; omega))))))) (fun _ => retOF0)
+                        (eAndR ofT (eAndB (eLen32 (L := L) rfl (by dsimp only [hdrIkA]; ev_dsimp; pm_omega))
+                                          (eLen32 (L := L) rfl (by dsimp only [hdrEkA]; ev_dsimp; pm_omega))))))) (fun _ => retOF0)
     intro hb; have hIk32 : args.2.1.length ≤ 32 := (hb rfl).1.le
-    have hEk32 : args.2.2.1.length ≤ 32 := (hb rfl).2.le; have hCtL : 9 * args.2.2.2.2.2.2.length ≤ L := by omega
+    have hEk32 : args.2.2.1.length ≤ 32 := (hb rfl).2.le; have hCtL : 9 * args.2.2.2.2.2.2.length ≤ L := by pm_omega
     apply cIte0 (eAnyO (min nFuel S.N_no_opk_tot) 45000 rfl (fun _ _ => trivial) fun _ _ =>
-        eLeT (eN3Eq ofT (ePrT (eFvH0 hS.1 ofT) (ePrT (eFvH0 hS.2.1 ofT) (eFvH0 hS.2.2.2.1 ofT)))) (by omega))
+        eLeT (eN3Eq ofT (ePrT (eFvH0 hS.1 ofT) (ePrT (eFvH0 hS.2.1 ofT) (eFvH0 hS.2.2.2.1 ofT)))) (by pm_omega))
       (fun _ => retOF0)
     intro _; accept_common_mid hS hPq nFuel hstInv hIk32 kFound hk0 bFound hb0
     accept_common_tail hS hPq nFuel L hstInv hk0 hb0 hIk32 hEk32 hCtL (fun _ hsk => nomatch hsk) 15000
@@ -1549,9 +1672,9 @@ private theorem cspecE2E_acceptNoOpkBFuel (hS : SetupFits32 S) (hPq : PqxdhCodec
                 ∀ ie ∈ st.2.2.2.2.1, InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) ie) rfl (by ev_dsimp; exact hstInv.sess))
               (ePrT (eConsT (ePrT (eFvH0 hS.1 ofT) (ePrT (eFvH0 hS.2.1 ofT) (eFvH0 hS.2.2.2.1 ofT))) ofT) ofT))
             intro _ hp; apply eOF rfl; exact hp.1
-          · omega)
+          · pm_omega)
       (fun _ hpk => nomatch hpk)
-  · omega
+  · pm_omega
 
 private def TestOutPost (st0 : (LT (e2eKeyIndStateTy ℓ S)).denote)
     (out : (LT (.prod EKiRT (e2eKeyIndStateTy ℓ S))).denote) : Prop :=
@@ -1563,8 +1686,8 @@ private def TestOutPost (st0 : (LT (e2eKeyIndStateTy ℓ S)).denote)
 local macro "test_set_map " hS:ident stV:ident K:term:arg : tactic => `(tactic| (
   exact eLe (B' := 120000 * $K) (eLetE (Qx := fun (p : KiStDen S ℓ Pt × _) => p.1.2.2.1 = (ρ.get (liftVar $stV)).2.2.1)
     (Bb := 0) (ePr (Q₁ := fun x => x = ρ.get (liftVar $stV)) (Q₂ := Tr) (eOF rfl (by ev_dsimp))
-      (eLeT (especE2E_eMap $K (Qf := Tr) (Bf := 120000) ofT fun _ _ _ _ => eLeT (eIteT (eSidEq $hS) ofT ofT) (by omega)) le_rfl)
-      fun _ _ h1 _ => congrArg (fun x => x.2.2.1) h1) fun _ hp => eOF rfl hp) (by omega)))
+      (eLeT (especE2E_eMap $K (Qf := Tr) (Bf := 120000) ofT fun _ _ _ _ => eLeT (eIteT (eSidEq $hS) ofT ofT) (by pm_omega)) le_rfl)
+      fun _ _ h1 _ => congrArg (fun x => x.2.2.1) h1) fun _ hp => eOF rfl hp) (by pm_omega)))
 
 private theorem cspecE2E_testBFuel_post (hS : SetupFits32 S) (nFuel : ℕ)
     (stV : Var Γ (e2eKeyIndStateTy ℓ S)) (sidE : Ex Γ (ESidT S)) (hsid : OpFreeExpr (LF sidE) = true) :
@@ -1582,7 +1705,7 @@ private theorem cspecE2E_testBFuel_post (hS : SetupFits32 S) (nFuel : ℕ)
     (eNotT (eLeT (B' := 120000 * min nFuel S.N_send_tot + 120000 * min nFuel S.N_recv_tot) (eLetO (Qa := Tr) rfl trivial fun _ _ =>
       eOptM (eFindT (min nFuel S.N_send_tot) 120000 rfl fun _ => eSidEq hS)
         (fun _ => eOptM (eFindT (min nFuel S.N_recv_tot) 120000 rfl fun _ => eSidEq hS) (fun _ => ofT) fun _ _ => ofT)
-        fun _ _ => ofT) (by omega)))
+        fun _ _ => ofT) (by pm_omega)))
     (fun _ => cRet (eOF rfl (by dsimp only [TestOutPost, rsE, rNoneE]; ev_dsimp; exact ⟨rfl, fun _ h => by cases h⟩)))
     fun _ => cOptM (eFindM (min nFuel S.N_send_tot) 120000 rfl (P := fun e => e ∈ (ρ.get (liftVar stV)).2.2.2.2.1)
         (by dsimp only [stSess]; ev_dsimp; exact fun _ h => h) fun _ _ => eSidEq hS)
@@ -1594,14 +1717,14 @@ private theorem cspecE2E_testBFuel_post (hS : SetupFits32 S) (nFuel : ℕ)
           fun _ _ h1 h2 => ⟨h2, fun dk hdk => Or.inr ⟨r, hr r rfl, by ev_dsimp at h1; exact h1 dk hdk⟩⟩))
       fun e he => cRet (ePr (Q₂ := fun (st' : KiStDen S ℓ Pt) => st'.2.2.1 = (ρ.get (liftVar stV)).2.2.1) (hDrk _ _ _ rfl rfl rfl)
         (by dsimp only [setSessE]; test_set_map hS stV (min nFuel S.N_send_tot))
-        fun _ _ h1 h2 => ⟨h2, fun dk hdk => Or.inl ⟨e, he e rfl, by ev_dsimp at h1; exact h1 dk hdk⟩⟩)) (by omega)
+        fun _ _ h1 h2 => ⟨h2, fun dk hdk => Or.inl ⟨e, he e rfl, by ev_dsimp at h1; exact h1 dk hdk⟩⟩)) (by pm_omega)
 
 private theorem cBindPairSt {sT aT outT : Ty (e2eSig ℓ)} {stE : Ex Γ sT} {argE : Ex Γ aT}
     {body : Cp (sT :: .prod sT aT :: Γ) outT} {Q : (LT outT).denote → Prop} {B : ℕ}
     (hst : OpFreeExpr (LF stE) = true) (harg : OpFreeExpr (LF argE) = true)
     (hb : CE body (.cons ((LF stE).eval ρ) (.cons ((LF stE).eval ρ, (LF argE).eval ρ) ρ)) Q B) :
     CE (.bind (.ret (.pair stE argE)) (.bind (.ret (.fst .v0)) body)) ρ Q B := by
-  refine cMono ?_ (fun _ hy => hy) (by omega : 0 + (0 + B) ≤ B)
+  refine cMono ?_ (fun _ hy => hy) (by pm_omega : 0 + (0 + B) ≤ B)
   refine cspecE2E_bind (Qa := fun p0 => p0 = ((LF stE).eval ρ, (LF argE).eval ρ)) (Bk := 0 + B)
     (cRet (eOF (by dsimp only [liftE2EExpr, OpFreeExpr]; rw [hst, harg]; rfl) rfl)) fun _ hp0 => ?_
   subst hp0
@@ -1626,7 +1749,7 @@ private theorem cspecE2E_pqxdhTestStepC (hS : SetupFits32 S) (q : ℕ)
       · exact (hSessDr ie hie).1
       · exact (hSessDr ie hie).2
       · exact (hRespDr re hre).1
-      · exact (hRespDr re hre).2, fun b hb => hSpkSk b (hSpkEq ▸ hb)⟩) (by omega))
+      · exact (hRespDr re hre).2, fun b hb => hSpkSk b (hSpkEq ▸ hb)⟩) (by pm_omega))
 
 private theorem cspecE2E_revealSpkBFuel_post (hS : SetupFits32 S) (nFuel : ℕ)
     (stV : Var Γ (e2eKeyIndStateTy ℓ S)) (uE : Ex Γ (EFinT S.N_id)) (jE : Ex Γ (EFinT S.N_recv))
@@ -1640,7 +1763,7 @@ private theorem cspecE2E_revealSpkBFuel_post (hS : SetupFits32 S) (nFuel : ℕ)
       (fun _ => cRet (eOF rfl fun _ h => by cases h))
       fun bFound hbFound => cRet (eOF rfl fun _ hsk => ⟨bFound, hbFound bFound rfl, by
         dsimp only [rsE, rSpkSkE, beSpkSk, liftE2EExpr, Expr.eval, HaltedPrefixDynXBounds.env_get_zero] at hsk
-        repeat injection hsk with hsk⟩)) (by omega)
+        repeat injection hsk with hsk⟩)) (by pm_omega)
 
 private theorem cspecE2E_pqxdhRevealSpkStepC (hS : SetupFits32 S) (q : ℕ)
     (stE : Ex Γ (e2eKeyIndStateTy ℓ S)) (uE : Ex Γ (EFinT S.N_id)) (jE : Ex Γ (EFinT S.N_recv))
@@ -1651,7 +1774,7 @@ private theorem cspecE2E_pqxdhRevealSpkStepC (hS : SetupFits32 S) (q : ℕ)
   dsimp only [Computational.Proofs.E2E.Dsl.PqxdhSim.pqxdhRevealSpkStepC, Computational.Proofs.E2E.Dsl.PqxdhSim.pqxdhRevealSpkStepG]
   exact cBindPairSt hst (by dsimp only [liftE2EExpr, OpFreeExpr]; rw [hu, hj]; rfl)
     (cMono (cspecE2E_revealSpkBFuel_post hS q .zero (.fst (.snd (.var (.succ .zero)))) (.snd (.snd (.var (.succ .zero)))) rfl rfl)
-      (fun _ h sk hsk => by obtain ⟨b, hb, rfl⟩ := h sk hsk; exact hSpkSk b hb) (by omega))
+      (fun _ h sk hsk => by obtain ⟨b, hb, rfl⟩ := h sk hsk; exact hSpkSk b hb) (by pm_omega))
 
 end KiCore
 
@@ -1836,19 +1959,19 @@ private theorem cspecE2E_pqxdh1KeyRealBodyClampedG_of_lb {S : Setup} (hS : Setup
   refine cSumE rfl (fun _ _ => ?_) (fun r1 hr1 => ?_)
   · exact cLe (by dsimp only [initPrin1KeyBFuel, finValE]
                   exact cLeT (cLet (eFv hS.1 (eOFT rfl)) fun _ _ =>
-                    cIteO0 rfl retOF0 (cBind cSBytes32 fun _ hsec => cBind (cX25519B hPq (eOF rfl hsec)) fun _ _ => retOF0)) (by omega))
+                    cIteO0 rfl retOF0 (cBind cSBytes32 fun _ hsec => cBind (cX25519B hPq (eOF rfl hsec)) fun _ _ => retOF0)) (by pm_omega))
       (hConst 40000000 (by decide))
   have hr1 : keyIndQenc (ℓ := ℓ) (Pt := Pt) kq = .inr r1 := hr1
   refine cSum0 (fun _ _ => ?_) (fun r2 hr2 => ?_)
   · exact cLe (by dsimp only [corruptBFuel, finValE]
-                  exact cLeT (cLet (eFv hS.1 (eOFT rfl)) fun _ _ => cOptO0 rfl (fun _ _ => trivial) retOF0 fun _ _ => retOF0) (by omega))
+                  exact cLeT (cLet (eFv hS.1 (eOFT rfl)) fun _ _ => cOptO0 rfl (fun _ _ => trivial) retOF0 fun _ _ => retOF0) (by pm_omega))
       (hConst 10000 (by decide))
   refine cSum0 (fun _ _ => ?_) (fun r3 hr3 => ?_)
   · exact cLe (cspecE2E_genSpkBFuel hS hPq q _ _ _ hstInv rfl rfl) (hConst 200000000 (by decide))
   refine cSum0 (fun _ _ => ?_) (fun r4 hr4 => ?_)
   · exact cLe (by dsimp only [genOpkBFuel, finValE]
                   exact cLeT (cLet (ePrT (eFv hS.1 (eOFT rfl)) (ePrT (eFv hS.2.1 (eOFT rfl)) (eFv hS.2.2.1 (eOFT rfl)))) fun _ _ =>
-                    cIteO0 rfl retOF0 (cBind cSBytes32 fun _ hopkSk => cBind (cX25519B hPq (eOF rfl hopkSk)) fun _ _ => retOF0)) (by omega))
+                    cIteO0 rfl retOF0 (cBind cSBytes32 fun _ hopkSk => cBind (cX25519B hPq (eOF rfl hopkSk)) fun _ _ => retOF0)) (by pm_omega))
       (hConst 40000000 (by decide))
   refine cSum0 (fun x5 h5 => ?_) (fun r5 hr5 => ?_)
   · peel_kq kq hr1 (rw [hr2, hr3, hr4, h5] at hr1); rename_i u i bnd
@@ -1880,13 +2003,13 @@ private theorem cspecE2E_pqxdh1KeyRealBodyClampedG_of_lb {S : Setup} (hS : Setup
     have hWire : 9 * hdr.ikAPk.length + 9 * hdr.ekAPk.length + 9 * hdr.kemCt.length ≤ nIO :=
       (by have := encode_hdr_fields_le hdr; ki_wire_tac : _ ≤ _).trans ht
     exact cLe (cspecE2E_acceptNoOpkBFuel hS hPq q nIO _ _ _ _ _ hstInv rfl rfl rfl rfl (by ev_dsimp; exact hWire))
-      (le_trans (by omega) (hBAcc S.N_no_opk_tot))
+      (le_trans (by pm_omega) (hBAcc S.N_no_opk_tot))
   refine cSum0 (fun _ _ => ?_) (fun r9 hr9 => ?_)
   · exact cLe (cLeT (cspecE2E_testBFuel_post hS q _ _ rfl) le_rfl) (hTestB 360000 (by decide))
   refine cSum0 (fun x10 h10 => ?_) (fun r10 hr10 => ?_)
   · peel_kq kq hr1 (rw [hr2, hr3, hr4, hr5, hr6, hr7, hr8, hr9, h10] at hr1)
     have hWire : 9 * x10.length ≤ nIO := (by ki_wire_tac : _ ≤ _).trans ht
-    exact cLe (by dsimp only [ro1KeyRealB]; exact cLeT (cBind (cHkdf96 hPq (L := nIO) (eOF rfl (by ev_dsimp; exact hWire))) fun _ _ => retOF0) (by omega))
+    exact cLe (by dsimp only [ro1KeyRealB]; exact cLeT (cBind (cHkdf96 hPq (L := nIO) (eOF rfl (by ev_dsimp; exact hWire))) fun _ _ => retOF0) (by pm_omega))
       (hWireB 98 39000000 (by decide) (by decide))
   refine cSum0 (fun _ _ => retOF_le) (fun r11 hr11 => ?_)
   refine cSum0 (fun _ _ => ?_) (fun r12 hr12 => ?_)
@@ -1895,9 +2018,9 @@ private theorem cspecE2E_pqxdh1KeyRealBodyClampedG_of_lb {S : Setup} (hS : Setup
                     (eFindT (min q S.N_send_tot) 120000 rfl fun _ => eSidEq hS)
                     (fun _ => cOpt0 (eFindT (min q S.N_recv_tot) 120000 rfl fun _ => eSidEq hS) (fun _ => retOF0) fun _ _ =>
                       cIteO0 rfl retOF0 (cRet (ePrT ofT (eLetE (ePrT ofT (especE2E_eMap (min q S.N_recv_tot) (Qf := Tr) (Bf := 120000) ofT
-                        fun _ _ _ _ => eLeT (eIteT (eSidEq hS) ofT ofT) (by omega))) fun _ _ => ofT))))
+                        fun _ _ _ _ => eLeT (eIteT (eSidEq hS) ofT ofT) (by pm_omega))) fun _ _ => ofT))))
                     fun _ _ => cIteO0 rfl retOF0 (cRet (ePrT ofT (eLetE (ePrT ofT (especE2E_eMap (min q S.N_send_tot) (Qf := Tr) (Bf := 120000) ofT
-                      fun _ _ _ _ => eLeT (eIteT (eSidEq hS) ofT ofT) (by omega))) fun _ _ => ofT)))) (by omega))
+                      fun _ _ _ _ => eLeT (eIteT (eSidEq hS) ofT ofT) (by pm_omega))) fun _ _ => ofT)))) (by pm_omega))
       (hTestB 240000 (by decide))
   refine cSum0 (fun x13 h13 => ?_) (fun _ _ => ?_)
   · peel_kq kq hr1 (rw [hr2, hr3, hr4, hr5, hr6, hr7, hr8, hr9, hr10, hr11, hr12, h13] at hr1)
@@ -1905,7 +2028,7 @@ private theorem cspecE2E_pqxdh1KeyRealBodyClampedG_of_lb {S : Setup} (hS : Setup
     exact cLe (by dsimp only [registerB, H0, mkStepAPqxdhHooks]
                   exact cLeT (cLetO (Qa := fun (sk0 : SignalPqxdh.Bytes) => 9 * sk0.length ≤ nIO) rfl (by ev_dsimp; exact hWire)
                     fun _ hsk0 => cIte0 (eNotF (eLen32 (L := nIO) rfl hsk0)) (fun _ => retOF0) fun hb =>
-                      cBind (cX25519B hPq (eOF rfl (hb rfl).le)) fun _ _ => retOF0) (by omega))
+                      cBind (cX25519B hPq (eOF rfl (hb rfl).le)) fun _ _ => retOF0) (by pm_omega))
       (hWireB 12 38000000 (by decide) (by decide))
   · exact cLe (cLeT (cspecE2E_revealSpkBFuel_post hS q _ _ _ rfl rfl) le_rfl) (hConst 20000 (by decide))
 
@@ -1940,6 +2063,59 @@ private theorem cspec_kiStepShell {S : Setup} (B_tot : ℕ)
 
 end KiBody
 
+private theorem opFree_sumLeft? {Pt : Type} {ℓ : ℕ} {MP : ModelPrimArgs ℓ Pt}
+    {Γ : List (Ty (e2eSig ℓ))} {a b : Ty (e2eSig ℓ)}
+    (e : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ (.sum a b)) :
+    OpFreeExpr (liftE2EExpr (Pt := Pt) (sumLeft? e)) = OpFreeExpr (liftE2EExpr (Pt := Pt) e) := by
+  simp only [sumLeft?, Expr.v0, liftE2EExpr, OpFreeExpr, Bool.and_true]
+
+private theorem opFree_sumRight? {Pt : Type} {ℓ : ℕ} {MP : ModelPrimArgs ℓ Pt}
+    {Γ : List (Ty (e2eSig ℓ))} {a b : Ty (e2eSig ℓ)}
+    (e : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ (.sum a b)) :
+    OpFreeExpr (liftE2EExpr (Pt := Pt) (sumRight? e)) = OpFreeExpr (liftE2EExpr (Pt := Pt) e) := by
+  simp only [sumRight?, Expr.v0, liftE2EExpr, OpFreeExpr, Bool.and_true]
+
+private theorem opFree_optSumLeft? {Pt : Type} {ℓ : ℕ} {MP : ModelPrimArgs ℓ Pt}
+    {Γ : List (Ty (e2eSig ℓ))} {a b : Ty (e2eSig ℓ)}
+    (e : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ (.opt (.sum a b))) :
+    OpFreeExpr (liftE2EExpr (Pt := Pt) (optSumLeft? e)) = OpFreeExpr (liftE2EExpr (Pt := Pt) e) := by
+  simp only [optSumLeft?, Expr.v0, liftE2EExpr, OpFreeExpr, Bool.and_true]
+
+private theorem opFree_optSumRight? {Pt : Type} {ℓ : ℕ} {MP : ModelPrimArgs ℓ Pt}
+    {Γ : List (Ty (e2eSig ℓ))} {a b : Ty (e2eSig ℓ)}
+    (e : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ (.opt (.sum a b))) :
+    OpFreeExpr (liftE2EExpr (Pt := Pt) (optSumRight? e)) = OpFreeExpr (liftE2EExpr (Pt := Pt) e) := by
+  simp only [optSumRight?, Expr.v0, liftE2EExpr, OpFreeExpr, Bool.and_true]
+
+private theorem opFree_optMapE {Pt : Type} {ℓ : ℕ} {MP : ModelPrimArgs ℓ Pt}
+    {Γ : List (Ty (e2eSig ℓ))} {a b : Ty (e2eSig ℓ)}
+    (e : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ (.opt a))
+    (f : Var (a :: Γ) a → Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) (a :: Γ) b) :
+    OpFreeExpr (liftE2EExpr (Pt := Pt) (optMapE e f)) =
+      (OpFreeExpr (liftE2EExpr (Pt := Pt) e) && OpFreeExpr (liftE2EExpr (Pt := Pt) (f .zero))) := by
+  simp only [optMapE, eCaseOpt, liftE2EExpr, OpFreeExpr, Bool.and_true]
+
+private theorem opFree_optZipE {Pt : Type} {ℓ : ℕ} {MP : ModelPrimArgs ℓ Pt}
+    {Γ : List (Ty (e2eSig ℓ))} {a b : Ty (e2eSig ℓ)}
+    (ea : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ (.opt a))
+    (eb : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ (.opt b)) :
+    OpFreeExpr (liftE2EExpr (Pt := Pt) (optZipE ea eb)) =
+      (OpFreeExpr (liftE2EExpr (Pt := Pt) ea) && OpFreeExpr (liftE2EExpr (Pt := Pt) eb)) := by
+  simp only [optZipE, eLet, eCaseOpt, v, liftE2EExpr, OpFreeExpr, Bool.and_true]
+
+private theorem opFree_isSomeE {Pt : Type} {ℓ : ℕ} {MP : ModelPrimArgs ℓ Pt}
+    {Γ : List (Ty (e2eSig ℓ))} {a : Ty (e2eSig ℓ)}
+    (e : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ (.opt a)) :
+    OpFreeExpr (liftE2EExpr (Pt := Pt) (isSomeE e)) = OpFreeExpr (liftE2EExpr (Pt := Pt) e) := by
+  simp only [isSomeE, liftE2EExpr, OpFreeExpr, Bool.and_true]
+
+private theorem opFree_orE {Pt : Type} {ℓ : ℕ} {MP : ModelPrimArgs ℓ Pt}
+    {Γ : List (Ty (e2eSig ℓ))}
+    (a b : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ .bool) :
+    OpFreeExpr (liftE2EExpr (Pt := Pt) (orE a b)) =
+      (OpFreeExpr (liftE2EExpr (Pt := Pt) a) && OpFreeExpr (liftE2EExpr (Pt := Pt) b)) := by
+  simp only [orE, liftE2EExpr, OpFreeExpr]
+
 private theorem OpFreeExpr_kiStep_ret {Pt : Type} {S : Setup} {ℓ : ℕ} {MP : ModelPrimArgs ℓ Pt} :
     OpFreeExpr (liftE2EExpr (Pt := Pt)
       (Expr.pair (O := e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
@@ -1951,9 +2127,11 @@ private theorem OpFreeExpr_kiStep_ret {Pt : Type} {S : Setup} {ℓ : ℕ} {MP : 
     kqR1, kqR2, kqR3, kqR4, kqR5, kqR6, kqR7, kqR8, kqR9, kqR10, kqR11, kqR12,
     krAsCorrResp?, krAsSpkSkResp?, krAsAcceptFreshResp?, krAsDrKeyResp?, krAsInitPrinResp?,
     krAsPkResp?, krAsBundleResp?, krAsHdrResp?, krR1, krR2, krR3, krR4, krR5, krR6, krR7, krR8, krR9,
-    optZipE, optSumLeft?, optSumRight?, sumLeft?, sumRight?, optMapE, mbPrins, mbBundles, mbOpks, mbSends,
-    bndSpkB, bndPqB, drvBase, drvCorrPrins, drvRevSpks, drvConsumedOpks, orE, isSomeE,
-    eLet, eCaseOpt, v, Expr.v0, liftE2EExpr, OpFreeExpr, Bool.and_self]
+    mbPrins, mbBundles, mbOpks, mbSends,
+    bndSpkB, bndPqB, drvBase, drvCorrPrins, drvRevSpks, drvConsumedOpks,
+    eLet, eCaseOpt, v, Expr.v0,
+    opFree_optZipE, opFree_optSumLeft?, opFree_optSumRight?, opFree_sumLeft?, opFree_sumRight?,
+    opFree_optMapE, opFree_isSomeE, opFree_orE, liftE2EExpr, OpFreeExpr, Bool.and_self]
 
 /-- **Guarded `dynX` bound (`cXH = 22000`, wire slope `480`) on shared `prefixKiStepHaltedC`**
 at the shared call-site context of `prefixHandlePreHalted` and `prefixHandlePostHalted`. -/
@@ -1992,7 +2170,7 @@ theorem dynX_prefixKiStepHaltedC_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [
   obtain ⟨hLB1', hLB2'⟩ := lb_kiStepBodyClamped_both (S := S) (MP := MP) qStart b_on
   have hLB1 := hLB1'.trans hM0; have hLB2 := hLB2'.trans hM0
   have hCondLe : 1307000 * b_on.q_total + 76000 * min qStart (min b_on.q_total S.N_send_tot) + 1305000 ≤ B_tot := by
-    dsimp only [B_tot]; omega
+    dsimp only [B_tot]; pm_omega
   have hStep : CSpecE2E ℓ w MP hWin qcs
       (Computational.Proofs.E2E.Dsl.PqxdhSim.pqxdh1KeyRealStepClampedC (Pt := Pt) ℓ S MP.P MP.sp.C MP.sp.K
         MP.sp.decT MP.sp.encT (e2eSessIf ℓ) b_on.q_total (Computational.Proofs.E2E.Dsl.StartAndExtSmAux.drvSt (.fst .v0)) (.snd .v0))
@@ -2142,10 +2320,10 @@ private theorem especE2E_spqrV1InitOp {Γ : List (Ty (e2eSig ℓ))}
           have hk0 : (BitCodec.encode (k0 : BitVec 256)).length = 256 := MainSecurity.BitCodecProofs.encode_bitVec_length k0
           have := encode_nat_lt32_le 2 (by decide); have := spqrOpIdx_len_le .spqrV1InitOp
           have : (BitCodec.encode isA).length = 1 := by cases isA <;> rfl
-          simp only [List.length_cons, List.length_append]; omega
+          simp only [List.length_cons, List.length_append]; pm_omega
         change (prefixLiftQueryCode ℓ Pt MP w (hwPos hWin) (hwFour hWin) (9 * ℓ + 2 ^ 23)
           (sessionIOBound ℓ qep n)).XQ (.inl (.inl ⟨.inr (.inr (.inr (.inl .spqrV1InitOp))), rfl⟩)) (isA, k0) + 6 ≤ 670000000
-        omega)
+        pm_omega)
       fun ⟨isA, k0⟩ (rawOut : Bytes) _ hAns => by
         dsimp only [modelRawTbl, e2eRawTbl, Expr.eval, Env.get]
         refine ⟨?_, le_rfl⟩; change rawOut.length ≤ 8200
@@ -2154,7 +2332,7 @@ private theorem especE2E_spqrV1InitOp {Γ : List (Ty (e2eSig ℓ))}
             (.inl (.inl ⟨.inr (.inr (.inr (.inl .spqrV1InitOp))), rfl⟩)) (isA, k0)) ++ BitCodec.encode rawOut).length ≤
           (BitCodec.encode ((prefixWireBij ℓ Pt MP w (hwPos hWin)).toQ
             (.inl (.inl ⟨.inr (.inr (.inr (.inl .spqrV1InitOp))), rfl⟩)) (isA, k0))).length + 2 ^ 16 at hShort
-        rw [List.length_append, encode_bytes_bv8_len rawOut] at hShort; omega) (fun _ h => h) (by omega)
+        rw [List.length_append, encode_bytes_bv8_len rawOut] at hShort; pm_omega) (fun _ h => h) (by pm_omega)
 
 private theorem especE2E_initFixedSpkGsE {Γ : List (Ty (e2eSig ℓ))}
     (idsE : Ex Γ (.prod CryptoVerification.E2E.Costed.IdKey CryptoVerification.E2E.Costed.IdKey))
@@ -2175,7 +2353,7 @@ private theorem especE2E_initFixedSpkGsE {Γ : List (Ty (e2eSig ℓ))}
           have hx : (BitCodec.encode x).length = 256 := MainSecurity.BitCodecProofs.encode_bitVec_length x
           have := encode_nat_lt32_le 0 (by decide); have := symOpIdx_len_le .sessionKeyPairGen
           simp only [List.length_cons, List.length_append]; bound_solve))
-        (fun _ _ _ _ => ⟨trivial, le_rfl⟩)) (fun _ _ => trivial) (by omega)
+        (fun _ _ _ _ => ⟨trivial, le_rfl⟩)) (fun _ _ => trivial) (by pm_omega)
   have hRt : ∀ {Δ} (a : Ex Δ (.prod EBV256 (.prod CryptoVerification.E2E.Costed.PK EBV256)))
       (σ0 : Env (liftCtx (Pt := Pt) Δ)), OpFreeExpr (LF a) = true →
       EE (e2eCryptoOp .sessionRootCreateChain a) σ0 Tr 20000000 := fun a σ0 ha0 => by
@@ -2193,7 +2371,7 @@ private theorem especE2E_initFixedSpkGsE {Γ : List (Ty (e2eSig ℓ))}
           have hpk : (BitCodec.encode (pk : PublicKey)).length = 256 := encode_publicKey_length pk
           have := encode_nat_lt32_le 0 (by decide); have := symOpIdx_len_le .sessionRootCreateChain
           simp only [List.length_cons, List.length_append]; bound_solve))
-        (fun _ _ _ _ => ⟨trivial, le_rfl⟩)) (fun _ _ => trivial) (by omega)
+        (fun _ _ _ _ => ⟨trivial, le_rfl⟩)) (fun _ _ => trivial) (by pm_omega)
   have hJoin : ∀ {Δ} {σ0 : Env (liftCtx (Pt := Pt) Δ)}
       {e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12} {B1 B2 B3 B4 B5 B6 B7 B8 B9 B10 B11 B12 : ℕ},
       EE e1 σ0 Tr B1 → EE e2 σ0 Tr B2 → EE e3 σ0 Tr B3 → EE e4 σ0 Tr B4 → EE e5 σ0 Tr B5 →
@@ -2220,7 +2398,7 @@ private theorem especE2E_initFixedSpkGsE {Γ : List (Ty (e2eSig ℓ))}
       (Q₂ := fun rs => rs = [])
       (ePrS (ofT hp) (ePrS (eSomeT (ePrT (ofT hc) (eU32Lit _))) (eOF rfl rfl)))
       (eOF rfl rfl) fun ⟨pk, ck?, ms⟩ _ he hnil => by
-        change [] = ms at he; subst he; subst hnil; exact Or.inr ⟨pk, ck?, rfl⟩) (by omega)
+        change [] = ms at he; subst he; subst hnil; exact Or.inr ⟨pk, ck?, rfl⟩) (by pm_omega)
   dsimp only [E2E.Dsl.StartAndExtSmAux.initFixedSpkGsE, E2E.Dsl.StartAndExtSmAux.initFixedSpkAliceE,
     E2E.Dsl.StartAndExtSmAux.initFixedSpkBobE]
   exact eLe (eLetOF (by simp only [liftE2EExpr, OpFreeExpr, hi, ha, Bool.and_self])
@@ -2240,7 +2418,7 @@ private theorem especE2E_initFixedSpkGsE {Γ : List (Ty (e2eSig ℓ))}
                 (eOF rfl rfl) (eOF rfl (Or.inl rfl))
                 (eSomeT (ePrT (ofT rfl) (ePrT (ofT rfl) (eU32Lit _))))
                 (eOF rfl (Or.inl rfl)) (eOF rfl hpq))))
-        (ofT rfl))) (by omega)
+        (ofT rfl))) (by pm_omega)
 
 private theorem espec_initV1BraidStE2EE (isAlice : Bool) {Γ : List (Ty (atomicSig ℓ Pt))}
     (pqrKeyE : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ (BV256 (ℓ := ℓ) (Pt := Pt)))
@@ -2255,13 +2433,13 @@ private theorem espec_initV1BraidStE2EE (isAlice : Bool) {Γ : List (Ty (atomicS
         AutoCompHaltedPrefixDynXCoreBase.siteDInlR, AutoCompHaltedPrefixDynXCoreBase.siteDInl,
         tightSiteD, tightPureOpW, compSz, atomicPureOps, AtomicPureOp.cost, AtomicPureOp.dom,
         AtomicPureOp.cod, AtomicPureOp.eval, Ops.ioW, Ty.io, Sig.io, atomicSig, AtomicSort.io, B, p32_val, List.length_nil]
-      omega)
+      pm_omega)
   refine WSpec.mono (espec_caseOpt_max (Qe := Tr) (Q := Tr) (Be := 11100000000) (Bn := 80000) (Bs := 80000)
     ?_ (fun _ => hNil ρ) (fun o1 _ => WSpec.mono (espec_caseOpt_opFree (Q := Tr) (Bn := 80000) (Bs := 0) rfl
-      (fun _ => hNil (.cons o1 ρ)) (fun _ _ => espec_opFree_true _ _ rfl)) (fun _ _ => trivial) (by omega)))
-    (fun _ _ => trivial) (by omega)
+      (fun _ => hNil (.cons o1 ρ)) (fun _ _ => espec_opFree_true _ _ rfl)) (fun _ _ => trivial) (by pm_omega)))
+    (fun _ _ => trivial) (by pm_omega)
   refine WSpec.mono (espec_snd (Qa := Tr) (Q := Tr) (B := 100000 + (11000000000 + 0)) ?_ (fun _ _ => trivial))
-    (fun _ _ => trivial) (by omega)
+    (fun _ _ => trivial) (by pm_omega)
   refine espec_op_some (O := atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
     (.inr (.inr (.inr (.inl .spqrNegotiateInit)))) rfl
     (Qa := fun (x : BitVec 8 × (BitVec 32 × Bytes)) => x.2.2.length ≤ 32) (Q := Tr)
@@ -2283,7 +2461,7 @@ private theorem espec_initV1BraidStE2EE (isAlice : Bool) {Γ : List (Ty (atomicS
         dsimp only at hx; list_solve
       change (prefixLiftQueryCode ℓ Pt MP w (hwPos hWin) (hwFour hWin) (9 * ℓ + 2 ^ 23)
         (sessionIOBound ℓ qep n)).XQ (.inl (.inl ⟨.inr (.inr (.inr (.inl .spqrNegotiateInit))), rfl⟩)) (ver, (dir, ak)) + 6 ≤ 11000000000
-      omega)
+      pm_omega)
     (fun _ _ _ _ => ⟨trivial, le_rfl⟩)
   refine espec_qFree (B := 100000) _ ρ
     (by change (true && true && (true && true && (true && qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) pqrKeyE))) = true
@@ -2296,7 +2474,7 @@ private theorem espec_initV1BraidStE2EE (isAlice : Bool) {Γ : List (Ty (atomicS
   dsimp only [tightPureOpW, compSz, atomicPureOps, AtomicPureOp.cost, AtomicPureOp.dom,
     AtomicPureOp.cod, AtomicPureOp.eval, Ops.ioW, U8, U32, B, Ty.io, Sig.io, atomicSig, AtomicSort.io, BV256, p32_val]
   have hklen : (CryptoGames.HMAC.keyToBytes32 (pqrKeyE.eval ρ)).length = 32 := by simp [CryptoGames.HMAC.keyToBytes32]
-  rw [hklen]; omega
+  rw [hklen]; pm_omega
 
 private theorem espec_initKemFailSessionTrackE2EE {Γ : List (Ty (atomicSig ℓ Pt))}
     (pqrKeyE : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ (BV256 (ℓ := ℓ) (Pt := Pt)))
@@ -2304,19 +2482,19 @@ private theorem espec_initKemFailSessionTrackE2EE {Γ : List (Ty (atomicSig ℓ 
     ESpecA MP hWin QCS (initKemFailSessionTrackE2EE pqrKeyE) ρ Tr 22500000000 := by
   dsimp only [initKemFailSessionTrackE2EE, initKemTrackE2EE]
   refine WSpec.mono (espec_pair (Q₁ := Tr) (Q₂ := Tr) (Q := Tr) (B₁ := 22430000000) (B₂ := 0) ?_
-    (espec_opFree_true _ ρ rfl) (fun _ _ _ _ => trivial)) (fun _ _ => trivial) (by omega)
+    (espec_opFree_true _ ρ rfl) (fun _ _ _ _ => trivial)) (fun _ _ => trivial) (by pm_omega)
   refine espec_letE_opFree hqf (WSpec.mono (espec_pair (Q₁ := Tr) (Q₂ := Tr) (Q := Tr) (B₁ := 30000) (B₂ := 22400000000) ?_ ?_
-    (fun _ _ _ _ => trivial)) (fun _ _ => trivial) (by omega))
+    (fun _ _ _ _ => trivial)) (fun _ _ => trivial) (by pm_omega))
   · exact espec_qFree (B := 30000) _ _ rfl trivial (by
       dsimp only [Computational.Proofs.E2E.Dsl.HaltedPrefixSubprogs.e2ePureE, exprWork,
         tightLiftSiteD0, siteDPureE2E, siteDInlR, siteDInl,
         AutoCompHaltedPrefixDynXCoreBase.siteDInlR, AutoCompHaltedPrefixDynXCoreBase.siteDInl,
         tightSiteD, tightPureOpW, compSz, atomicPureOps, AtomicPureOp.cost, AtomicPureOp.dom,
         AtomicPureOp.cod, AtomicPureOp.eval, Ops.ioW, Ty.io, Sig.io, atomicSig, AtomicSort.io, U32]
-      omega)
+      pm_omega)
   · exact WSpec.mono (ePrAT (espec_opFree_true _ _ rfl) (ePrAT (ePrAT
       (espec_initV1BraidStE2EE true (.var .zero) _ rfl) (espec_initV1BraidStE2EE false (.var .zero) _ rfl))
-      (espec_opFree_true _ _ rfl))) (fun _ _ => trivial) (by omega)
+      (espec_opFree_true _ _ rfl))) (fun _ _ => trivial) (by pm_omega)
 
 end StartPrimSpecs
 
@@ -2347,7 +2525,7 @@ private theorem especE2E_start_e2eSidEqE (hS : SetupFits32 S) {a b : Ex Γ (ESid
             (fun _ _ => eAndT (eFinEq hId ofT) (eAndT (eFinEq hRecv ofT) (eFinEq hOpk ofT)))
             (fun _ _ => ofT rfl))
           fun _ _ => eSumOF rfl (fun _ _ => ofT rfl) fun _ _ =>
-            eAndT (eFinEq hId ofT) (eAndT (eFinEq hRecv ofT) (eFinEq hNoOpk ofT)))) (by omega)
+            eAndT (eFinEq hId ofT) (eAndT (eFinEq hRecv ofT) (eFinEq hNoOpk ofT)))) (by pm_omega)
 
 local macro "guard_find_bundle_s " hS:ident nSpk:ident hBundles:ident : tactic => `(tactic| (
   exact eLe (B' := 55000 * $nSpk) (eLetOF rfl (eOMap (Qe := Tr) (eMono
@@ -2358,8 +2536,8 @@ local macro "guard_find_bundle_s " hS:ident nSpk:ident hBundles:ident : tactic =
       exact eLe (eAndT (eAndT (eEq32L (eOF rfl (by ev_dsimp; exact heb.1)) ofT)
           (eEq1568L (eOF rfl (by ev_dsimp; exact heb.2)) ofT))
         (eAndT (eU32Eq (ePrT ofT (eU32N (eFv ($hS).2.1 ofT))))
-          (eU32Eq (ePrT ofT (eU32N (eFv ($hS).2.1 ofT)))))) (by omega))
-    (fun _ _ => trivial) le_rfl) (fun _ => trivial) (fun _ _ => ofT rfl))) (by omega)))
+          (eU32Eq (ePrT ofT (eU32N (eFv ($hS).2.1 ofT)))))) (by pm_omega))
+    (fun _ _ => trivial) le_rfl) (fun _ => trivial) (fun _ _ => ofT rfl))) (by pm_omega)))
 
 local macro "guard_find_bundle_r " hS:ident nSpk:ident hBundles:ident : tactic => `(tactic| (
   exact eLe (B' := 55000 * $nSpk) (eLetOF rfl (eOMap (Qe := Tr) (eMono
@@ -2370,21 +2548,21 @@ local macro "guard_find_bundle_r " hS:ident nSpk:ident hBundles:ident : tactic =
       exact eLe (eAndT (eAndT (eAndT (eEq32L (eOF rfl (by ev_dsimp; exact heb.1)) ofT)
           (eEq1568L (eOF rfl (by ev_dsimp; exact heb.2)) ofT))
         (eU32Eq (ePrT ofT (eU32N (eFv ($hS).2.1 ofT)))))
-        (eU32Eq (ePrT ofT (eU32N (eFv ($hS).2.1 ofT))))) (by omega))
-    (fun _ _ => trivial) le_rfl) (fun _ => trivial) (fun _ _ => ofT rfl))) (by omega)))
+        (eU32Eq (ePrT ofT (eU32N (eFv ($hS).2.1 ofT))))) (by pm_omega))
+    (fun _ _ => trivial) le_rfl) (fun _ => trivial) (fun _ _ => ofT rfl))) (by pm_omega)))
 
 local macro "guard_checks_tail " hS:ident nInst:ident q:ident : tactic => `(tactic| (
   · exact eLe (eLetOF (by dsimp only [liftE2EExpr, OpFreeExpr, bndOpkB]; rfl) (eOptOF rfl (fun _ => ofT rfl) fun _ _ =>
       eAndT (eNotT (eAnyOF $nInst rfl (Bp := 29000) fun _ _ => eLe
           (eAndT (eAndT (eOptOF rfl (fun _ => ofT rfl) fun _ _ => eFinEq ($hS).1 ofT)
             (eOptOF rfl (fun _ => ofT rfl) fun _ _ => eFinEq ($hS).2.1 ofT))
-            (eOptOF rfl (fun _ => ofT rfl) fun _ _ => eU32Eq ofT)) (by omega)))
+            (eOptOF rfl (fun _ => ofT rfl) fun _ _ => eU32Eq ofT)) (by pm_omega)))
         (eNotT (eAnyOF $q rfl (Bp := 80000) fun _ _ => eLe
           (eAndT (eAndT (eFinEq ($hS).1 ofT) (eFinEq ($hS).2.1 ofT))
-            (eEqNT (eFv ($hS).2.2.1 ofT) (eU32ToN ofT))) (by omega))))) (by omega)
+            (eEqNT (eFv ($hS).2.2.1 ofT) (eU32ToN ofT))) (by pm_omega))))) (by pm_omega)
   · exact eLe (eLetOF (by dsimp only [liftE2EExpr, OpFreeExpr, bndOpkB]; rfl)
-      (eOptOF rfl (fun _ => eNotT (eAnyOF $q rfl (Bp := 10000) fun _ _ => eLe (eFinEq ($hS).1 ofT) (by omega)))
-        (fun _ _ => ofT rfl))) (by omega)))
+      (eOptOF rfl (fun _ => eNotT (eAnyOF $q rfl (Bp := 10000) fun _ _ => eLe (eFinEq ($hS).1 ofT) (by pm_omega)))
+        (fun _ _ => ofT rfl))) (by pm_omega)))
 
 local macro "guard_checks_s " hS:ident nInst:ident q:ident hPrins:ident hOpks:ident : tactic => `(tactic| (
   refine eAndT (Q₁ := Tr) (Q₂ := Tr) (B₁ := 125000 * $q + (29000 * $nInst + 80000 * $q)) (B₂ := 10000 * $q)
@@ -2392,13 +2570,13 @@ local macro "guard_checks_s " hS:ident nInst:ident q:ident hPrins:ident hOpks:id
   · exact eLe (eLetOF rfl (eAndT
       (eAnyOF $q rfl (Bp := 15000) fun e he => eLe (eAndT (eFinEq ($hS).1 ofT) (eEq32L (eOF rfl (by
         dsimp only [E2E.Dsl.StartAndExtSmAux.drvBase] at he
-        ev_dsimp at he; ev_dsimp; exact $hPrins e (List.mem_of_mem_take he))) ofT)) (by omega))
+        ev_dsimp at he; ev_dsimp; exact $hPrins e (List.mem_of_mem_take he))) ofT)) (by pm_omega))
       (eLetOF rfl (eOptOF rfl (fun _ => ofT rfl) fun _ _ => eAnyOF $q rfl (Bp := 110000) fun e he => eLe
         (eAndT (eAndT (eFinEq ($hS).1 ofT) (eFinEq ($hS).2.1 ofT))
           (eAndT (eAndT (eU32Eq (ePrT (eU32N (eFv ($hS).2.2.1 ofT)) ofT))
             (eEqNT (eFv ($hS).2.2.1 ofT) (eU32ToN ofT))) (eEq32L (eOF rfl (by
               dsimp only [E2E.Dsl.StartAndExtSmAux.drvBase] at he
-              ev_dsimp at he; ev_dsimp; exact $hOpks e (List.mem_of_mem_take he))) ofT))) (by omega))))) (by omega)
+              ev_dsimp at he; ev_dsimp; exact $hOpks e (List.mem_of_mem_take he))) ofT))) (by pm_omega))))) (by pm_omega)
   guard_checks_tail $hS $nInst $q))
 
 local macro "guard_checks_r " hS:ident nInst:ident q:ident hPrins:ident hOpks:ident : tactic => `(tactic| (
@@ -2407,13 +2585,13 @@ local macro "guard_checks_r " hS:ident nInst:ident q:ident hPrins:ident hOpks:id
   · exact eLe (eLetOF rfl (eAndT
       (eAnyOF $q rfl (Bp := 15000) fun e he => eLe (eAndT (eFinEq ($hS).1 ofT) (eEq32L (eOF rfl (by
         dsimp only [E2E.Dsl.E2EStateRepr.drvBase] at he
-        ev_dsimp at he; ev_dsimp; exact $hPrins e (List.mem_of_mem_take he))) ofT)) (by omega))
+        ev_dsimp at he; ev_dsimp; exact $hPrins e (List.mem_of_mem_take he))) ofT)) (by pm_omega))
       (eLetOF rfl (eOptOF rfl (fun _ => ofT rfl) fun _ _ => eAnyOF $q rfl (Bp := 110000) fun e he => eLe
         (eAndT (eAndT (eAndT (eAndT (eFinEq ($hS).1 ofT) (eFinEq ($hS).2.1 ofT))
           (eU32Eq (ePrT (eU32N (eFv ($hS).2.2.1 ofT)) ofT)))
           (eEqNT (eFv ($hS).2.2.1 ofT) (eU32ToN ofT))) (eEq32L (eOF rfl (by
             dsimp only [E2E.Dsl.E2EStateRepr.drvBase] at he
-            ev_dsimp at he; ev_dsimp; exact $hOpks e (List.mem_of_mem_take he))) ofT)) (by omega))))) (by omega)
+            ev_dsimp at he; ev_dsimp; exact $hOpks e (List.mem_of_mem_take he))) ofT)) (by pm_omega))))) (by pm_omega)
   guard_checks_tail $hS $nInst $q))
 
 private theorem especE2E_start_bhE2EGuardE (hS : SetupFits32 S)
@@ -2449,7 +2627,7 @@ private theorem especE2E_start_bhE2EGuardE (hS : SetupFits32 S)
                                 E2E.Dsl.StartAndExtSmAux.guardCorrOkE]
                               guard_checks_s hS nInst q hPrins hOpks)
                       (fun _ => eOF rfl (fun _ hg => by ev_dsimp at hg; cases hg; exact ⟨hsbh.2.2.2.1, hsbh.1⟩))
-                      (fun _ => eOF rfl (fun _ h => nomatch h)))) (by omega)
+                      (fun _ => eOF rfl (fun _ h => nomatch h)))) (by pm_omega)
 
 private theorem especE2E_repr_prepStartSpkE (hS : SetupFits32 S)
     (nInst q nSpk : ℕ) (hnInst : nInst ≤ q) (hnSpk : nSpk ≤ q)
@@ -2464,7 +2642,7 @@ private theorem especE2E_repr_prepStartSpkE (hS : SetupFits32 S)
       OpFreeExpr (LF a) = true → OpFreeExpr (LF b) = true →
       EE (E2E.Dsl.E2EStateRepr.e2eSidEqE a b) σ0 Tr 130000 := fun ha hb => by
     dsimp only [E2E.Dsl.E2EStateRepr.e2eSidEqE]
-    exact eLe (eLetOF (by simp only [liftE2EExpr, OpFreeExpr, ha, hb, Bool.and_self]) (eSidEq hS rfl rfl)) (by omega)
+    exact eLe (eLetOF (by simp only [liftE2EExpr, OpFreeExpr, ha, hb, Bool.and_self]) (eSidEq hS rfl rfl)) (by pm_omega)
   dsimp only [E2E.Dsl.E2EStateRepr.prepStartSpkE, E2E.Dsl.E2EStateRepr.bhE2EGuardE]
   exact eLe (eOMap (Qe := Tr)
       (eLetOF (by simp only [liftE2EExpr, OpFreeExpr, hσ, hs, Bool.and_self])
@@ -2481,7 +2659,7 @@ private theorem especE2E_repr_prepStartSpkE (hS : SetupFits32 S)
                       E2E.Dsl.E2EStateRepr.guardOpkAvailableE, E2E.Dsl.E2EStateRepr.guardCorrOkE]
                     guard_checks_r hS nInst q hPrins hOpks)
                   (ofT rfl) (ofT rfl)))))
-      (fun _ => trivial) (fun _ _ => ofT rfl)) (by omega)
+      (fun _ => trivial) (fun _ _ => ofT rfl)) (by pm_omega)
 
 local macro "peel_sum_r " h:ident : tactic => `(tactic| (apply eSumOF rfl (fun _ _ => ofT rfl); intro _ $h))
 
@@ -2499,7 +2677,7 @@ private theorem especE2E_extractDrKey32E {krE : Ex Γ EKiRT}
           (eEqNT (ePbLen32 (eOF rfl (by ev_dsimp; exact hdk.2.1))) ofT)) (eEqNT (ePbLen32 (eOF rfl (by ev_dsimp; exact hdk.2.2))) ofT))
         (eSomeT (ePrT (ePrT (ePbBv (eOF rfl (by ev_dsimp; exact hdk.1))) (ePbBv (eOF rfl (by ev_dsimp; exact hdk.2.1))))
           (ePbBv (eOF rfl (by ev_dsimp; exact hdk.2.2))))) (ofT rfl)) (fun _ _ => ofT rfl)
-  · omega
+  · pm_omega
 
 private theorem especE2E_extractSpkSk32E {krE : Ex Γ EKiRT}
     (hkr : OpFreeExpr (LF krE) = true := by rfl)
@@ -2513,7 +2691,7 @@ private theorem especE2E_extractSpkSk32E {krE : Ex Γ EKiRT}
     have hsk := hShort sk (by rw [h1, h2, h3, h4, h5, h6, h7, h8, h9, hsk0])
     exact eIteT (eEqNT (ePbLen32 (eOF rfl (by ev_dsimp; exact hsk))) ofT)
       (eSomeT (ePbBv (eOF rfl (by ev_dsimp; exact hsk)))) (ofT rfl)
-  · omega
+  · pm_omega
 
 end GuardE2E
 
@@ -2661,8 +2839,8 @@ private theorem cspec_localStartHaltedClampedC (S : Setup) (ℓ : ℕ) (MP : Mod
                 rfl (fun _ _ _ => rfl) (fun _ _ _ => rfl) (espec_opFree_true _ _ rfl)
                 (espec_cons (Q₁ := Tr) (Q₂ := Tr) (Q := Tr)
                   (espec_initKemFailSessionTrackE2EE (.var .zero) _ rfl) (espec_opFree_true _ _ rfl)
-                  (fun _ _ _ _ => trivial)) (fun _ _ _ _ => trivial)) (fun _ _ => trivial) (by omega))))
-      (fun _ _ => trivial) (by omega))
+                  (fun _ _ _ _ => trivial)) (fun _ _ _ _ => trivial)) (fun _ _ => trivial) (by pm_omega))))
+      (fun _ _ => trivial) (by pm_omega))
 
 private theorem cspec_promoteSlotKHaltedC (S : Setup) (ℓ w : ℕ) (MP : ModelPrimArgs ℓ Pt)
     (hWin : RAMWordWindow w) {capS : ℕ} (qcs : PLQCS ℓ MP w (hwPos hWin) capS)
@@ -2675,7 +2853,7 @@ private theorem cspec_promoteSlotKHaltedC (S : Setup) (ℓ w : ℕ) (MP : ModelP
     CSpecA MP hWin qcs (reSampC (sessReSamp ℓ Pt w (hwPos hWin)) (promoteSlotKHaltedC qSt kE idxOptE σE))
       ρ Tr 450000 := by
   dsimp only [promoteSlotKHaltedC]
-  refine WSpec.mono (B := 0 + 450000) (Q := fun _ => True) ?_ (fun _ _ => trivial) (by omega)
+  refine WSpec.mono (B := 0 + 450000) (Q := fun _ => True) ?_ (fun _ _ => trivial) (by pm_omega)
   refine cspec_lift1Comp (a := .prod .nat (.prod (.opt .nat) (e2eDrvStateTy S ℓ)))
     (sessReSamp ℓ Pt w (hwPos hWin)) (.pair kE (.pair idxOptE σE))
     (promoteSlotKC (e2eSessIf ℓ) qSt (.fst .v0) (.fst (.snd .v0)) (.snd (.snd .v0))) ρ
@@ -2687,7 +2865,7 @@ private theorem cspec_promoteSlotKHaltedC (S : Setup) (ℓ w : ℕ) (MP : ModelP
   refine cRet (eLe (eLetOF rfl (especE2E_ite_opFree rfl
     (eOptOF (opFree_listGetOptE qSt rfl rfl)
       (fun _ => eInrT (ePrT especE2E_defaultPrefixCtxE (ePrT ofT (ofT (by of_drv_tac)))))
-      (fun _ _ => ofT (by of_drv_tac))) (ofT rfl))) (by omega))
+      (fun _ _ => ofT (by of_drv_tac))) (ofT rfl))) (by pm_omega))
 
 omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [Inhabited Pt] in
 private theorem ctl_bound_of_cost (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt)
@@ -2750,11 +2928,11 @@ theorem dynX_prefixHandlePre_ctl_le (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs 
       WSpec.mono (cspec_bind (Q := fun _ => True) (Bc := 450000) (Bk := 0)
         (cspec_let_opFree rfl (WSpec.mono (cspec_ite_opFree (Q := fun _ => True) (Bc := 450000) (Bd := 0) rfl
           (fun _ => cspec_promoteSlotKHaltedC S ℓ w MP hWin qcs nInst (.fst .v0) (.fst (.snd .v0)) (.snd (.snd .v0)) _)
-          (fun _ => cspec_ret (espec_opFree_true _ _ rfl))) (fun _ _ => trivial) (by omega)))
+          (fun _ => cspec_ret (espec_opFree_true _ _ rfl))) (fun _ _ => trivial) (by pm_omega)))
         fun _ _ => WSpec.mono (cspec_caseSum_opFree (Q := fun _ => True) (Bl := 0) (Br := 0) rfl
           (fun _ _ => cspec_ret (espec_opFree_true _ _ rfl))
-          (fun _ _ => cspec_ret (espec_opFree_true _ _ rfl))) (fun _ _ => trivial) (by omega))
-        (fun _ _ => trivial) (by omega)) (fun _ _ => trivial) (by omega)
+          (fun _ _ => cspec_ret (espec_opFree_true _ _ rfl))) (fun _ _ => trivial) (by pm_omega))
+        (fun _ _ => trivial) (by pm_omega)) (fun _ _ => trivial) (by pm_omega)
 
 /-- **Stage-2 `.ctl` arm `dynX` bound** (`localStartHaltedClampedC ... false` in
 `prefixHandlePostHalted`). -/
@@ -2788,14 +2966,14 @@ theorem dynX_prefixHandlePost_ctl_le (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs
           b qStart qDR qInst).prefixRed k).handlePost.cost +
         480 * (sessionIOBound ℓ qep n + 1) := by
   intro qcs b_on subs0 Γ_ctl ρ_ctl c_ctl
-  refine le_trans ?_ (ctl_bound_of_cost S ℓ MP qep n b qStart qDR qInst k 24600000000 (by omega))
+  refine le_trans ?_ (ctl_bound_of_cost S ℓ MP qep n b qStart qDR qInst k 24600000000 (by pm_omega))
   suffices hCS : CSpecA MP hWin qcs (reSampC (sessReSamp ℓ Pt w (hwPos hWin)) c_ctl) ρ_ctl
       Tr (1850000 * b_on.q_total + 24600000000) from hCS.2
   dsimp only [c_ctl, subs0, prefixSubprogramsHalted, reSampC]
   exact WSpec.mono (cspec_bind (Q := fun _ => True) (Bc := 1850000 * b_on.q_total + 24600000000) (Bk := 0)
     (cspec_localStartHaltedClampedC S ℓ MP qep w n hWin hLaw hPtW hP hSpqr hS b qStart false
       .v2 .v0 ρ_ctl rfl rfl rfl rfl hs)
-    fun _ _ => cspec_ret (espec_opFree_true _ _ rfl)) (fun _ _ => trivial) (by omega)
+    fun _ _ => cspec_ret (espec_opFree_true _ _ rfl)) (fun _ _ => trivial) (by pm_omega)
 
 end StartCtl
 
@@ -2832,7 +3010,7 @@ private theorem especE2E_bhE2EDrvInstCleanE (hS : SetupFits32 S) (qSt q : ℕ)
           dsimp only [respNotRevealedE]
           exact eLetOF rfl (eOptOF rfl (fun _ => ofT rfl) fun _ _ => eOptOF rfl (fun _ => ofT rfl) fun _ _ =>
             especE2E_ite_opFree rfl (ofT rfl) (eNotT (eAnyOF q rfl (Bp := 20000)
-              fun _ _ => eLe (eAndT (eFinEq hS.1 ofT) (eFinEq hS.2.1 ofT)) (by omega))))))) (by omega)
+              fun _ _ => eLe (eAndT (eFinEq hS.1 ofT) (eFinEq hS.2.1 ofT)) (by pm_omega))))))) (by pm_omega)
 
 private theorem especE2E_bhE2EInstIkACorrE (hS : SetupFits32 S) (q : ℕ)
     {σE : Ex Γ (e2eDrvStateTy S ℓ)} {dE : Ex Γ (e2eModelInstTy S ℓ)}
@@ -2858,16 +3036,16 @@ private theorem especE2E_bhE2EInstIkACorrE (hS : SetupFits32 S) (q : ℕ)
       have h0 : exprWork (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f
           (LF (e2ePureOp (.finVal S.N_id) (Expr.v0 (Γ := .tbl .bool :: Δ))))
           (.cons x (.cons acc σ0) : Env (liftCtx (Pt := Pt) (EFinT S.N_id :: .tbl .bool :: Δ))) ≤ 5000 := by
-        change 0 + tightPureOpW ℓ Pt w (.finVal S.N_id) x ≤ 5000; omega
-      dsimp only [Expr.v1, liftE2EExpr, exprWork] at h0 ⊢; omega) _ _).trans
-      ((Nat.mul_le_mul_right 5000 (List.length_take_le q _)).trans (by omega))
+        change 0 + tightPureOpW ℓ Pt w (.finVal S.N_id) x ≤ 5000; pm_omega
+      dsimp only [Expr.v1, liftE2EExpr, exprWork] at h0 ⊢; pm_omega) _ _).trans
+      ((Nat.mul_le_mul_right 5000 (List.length_take_le q _)).trans (by pm_omega))
   dsimp only [bhE2EInstIkACorrE]
   exact eLe (eLetOF (by simp only [liftE2EExpr, OpFreeExpr, hσ, hd, Bool.and_self])
     (eLetE (Qx := Tr) (hCorr rfl) fun _ _ =>
       especE2E_orE (eOptOF (by of_drv_tac) (fun _ => ofT rfl) fun _ _ => eTgetT ofT (eFv hS.1 ofT))
         (eAnyOF q rfl (Bp := 10000) fun pe hpe => eLe (eAndT
           (eEq32L (eOF rfl (by ev_dsimp; exact hPrins pe (List.mem_of_mem_take hpe))) ofT)
-          (eTgetT ofT (eFv hS.1 ofT))) (by omega)))) (by omega)
+          (eTgetT ofT (eFv hS.1 ofT))) (by pm_omega)))) (by pm_omega)
 
 private theorem especE2E_hdrEqE {a b : Ex Γ EHdrT}
     (ha : OpFreeExpr (LF a) = true := by rfl) (hb : OpFreeExpr (LF b) = true := by rfl)
@@ -2882,7 +3060,7 @@ private theorem especE2E_hdrEqE {a b : Ex Γ EHdrT}
           dsimp only [E2E.Dsl.StartAndExtSmAux.optPu32EqE]
           exact eLetOF rfl (eOptOF rfl (fun _ => eOptOF rfl (fun _ => ofT rfl) (fun _ _ => ofT rfl))
             (fun _ _ => eOptOF rfl (fun _ => ofT rfl) (fun _ _ => eU32Eq ofT)))))
-        (eAndT (eU32Eq ofT) (eEq1568R ofT (eOF rfl (by dsimp only [hdrKemCt]; ev_dsimp; exact hShort.2.2))))))) (by omega)
+        (eAndT (eU32Eq ofT) (eEq1568R ofT (eOF rfl (by dsimp only [hdrKemCt]; ev_dsimp; exact hShort.2.2))))))) (by pm_omega)
 
 private def FiltPost (sqv : (smQT (ℓ := ℓ) (Pt := Pt)).denote)
     (optSq' : Option (smQT (ℓ := ℓ) (Pt := Pt)).denote) : Prop :=
@@ -2904,7 +3082,7 @@ private theorem especE2E_filterSmQueryE (hS : SetupFits32 S)
     dsimp only [isSomeE]
     exact eLe (eCaseOptM (Qe := fun o => ∀ p ∈ o, p.2.2.length ≤ cLen)
       (especE2E_parsePreKeyWire (qcs := qcs) (hWin := hWin) (n := cLen) hcE hL fun _ h => h)
-      (fun _ => ofT rfl) (fun _ _ => ofT rfl)) (by omega)
+      (fun _ => ofT rfl) (fun _ _ => ofT rfl)) (by pm_omega)
   dsimp only [filterSmQueryE]
   apply eLe
   · apply eLetOF (by simp only [liftE2EExpr, OpFreeExpr, hd, him, hsq, Bool.and_self])
@@ -2915,67 +3093,71 @@ private theorem especE2E_filterSmQueryE (hS : SetupFits32 S)
       have hsqEq : sqv = .inr (.inr (.inl dl)) := by rw [← hsqv, h1, h2, hdl]
       have hLen : cLen = dl.2.length := by dsimp only [cLen]; rw [hsqEq]; rfl
       dsimp only [filterDeliverE]
-      apply eLetOF rfl; apply especE2E_ite_opFree rfl
-      · apply especE2E_ite_opFree rfl
-        · apply eOMap (Qe := fun o => ∀ inner ∈ o, inner.length ≤ cLen)
-          · apply especE2E_partneredInnerBytes (qcs := qcs) (hWin := hWin) (Ba := 0 + (15000 + (0 + 0))) (n := cLen) _ (fun _ h => h)
-            apply ePr (Q₁ := Tr) (Q₂ := fun (x : BitVec 32 × (hdrT (ℓ := ℓ) (Pt := Pt)).denote × Bytes) => x.2.2.length = cLen) (ofT rfl) _ (fun _ _ _ h => h)
-            apply ePr (Q₁ := Tr) (Q₂ := fun (x : (hdrT (ℓ := ℓ) (Pt := Pt)).denote × Bytes) => x.2.length = cLen) _ _ (fun _ _ _ h => h)
-            · dsimp only [E2E.Dsl.StartAndExtSmAux.bhInitRegIdE]; apply eLe (B' := 15000)
-              · exact eOptOF (by simp only [E2E.Dsl.StartAndExtSmAux.bhDrvSessionInitPrinE,
-                  E2E.Dsl.StartAndExtSmAux.miSid, eCaseSum, v, Ext.wk, liftE2EExpr, OpFreeExpr, Bool.and_self])
-                  (fun _ => eU32Lit 0#32) (fun _ _ => especE2E_u32OfNat (eMono (eFv hS.1 (ofT rfl))
-                    (fun _ h => lt_trans h (by norm_num : (2 : ℕ) ^ 32 < 2 ^ 64)) le_rfl))
-              · omega
-            · apply ePr (Q₁ := Tr) (Q₂ := fun (c : Bytes) => c.length = cLen) (ofT rfl) _ (fun _ _ _ h => h)
-              exact eOF rfl (by ev_dsimp; exact hLen.symm)
-          · exact fun _ _ h => nomatch h
-          · exact fun inner hin => eOF rfl fun _ h => by
-              dsimp only [mkDeliverSmQE] at h; ev_dsimp at h; cases h
-              exact Or.inr (Or.inl ⟨true, inner, rfl, hin inner rfl⟩)
-        · exact eOptM (Qe := fun o => ∀ p ∈ o, p.2.2.length ≤ cLen)
-            (especE2E_parsePreKeyWire (qcs := qcs) (hWin := hWin) (n := cLen) rfl
-              (by ev_dsimp; exact hLen.symm) fun _ h => h)
-            (fun _ => eOF rfl fun _ h => by
-              dsimp only [mkDeliverSmQE] at h; ev_dsimp at h; cases h
-              exact Or.inr (Or.inl ⟨true, dl.2, rfl, hLen ▸ le_rfl⟩))
-            fun parsed hparsed => eIteQ
-              (especE2E_hdrEqE rfl rfl (by dsimp only [E2E.Dsl.StartAndExtSmAux.miHdr]; ev_dsimp; exact hHdr))
+      apply eLe (B' := 40 * cLen + 195000)
+      · apply eLetOF rfl; apply especE2E_ite_opFree rfl
+        · apply especE2E_ite_opFree rfl
+          · apply eOMap (Qe := fun o => ∀ inner ∈ o, inner.length ≤ cLen)
+            · apply especE2E_partneredInnerBytes (qcs := qcs) (hWin := hWin) (Ba := 0 + (15000 + (0 + 0))) (n := cLen) _ (fun _ h => h)
+              apply ePr (Q₁ := Tr) (Q₂ := fun (x : BitVec 32 × (hdrT (ℓ := ℓ) (Pt := Pt)).denote × Bytes) => x.2.2.length = cLen) (ofT rfl) _ (fun _ _ _ h => h)
+              apply ePr (Q₁ := Tr) (Q₂ := fun (x : (hdrT (ℓ := ℓ) (Pt := Pt)).denote × Bytes) => x.2.length = cLen) _ _ (fun _ _ _ h => h)
+              · dsimp only [E2E.Dsl.StartAndExtSmAux.bhInitRegIdE]; apply eLe (B' := 15000)
+                · exact eOptOF (by simp only [E2E.Dsl.StartAndExtSmAux.bhDrvSessionInitPrinE,
+                    E2E.Dsl.StartAndExtSmAux.miSid, eCaseSum, v, Ext.wk, liftE2EExpr, OpFreeExpr, Bool.and_self])
+                    (fun _ => eU32Lit 0#32) (fun _ _ => especE2E_u32OfNat (eMono (eFv hS.1 (ofT rfl))
+                      (fun _ h => lt_trans h (by norm_num : (2 : ℕ) ^ 32 < 2 ^ 64)) le_rfl))
+                · pm_omega
+              · apply ePr (Q₁ := Tr) (Q₂ := fun (c : Bytes) => c.length = cLen) (ofT rfl) _ (fun _ _ _ h => h)
+                exact eOF rfl (by ev_dsimp; exact hLen.symm)
+            · exact fun _ _ h => nomatch h
+            · exact fun inner hin => eOF rfl fun _ h => by
+                dsimp only [mkDeliverSmQE] at h; ev_dsimp at h; cases h
+                exact Or.inr (Or.inl ⟨true, inner, rfl, hin inner rfl⟩)
+          · exact eOptM (Qe := fun o => ∀ p ∈ o, p.2.2.length ≤ cLen)
+              (especE2E_parsePreKeyWire (qcs := qcs) (hWin := hWin) (n := cLen) rfl
+                (by ev_dsimp; exact hLen.symm) fun _ h => h)
               (fun _ => eOF rfl fun _ h => by
                 dsimp only [mkDeliverSmQE] at h; ev_dsimp at h; cases h
-                exact Or.inr (Or.inl ⟨true, parsed.2.2, rfl, hparsed parsed rfl⟩))
-              (fun _ => eOF rfl fun _ h => nomatch h)
-      · exact eIteQ (hIsSomeParse rfl (by ev_dsimp; exact hLen.symm))
-          (fun _ => eOF rfl fun _ h => nomatch h)
-          (fun _ => eOF rfl fun _ h => by
-            dsimp only [mkDeliverSmQE] at h; ev_dsimp at h; cases h
-            exact Or.inr (Or.inl ⟨false, dl.2, rfl, hLen ▸ le_rfl⟩))
+                exact Or.inr (Or.inl ⟨true, dl.2, rfl, hLen ▸ le_rfl⟩))
+              fun parsed hparsed => eIteQ
+                (especE2E_hdrEqE rfl rfl (by dsimp only [E2E.Dsl.StartAndExtSmAux.miHdr]; ev_dsimp; exact hHdr))
+                (fun _ => eOF rfl fun _ h => by
+                  dsimp only [mkDeliverSmQE] at h; ev_dsimp at h; cases h
+                  exact Or.inr (Or.inl ⟨true, parsed.2.2, rfl, hparsed parsed rfl⟩))
+                (fun _ => eOF rfl fun _ h => nomatch h)
+        · exact eIteQ (hIsSomeParse rfl (by ev_dsimp; exact hLen.symm))
+            (fun _ => eOF rfl fun _ h => nomatch h)
+            (fun _ => eOF rfl fun _ h => by
+              dsimp only [mkDeliverSmQE] at h; ev_dsimp at h; cases h
+              exact Or.inr (Or.inl ⟨false, dl.2, rfl, hLen ▸ le_rfl⟩))
+      · dynx_arith
     · intro _ h3; apply eSumOF rfl
       · intro ij hij; ev_dsimp at h1 h2 h3 hij
         have hsqEq : sqv = .inr (.inr (.inr (.inl ij))) := by rw [← hsqv, h1, h2, h3, hij]
         have hLen : cLen = ij.2.length := by dsimp only [cLen]; rw [hsqEq]; rfl
         dsimp only [filterInjectE]
-        apply eLetOF rfl; apply especE2E_ite_opFree rfl
-        · apply especE2E_ite_opFree rfl (eOF rfl fun _ h => nomatch h)
-          exact eOptM (Qe := fun o => ∀ p ∈ o, p.2.2.length ≤ cLen)
-            (especE2E_parsePreKeyWire (qcs := qcs) (hWin := hWin) (n := cLen) rfl
-              (by ev_dsimp; exact hLen.symm) fun _ h => h)
-            (fun _ => eOF rfl fun _ h => by
-              dsimp only [mkInjectSmQE] at h; ev_dsimp at h; cases h
-              exact Or.inr (Or.inr ⟨true, ij.2, rfl, hLen ▸ le_rfl⟩))
-            fun parsed hparsed => eIteQ (eAndT
-              (especE2E_hdrEqE rfl rfl (by dsimp only [E2E.Dsl.StartAndExtSmAux.miHdr]; ev_dsimp; exact hHdr))
-              (eLe (B' := 37) (ePure (Q := Tr) (Bo := 37) .checkShortCiphertext (ofT rfl)
-                fun _ _ => ⟨trivial, le_rfl⟩) (by omega)))
+        apply eLe (B' := 40 * cLen + 195000)
+        · apply eLetOF rfl; apply especE2E_ite_opFree rfl
+          · apply especE2E_ite_opFree rfl (eOF rfl fun _ h => nomatch h)
+            exact eOptM (Qe := fun o => ∀ p ∈ o, p.2.2.length ≤ cLen)
+              (especE2E_parsePreKeyWire (qcs := qcs) (hWin := hWin) (n := cLen) rfl
+                (by ev_dsimp; exact hLen.symm) fun _ h => h)
               (fun _ => eOF rfl fun _ h => by
                 dsimp only [mkInjectSmQE] at h; ev_dsimp at h; cases h
-                exact Or.inr (Or.inr ⟨true, parsed.2.2, rfl, hparsed parsed rfl⟩))
+                exact Or.inr (Or.inr ⟨true, ij.2, rfl, hLen ▸ le_rfl⟩))
+              fun parsed hparsed => eIteQ (eAndT
+                (especE2E_hdrEqE rfl rfl (by dsimp only [E2E.Dsl.StartAndExtSmAux.miHdr]; ev_dsimp; exact hHdr))
+                (eLe (B' := 37) (ePure (Q := Tr) (Bo := 37) .checkShortCiphertext (ofT rfl)
+                  fun _ _ => ⟨trivial, le_rfl⟩) (by pm_omega)))
+                (fun _ => eOF rfl fun _ h => by
+                  dsimp only [mkInjectSmQE] at h; ev_dsimp at h; cases h
+                  exact Or.inr (Or.inr ⟨true, parsed.2.2, rfl, hparsed parsed rfl⟩))
+                (fun _ => eOF rfl fun _ h => nomatch h)
+          · exact eIteQ (hIsSomeParse rfl (by ev_dsimp; exact hLen.symm))
               (fun _ => eOF rfl fun _ h => nomatch h)
-        · exact eIteQ (hIsSomeParse rfl (by ev_dsimp; exact hLen.symm))
-            (fun _ => eOF rfl fun _ h => nomatch h)
-            (fun _ => eOF rfl fun _ h => by
-              dsimp only [mkInjectSmQE] at h; ev_dsimp at h; cases h
-              exact Or.inr (Or.inr ⟨false, ij.2, rfl, hLen ▸ le_rfl⟩))
+              (fun _ => eOF rfl fun _ h => by
+                dsimp only [mkInjectSmQE] at h; ev_dsimp at h; cases h
+                exact Or.inr (Or.inr ⟨false, ij.2, rfl, hLen ▸ le_rfl⟩))
+        · dynx_arith
       · exact fun _ _ => eOF rfl (fun _ h => by ev_dsimp at h; cases h; exact Or.inl hsqv)
   · change _ ≤ 40 * cLen + 200000; dynx_arith
 
@@ -3075,7 +3257,7 @@ private theorem cspecE2E_forwardExtSmC {Pt : Type} [BitCodec Pt] [DecidableEq Pt
         have hEqL := castExpr_var_zero_arg MP hWin (liftSessionTag gS) hD x σ0 y hy
         dsimp only [tightLiftSiteD0, siteDPureE2E, siteDInlR, siteDInl,
           AutoCompHaltedPrefixDynXCoreBase.siteDInlR, AutoCompHaltedPrefixDynXCoreBase.siteDInl,
-          tightSiteD, qcs, nIO, qcsInst, Bq, argE, encS] at hXQ hEncB ⊢; omega,
+          tightSiteD, qcs, nIO, qcsInst, Bq, argE, encS] at hXQ hEncB ⊢; pm_omega,
         fun _ _ => trivial⟩) (fun _ _ => trivial) (Nat.zero_add Bq).le
   have hOS := hOrigOrSub _ rfl; dsimp only [forwardExtSmC]
   refine cLe (B := max Bq (max Bq (max Bq (max Bq Bq)))) ?_ (by simp only [Nat.max_self]; exact le_rfl)
@@ -3111,7 +3293,7 @@ private theorem cspecE2E_forwardExtSmC {Pt : Type} [BitCodec Pt] [DecidableEq Pt
         have h1 : encS .dl dl = 9 * dl.2.length + 6 := by
           change (true :: ([false, false, true] ++ (BitCodec.encode (_root_.ReductionDsl.boolToParty dl.1) ++ BitCodec.encode dl.2))).length = _
           have := encode_bytes_bv8_len dl.2; have := hP1 (_root_.ReductionDsl.boolToParty dl.1); list_solve
-        dsimp only [liftSessionTag]; rw [h1]; omega) fun s3 hs3 => by
+        dsimp only [liftSessionTag]; rw [h1]; pm_omega) fun s3 hs3 => by
         ev_dsimp at hs3; subst hs3
         refine cSumOF rfl (fun ij hij => by
           ev_dsimp at hij; subst hij; refine hArm .ij ij _ _ (fun _ => retOF0) ij HEq.rfl ?_
@@ -3123,12 +3305,12 @@ private theorem cspecE2E_forwardExtSmC {Pt : Type} [BitCodec Pt] [DecidableEq Pt
           have h1 : encS .ij ij = 9 * ij.2.length + 5 := by
             change (true :: ([false, true] ++ (BitCodec.encode (_root_.ReductionDsl.boolToParty ij.1) ++ BitCodec.encode ij.2))).length = _
             have := encode_bytes_bv8_len ij.2; have := hP1 (_root_.ReductionDsl.boolToParty ij.1); list_solve
-          dsimp only [liftSessionTag]; rw [h1]; omega) fun cr hcr => by
+          dsimp only [liftSessionTag]; rw [h1]; pm_omega) fun cr hcr => by
           ev_dsimp at hcr; subst hcr; refine hArm .cr cr _ _ (fun _ => retOF0) cr HEq.rfl ?_
           have h1 : encS .cr cr ≤ 10 := by
             change (true :: (true :: BitCodec.encode (_root_.ReductionDsl.boolToParty cr))).length ≤ 10
             have := hP1 (_root_.ReductionDsl.boolToParty cr); list_solve
-          dsimp only [liftSessionTag]; omega
+          dsimp only [liftSessionTag]; pm_omega
 
 /-- **Stage-2 external promoted-session arm `dynX` bound** (`extSmStepHaltedC` + packaging in
 `prefixHandlePostHalted`), bounded by `22000 * min Pre.cost Post.cost + 485 * nIO`. -/
@@ -3181,7 +3363,7 @@ theorem dynX_prefixHandlePost_extSm_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt
     refine hCS.2.trans ?_
     clear hCS c_ext ρ_sm Γ_sm subs0 qcs hs ht hSmEq hSqLen
     dsimp only [B_ext, q, b_on, nIO, cLen] at hcLen9 ⊢
-    omega
+    pm_omega
   dsimp only [c_ext, subs0, prefixSubprogramsHalted, extSmStepHaltedC, reSampC]
   refine WSpec.mono (cspec_bind (Qa := fun _ => True) (Q := fun _ => True) (Bc := 0 + B_ext) (Bk := 0) ?_
     fun _ _ => cspec_ret (espec_opFree_true _ _ rfl)) (fun _ _ => trivial) (by rw [Nat.zero_add, Nat.add_zero])
@@ -3222,7 +3404,7 @@ theorem dynX_prefixHandlePost_extSm_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt
     generalize smQWireCipherLen (ℓ := ℓ) (Pt := Pt) (smQenc sq) = C0
     clear hnIO_min hSqLen hcLen9 hSmEq c_ext ρ_sm Γ_sm subs0 qcs hs ht
     simp only [Nat.zero_add, Nat.add_zero, Nat.zero_max, Nat.max_zero]
-    omega
+    pm_omega
 
 end ExtSmBounds
 

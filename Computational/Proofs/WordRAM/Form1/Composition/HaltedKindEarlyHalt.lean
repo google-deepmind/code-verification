@@ -52,6 +52,7 @@ import Computational.Proofs.WordRAM.Native.SessLay
 import Computational.Proofs.WordRAM.Native.SessQuerySer
 import Computational.Proofs.WordRAM.RamLib.Instr
 import Computational.Proofs.WordRAM.RamLib.Run
+meta import Lean
 
 /-!
 # Early-Halt Phase & `WCost` Bridge Without `hPA` (`HaltedKindEarlyHalt`, D1)
@@ -65,6 +66,137 @@ public section
 set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.Composition.HaltedKindEarlyHalt
+
+private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
+
+private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
+  let ty := ty.cleanupAnnotations
+  let h := ty.getAppFn
+  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
+     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
+    let args := ty.getAppArgs
+    args.size >= 1 && isNatLikeType args[0]!
+  else if h.isConstOf ``Not then
+    let args := ty.getAppArgs
+    args.size == 1 && isArithProp args[0]!
+  else if h.isConstOf ``And || h.isConstOf ``Or then
+    let args := ty.getAppArgs
+    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
+  else false
+
+private meta def hasRamAccess (e : Lean.Expr) : Bool :=
+  (e.find? fun t => match t with
+    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
+    | _ => false).isSome
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def fvarsSubset (a b : Lean.FVarIdSet) : Bool :=
+  a.all fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  if (← Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.refl; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
+  let g ← if isFalseGoal then pure g else do
+    let some g' ← g.falseOrByContra | return
+    pure g'
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    let mut negFVar? : Option Lean.FVarId := none
+    if !isFalseGoal then
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        negFVar? := some decl.fvarId
+    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if some decl.fvarId == negFVar? then continue
+      let ty ← Lean.instantiateMVars decl.type
+      if !isArithProp ty then continue
+      if !(← Lean.Meta.isProp ty) then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      let isRam := hasRamAccess ty
+      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
+    if let some negFVar := negFVar? then
+      let negExpr := Lean.mkFVar negFVar
+      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+      if (← tryFacts [negExpr]) then return
+      let goalRam := hasRamAccess negTy
+      let seed0 := (Lean.collectFVars {} negTy).fvarSet
+      let mut t1s : Array Lean.Expr := #[negExpr]
+      let mut t1a : Array Lean.Expr := #[negExpr]
+      let mut t1b : Array Lean.Expr := #[negExpr]
+      let mut fvs1 := seed0
+      for (e, fvs, nonAnd, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
+          t1b := t1b.push e
+          if nonAnd then
+            t1a := t1a.push e
+            if fvarsSubset fvs seed0 then t1s := t1s.push e
+          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
+      if t1s.size > 1 && t1s.size < t1a.size && (← tryFacts t1s.toList) then return
+      if t1a.size > 1 && (← tryFacts t1a.toList) then return
+      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+      let mut t2 : Array Lean.Expr := #[negExpr]
+      for (e, fvs, _, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
+          t2 := t2.push e
+      if t2.size > t1b.size && (← tryFacts t2.toList) then return
+      let mut t3 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > t2.size && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if (← tryFacts t4.toList) then return
+    else
+      let mut t3 : Array Lean.Expr := #[]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > 0 && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if t4.size > 0 && (← tryFacts t4.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    let prf ← Lean.instantiateMVars g'
+    g.assign prf
+
+local syntax (name := pmOmegaTac) "pm_omega" : tactic
+
+@[local tactic pmOmegaTac]
+private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
+  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
 
 open OracleComp OracleSpec
 open _root_.MainSecurity (BitCodec Fits LawfulBitCodec RAMBinOp RAMCfg RAMCond RAMData RAMInstr
@@ -223,29 +355,29 @@ private theorem ramStep_queries_le_time {ι : Type} {spec : OracleSpec ι}
   · simp only [hp] at hs
     cases instr with
     | const _ _ | bin _ _ _ _ =>
-      dsimp only at hs; split_ifs at hs <;> simp at hs <;> first | exact hN _ hs (by dsimp; omega) | exact hF hs
+      dsimp only at hs; split_ifs at hs <;> simp at hs <;> first | exact hN _ hs (by dsimp; pm_omega) | exact hF hs
     | load _ _ | store _ _ | copy _ _ | branch _ _ | jump _ =>
-      simp at hs; exact hN _ hs (by dsimp; omega)
+      simp at hs; exact hN _ hs (by dsimp; pm_omega)
     | halt _ _ =>
       dsimp only at hs; split_ifs at hs <;> simp at hs
-      · subst hs; exact ⟨(fun _ h => nomatch h), fun _ _ h => by cases h; dsimp; omega⟩
+      · subst hs; exact ⟨(fun _ h => nomatch h), fun _ _ h => by cases h; dsimp; pm_omega⟩
       · exact hF hs
     | rand _ _ =>
       obtain ⟨_, -, hs⟩ := (mem_support_bind_iff _ _ _).1 hs
-      split_ifs at hs <;> simp at hs <;> first | exact hN _ hs (by dsimp; omega) | exact hF hs
+      split_ifs at hs <;> simp at hs <;> first | exact hN _ hs (by dsimp; pm_omega) | exact hF hs
     | query ptr len _ _ =>
       dsimp only at hs; split_ifs at hs
       · rcases hd : BitCodec.decode (α := spec.Domain)
             (unpackWords w c.data.mem (c.data.regs ptr) (c.data.regs len)) with _ | ⟨q, _⟩
         · simp [hd] at hs; exact hF hs
         · simp only [hd] at hs; obtain ⟨_, -, hs⟩ := (mem_support_bind_iff _ _ _).1 hs
-          split_ifs at hs <;> simp at hs <;> first | exact hN _ hs (by dsimp; omega) | exact hF hs
+          split_ifs at hs <;> simp at hs <;> first | exact hN _ hs (by dsimp; pm_omega) | exact hF hs
       · simp at hs; exact hF hs
     | «macro» _ _ =>
       dsimp only at hs; split_ifs at hs
       · obtain ⟨_ | _, -, hs⟩ := (mem_support_bind_iff _ _ _).1 hs
         · simp at hs; exact hF hs
-        · dsimp only at hs; split_ifs at hs <;> simp at hs <;> first | exact hN _ hs (by dsimp; omega) | exact hF hs
+        · dsimp only at hs; split_ifs at hs <;> simp at hs <;> first | exact hN _ hs (by dsimp; pm_omega) | exact hF hs
       · simp at hs; exact hF hs
 
 private theorem ramRunWithin_time_and_queries_le {ι : Type} {spec : OracleSpec ι}
@@ -345,7 +477,7 @@ theorem BlockExitsClean.mono {o len t t' : ℕ} {Pre Pre' : RAMCfg r → Prop}
     (hPre : ∀ c, c.pc = o → Pre' c → Pre c) (ht : t ≤ t') :
     BlockExitsClean (spec := spec) P w M p o len Pre' t' :=
   fun T c hpc hc hT o_res hm =>
-    (h T c hpc (hPre c hpc hc) (by omega) o_res hm).mono_time (by omega)
+    (h T c hpc (hPre c hpc hc) (by pm_omega) o_res hm).mono_time (by pm_omega)
 
 private theorem blockExitsClean_of_spec_total {o len t : ℕ} {Pre Pre' : RAMCfg r → Prop}
     {Post : RAMCfg r → RAMCfg r → Prop}
@@ -389,9 +521,9 @@ private theorem cleanAt_sub_out {lo hi a b T tA t_end : ℕ} {c : RAMCfg r}
   rw [runInOrHalt_sub (spec := spec) w M p (a := a) (b := b) T hsub c] at hm
   refine cleanExit_obind hA (fun c₁ _ hpc₁ htm₁ o_res₂ hm₂ => ?_) (fun _ => rfl) o_res hm
   dsimp only at hm₂
-  rw [runInOrHalt_out w M p lo hi T c₁ (by simp only [InR]; omega),
+  rw [runInOrHalt_out w M p lo hi T c₁ (by simp only [InR]; pm_omega),
     supportWhere_pure, Set.mem_singleton_iff] at hm₂
-  subst hm₂; exact ⟨by omega, by omega⟩
+  subst hm₂; exact ⟨by pm_omega, by pm_omega⟩
 
 theorem blockExitsClean_seq {o la lb tA tB : ℕ} {PreA PreA' PreB : RAMCfg r → Prop}
     {PostA : RAMCfg r → RAMCfg r → Prop}
@@ -404,15 +536,15 @@ theorem blockExitsClean_seq {o la lb tA tB : ℕ} {PreA PreA' PreB : RAMCfg r �
       some c₁ ∈ supportWhere P (fA c) → PostA c c₁ → PreB c₁) :
     BlockExitsClean (spec := spec) P w M p o (la + lb) PreA (tA + tB) := by
   intro T c hpc hc hT o_res hm
-  rw [runInOrHalt_sub (spec := spec) w M p (a := o) (b := o + la) T ⟨le_rfl, by omega⟩ c] at hm
-  refine cleanExit_obind (hCA T c hpc hc (by omega))
+  rw [runInOrHalt_sub (spec := spec) w M p (a := o) (b := o + la) T ⟨le_rfl, by pm_omega⟩ c] at hm
+  refine cleanExit_obind (hCA T c hpc hc (by pm_omega))
     (fun c₁ hr₁ hpc₁ htm₁ o_res₂ hm₂ => ?_) (fun _ => rfl) o_res hm
   have hc₁_w := (mem_supportWhere_runInOrHalt_inl_iff P w M p o (o + la) T c c₁).1 hr₁
-  rw [hSA.run c ⟨hpc, hPreA c hpc hc⟩ T (by omega)] at hc₁_w
+  rw [hSA.run c ⟨hpc, hPreA c hpc hc⟩ T (by pm_omega)] at hc₁_w
   obtain ⟨⟨_, hpA⟩, -⟩ :=
     hSA.post c ⟨hpc, hPreA c hpc hc⟩ c₁ (supportWhere_subset_support P _ hc₁_w)
-  exact cleanAt_sub_out ⟨by omega, by omega⟩ (by omega) (by omega)
-    (hCB T c₁ hpc₁ (hmid c c₁ hpc hc hpc₁ hc₁_w hpA) (by omega)) o_res₂ hm₂
+  exact cleanAt_sub_out ⟨by pm_omega, by pm_omega⟩ (by pm_omega) (by pm_omega)
+    (hCB T c₁ hpc₁ (hmid c c₁ hpc hc hpc₁ hc₁_w hpA) (by pm_omega)) o_res₂ hm₂
 
 private theorem runInOrHalt_eq_pure_of_runIn {lo hi T : ℕ} {c c' : RAMCfg r}
     (h : runIn (spec := spec) w M p lo hi T c = pure (some c')) :
@@ -546,29 +678,29 @@ private theorem blockExitsClean_ite {o le lt tT tE t : ℕ} (cnd : RAMCond r)
       PreE (goto c (o + 1)) ∧ tE + 2 ≤ t) :
     BlockExitsClean (spec := spec) P w M p o (le + 2 + lt) Pre t := by
   intro T c hpc hc hT o_res hm
-  have hR : InR o (o + (le + 2 + lt)) c.pc := by simp only [InR]; omega
+  have hR : InR o (o + (le + 2 + lt)) c.pc := by simp only [InR]; pm_omega
   cases hcnd : condHolds c cnd
   · obtain ⟨hpreE, htE⟩ := hPE c hpc hc hcnd
-    rw [runInOrHalt_branch w M p hR (by omega) (hpc ▸ hbr), hcnd] at hm
+    rw [runInOrHalt_branch w M p hR (by pm_omega) (hpc ▸ hbr), hcnd] at hm
     simp only [Bool.false_eq_true, ↓reduceIte, hpc] at hm
     rw [runInOrHalt_sub (spec := spec) w M p (a := o + 1) (b := o + 1 + le) T
-      ⟨by omega, by omega⟩ _] at hm
-    refine cleanExit_obind (hCE T (goto c (o + 1)) rfl hpreE (by simp [goto_time]; omega))
+      ⟨by pm_omega, by pm_omega⟩ _] at hm
+    refine cleanExit_obind (hCE T (goto c (o + 1)) rfl hpreE (by simp [goto_time]; pm_omega))
       (fun c₁ _ hpc₁ htm₁ o_res₂ hm₂ => ?_) (fun _ => rfl) o_res hm
     simp only [goto_time] at htm₁; dsimp only at hm₂
-    rw [runInOrHalt_jump w M p (by simp only [InR]; omega) (by omega) (hpc₁ ▸ hj),
-      runInOrHalt_out w M p o (o + (le + 2 + lt)) T _ (by simp only [InR, goto_pc]; omega),
+    rw [runInOrHalt_jump w M p (by simp only [InR]; pm_omega) (by pm_omega) (hpc₁ ▸ hj),
+      runInOrHalt_out w M p o (o + (le + 2 + lt)) T _ (by simp only [InR, goto_pc]; pm_omega),
       supportWhere_pure, Set.mem_singleton_iff] at hm₂
-    exact hm₂ ▸ ⟨rfl, by simp only [goto_time]; omega⟩
+    exact hm₂ ▸ ⟨rfl, by simp only [goto_time]; pm_omega⟩
   · obtain ⟨hpreT, htT⟩ := hPT c hpc hc hcnd
-    rw [runInOrHalt_branch w M p hR (by omega) (hpc ▸ hbr), hcnd] at hm
+    rw [runInOrHalt_branch w M p hR (by pm_omega) (hpc ▸ hbr), hcnd] at hm
     simp only [↓reduceIte, hpc] at hm
-    exact cleanAt_sub_out ⟨by omega, by omega⟩ (by omega) (by simp [goto_time]; omega)
-      (hCT T (goto c (o + le + 2)) rfl hpreT (by simp [goto_time]; omega)) o_res hm
+    exact cleanAt_sub_out ⟨by pm_omega, by pm_omega⟩ (by pm_omega) (by simp [goto_time]; pm_omega)
+      (hCT T (goto c (o + le + 2)) rfl hpreT (by simp [goto_time]; pm_omega)) o_res hm
 
 private theorem loopT_pos (tB : ℕ → ℕ) : ∀ k, 1 ≤ loopT tB k
   | 0 => by simp [loopT]
-  | k + 1 => by simp [loopT]; omega
+  | k + 1 => by simp [loopT]; pm_omega
 
 /-- Unified `midLoop` clean exit (subsumes `blockExitsClean_loop` at `lP = 0, gP = id`). -/
 private theorem blockExitsClean_midLoop {σ : Type} {o lP lb K : ℕ} (cnd : RAMCond r)
@@ -599,44 +731,44 @@ private theorem blockExitsClean_midLoop {σ : Type} {o lP lb K : ℕ} (cnd : RAM
   | zero =>
     intro s T c hpc hPre hT
     simp only [loopT] at hT ⊢
-    refine cleanAt_det_sub (P := P) ⟨le_rfl, by omega⟩ (hP_spec 0 s) hpc hPre (by omega)
+    refine cleanAt_det_sub (P := P) ⟨le_rfl, by pm_omega⟩ (hP_spec 0 s) hpc hPre (by pm_omega)
       fun hpcP htmP ⟨_, hI⟩ o_res hm₂ => ?_
-    rw [runInOrHalt_branch w M p (by simp only [InR]; omega) (by omega) (hpcP ▸ hbr),
+    rw [runInOrHalt_branch w M p (by simp only [InR]; pm_omega) (by pm_omega) (hpcP ▸ hbr),
       h0 s (gP c) hI] at hm₂
     simp only [↓reduceIte] at hm₂
-    rw [runInOrHalt_out w M p o (o + (lP + lb + 2)) T _ (by simp only [InR, goto_pc]; omega),
+    rw [runInOrHalt_out w M p o (o + (lP + lb + 2)) T _ (by simp only [InR, goto_pc]; pm_omega),
       supportWhere_pure, Set.mem_singleton_iff] at hm₂
-    exact hm₂ ▸ ⟨rfl, by simp [goto_time]; omega⟩
+    exact hm₂ ▸ ⟨rfl, by simp [goto_time]; pm_omega⟩
   | succ k ih =>
     intro s T c hpc hPre hT
     simp only [loopT] at hT ⊢
     have hpos := loopT_pos (fun k => tB k + lP) k
-    refine cleanAt_det_sub (P := P) ⟨le_rfl, by omega⟩ (hP_spec (k + 1) s) hpc hPre (by omega)
+    refine cleanAt_det_sub (P := P) ⟨le_rfl, by pm_omega⟩ (hP_spec (k + 1) s) hpc hPre (by pm_omega)
       fun hpcP htmP ⟨_, hI⟩ o_res hm₂ => ?_
-    rw [runInOrHalt_branch w M p (by simp only [InR]; omega) (by omega) (hpcP ▸ hbr)] at hm₂
+    rw [runInOrHalt_branch w M p (by simp only [InR]; pm_omega) (by pm_omega) (hpcP ▸ hbr)] at hm₂
     cases hcnd : condHolds (gP c) cnd
     · simp only [hcnd, Bool.false_eq_true, ↓reduceIte, hpcP] at hm₂
       have hpreB : Inv (k + 1) s (goto (gP c) (o + lP + 1)) ∧
           condHolds (goto (gP c) (o + lP + 1)) cnd = false :=
         ⟨hInvData _ _ (gP c) _ rfl hI, by rw [condHolds_goto]; exact hcnd⟩
       rw [runInOrHalt_sub (spec := spec) w M p (a := o + lP + 1) (b := (o + lP + 1) + lb) T
-        ⟨by omega, by omega⟩ _] at hm₂
+        ⟨by pm_omega, by pm_omega⟩ _] at hm₂
       refine cleanExit_obind
-        (hB_clean k s T (goto (gP c) (o + lP + 1)) rfl hpreB (by simp [goto_time]; omega))
+        (hB_clean k s T (goto (gP c) (o + lP + 1)) rfl hpreB (by simp [goto_time]; pm_omega))
         (fun c₁ hr₁ _ _ o_res₃ hm₃ => ?_) (fun _ => rfl) o_res hm₂
       obtain ⟨s', ho'⟩ := mem_support_of_inl_runIn
-        ((hB_spec k s).run (goto (gP c) (o + lP + 1)) rfl hpreB T (by simp [goto_time]; omega)) hr₁
+        ((hB_spec k s).run (goto (gP c) (o + lP + 1)) rfl hpreB T (by simp [goto_time]; pm_omega)) hr₁
       obtain ⟨hpc₁, htm₁, hPreNext⟩ :=
         (hB_spec k s).post (goto (gP c) (o + lP + 1)) rfl hpreB s' c₁ ho'
       simp only [goto_time] at htm₁; dsimp only at hm₃
-      rw [runInOrHalt_jump w M p (by simp only [InR]; omega) (by omega)
-        (by rw [show c₁.pc = o + lP + 1 + lb by omega]; exact hjmp)] at hm₃
+      rw [runInOrHalt_jump w M p (by simp only [InR]; pm_omega) (by pm_omega)
+        (by rw [show c₁.pc = o + lP + 1 + lb by pm_omega]; exact hjmp)] at hm₃
       exact (ih s' T (goto c₁ o) rfl (hPreData _ _ c₁ _ rfl hPreNext)
-        (by simp [goto_time]; omega) o_res₃ hm₃).mono_time (by simp [goto_time]; omega)
+        (by simp [goto_time]; pm_omega) o_res₃ hm₃).mono_time (by simp [goto_time]; pm_omega)
     · simp only [hcnd, ↓reduceIte] at hm₂
-      rw [runInOrHalt_out w M p o (o + (lP + lb + 2)) T _ (by simp only [InR, goto_pc]; omega),
+      rw [runInOrHalt_out w M p o (o + (lP + lb + 2)) T _ (by simp only [InR, goto_pc]; pm_omega),
         supportWhere_pure, Set.mem_singleton_iff] at hm₂
-      exact hm₂ ▸ ⟨rfl, by simp [goto_time]; omega⟩
+      exact hm₂ ▸ ⟨rfl, by simp [goto_time]; pm_omega⟩
 
 private theorem blockExitsClean_loop {σ : Type} {o lb K : ℕ} (cnd : RAMCond r)
     {Inv : ℕ → σ → RAMCfg r → Prop} {s0 : RAMCfg r → σ} {tB : ℕ → ℕ}
@@ -654,10 +786,10 @@ private theorem blockExitsClean_loop {σ : Type} {o lb K : ℕ} (cnd : RAMCond r
   simpa only [Nat.zero_add, Nat.add_zero] using
     blockExitsClean_midLoop (P := P) (lP := 0) (gP := id) (PreJ := Inv) (Inv := Inv) (s0 := s0)
       (tB := tB) (FB := FB) cnd
-      (fun k s => ⟨fun c ⟨hpc, _⟩ T _ => runIn_out w M p o (o + 0) T c (by simp only [InR]; omega),
+      (fun k s => ⟨fun c ⟨hpc, _⟩ T _ => runIn_out w M p o (o + 0) T c (by simp only [InR]; pm_omega),
         fun c ⟨hpc, hI⟩ c' hc' => by
           simp only [support_pure, Set.mem_singleton_iff, Option.some.injEq] at hc'
-          subst hc'; exact ⟨⟨by omega, rfl, hI⟩, le_rfl⟩⟩)
+          subst hc'; exact ⟨⟨by pm_omega, rfl, hI⟩, le_rfl⟩⟩)
       (by simpa [Nat.add_assoc] using hbr) (by simpa [Nat.add_assoc, Nat.add_comm 1 lb] using hjmp)
       hInvData hInvData h0 hB_spec hB_clean
 
@@ -683,7 +815,7 @@ private theorem ramRunWithin_runInOrHalt_sim {ι' : Type} {spec' : OracleSpec ι
     intro F hF hnn hg
     by_cases hR : InR lo hi c.pc
     · by_cases hT : c.time < T
-      · obtain ⟨F, rfl⟩ : ∃ F', F = F' + 1 := ⟨F - 1, by omega⟩
+      · obtain ⟨F, rfl⟩ : ∃ F', F = F' + 1 := ⟨F - 1, by pm_omega⟩
         have hstep := runInOrHalt_step (spec := spec) w M p lo hi T c hR hT
         rw [hstep] at hnn hg; rw [ramRunWithin_succ, hstep]
         unfold obind ramStepWithin at *
@@ -691,20 +823,20 @@ private theorem ramRunWithin_runInOrHalt_sim {ι' : Type} {spec' : OracleSpec ι
         · exact False.elim (hnn (by simp [hp, runInOrHaltK]))
         · simp only [hp] at hnn hg ⊢
           by_cases hpT : c.time + ramInstrPreCost w M instr c.data.regs ≤ T
-          · have hpM : c.time + ramInstrPreCost w M instr c.data.regs ≤ maxTime := by omega
+          · have hpM : c.time + ramInstrPreCost w M instr c.data.regs ≤ maxTime := by pm_omega
             simp only [hpT, hpM, ite_true, bind_assoc, map_bind, simulateQ_bind] at hnn hg ⊢
             refine bind_congr_of_forall_mem_support _ fun s hs => ?_
             cases s with
             | next c₁ =>
               by_cases hc₁T : c₁.time ≤ T
-              · have hc₁M : c₁.time ≤ maxTime := by omega
+              · have hc₁M : c₁.time ≤ maxTime := by pm_omega
                 simp only [hc₁T, hc₁M, ite_true, pure_bind, runInOrHaltK, simulateQ_pure]
                 have hnn' : none ∉ support (simulateQ impl
                     (if c.time < c₁.time then runInOrHalt w M p lo hi T c₁ else pure none)) :=
                   fun hc => hnn ((mem_support_bind_iff _ _ _).2 ⟨.next c₁, hs, by
                     simpa only [hc₁T, ite_true, pure_bind, runInOrHaltK, simulateQ_pure] using hc⟩)
                 split_ifs at hnn' ⊢ with ht
-                · simpa [obind] using ih (T - c₁.time) (by omega) c₁ rfl F (by omega) hnn'
+                · simpa [obind] using ih (T - c₁.time) (by pm_omega) c₁ rfl F (by pm_omega) hnn'
                     fun c' hc' => hg c' ((mem_support_bind_iff _ _ _).2 ⟨.next c₁, hs, by
                       simpa only [hc₁T, ite_true, pure_bind, runInOrHaltK, simulateQ_pure, ht]
                         using hc'⟩)
@@ -713,7 +845,7 @@ private theorem ramRunWithin_runInOrHalt_sim {ι' : Type} {spec' : OracleSpec ι
                   ⟨.next c₁, hs, by simp [hc₁T, runInOrHaltK]⟩))
             | halt out c₁ =>
               by_cases hc₁T : c₁.time ≤ T
-              · have hc₁M : c₁.time ≤ maxTime := by omega
+              · have hc₁M : c₁.time ≤ maxTime := by pm_omega
                 simp [hc₁T, hc₁M, runInOrHaltK]
               · exact False.elim (hnn ((mem_support_bind_iff _ _ _).2
                   ⟨.halt out c₁, hs, by simp [hc₁T, runInOrHaltK]⟩))
@@ -723,7 +855,7 @@ private theorem ramRunWithin_runInOrHalt_sim {ι' : Type} {spec' : OracleSpec ι
           · exact False.elim (hnn (by simp [hpT, runInOrHaltK]))
       · rw [runInOrHalt_deadline w M p lo hi T c hR hT] at hnn; simp at hnn
     · rw [runInOrHalt_out w M p lo hi T c hR] at hg ⊢
-      rw [obind_pure_some]; exact hg c (by simp) F (by omega)
+      rw [obind_pure_some]; exact hg c (by simp) F (by pm_omega)
 
 end CleanCombinators
 end CoreClean
@@ -861,8 +993,8 @@ theorem wCost_bind_add_where {ι' : Type} {spec' : OracleSpec ι'}
     · exact fun v => ih v (fun a ha => hfg a (by
         simp only [supportWhere, construct_query_bind, Set.mem_iUnion]; exact ⟨v, ha⟩)) rem₁ (h v)
     · have hwt : wt q ≤ rem₁ := h.1
-      refine ⟨by omega, fun y hy => ?_⟩
-      rw [show rem₁ + rem₂ - wt q = (rem₁ - wt q) + rem₂ by omega]
+      refine ⟨by pm_omega, fun y hy => ?_⟩
+      rw [show rem₁ + rem₂ - wt q = (rem₁ - wt q) + rem₂ by pm_omega]
       exact ih y (fun a ha => hfg a (by
         simp only [supportWhere, construct_query_bind, Set.mem_iUnion, exists_prop]; exact ⟨y, hy, ha⟩))
         (rem₁ - wt q) (h.2 y hy)
@@ -895,7 +1027,7 @@ theorem wCost_ramRunWithin_of_runIn_add {ι' : Type} {spec' : OracleSpec ι'}
             rcases hp : p[c.pc]? with _ | instr
             · simp [ramStep, hp] at hst
             · have := ramInstrPreCost_le_of_next w M p hp hst
-              have := ramInstrPreCost_pos w M instr c.data.regs; omega
+              have := ramInstrPreCost_pos w M instr c.data.regs; pm_omega
           dsimp only [runInK] at hr
           rw [ite_eq_left hlt] at hr
           exact wCost_ramRunWithin_of_runIn_add Ok wt w M p lo hi maxTime F c₁ r rem₂ hr
@@ -984,12 +1116,12 @@ variable (P : ∀ q : (wireSpec I).Domain, (wireSpec I).Range q → Prop)
   {p : RAMProgram numRegs}
 
 private theorem ba_split {o o' la : ℕ} {a b : List (RAMInstr numRegs)}
-    (h : BlockAt p o (a ++ b)) (ha : a.length = la) (ho : o + la = o' := by omega) :
+    (h : BlockAt p o (a ++ b)) (ha : a.length = la) (ho : o + la = o' := by pm_omega) :
     BlockAt p o a ∧ BlockAt p o' b :=
   ⟨h.left, blockAt_cast o' h.right (by rw [ha, ho])⟩
 
 private theorem ba_cons {o o' : ℕ} {i : RAMInstr numRegs} {b : List (RAMInstr numRegs)}
-    (h : BlockAt p o (i :: b)) (ho : o + 1 = o' := by omega) :
+    (h : BlockAt p o (i :: b)) (ho : o + 1 = o' := by pm_omega) :
     p[o]? = some i ∧ BlockAt p o' b :=
   ⟨by simpa using h 0 (Nat.zero_lt_succ _),
    fun k hk => by simpa [← ho, Nat.add_assoc, Nat.add_comm 1 k] using h (k + 1) (Nat.succ_lt_succ hk)⟩
@@ -1083,7 +1215,7 @@ private theorem pre_sub {Γ : List (Ty S)} {ρ : Env Γ} {offs : Slots} {hb dst 
     {c : RAMCfg numRegs} (hP : FramePre w enc ρ offs hb dst room T c) (hr : 1 ≤ room) (ht : T' ≤ T) :
     FramePre w enc ρ offs hb (dst + 1) (room - 1) T' c :=
   FramePre.mono_head (pre_of_mid (dst' := dst + 1) (room' := room - 1) hP
-    (Mid.refl dst room c) (Nat.zero_le _) (by omega) (by omega)) ht
+    (Mid.refl dst room c) (Nat.zero_le _) (by pm_omega) (by pm_omega)) ht
 
 /-- `bind` clean compiler rule. -/
 private theorem genCFClean_bind {Γ : List (Ty S)} {t u : Ty S} (c : Comp O I Γ t)
@@ -1096,35 +1228,35 @@ private theorem genCFClean_bind {Γ : List (Ty S)} {t u : Ty S} (c : Comp O I Γ
       (max 3 (max (rc + 1) (rk + 2))) (fun ρ => Fc ρ + Y ρ + 6) (Comp.bind c k) := by
   obtain ⟨hlC, tc, hbC, okC⟩ := hC
   obtain ⟨hlK, tk, hbK, okK⟩ := hK
-  refine ⟨fun offs dst o => by simp [codeLet, hlC, hlK, copyFin_length]; omega,
-    fun ρ => tc ρ + Y ρ + 6, fun ρ => by have := hbC ρ; dsimp only; omega, ?_⟩
+  refine ⟨fun offs dst o => by simp [codeLet, hlC, hlK, copyFin_length]; pm_omega,
+    fun ρ => tc ρ + Y ρ + 6, fun ρ => by have := hbC ρ; dsimp only; pm_omega, ?_⟩
   intro p offs dst room o hr hblk
   simp only [codeLet, List.append_assoc] at hblk
   obtain ⟨bC, hblk⟩ := ba_split hblk (hlC _ _ _) (o' := o + lc)
   obtain ⟨bK, hfin⟩ := ba_split hblk (hlK _ _ _) (o' := o + lc + lk)
-  have hc := okC p offs (dst + 1) (room - 1) o (by omega) bC
-  have hk := okK p ((dst + 1) :: offs) (dst + 2) (room - 2) (o + lc) (by omega) bK
+  have hc := okC p offs (dst + 1) (room - 1) o (by pm_omega) bC
+  have hk := okK p ((dst + 1) :: offs) (dst + 2) (room - 2) (o + lc) (by pm_omega) bK
   have htk : ∀ ρ x, x ∈ gsupp I A (wireEval c ρ) → tk (.cons x ρ) ≤ Y ρ :=
     fun ρ x hx => (hbK (.cons x ρ)).trans (hY ρ x hx)
   refine compOKGClean_of_both P fun ρ hb => ?_
   obtain ⟨Fc', hAGc, hAtc⟩ := hc.1 ρ hb
   choose Fk' hAGk hAtk using fun x : t.denote => hk.1 (.cons x ρ) hb
-  have hAt := CompOKG_bind_of c k offs dst room o lc lk tc tk Y (by omega) htk ρ hb hAtc hAtk hfin
+  have hAt := CompOKG_bind_of c k offs dst room o lc lk tc tk Y (by pm_omega) htk ρ hb hAtc hAtk hfin
   refine ⟨⟨bindModel dst Fc' Fk', fun c₀ =>
       guardRun_obind_eq (hAGc c₀) fun xc => guardRun_obind_eq (hAGk xc.1 xc.2) fun _ =>
         guardRun_pure A _, hAt⟩, fun T c₀ hpc₀ ⟨hP₀, hfit₀⟩ hT => ?_⟩
   have hPc : FramePre w enc ρ offs hb (dst + 1) (room - 1) (tc ρ) c₀ ∧ compFitsW w enc A c ρ :=
-    ⟨pre_sub hP₀ (by omega) (by omega), (fits_bind.1 hfit₀).1⟩
-  refine cleanAt_step_sub (P := P) ⟨le_rfl, by omega⟩
-    ((hc.2 ρ hb) T c₀ hpc₀ hPc (by omega)) (hAtc.2.run c₀ hpc₀ hPc T (by omega))
+    ⟨pre_sub hP₀ (by pm_omega) (by pm_omega), (fits_bind.1 hfit₀).1⟩
+  refine cleanAt_step_sub (P := P) ⟨le_rfl, by pm_omega⟩
+    ((hc.2 ρ hb) T c₀ hpc₀ hPc (by pm_omega)) (hAtc.2.run c₀ hpc₀ hPc T (by pm_omega))
     (hAt.2.run c₀ hpc₀ ⟨hP₀, hfit₀⟩ T hT) fun x c₁ hxc₁ hpc₁ htm₁ hRun₁ => ?_
   obtain ⟨_, -, hdc, hga⟩ := hAtc.2.post c₀ hpc₀ hPc x c₁ hxc₁
   have hv := (fits_bind.1 hfit₀).2 x hga; have htx := htk ρ x hga
   have hPk : FramePre w enc (.cons x ρ) ((dst + 1) :: offs) hb (dst + 2) (room - 2)
       (tk (.cons x ρ)) c₁ ∧ compFitsW w enc A k (.cons x ρ) :=
-    ⟨bind_keyK (tB := tk (.cons x ρ)) (by omega) (by omega) hP₀ hdc hv.1, hv.2⟩
-  exact cleanAt_step_tail (P := P) ⟨by omega, by omega⟩
-    ((hk.2 (.cons x ρ) hb) T c₁ hpc₁ hPk (by omega)) ((hAtk x).2.run c₁ hpc₁ hPk T (by omega))
+    ⟨bind_keyK (tB := tk (.cons x ρ)) (by pm_omega) (by pm_omega) hP₀ hdc hv.1, hv.2⟩
+  exact cleanAt_step_tail (P := P) ⟨by pm_omega, by pm_omega⟩
+    ((hk.2 (.cons x ρ) hb) T c₁ hpc₁ hPk (by pm_omega)) ((hAtk x).2.run c₁ hpc₁ hPk T (by pm_omega))
     hRun₁ hAt.2 hpc₀ ⟨hP₀, hfit₀⟩ le_rfl fun vc hvc =>
       (mem_support_bind_iff _ _ _).2 ⟨some (x, c₁), hxc₁,
         (mem_support_bind_iff _ _ _).2 ⟨some vc, hvc, by simp⟩⟩
@@ -1149,43 +1281,43 @@ private theorem armBindC_exitsClean {Γ : List (Ty S)} {t u : Ty S} (ρ : Env Γ
     (copyFin_length (dst + 3) dst)
   intro Tlim c hpc0 ⟨hF, hfit, hq⟩ hTlim
   have hpf := pre_fits hF; obtain ⟨hxh, hrx⟩ := hQ c hq
-  obtain ⟨hsafePC, hm, hr⟩ := payloadCopy_spec dst room i 2 hb v c (by omega) (by omega) hpf.1
-    hpf.2.2.2.1 hpf.2.2.2.2 (by have := fits_one hF; unfold Fits at this ⊢; omega)
-    (by have := hpf.2.1 0 (Nat.zero_le _); unfold Fits at this ⊢; omega) hrx
-  refine cleanAt_det_sub (P := P) ⟨le_rfl, by omega⟩ hP0 hpc0 hsafePC (by omega)
+  obtain ⟨hsafePC, hm, hr⟩ := payloadCopy_spec dst room i 2 hb v c (by pm_omega) (by pm_omega) hpf.1
+    hpf.2.2.2.1 hpf.2.2.2.2 (by have := fits_one hF; unfold Fits at this ⊢; pm_omega)
+    (by have := hpf.2.1 0 (Nat.zero_le _); unfold Fits at this ⊢; pm_omega) hrx
+  refine cleanAt_det_sub (P := P) ⟨le_rfl, by pm_omega⟩ hP0 hpc0 hsafePC (by pm_omega)
     fun hpc1 htm1 _ => ?_
   set c₁ := execs (payloadCopy dst i 2) c
-  have hP' := pre_of_mid (dst' := dst + 3) (room' := room - 3) hF hm (by omega) (by omega) (by omega)
+  have hP' := pre_of_mid (dst' := dst + 3) (room' := room - 3) hF hm (by pm_omega) (by pm_omega) (by pm_omega)
   obtain ⟨-, ho, -, -, -, hfit_hp0, henv0⟩ := hF
   obtain ⟨hF1, -, hb1, hw1, hbh1, hfit1, henv1⟩ := hP'
   have hFP1 : FramePre w enc (.cons v ρ) ((dst + 2) :: offs) hb (dst + 3) (room - 3)
       (tS (.cons v ρ)) c₁ :=
     ⟨⟨hr, hF1⟩, fun o' ho' => by
       rcases List.mem_cons.1 ho' with rfl | ho'
-      · omega
-      · have := ho o' ho'; omega,
-      hb1, hw1, hbh1, Nat.lt_of_le_of_lt (by omega) hfit1, ⟨hv c hq hfit henv0, henv1⟩⟩
+      · pm_omega
+      · have := ho o' ho'; pm_omega,
+      hb1, hw1, hbh1, Nat.lt_of_le_of_lt (by pm_omega) hfit1, ⟨hv c hq hfit henv0, henv1⟩⟩
   have hfits1 : compFitsW w enc A s (.cons v ρ) := hs c hq hfit
   obtain ⟨Fs, _, _, hJs⟩ := hS.1 (.cons v ρ) hb
   intro o_res hm1
   rw [runInOrHalt_sub (spec := wireSpec I) w M p (a := o + 9) (b := o + 9 + ls) Tlim
-    ⟨by omega, by omega⟩ c₁] at hm1
-  refine cleanExit_obind ((hS.2 (.cons v ρ) hb) Tlim c₁ hpc1 ⟨hFP1, hfits1⟩ (by omega))
+    ⟨by pm_omega, by pm_omega⟩ c₁] at hm1
+  refine cleanExit_obind ((hS.2 (.cons v ρ) hb) Tlim c₁ hpc1 ⟨hFP1, hfits1⟩ (by pm_omega))
     (fun c₂ hr₂ hpc₂ htm₂ o_res₂ hm₂ => ?_) (fun _ => rfl) o_res hm1
-  obtain ⟨w', ho'⟩ := mem_support_of_inl_runIn (hJs.run c₁ hpc1 ⟨hFP1, hfits1⟩ Tlim (by omega)) hr₂
+  obtain ⟨w', ho'⟩ := mem_support_of_inl_runIn (hJs.run c₁ hpc1 ⟨hFP1, hfits1⟩ Tlim (by pm_omega)) hr₂
   obtain ⟨_, -, hds, _⟩ := hJs.post c₁ hpc1 ⟨hFP1, hfits1⟩ w' c₂ ho'
   have hsafeF : SafeAll w (copyFin (dst + 3) dst) c₂ := by
     have hfp_eq := hds.1; have hhp_le := hds.2.1; have hhp_ub := hds.2.2.1
-    have hFhp : Fits w (c₂.data.regs regHp + 6) := fits_mono hfit_hp0 (by have := hm.2.2.1; omega)
+    have hFhp : Fits w (c₂.data.regs regHp + 6) := fits_mono hfit_hp0 (by have := hm.2.2.1; pm_omega)
     simp only [regFp] at hw1 hfp_eq
     simp [copyFin, loadSlot, storeSlot, SafeAll, Safe, exec, RAMData.set, RAMBinOp.eval, r2, r4, regFp, hfp_eq]
-    exact ⟨fits_mono hFhp (by omega), fits_mono hFhp (by omega), fits_mono hFhp (by omega), fits_mono hFhp (by omega)⟩
-  exact cleanAt_det_sub (P := P) ⟨by omega, le_rfl⟩ hfinRaw (by omega) hsafeF (by omega)
+    exact ⟨fits_mono hFhp (by pm_omega), fits_mono hFhp (by pm_omega), fits_mono hFhp (by pm_omega), fits_mono hFhp (by pm_omega)⟩
+  exact cleanAt_det_sub (P := P) ⟨by pm_omega, le_rfl⟩ hfinRaw (by pm_omega) hsafeF (by pm_omega)
     (fun hpc3 htm3 _ o_res₃ hm₃ => by
-      rw [show o + (9 + ls) + 6 = o + (9 + ls + 6) by omega] at hm₃
-      rw [runInOrHalt_out w M p o (o + (9 + ls + 6)) Tlim _ (by simp only [InR]; omega),
+      rw [show o + (9 + ls) + 6 = o + (9 + ls + 6) by pm_omega] at hm₃
+      rw [runInOrHalt_out w M p o (o + (9 + ls + 6)) Tlim _ (by simp only [InR]; pm_omega),
         supportWhere_pure, Set.mem_singleton_iff] at hm₃
-      exact hm₃ ▸ ⟨by omega, by omega⟩) o_res₂ hm₂
+      exact hm₃ ▸ ⟨by pm_omega, by pm_omega⟩) o_res₂ hm₂
 
 /-- Generic two-way case (`e` + `head` + `branch` + arms) for `BlockExitsClean P`. -/
 private theorem caseGenC_clean {Γ : List (Ty S)} {ts t : Ty S} (cm : Comp O I Γ t)
@@ -1229,19 +1361,19 @@ private theorem caseGenC_clean {Γ : List (Ty S)} {ts t : Ty S} (cm : Comp O I �
   have hHSpec := straight_det (spec := wireSpec I) (w := w) (M := M) head hhead
   rw [hhl] at hHSpec
   have hPreS : FramePre w enc ρ offs hb (dst + 1) (room - 1) (tS ρ) c ∧ exprFitsW w enc e ρ :=
-    ⟨pre_sub hP (by omega) (by omega), hfits ρ hfit⟩
-  refine cleanAt_det_sub (P := P) ⟨le_rfl, by omega⟩ hSSpec hpc hPreS (by omega)
+    ⟨pre_sub hP (by pm_omega) (by pm_omega), hfits ρ hfit⟩
+  refine cleanAt_det_sub (P := P) ⟨le_rfl, by pm_omega⟩ hSSpec hpc hPreS (by pm_omega)
     fun hpc1 htm1 ⟨_, _, hdS⟩ => ?_
-  have hm := (Mid.ofDisc hdS).widen (dst := dst) (room := room) (by omega) (by omega)
+  have hm := (Mid.ofDisc hdS).widen (dst := dst) (room := room) (by pm_omega) (by pm_omega)
   have hF1 : FramePre w enc ρ offs hb dst room (hl + (tArm ρ + 2)) (gS c) :=
-    FramePre.mono_head (pre_of_mid hP hm (by omega) le_rfl le_rfl) (by omega)
+    FramePre.mono_head (pre_of_mid hP hm (by pm_omega) le_rfl le_rfl) (by pm_omega)
   have hr1 := disc_repr hdS
-  refine cleanAt_det_sub (P := P) ⟨by omega, by omega⟩ hHSpec hpc1
-    (hsafe ρ hb (gS c) (FramePre.mono_head hF1 (by omega)) hr1) (by omega)
+  refine cleanAt_det_sub (P := P) ⟨by pm_omega, by pm_omega⟩ hHSpec hpc1
+    (hsafe ρ hb (gS c) (FramePre.mono_head hF1 (by pm_omega)) hr1) (by pm_omega)
     fun hpc2 htm2 _ => ?_
   set c₂ := execs head (gS c)
   have hF2 : FramePre w enc ρ offs hb dst room (tArm ρ + 2) c₂ :=
-    FramePre.mono_head (framePre_congr (hfp _) (hhp _) (hmem _) hF1) (by omega)
+    FramePre.mono_head (framePre_congr (hfp _) (hhp _) (hmem _) hF1) (by pm_omega)
   have hr2 : Repr w enc hb (c₂.data.regs regHp) c₂.data.mem ts (e.eval ρ)
       (c₂.data.mem (c₂.data.regs regFp + (dst + 1))) := by rw [hhp, hmem, hfp]; exact hr1
   let ArmP : Bool → RAMCfg numRegs → Prop := fun b d =>
@@ -1255,14 +1387,14 @@ private theorem caseGenC_clean {Γ : List (Ty S)} {ts t : Ty S} (cm : Comp O I �
     (fun T' d hd ⟨hbs, h⟩ hTd => (hE ρ hb hbs) T' d hd h hTd)
     (fun d _ hd hcnd => by
       subst hd; simp only [c₂, condHolds, h3 _, h2 _, decide_eq_true_eq] at hcnd
-      exact ⟨⟨(hdec ρ hb (gS c) hr1).1 hcnd, FramePre.mono_head hF2 (by omega), hfit, hr2⟩, by omega⟩)
+      exact ⟨⟨(hdec ρ hb (gS c) hr1).1 hcnd, FramePre.mono_head hF2 (by pm_omega), hfit, hr2⟩, by pm_omega⟩)
     (fun d _ hd hcnd => by
       subst hd; simp only [c₂, condHolds, h3 _, h2 _, decide_eq_false_iff_not] at hcnd
       have hbs : bsel ρ = false := by
         cases h : bsel ρ <;> [rfl; exact absurd ((hdec ρ hb (gS c) hr1).2 h) hcnd]
-      exact ⟨⟨hbs, FramePre.mono_head hF2 (by omega), hfit, hr2⟩, by omega⟩)
-  exact cleanAt_sub_out ⟨by omega, by omega⟩ (by omega) (by omega)
-    (hBr Tlim c₂ (by omega) rfl (by omega))
+      exact ⟨⟨hbs, FramePre.mono_head hF2 (by pm_omega), hfit, hr2⟩, by pm_omega⟩)
+  exact cleanAt_sub_out ⟨by pm_omega, by pm_omega⟩ (by pm_omega) (by pm_omega)
+    (hBr Tlim c₂ (by pm_omega) rfl (by pm_omega))
 
 private theorem genCFClean_ite {B : ℕ} {Γ : List (Ty S)} {t : Ty S} (b : Expr O Γ .bool)
     (c d : Comp O I Γ t) {gb gc gd : Gen} {lb rb lc rc ld rd : ℕ}
@@ -1276,9 +1408,9 @@ private theorem genCFClean_ite {B : ℕ} {Γ : List (Ty S)} {t : Ty S} (b : Expr
   obtain ⟨hlB, tB, hbB, okB⟩ := hB
   obtain ⟨hlC, tC, hbC, okC⟩ := hC
   obtain ⟨hlD, tD, hbD, okD⟩ := hD
-  refine ⟨fun offs dst o => by simp [codeIte, hlB, hlC, hlD, iteHead_length]; omega,
+  refine ⟨fun offs dst o => by simp [codeIte, hlB, hlC, hlD, iteHead_length]; pm_omega,
     fun ρ => tB ρ + (if b.eval ρ then tC ρ else tD ρ) + 6,
-    fun ρ => by have := hbB ρ; have := hbC ρ; have := hbD ρ; dsimp only; split_ifs <;> omega, ?_⟩
+    fun ρ => by have := hbB ρ; have := hbC ρ; have := hbD ρ; dsimp only; split_ifs <;> pm_omega, ?_⟩
   intro p offs dst room o hr hblk
   simp only [codeIte, List.append_assoc, List.singleton_append] at hblk
   obtain ⟨b1, hblk⟩ := ba_split hblk (hlB _ _ _) (o' := o + lb)
@@ -1286,30 +1418,30 @@ private theorem genCFClean_ite {B : ℕ} {Γ : List (Ty S)} {t : Ty S} (b : Expr
   obtain ⟨h3, hblk⟩ := ba_cons hblk (o' := o + (lb + 4) + 1)
   obtain ⟨b4, hblk⟩ := ba_split hblk (hlD _ _ _) (o' := o + (lb + 4) + 1 + ld)
   obtain ⟨h5, b6⟩ := ba_cons hblk (o' := o + (lb + 4) + ld + 2)
-  have h1 := okB p offs (dst + 1) (room - 1) o (by omega) b1
-  have h4 := okD p offs dst room (o + (lb + 4) + 1) (by omega) b4
-  have h6 := okC p offs dst room (o + (lb + 4) + ld + 2) (by omega) b6
+  have h1 := okB p offs (dst + 1) (room - 1) o (by pm_omega) b1
+  have h4 := okD p offs dst room (o + (lb + 4) + 1) (by pm_omega) b4
+  have h6 := okC p offs dst room (o + (lb + 4) + ld + 2) (by pm_omega) b6
   refine CompOKGClean.mono_time P (time := fun ρ => tB ρ + (4 + ((if b.eval ρ then tC ρ else tD ρ) + 2)))
-    ⟨fun ρ hb => ?_, ?_⟩ fun _ => by omega
+    ⟨fun ρ hb => ?_, ?_⟩ fun _ => by pm_omega
   · obtain ⟨gX, hgX⟩ := h1 ρ hb (spec := wireSpec I)
     obtain ⟨FA, hAGA, hAtA⟩ := h6.1 ρ hb; obtain ⟨FB, hAGB, hAtB⟩ := h4.1 ρ hb
-    have hAt0 := CompOKG_ite_of b c d offs dst room o lb lc ld tB tC tD (by omega) ρ hb
+    have hAt0 := CompOKG_ite_of b c d offs dst room o lb lc ld tB tC tD (by pm_omega) ρ hb
       hgX h2 h3 hAtB h5 hAtA
     refine ⟨iteModel dst o lb lc ld (b.eval ρ) gX FA FB, fun _ => ?_, hAt0.1,
-      hAt0.2.mono (fun _ hc => ⟨FramePre.mono_head hc.1 (by dsimp only; omega), hc.2⟩)
-        (fun _ _ _ _ ⟨hd, hv⟩ => ⟨(Mid.ofDisc hd).discipline (by dsimp only; omega) hd.2.2.2.1, hv⟩)
-        (by dsimp only; omega)⟩
+      hAt0.2.mono (fun _ hc => ⟨FramePre.mono_head hc.1 (by dsimp only; pm_omega), hc.2⟩)
+        (fun _ _ _ _ ⟨hd, hv⟩ => ⟨(Mid.ofDisc hd).discipline (by dsimp only; pm_omega) hd.2.2.2.1, hv⟩)
+        (by dsimp only; pm_omega)⟩
     unfold iteModel; cases b.eval ρ
     · exact guardRun_obind_eq (hAGB _) fun _ => guardRun_pure A _
     · exact hAGA _
   · refine caseGenC_clean P (Comp.ite b c d) b (fun ρ => b.eval ρ) (iteHead dst)
       (fun mem fp => mem (fp + (dst + 1))) offs dst room o lb 4 ld lc tB
-      (fun ρ => if b.eval ρ then tC ρ else tD ρ) (by omega) (fun _ h => h.1) h1 h2 (iteHead_length dst)
+      (fun ρ => if b.eval ρ then tC ρ else tD ρ) (by pm_omega) (fun _ h => h.1) h1 h2 (iteHead_length dst)
       (fun c => (iteHead_facts dst c).1) (fun c => (iteHead_facts dst c).2.1)
       (fun c => (iteHead_facts dst c).2.2.1) (fun c => (iteHead_facts dst c).2.2.2.2) (fun c => (iteHead_facts dst c).2.2.2.1)
       (fun ρ _ c hr => by cases hx : b.eval ρ <;> rw [hx] at hr <;> simp [Computational.Proofs.WordRAM.Compile.Interface.Repr] at hr <;> simp [hr])
-      (fun _ _ c hF _ => let hpf := pre_fits hF; iteHead_safe dst c (hpf.1 1 (by omega)).1 (hpf.1 1 (by omega)).2
-        (by have := fits_one hF; unfold Fits at this ⊢; omega))
+      (fun _ _ c hF _ => let hpf := pre_fits hF; iteHead_safe dst c (hpf.1 1 (by pm_omega)).1 (hpf.1 1 (by pm_omega)).2
+        (by have := fits_one hF; unfold Fits at this ⊢; pm_omega))
       h3 (fun ρ hb hx => (h4.2 ρ hb).mono (fun _ _ ⟨hF, hfit, _⟩ => ⟨by simpa [hx] using hF, by simpa [hx] using hfit.2⟩) (by simp [hx]))
       h5 (fun ρ hb hx => (h6.2 ρ hb).mono (fun _ _ ⟨hF, hfit, _⟩ => ⟨by simpa [hx] using hF, by simpa [hx] using hfit.2⟩) (by simp [hx]))
 
@@ -1327,13 +1459,13 @@ private theorem genCFClean_caseOpt {B : ℕ} {Γ : List (Ty S)} {t u : Ty S} (e 
   obtain ⟨hlN, tN, hbN, okN⟩ := hN
   obtain ⟨hlS, tS, hbS, okS⟩ := hS
   refine ⟨fun offs dst o => by
-      simp [codeCaseOpt, hlE, hlN, hlS, iteHead_length, payloadCopy_length, copyFin_length]; omega,
+      simp [codeCaseOpt, hlE, hlN, hlS, iteHead_length, payloadCopy_length, copyFin_length]; pm_omega,
     fun ρ => tE ρ + (4 + (caseOptArm e tN tS ρ + 2)),
     fun ρ => by
       have := hbE ρ; have := hbN ρ
       rcases he : e.eval ρ with _ | x
-      · simp only [caseOptArm, he, Option.elim]; omega
-      · have := hbS (.cons x ρ); simp only [caseOptArm, he, Option.elim]; omega, ?_⟩
+      · simp only [caseOptArm, he, Option.elim]; pm_omega
+      · have := hbS (.cons x ρ); simp only [caseOptArm, he, Option.elim]; pm_omega, ?_⟩
   intro p offs dst room o hr hblk
   simp only [codeCaseOpt, List.append_assoc, List.singleton_append] at hblk
   obtain ⟨b1, hblk⟩ := ba_split hblk (hlE _ _ _) (o' := o + le)
@@ -1343,15 +1475,15 @@ private theorem genCFClean_caseOpt {B : ℕ} {Γ : List (Ty S)} {t u : Ty S} (e 
   obtain ⟨h5, hblk⟩ := ba_cons hblk (o' := o + (le + 4) + ln + 2)
   obtain ⟨h6, hblk⟩ := ba_split hblk (payloadCopy_length dst 0 2) (o' := o + (le + 4) + ln + 2 + 9)
   obtain ⟨b7, h8⟩ := ba_split hblk (hlS _ _ _) (o' := o + (le + 4) + ln + 2 + 9 + ls)
-  have h1 := okE p offs (dst + 1) (room - 1) o (by omega) b1
-  have h4 := okN p offs dst room (o + (le + 4) + 1) (by omega) b4
-  have h7 := okS p ((dst + 2) :: offs) (dst + 3) (room - 3) (o + (le + 4) + ln + 2 + 9) (by omega) b7
+  have h1 := okE p offs (dst + 1) (room - 1) o (by pm_omega) b1
+  have h4 := okN p offs dst room (o + (le + 4) + 1) (by pm_omega) b4
+  have h7 := okS p ((dst + 2) :: offs) (dst + 3) (room - 3) (o + (le + 4) + ln + 2 + 9) (by pm_omega) b7
   refine ⟨fun ρ hb => ?_, ?_⟩
   · obtain ⟨gS, hgS⟩ := h1 ρ hb (spec := wireSpec I)
     obtain ⟨FN, hAGN, hAtN⟩ := h4.1 ρ hb
     choose FB hAGB hAtB using fun v : t.denote => h7.1 (.cons v ρ) hb
     refine ⟨caseOptModel dst o le ln ls (e.eval ρ) gS FN FB, fun _ => ?_,
-      CompOKG_caseOpt_of e n s offs dst room o le ln ls tE tN tS (by omega) ρ hb
+      CompOKG_caseOpt_of e n s offs dst room o le ln ls tE tN tS (by pm_omega) ρ hb
         hgS h2 h3 hAtN h5 h6 hAtB h8⟩
     unfold caseOptModel caseGenModel armBindModel
     rcases e.eval ρ with _ | v
@@ -1359,15 +1491,15 @@ private theorem genCFClean_caseOpt {B : ℕ} {Γ : List (Ty S)} {t u : Ty S} (e 
     · exact guardRun_obind_eq (hAGB v _) fun _ => guardRun_pure A _
   · exact caseGenC_clean P (Comp.caseOpt e n s) e (fun ρ => (e.eval ρ).isSome) (iteHead dst)
       (fun mem fp => mem (fp + (dst + 1))) offs dst room o le 4 ln (9 + ls + 6) tE
-      (caseOptArm e tN tS) (by omega) (fun _ h => h.1) h1 h2 (iteHead_length dst)
+      (caseOptArm e tN tS) (by pm_omega) (fun _ h => h.1) h1 h2 (iteHead_length dst)
       (fun c => (iteHead_facts dst c).1) (fun c => (iteHead_facts dst c).2.1)
       (fun c => (iteHead_facts dst c).2.2.1) (fun c => (iteHead_facts dst c).2.2.2.2) (fun c => (iteHead_facts dst c).2.2.2.1)
       (fun ρ _ c hr => by
         rcases hev : e.eval ρ with _ | v <;> rw [hev] at hr
         · have : c.data.mem (c.data.regs regFp + (dst + 1)) = 0 := hr; simp [this]
         · have := (repr_opt_some hr).1; simp [this])
-      (fun _ _ c hF _ => let hpf := pre_fits hF; iteHead_safe dst c (hpf.1 1 (by omega)).1 (hpf.1 1 (by omega)).2
-        (by have := fits_one hF; unfold Fits at this ⊢; omega))
+      (fun _ _ c hF _ => let hpf := pre_fits hF; iteHead_safe dst c (hpf.1 1 (by pm_omega)).1 (hpf.1 1 (by pm_omega)).2
+        (by have := fits_one hF; unfold Fits at this ⊢; pm_omega))
       h3 (fun ρ hb hx => by
         rcases hev : e.eval ρ with _ | v
         · exact (h4.2 ρ hb).mono (fun _ _ ⟨hF, hfit, _⟩ => ⟨by simpa [caseOptArm, hev] using hF,
@@ -1378,8 +1510,8 @@ private theorem genCFClean_caseOpt {B : ℕ} {Γ : List (Ty S)} {t u : Ty S} (e 
         · simp [hev] at hx
         · exact armBindC_exitsClean P ρ hb v (Comp.caseOpt e n s) s offs dst room (o + (le + 4) + ln + 2) 0 ls
             (caseOptArm e tN tS ρ) tS (fun c => Repr w enc hb (c.data.regs regHp) c.data.mem (.opt t) (some v)
-              (c.data.mem (c.data.regs regFp + (dst + 1)))) (by omega) (Nat.zero_le _) (by simp [caseOptArm, hev]; omega)
-            (fun _ hq => let ⟨_, _, hxh, hrx⟩ := repr_opt_some hq; ⟨by omega, by simpa using hrx⟩)
+              (c.data.mem (c.data.regs regFp + (dst + 1)))) (by pm_omega) (Nat.zero_le _) (by simp [caseOptArm, hev]; pm_omega)
+            (fun _ hq => let ⟨_, _, hxh, hrx⟩ := repr_opt_some hq; ⟨by pm_omega, by simpa using hrx⟩)
             (fun _ _ hfit henv => by have h1 := exprFitsW_val w enc e ρ henv hfit.1; rwa [hev] at h1)
             (fun _ _ hfit => by simp only [compFitsW, hev] at hfit; exact hfit.2) h6 h7 h8)
 
@@ -1399,13 +1531,13 @@ private theorem genCFClean_caseSum {B : ℕ} {Γ : List (Ty S)} {t u v : Ty S}
   obtain ⟨hlL, tL, hbL, okL⟩ := hL
   obtain ⟨hlR, tR, hbR, okR⟩ := hR
   refine ⟨fun offs dst o => by
-      simp [codeCaseSum, hlE, hlL, hlR, sumHead_length, payloadCopy_length, copyFin_length]; omega,
+      simp [codeCaseSum, hlE, hlL, hlR, sumHead_length, payloadCopy_length, copyFin_length]; pm_omega,
     fun ρ => tE ρ + (7 + (caseSumArm e tL tR ρ + 2)),
     fun ρ => by
       have := hbE ρ
       rcases he : e.eval ρ with x | y
-      · have := hbL (.cons x ρ); simp only [caseSumArm, he, Sum.elim_inl]; omega
-      · have := hbR (.cons y ρ); simp only [caseSumArm, he, Sum.elim_inr]; omega, ?_⟩
+      · have := hbL (.cons x ρ); simp only [caseSumArm, he, Sum.elim_inl]; pm_omega
+      · have := hbR (.cons y ρ); simp only [caseSumArm, he, Sum.elim_inr]; pm_omega, ?_⟩
   intro p offs dst room o hr hblk
   simp only [codeCaseSum, List.append_assoc, List.singleton_append] at hblk
   obtain ⟨b1, hblk⟩ := ba_split hblk (hlE _ _ _) (o' := o + le)
@@ -1417,15 +1549,15 @@ private theorem genCFClean_caseSum {B : ℕ} {Γ : List (Ty S)} {t u v : Ty S}
   obtain ⟨h7, hblk⟩ := ba_cons hblk (o' := o + (le + 7) + (9 + ll + 6) + 2)
   obtain ⟨h8, hblk⟩ := ba_split hblk (payloadCopy_length dst 1 2) (o' := o + (le + 7) + (9 + ll + 6) + 2 + 9)
   obtain ⟨b9, h10⟩ := ba_split hblk (hlR _ _ _) (o' := o + (le + 7) + (9 + ll + 6) + 2 + 9 + lr)
-  have h1 := okE p offs (dst + 1) (room - 1) o (by omega) b1
-  have h5 := okL p ((dst + 2) :: offs) (dst + 3) (room - 3) (o + (le + 7) + 1 + 9) (by omega) b5
-  have h9 := okR p ((dst + 2) :: offs) (dst + 3) (room - 3) (o + (le + 7) + (9 + ll + 6) + 2 + 9) (by omega) b9
+  have h1 := okE p offs (dst + 1) (room - 1) o (by pm_omega) b1
+  have h5 := okL p ((dst + 2) :: offs) (dst + 3) (room - 3) (o + (le + 7) + 1 + 9) (by pm_omega) b5
+  have h9 := okR p ((dst + 2) :: offs) (dst + 3) (room - 3) (o + (le + 7) + (9 + ll + 6) + 2 + 9) (by pm_omega) b9
   refine ⟨fun ρ hb => ?_, ?_⟩
   · obtain ⟨gS, hgS⟩ := h1 ρ hb (spec := wireSpec I)
     choose FL hAGL hAtL using fun x : t.denote => h5.1 (.cons x ρ) hb
     choose FR hAGR hAtR using fun y : u.denote => h9.1 (.cons y ρ) hb
     refine ⟨caseSumModel dst o le ll lr (e.eval ρ) gS FL FR, fun _ => ?_,
-      CompOKG_caseSum_of e l r offs dst room o le ll lr tE tL tR (by omega) ρ hb
+      CompOKG_caseSum_of e l r offs dst room o le ll lr tE tL tR (by pm_omega) ρ hb
         hgS h2 h3 h4 hAtL h6 h7 h8 hAtR h10⟩
     unfold caseSumModel caseGenModel armBindModel
     rcases e.eval ρ with x | y
@@ -1434,7 +1566,7 @@ private theorem genCFClean_caseSum {B : ℕ} {Γ : List (Ty S)} {t u v : Ty S}
     · exact guardRun_obind_eq (hAGR y _) fun _ => guardRun_pure A _
   · exact caseGenC_clean P (Comp.caseSum e l r) e (fun ρ => (e.eval ρ).isRight) (sumHead dst)
       (fun mem fp => mem (mem (fp + (dst + 1)))) offs dst room o le 7 (9 + ll + 6) (9 + lr + 6)
-      tE (caseSumArm e tL tR) (by omega) (fun _ h => h.1) h1 h2 (sumHead_length dst)
+      tE (caseSumArm e tL tR) (by pm_omega) (fun _ h => h.1) h1 h2 (sumHead_length dst)
       (fun c => (sumHead_facts dst c).1) (fun c => (sumHead_facts dst c).2.1)
       (fun c => (sumHead_facts dst c).2.2.1) (fun c => (sumHead_facts dst c).2.2.2.2)
       (fun c => (sumHead_facts dst c).2.2.2.1)
@@ -1444,19 +1576,19 @@ private theorem genCFClean_caseSum {B : ℕ} {Γ : List (Ty S)} {t u v : Ty S}
         · have := (repr_sum_inr hr).2.2.2.1; simp [this])
       (fun ρ _ c hF hr =>
         let hpf := pre_fits hF
-        sumHead_safe dst c (hpf.1 1 (by omega)).1 (hpf.1 1 (by omega)).2
-          (by have := fits_one hF; unfold Fits at this ⊢; omega)
+        sumHead_safe dst c (hpf.1 1 (by pm_omega)).1 (hpf.1 1 (by pm_omega)).2
+          (by have := fits_one hF; unfold Fits at this ⊢; pm_omega)
           (fits_mono (hpf.2.1 0 (Nat.zero_le _)) (by
             rcases hev : e.eval ρ with x | y <;> rw [hev] at hr
-            · have := (repr_sum_inl hr).2.2.1; omega
-            · have := (repr_sum_inr hr).2.2.1; omega)))
+            · have := (repr_sum_inl hr).2.2.1; pm_omega
+            · have := (repr_sum_inr hr).2.2.1; pm_omega)))
       h3 (fun ρ hb hx => by
         rcases hev : e.eval ρ with x | y
         · exact armBindC_exitsClean P ρ hb x (Comp.caseSum e l r) l offs dst room
             (o + (le + 7) + 1) 1 ll (caseSumArm e tL tR ρ) tL
             (fun c => Repr w enc hb (c.data.regs regHp) c.data.mem (.sum t u) (.inl x)
               (c.data.mem (c.data.regs regFp + (dst + 1))))
-            (by omega) le_rfl (by simp [caseSumArm, hev]; omega)
+            (by pm_omega) le_rfl (by simp [caseSumArm, hev]; pm_omega)
             (fun _ hq => let ⟨_, _, hxh, _, hrx⟩ := repr_sum_inl hq; ⟨hxh, hrx⟩)
             (fun _ _ hfit henv => by have h1 := exprFitsW_val w enc e ρ henv hfit.1; rwa [hev] at h1)
             (fun _ _ hfit => by simp only [compFitsW, hev] at hfit; exact hfit.2) h4 h5 h6
@@ -1468,7 +1600,7 @@ private theorem genCFClean_caseSum {B : ℕ} {Γ : List (Ty S)} {t u v : Ty S}
             (o + (le + 7) + (9 + ll + 6) + 2) 1 lr (caseSumArm e tL tR ρ) tR
             (fun c => Repr w enc hb (c.data.regs regHp) c.data.mem (.sum t u) (.inr y)
               (c.data.mem (c.data.regs regFp + (dst + 1))))
-            (by omega) le_rfl (by simp [caseSumArm, hev]; omega)
+            (by pm_omega) le_rfl (by simp [caseSumArm, hev]; pm_omega)
             (fun _ hq => let ⟨_, _, hxh, _, hrx⟩ := repr_sum_inr hq; ⟨hxh, hrx⟩)
             (fun _ _ hfit henv => by have h1 := exprFitsW_val w enc e ρ henv hfit.1; rwa [hev] at h1)
             (fun _ _ hfit => by simp only [compFitsW, hev] at hfit; exact hfit.2) h8 h9 h10)
@@ -1491,7 +1623,7 @@ private theorem genCClean_prim {B : ℕ} {Γ : List (Ty S)} {d u : Ty S} (e : Ex
     ⟨hlF, tF, fun (.cons x ρ) => hbF x ρ, okF⟩
   obtain ⟨hl, tm, htm, ok⟩ := genCFClean_bind P (Comp.ret e) (f Γ) (fun ρ => Y (e.eval ρ)) hC hK
     fun _ _ hx => by obtain rfl := eq_of_mem_gsupp_ret hx; exact le_rfl
-  exact ⟨hl, tm, fun ρ => (htm ρ).trans (by have := hT ρ; dsimp only at this ⊢; omega),
+  exact ⟨hl, tm, fun ρ => (htm ρ).trans (by have := hT ρ; dsimp only at this ⊢; pm_omega),
     fun p offs dst room o hr hblk => (ok p offs dst room o hr hblk).congr P hW hfit⟩
 
 private theorem genCClean_sample {B : ℕ} {sc : SampCode I}
@@ -1510,7 +1642,7 @@ private theorem genCClean_sample {B : ℕ} {sc : SampCode I}
     (fun _ => by simp only [wireEval, Expr.eval]; rfl)
     (fun ρ he ⟨hx, hs⟩ => ⟨hx, fun x hxs => by
       obtain rfl := eq_of_mem_gsupp_ret hxs; exact ⟨exprFitsW_val w enc e ρ he hx, trivial, hs⟩⟩)
-    (fun ρ => by simp only [Comp.cost, Nat.mul_add]; omega)
+    (fun ρ => by simp only [Comp.cost, Nat.mul_add]; pm_omega)
 
 private theorem genCClean_query_on {B : ℕ} {U : I.Tag → Prop} {qc : QueryCode I}
     {Γ : List (Ty S)} (g : I.Tag) (e : Expr O Γ (I.dom g))
@@ -1523,7 +1655,7 @@ private theorem genCClean_query_on {B : ℕ} {U : I.Tag → Prop} {qc : QueryCod
     (fun _ => by simp only [wireEval, Expr.eval]; rfl)
     (fun ρ he ⟨hx, hs⟩ => ⟨hx, fun x hxs => by
       obtain rfl := eq_of_mem_gsupp_ret hxs; exact ⟨exprFitsW_val w enc e ρ he hx, trivial, hs⟩⟩)
-    (fun ρ => by simp only [Comp.cost, Nat.mul_add]; omega)
+    (fun ρ => by simp only [Comp.cost, Nat.mul_add]; pm_omega)
 
 /-- `iter` clean compiler rule. -/
 private theorem genCClean_iter {B : ℕ} {Γ : List (Ty S)} {t : Ty S} (n : ℕ) (e : Expr O Γ t)
@@ -1538,15 +1670,15 @@ private theorem genCClean_iter {B : ℕ} {Γ : List (Ty S)} {t : Ty S} (n : ℕ)
   obtain ⟨hlE, tE, hbE, okE⟩ := hE
   obtain ⟨hlB, tb, hbB, okB⟩ := hB
   let tK : Env Γ → ℕ := fun ρ => B * body.cost + Y ρ
-  refine ⟨fun offs dst o => by simp [codeIter, hlE, hlB, copyFin_length]; omega,
+  refine ⟨fun offs dst o => by simp [codeIter, hlE, hlB, copyFin_length]; pm_omega,
     fun ρ => tE ρ + n * (tK ρ + 17) + 12,
     fun ρ => by
       have := hbE ρ
       have hn : n * (tK ρ + 17) ≤ n * (B * body.cost + B) + n * Y ρ := by
-        rw [← Nat.mul_add]; exact Nat.mul_le_mul_left n (by dsimp only [tK]; omega)
+        rw [← Nat.mul_add]; exact Nat.mul_le_mul_left n (by dsimp only [tK]; pm_omega)
       have key : B * (Comp.iter n e body).cost = B * e.cost + n * (B * body.cost + B) + B := by
         simp only [Comp.cost]; ring
-      dsimp only; omega, ?_⟩
+      dsimp only; pm_omega, ?_⟩
   intro p offs dst room o hr hblk
   simp only [codeIter, List.append_assoc, List.singleton_append] at hblk
   obtain ⟨b1, hblk⟩ := ba_split hblk (hlE _ _ _) (o' := o + le)
@@ -1557,15 +1689,15 @@ private theorem genCClean_iter {B : ℕ} {Γ : List (Ty S)} {t : Ty S} (n : ℕ)
   obtain ⟨hstp, hblk⟩ := ba_split hblk (la := 15) (by simp [copyFin_length, iterDec_length])
     (o' := o + (le + 5) + (lb + 15) + 1)
   obtain ⟨hjmp, hfin⟩ := ba_cons hblk (o' := o + (le + 5) + (lb + 15 + 2))
-  have h1 := okE p offs (dst + 1) (room - 1) o (by omega) b1
-  have hBd := okB p ((dst + 1) :: offs) (dst + 3) (room - 3) (o + (le + 5) + 1) (by omega) bBd
+  have h1 := okE p offs (dst + 1) (room - 1) o (by pm_omega) b1
+  have hBd := okB p ((dst + 1) :: offs) (dst + 3) (room - 3) (o + (le + 5) + 1) (by pm_omega) bBd
   have htk : ∀ ρ, ∀ j < n, ∀ a ∈ gsupp I A (iterM (fun a => wireEval body (.cons a ρ)) j (e.eval ρ)),
       tb (.cons a ρ) ≤ tK ρ := fun ρ j hj a ha =>
-    (hbB (.cons a ρ)).trans (by have := hY ρ j hj a ha; dsimp only [tK]; omega)
+    (hbB (.cons a ρ)).trans (by have := hY ρ j hj a ha; dsimp only [tK]; pm_omega)
   refine compOKGClean_of_both P fun ρ hb => ?_
   obtain ⟨gE, hgE⟩ := h1 ρ hb (spec := wireSpec I)
   choose Fb hAGb hAtb using fun s : t.denote => hBd.1 (.cons s ρ) hb
-  have hOf := CompOKG_iter_of n e body offs dst room o le lb tE tb tK (by omega) htk ρ hb hgE
+  have hOf := CompOKG_iter_of n e body offs dst room o le lb tE tb tK (by pm_omega) htk ρ hb hgE
     hinit hbr hAtb hstp hjmp hfin
   refine ⟨⟨_, fun _ => guardRun_obind_eq
       (guardRun_loopN_eq (o + (le + 5)) (lb + 15) (iterRound dst Fb)
@@ -1573,21 +1705,21 @@ private theorem genCClean_iter {B : ℕ} {Γ : List (Ty S)} {t : Ty S} (n : ℕ)
       fun _ => guardRun_pure A _, hOf.1⟩, fun T c₀ hpc₀ ⟨hP₀, hfit₀⟩ hT => ?_⟩
   obtain ⟨hn, hfe, hfb⟩ := fits_iter.1 hfit₀
   let fsem := fun a : t.denote => wireEval body (.cons a ρ)
-  have hPe := pre_sub hP₀ (by omega) (by omega : tE ρ ≤ _)
+  have hPe := pre_sub hP₀ (by pm_omega) (by pm_omega : tE ρ ≤ _)
   have hInRaw := straight_det_len P w M (iterInit n dst) hinit (iterInit_length n dst)
-  have hRoundSpec := iterRound_JSpec n e body offs dst room o le lb tE tb tK (by omega) htk hstp
+  have hRoundSpec := iterRound_JSpec n e body offs dst room o le lb tE tb tK (by pm_omega) htk hstp
     ρ hb c₀ hP₀ hfit₀ hAtb
   have hRoundClean : ∀ k s, BlockExitsClean (spec := wireSpec I) P w M p (o + (le + 5) + 1)
       (lb + 15) (fun c => IterInv w enc A fsem (e.eval ρ) n hb dst room (tE ρ) (tK ρ + 17) c₀
         (k + 1) s c ∧ condHolds c (.eq r2 r3) = false) (tK ρ + 15) := by
     intro k s T' c hpc ⟨hI, hcnd⟩ hT'
-    obtain ⟨hk, hs, -⟩ := id hI; obtain ⟨hvs, hcs⟩ := hfb (n - (k + 1)) (by omega) s hs
-    have htb := htk ρ _ (by omega) s hs
+    obtain ⟨hk, hs, -⟩ := id hI; obtain ⟨hvs, hcs⟩ := hfb (n - (k + 1)) (by pm_omega) s hs
+    have htb := htk ρ _ (by pm_omega) s hs
     have hPreB : FramePre w enc (.cons s ρ) ((dst + 1) :: offs) hb (dst + 3) (room - 3)
         (tb (.cons s ρ)) c ∧ compFitsW w enc A body (.cons s ρ) :=
-      ⟨iter_bodyPre (X := tK ρ + 17) (by omega) (by omega) (by omega) hP₀ hI hvs, hcs⟩
-    exact cleanAt_step_tail (P := P) ⟨le_rfl, by omega⟩
-      ((hBd.2 (.cons s ρ) hb) T' c hpc hPreB (by omega)) ((hAtb s).2.run c hpc hPreB T' (by omega))
+      ⟨iter_bodyPre (X := tK ρ + 17) (by pm_omega) (by pm_omega) (by pm_omega) hP₀ hI hvs, hcs⟩
+    exact cleanAt_step_tail (P := P) ⟨le_rfl, by pm_omega⟩
+      ((hBd.2 (.cons s ρ) hb) T' c hpc hPreB (by pm_omega)) ((hAtb s).2.run c hpc hPreB T' (by pm_omega))
       ((hRoundSpec k s).run c hpc ⟨hI, hcnd⟩ T' hT') (hRoundSpec k s) hpc ⟨hI, hcnd⟩ le_rfl
       fun vc hvc => (mem_support_bind_iff _ _ _).2 ⟨some vc, hvc, by simp⟩
   let Inv := IterInv w enc A fsem (e.eval ρ) n hb dst room (tE ρ) (tK ρ + 17) c₀
@@ -1603,17 +1735,17 @@ private theorem genCClean_iter {B : ℕ} {Γ : List (Ty S)} {t : Ty S} (n : ℕ)
     (tB := fun _ => tK ρ + 15) (FB := iterRound dst Fb) hbr hjmp hID hC0 hRoundSpec hRoundClean
   have hRunAll := hOf.1.2.run c₀ hpc₀ ⟨hP₀, hfit₀⟩ T hT
   dsimp only [iterModel] at hRunAll
-  refine cleanAt_det_sub_run (P := P) ⟨le_rfl, by omega⟩ hgE hpc₀ ⟨hPe, hfe⟩ (by omega) hRunAll
+  refine cleanAt_det_sub_run (P := P) ⟨le_rfl, by pm_omega⟩ hgE hpc₀ ⟨hPe, hfe⟩ (by pm_omega) hRunAll
     fun hpc1 htm1 ⟨_, _, hd⟩ hRun1 => ?_
-  have hsafeI := (iter_init (A := A) fsem (X := tK ρ + 17) (by omega) (by omega) hn hP₀ hd).1
-  refine cleanAt_det_sub_run (P := P) ⟨by omega, by omega⟩ hInRaw hpc1 hsafeI (by omega) hRun1
+  have hsafeI := (iter_init (A := A) fsem (X := tK ρ + 17) (by pm_omega) (by pm_omega) hn hP₀ hd).1
+  refine cleanAt_det_sub_run (P := P) ⟨by pm_omega, by pm_omega⟩ hInRaw hpc1 hsafeI (by pm_omega) hRun1
     fun hpc2 htm2 _ hRun2 => ?_
   have hInv0 := hOf.2 c₀ hpc₀ hP₀ hfit₀
   have hlt_eq : loopT (fun _ => tK ρ + 15) n = n * (tK ρ + 17) + 1 := by
-    rw [loopT_const, show tK ρ + 15 + 2 = tK ρ + 17 by omega]; omega
-  exact cleanAt_step_tail (P := P) ⟨by omega, by omega⟩
-    (hLoopClean T _ (by omega) hInv0 (by rw [hlt_eq]; omega))
-    (hLoopSpec.run _ (by omega) hInv0 T (by rw [hlt_eq]; omega))
+    rw [loopT_const, show tK ρ + 15 + 2 = tK ρ + 17 by pm_omega]; pm_omega
+  exact cleanAt_step_tail (P := P) ⟨by pm_omega, by pm_omega⟩
+    (hLoopClean T _ (by pm_omega) hInv0 (by rw [hlt_eq]; pm_omega))
+    (hLoopSpec.run _ (by pm_omega) hInv0 T (by rw [hlt_eq]; pm_omega))
     hRun2 hOf.1.2 hpc₀ ⟨hP₀, hfit₀⟩ le_rfl
     fun sc hsc => (mem_support_bind_iff _ _ _).2 ⟨some sc, hsc, by simp⟩
 
@@ -1634,16 +1766,16 @@ private theorem genCClean_foldM {B : ℕ} {Γ : List (Ty S)} {t u : Ty S} (K : �
   obtain ⟨hlZ, tZ, hbZ, okZ⟩ := hZ
   obtain ⟨hlF, tf, hbF, okF⟩ := hF
   let tK : Env Γ → ℕ := fun ρ => B * f.cost + Y ρ
-  refine ⟨fun offs dst o => by simp [codeFoldM, foldMLen, hlL, hlZ, hlF, copyFin_length]; omega,
+  refine ⟨fun offs dst o => by simp [codeFoldM, foldMLen, hlL, hlZ, hlF, copyFin_length]; pm_omega,
     fun ρ => tL ρ + tZ ρ + ((l.eval ρ).take K).length * (tK ρ + 26) + 22,
     fun ρ => by
       have := hbL ρ; have := hbZ ρ
       have hmul : ((l.eval ρ).take K).length * (tK ρ + 26) ≤ K * (B * f.cost + B) + K * Y ρ :=
         (Nat.mul_le_mul_right _ (List.length_take_le K (l.eval ρ))).trans
-          ((Nat.mul_le_mul_left K (by dsimp only [tK]; omega)).trans (Nat.mul_add _ _ _).le)
+          ((Nat.mul_le_mul_left K (by dsimp only [tK]; pm_omega)).trans (Nat.mul_add _ _ _).le)
       have key : B * (Comp.foldM K l z f).cost =
           B * l.cost + B * z.cost + K * (B * f.cost + B) + B := by simp only [Comp.cost]; ring
-      dsimp only; omega, ?_⟩
+      dsimp only; pm_omega, ?_⟩
   intro p offs dst room o hr hblk
   simp only [codeFoldM, foldMReq, List.append_assoc, List.singleton_append] at hr hblk
   obtain ⟨b1, hblk⟩ := ba_split hblk (hlL _ _ _) (o' := o + ll)
@@ -1656,21 +1788,21 @@ private theorem genCClean_foldM {B : ℕ} {Γ : List (Ty S)} {t u : Ty S} (K : �
   obtain ⟨hstp, hblk⟩ := ba_split hblk (la := 13) (by simp [copyFin_length, cntDec_length])
     (o' := o + (ll + lz + 15) + (11 + lf + 13) + 1)
   obtain ⟨hjmp, hfin⟩ := ba_cons hblk (o' := o + (ll + lz + 15) + (11 + lf + 13 + 2))
-  have h1 := okL p offs (dst + 1) (room - 1) o (by omega) b1
-  have h2 := okZ p offs (dst + 2) (room - 2) (o + ll) (by omega) b2
+  have h1 := okL p offs (dst + 1) (room - 1) o (by pm_omega) b1
+  have h2 := okZ p offs (dst + 2) (room - 2) (o + ll) (by pm_omega) b2
   have hFb := okF p ((dst + 4) :: (dst + 2) :: offs) (dst + 5) (room - 5) (o + (ll + lz + 15) + 12)
-    (by omega) bFb
+    (by pm_omega) bFb
   have htk : ∀ ρ, ∀ j < K, ∀ x ∈ (l.eval ρ).take K, ∀ acc ∈ gsupp I A
       (foldML (fun x acc => wireEval f (.cons x (.cons acc ρ))) (z.eval ρ) ((l.eval ρ).take j)),
       tf (.cons x (.cons acc ρ)) ≤ tK ρ := fun ρ j hj x hx acc hacc =>
-    (hbF (.cons x (.cons acc ρ))).trans (by have := hY ρ j hj x hx acc hacc; dsimp only [tK]; omega)
+    (hbF (.cons x (.cons acc ρ))).trans (by have := hY ρ j hj x hx acc hacc; dsimp only [tK]; pm_omega)
   simp only [foldMLen]
   refine compOKGClean_of_both P fun ρ hb => ?_
   obtain ⟨gL, hgL⟩ := h1 ρ hb (spec := wireSpec I)
   obtain ⟨gZ, hgZ⟩ := h2 ρ hb (spec := wireSpec I)
   choose Fb hAGb hAtb using fun (x : t.denote) (acc : u.denote) =>
     hFb.1 (.cons x (.cons acc ρ)) hb
-  have hOf := CompOKG_foldM_of K l z f offs dst room o ll lz lf tL tZ tf tK (by omega) htk ρ hb
+  have hOf := CompOKG_foldM_of K l z f offs dst room o ll lz lf tL tZ tf tK (by pm_omega) htk ρ hb
     hgL hgZ hinit hbr hpre hAtb hstp hjmp hfin
   refine ⟨⟨_, fun _ => guardRun_obind_eq
       (guardRun_loopN_eq (o + (ll + lz + 15)) (11 + lf + 13) (foldStep Fb _ _)
@@ -1682,10 +1814,10 @@ private theorem genCClean_foldM {B : ℕ} {Γ : List (Ty S)} {t u : Ty S} (K : �
   set L := (l.eval ρ).take K
   obtain ⟨hK_fit, hfl, hfz, -⟩ := fits_foldM.1 hfit₀
   let fsem := fun (x : t.denote) (acc : u.denote) => wireEval f (.cons x (.cons acc ρ))
-  have hPl := pre_sub hP₀ (by omega) (by omega : tL ρ ≤ _)
+  have hPl := pre_sub hP₀ (by pm_omega) (by pm_omega : tL ρ ≤ _)
   have hInRaw := straight_det_len P w M (listLoopInit K (dst + 1) (dst + 3)) hinit (listLoopInit_length K _ _)
   have hStepRaw := straight_det_len P w M (stepCursor (dst + 1) (dst + 4)) hpre (stepCursor_length _ _)
-  have hRoundSpec := foldRound_JSpec K l z f offs dst room o ll lz lf tL tZ tf tK (by omega) htk
+  have hRoundSpec := foldRound_JSpec K l z f offs dst room o ll lz lf tL tZ tf tK (by pm_omega) htk
     hpre hstp ρ hb c₀ hP₀ hfit₀ hAtb
   let Inv := FoldInv w enc A fsem L (z.eval ρ) hb dst room (tL ρ + tZ ρ) (tK ρ + 26) c₀
   let FB := foldStep Fb (execs (stepCursor (dst + 1) (dst + 4))) (execs (copyFin (dst + 5) (dst + 2) ++ cntDec (dst + 3)))
@@ -1696,13 +1828,13 @@ private theorem genCClean_foldM {B : ℕ} {Γ : List (Ty S)} {t u : Ty S} (K : �
     · have hxs := hI.2.1; dsimp only at hxs; rw [drop_sub_succ L hI.1] at hxs; cases hxs
     · obtain ⟨hvx, hvacc, hcf, htf_le⟩ := fold_bodyFits htk hP₀ hfit₀ hI
       obtain ⟨hsafe1, hFP1, -, -, -⟩ := fold_pre_body (tf_val := tf (.cons x (.cons acc ρ)))
-        (by omega) (by omega) (by omega) hP₀ hI hvx hvacc
+        (by pm_omega) (by pm_omega) (by pm_omega) hP₀ hI hvx hvacc
       have hRunR := (hRoundSpec k (acc, x :: xs)).run c hpc ⟨hI, hcnd⟩ T' hT'
       dsimp only [foldRound, foldStep] at hRunR
-      refine cleanAt_det_sub_run (P := P) ⟨le_rfl, by omega⟩ hStepRaw hpc hsafe1 (by omega) hRunR
-        fun hpc1 htm1 _ hRun1 => cleanAt_step_tail (P := P) ⟨by omega, by omega⟩
-          ((hFb.2 (.cons x (.cons acc ρ)) hb) T' _ (by omega) ⟨hFP1, hcf⟩ (by omega))
-          ((hAtb x acc).2.run _ (by omega) ⟨hFP1, hcf⟩ T' (by omega))
+      refine cleanAt_det_sub_run (P := P) ⟨le_rfl, by pm_omega⟩ hStepRaw hpc hsafe1 (by pm_omega) hRunR
+        fun hpc1 htm1 _ hRun1 => cleanAt_step_tail (P := P) ⟨by pm_omega, by pm_omega⟩
+          ((hFb.2 (.cons x (.cons acc ρ)) hb) T' _ (by pm_omega) ⟨hFP1, hcf⟩ (by pm_omega))
+          ((hAtb x acc).2.run _ (by pm_omega) ⟨hFP1, hcf⟩ T' (by pm_omega))
           hRun1 (hRoundSpec k (acc, x :: xs)) hpc ⟨hI, hcnd⟩ le_rfl
           fun vc hvc => (mem_support_bind_iff _ _ _).2 ⟨some vc, hvc, by simp⟩
   have hID : ∀ k s c c', c.data = c'.data → Inv k s c → Inv k s c' := fun _ _ _ _ hc h => FoldInv.data hc h
@@ -1717,21 +1849,21 @@ private theorem genCClean_foldM {B : ℕ} {Γ : List (Ty S)} {t u : Ty S} (K : �
     (s0 := fun _ => (z.eval ρ, L)) (tB := fun _ => 11 + tK ρ + 13) (FB := FB) hbr hjmp hID hC0 hRoundSpec hRoundClean
   have hRunAll := hOf.1.2.run c₀ hpc₀ ⟨hP₀, hfit₀⟩ T hT
   dsimp only [foldMModel, foldRound] at hRunAll
-  refine cleanAt_det_sub_run (P := P) ⟨le_rfl, by omega⟩ hgL hpc₀ ⟨hPl, hfl⟩ (by omega) hRunAll
+  refine cleanAt_det_sub_run (P := P) ⟨le_rfl, by pm_omega⟩ hgL hpc₀ ⟨hPl, hfl⟩ (by pm_omega) hRunAll
     fun hpc1 htm1 ⟨_, _, hdL⟩ hRun1 => ?_
-  have hPz := fold_pre_z (tZ := tZ ρ) (by omega) (by omega) hP₀ hdL
-  refine cleanAt_det_sub_run (P := P) ⟨by omega, by omega⟩ hgZ hpc1 ⟨hPz, hfz⟩ (by omega) hRun1
+  have hPz := fold_pre_z (tZ := tZ ρ) (by pm_omega) (by pm_omega) hP₀ hdL
+  refine cleanAt_det_sub_run (P := P) ⟨by pm_omega, by pm_omega⟩ hgZ hpc1 ⟨hPz, hfz⟩ (by pm_omega) hRun1
     fun hpc2 htm2 ⟨_, _, hdZ⟩ hRun2 => ?_
-  have hsafeI := (fold_init (A := A) fsem (X := tK ρ + 26) (by omega) hK_fit
-    (by dsimp only [L] at hT ⊢; omega) hP₀ hdL hdZ).1
-  refine cleanAt_det_sub_run (P := P) ⟨by omega, by omega⟩ hInRaw (by omega) hsafeI (by omega) hRun2
+  have hsafeI := (fold_init (A := A) fsem (X := tK ρ + 26) (by pm_omega) hK_fit
+    (by dsimp only [L] at hT ⊢; pm_omega) hP₀ hdL hdZ).1
+  refine cleanAt_det_sub_run (P := P) ⟨by pm_omega, by pm_omega⟩ hInRaw (by pm_omega) hsafeI (by pm_omega) hRun2
     fun hpc3 htm3 _ hRun3 => ?_
   have hInv0 := hOf.2 c₀ hpc₀ hP₀ hfit₀
   have hlt_eq : loopT (fun _ => 11 + tK ρ + 13) L.length = L.length * (tK ρ + 26) + 1 := by
-    rw [loopT_const, show 11 + tK ρ + 13 + 2 = tK ρ + 26 by omega]; omega
-  exact cleanAt_step_tail (P := P) ⟨by omega, by omega⟩
-    (hLoopClean T _ (by omega) hInv0 (by rw [hlt_eq]; omega))
-    (hLoopSpec.run _ (by omega) hInv0 T (by rw [hlt_eq]; omega))
+    rw [loopT_const, show 11 + tK ρ + 13 + 2 = tK ρ + 26 by pm_omega]; pm_omega
+  exact cleanAt_step_tail (P := P) ⟨by pm_omega, by pm_omega⟩
+    (hLoopClean T _ (by pm_omega) hInv0 (by rw [hlt_eq]; pm_omega))
+    (hLoopSpec.run _ (by pm_omega) hInv0 T (by rw [hlt_eq]; pm_omega))
     (by simpa only [L] using hRun3) hOf.1.2 hpc₀ ⟨hP₀, hfit₀⟩ le_rfl
     fun sc hsc => (mem_support_bind_iff _ _ _).2 ⟨some sc, hsc, by simp⟩
 
@@ -1762,14 +1894,14 @@ private theorem loopM_blockExitsClean {Γ : List (Ty S)} {t : Ty S} (isFind : Bo
   intro T c₀ hpc₀ ⟨hP0, hK, hfl, hfq⟩ hT
   have hTd_sum : tl ρ + (Lt.map tp0).sum ≤ Td := by
     have := Computational.Proofs.WordRAM.Compile.CompLoops.sum_map_le_add tp0 26 Lt
-    dsimp only [Td, Lt, loopX, tp0, Ty.denote] at this ⊢; omega
+    dsimp only [Td, Lt, loopX, tp0, Ty.denote] at this ⊢; pm_omega
   have hKLt : Lt.length ≤ K := by simp [Lt]
   have hvLt : ∀ x ∈ Lt, ValFitsW w enc t x :=
     fun x hx => (exprFitsW_val w enc l ρ hP0.2.2.2.2.2.2 hfl).2 x (List.mem_of_mem_take hx)
   obtain ⟨gL, hgL⟩ := hL ρ hb (spec := wireSpec I)
   choose Fq _ hAtq using fun x : t.denote => hQ.1 (.cons x ρ) hb
   have hJq := fun x => (hAtq x).2
-  have hPre_l := pre_sub hP0 (by omega) (by omega : tl ρ ≤ _)
+  have hPre_l := pre_sub hP0 (by pm_omega) (by pm_omega : tl ρ ≤ _)
   have hPreRaw := straight_det (spec := wireSpec I) (w := w) (M := M) (loopPre K dst) hpre
   rw [loopPre_length] at hPreRaw
   let Inv := LoopMInv w enc A isFind f Lt tp0 hb dst room (tl ρ) c₀
@@ -1785,9 +1917,9 @@ private theorem loopM_blockExitsClean {Γ : List (Ty S)} {t : Ty S} (isFind : Bo
         have hPreQ : FramePre w enc (.cons x ρ) ((dst + 4) :: offs) hb (dst + 5) (room - 5)
             (tp0 x) c ∧ compFitsW w enc A q (.cons x ρ) :=
           ⟨loopM_bodyPre hroom hTd_sum hP0 hI (hvLt x hx), hfq x hx⟩
-        exact cleanAt_step_tail (P := P) ⟨le_rfl, by omega⟩
-          ((hQ.2 (.cons x ρ) hb) T' c hpc hPreQ (by rw [hbt] at hT'; dsimp only [tp0] at hT' ⊢; omega))
-          ((hJq x).run c hpc hPreQ T' (by rw [hbt] at hT'; dsimp only [tp0] at hT' ⊢; omega))
+        exact cleanAt_step_tail (P := P) ⟨le_rfl, by pm_omega⟩
+          ((hQ.2 (.cons x ρ) hb) T' c hpc hPreQ (by rw [hbt] at hT'; dsimp only [tp0] at hT' ⊢; pm_omega))
+          ((hJq x).run c hpc hPreQ T' (by rw [hbt] at hT'; dsimp only [tp0] at hT' ⊢; pm_omega))
           ((hBodySpec k (x :: xs', none)).run c hpc ⟨hI, hcnd⟩ T' hT')
           (hBodySpec k (x :: xs', none)) hpc ⟨hI, hcnd⟩ le_rfl
           fun bc hbc => (mem_support_bind_iff _ _ _).2 ⟨some bc, hbc, by simp⟩
@@ -1800,14 +1932,14 @@ private theorem loopM_blockExitsClean {Γ : List (Ty S)} {t : Ty S} (isFind : Bo
     (fun s c h => by rcases s with ⟨_, _ | _⟩ <;> (obtain ⟨-, -, ho1, hrN, -⟩ := h; simp [condHolds, hrN, ho1]))
     hBodySpec hBodyClean
   have ht_eq : tl ρ + 21 + loopT (bodyT tp0 Lt) Lt.length = Td := by
-    rw [Computational.Proofs.WordRAM.Compile.CompLoops.loopT_bodyT]; simp only [Td, Lt, loopX, tp0]; omega
-  refine cleanAt_det_sub (P := P) ⟨le_rfl, by omega⟩ hgL hpc₀ ⟨hPre_l, hfl⟩ (by omega)
+    rw [Computational.Proofs.WordRAM.Compile.CompLoops.loopT_bodyT]; simp only [Td, Lt, loopX, tp0]; pm_omega
+  refine cleanAt_det_sub (P := P) ⟨le_rfl, by pm_omega⟩ hgL hpc₀ ⟨hPre_l, hfl⟩ (by pm_omega)
     fun hpc1 htm1 ⟨_, _, hdL⟩ => ?_
-  obtain ⟨hsafeP, hInv0⟩ := loopM_init (A := A) isFind f tp0 hroom (by omega) hK hP0 hdL
-  exact cleanAt_det_sub (P := P) ⟨by omega, by omega⟩ hPreRaw hpc1 hsafeP (by omega)
-    fun hpc2 htm2 _ => cleanAt_sub_out ⟨by simp only [oL]; omega, by simp only [oL, lb]; omega⟩
-      (by simp only [oL, lb]; omega) (by omega)
-      (hLoopClean T _ (by simp only [oL]; omega) hInv0 (by omega))
+  obtain ⟨hsafeP, hInv0⟩ := loopM_init (A := A) isFind f tp0 hroom (by pm_omega) hK hP0 hdL
+  exact cleanAt_det_sub (P := P) ⟨by pm_omega, by pm_omega⟩ hPreRaw hpc1 hsafeP (by pm_omega)
+    fun hpc2 htm2 _ => cleanAt_sub_out ⟨by simp only [oL]; pm_omega, by simp only [oL, lb]; pm_omega⟩
+      (by simp only [oL, lb]; pm_omega) (by pm_omega)
+      (hLoopClean T _ (by simp only [oL]; pm_omega) hInv0 (by pm_omega))
 
 private theorem genCClean_loopM {B : ℕ} {Γ : List (Ty S)} {t : Ty S} (isFind : Bool) (K : ℕ)
     (l : Expr O Γ (.list t)) (q : Comp O I (t :: Γ) .bool) {gl gp : Gen}
@@ -1821,26 +1953,26 @@ private theorem genCClean_loopM {B : ℕ} {Γ : List (Ty S)} {t : Ty S} (isFind 
         (Comp.anyM K l q) (Comp.findM K l q)) := by
   obtain ⟨hlL, tl, hbL, okL⟩ := hL
   obtain ⟨hlQ, tq, hbQ, okQ⟩ := hQ
-  refine ⟨fun offs dst o => by simp [codeLoopM, hlL, hlQ]; omega,
+  refine ⟨fun offs dst o => by simp [codeLoopM, hlL, hlQ]; pm_omega,
     fun ρ => tl ρ + 22 + loopX K (l.eval ρ) (fun x => tq (.cons x ρ) + 26),
     fun ρ => by cases isFind <;> exact loopM_time_le (l.eval ρ) ρ (hbL ρ) (fun x => hbQ (.cons x ρ)) hB26, ?_⟩
   intro p offs dst room o hr hblk
   obtain ⟨bL, bpre, bbr, bQ, bpost, bjmp⟩ := codeLoopM_blocks hlL hlQ hblk
-  have h1 := okL p offs (dst + 1) (room - 1) o (by omega) bL
-  have h2 := okQ p ((dst + 4) :: offs) (dst + 5) (room - 5) (o + (ll + 21) + 1) (by omega) bQ
+  have h1 := okL p offs (dst + 1) (room - 1) o (by pm_omega) bL
+  have h2 := okQ p ((dst + 4) :: offs) (dst + 5) (room - 5) (o + (ll + 21) + 1) (by pm_omega) bQ
   cases isFind <;>
     refine ⟨fun ρ hb => ?_, loopM_blockExitsClean P _ K l q offs dst room o ll lp tl tq
-      (by omega) h1 bpre bbr h2 bpost bjmp⟩
+      (by pm_omega) h1 bpre bbr h2 bpost bjmp⟩
   · obtain ⟨gL, hgL⟩ := h1 ρ hb (spec := wireSpec I)
     choose Fq hAGq hAtq using fun x : t.denote => h2.1 (.cons x ρ) hb
     exact ⟨anyMModel K dst o ll lp ((l.eval ρ).take K) gL Fq,
       fun _ => by unfold anyMModel loopMModel; rw [guardRun_map_eq, guardRun_loopMdl_eq _ _ Fq _ hAGq],
-      CompOKG_anyM_of K l q offs dst room o ll lp tl tq (by omega) ρ hb hgL bpre bbr hAtq bpost bjmp⟩
+      CompOKG_anyM_of K l q offs dst room o ll lp tl tq (by pm_omega) ρ hb hgL bpre bbr hAtq bpost bjmp⟩
   · obtain ⟨gL, hgL⟩ := h1 ρ hb (spec := wireSpec I)
     choose Fq hAGq hAtq using fun x : t.denote => h2.1 (.cons x ρ) hb
     exact ⟨findMModel K dst o ll lp ((l.eval ρ).take K) gL Fq,
       fun _ => guardRun_loopMdl_eq _ _ Fq _ hAGq _ _,
-      CompOKG_findM_of K l q offs dst room o ll lp tl tq (by omega) ρ hb hgL bpre bbr hAtq bpost bjmp⟩
+      CompOKG_findM_of K l q offs dst room o ll lp tl tq (by pm_omega) ρ hb hgL bpre bbr hAtq bpost bjmp⟩
 
 /-- `mapM` clean compiler rule. -/
 private theorem genCClean_mapM {B : ℕ} {Γ : List (Ty S)} {t u : Ty S} (K : ℕ)
@@ -1852,7 +1984,7 @@ private theorem genCClean_mapM {B : ℕ} {Γ : List (Ty S)} {t u : Ty S} (K : �
       (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xf (.cons x ρ))) (Comp.mapM K l f) := by
   obtain ⟨hlL, tl, hbL, okL⟩ := hL
   obtain ⟨hlF, tf, hbF, okF⟩ := hF
-  refine ⟨fun offs dst o => by simp [codeMapM, mapMLen, hlL, hlF]; omega,
+  refine ⟨fun offs dst o => by simp [codeMapM, mapMLen, hlL, hlF]; pm_omega,
     fun ρ => tl ρ + 35 * ((l.eval ρ).take K).length +
       loopX K (l.eval ρ) (fun x => tf (.cons x ρ)) + 35,
     fun ρ => by
@@ -1865,7 +1997,7 @@ private theorem genCClean_mapM {B : ℕ} {Γ : List (Ty S)} {t u : Ty S} (K : �
         (Nat.mul_le_mul_right _ hB35).trans ((Nat.mul_comm _ _).le.trans (Nat.mul_le_mul_right _ hlen))
       have key : B * (Comp.mapM K l f).cost = B * l.cost + K * (B * f.cost) + K * B + B := by
         simp only [Comp.cost]; ring
-      dsimp only [loopX, Ty.denote] at hsum ⊢; omega, ?_⟩
+      dsimp only [loopX, Ty.denote] at hsum ⊢; pm_omega, ?_⟩
   intro p offs dst room o hr hblk
   simp only [codeMapM, mapMReq, List.append_assoc, List.singleton_append] at hr hblk
   obtain ⟨b1, hblk⟩ := ba_split hblk (hlL _ _ _) (o' := o + ll)
@@ -1876,13 +2008,13 @@ private theorem genCClean_mapM {B : ℕ} {Γ : List (Ty S)} {t u : Ty S} (K : �
   obtain ⟨b2, hblk⟩ := ba_split hblk (hlF _ _ _) (o' := o + (ll + 15) + 11 + lf)
   obtain ⟨hpost, hblk⟩ := ba_split hblk (mapMPostA_length dst) (o' := o + (ll + 15) + 9 + (2 + lf + 14))
   obtain ⟨hjmp, hexit⟩ := ba_cons hblk (o' := o + (ll + 15) + (lf + 26))
-  have h1 := okL p offs dst room o (by omega) b1
-  have h2 := okF p ((dst + 3) :: offs) (dst + 4) (room - 4) (o + (ll + 15) + 11) (by omega) b2
+  have h1 := okL p offs dst room o (by pm_omega) b1
+  have h2 := okF p ((dst + 3) :: offs) (dst + 4) (room - 4) (o + (ll + 15) + 11) (by pm_omega) b2
   simp only [mapMLen]
   refine compOKGClean_of_both P fun ρ hb => ?_
   obtain ⟨gL, hgL⟩ := h1 ρ hb (spec := wireSpec I)
   choose Fb hAGb hAtb using fun x : t.denote => h2.1 (.cons x ρ) hb
-  have hOf := CompOKG_mapM_of K l f offs dst room o ll lf tl tf (by omega) ρ hb hgL hinit hpush
+  have hOf := CompOKG_mapM_of K l f offs dst room o ll lf tl tf (by pm_omega) ρ hb hgL hinit hpush
     hbr hpre hAtb hpost hjmp hexit
   refine ⟨⟨mapMModel K dst o ll lf ((l.eval ρ).take K) gL Fb, fun _ => guardRun_obind_eq
       (guardRun_midLoopN_eq _ 8 _ _ (mapRound dst Fb)
@@ -1894,11 +2026,11 @@ private theorem genCClean_mapM {B : ℕ} {Γ : List (Ty S)} {t u : Ty S} (K : �
   set fM := fun x : t.denote => wireEval f (.cons x ρ)
   set tfM := fun x : t.denote => tf (.cons x ρ)
   set oJ := o + (ll + 15); set lb := (2 + lf) + 14; set oE := oJ + (8 + lb + 2)
-  have hoE_eq : o + (ll + 15) + (lf + 26) = oE := by simp only [oE, oJ, lb]; omega
+  have hoE_eq : o + (ll + 15) + (lf + 26) = oE := by simp only [oE, oJ, lb]; pm_omega
   have hT_bound : tl ρ + (L.map tfM).sum + L.length * 4 + 4 ≤
-      tl ρ + 35 * n + loopX K (l.eval ρ) tfM + 35 := by simp only [n, L, loopX]; omega
+      tl ρ + 35 * n + loopX K (l.eval ρ) tfM + 35 := by simp only [n, L, loopX]; pm_omega
   obtain ⟨hK_fit, hfl, _⟩ := fits_mapM.1 hfit₀
-  have hPl : FramePre w enc ρ offs hb dst room (tl ρ) c₀ := FramePre.mono_head hP₀ (by omega)
+  have hPl : FramePre w enc ρ offs hb dst room (tl ρ) c₀ := FramePre.mono_head hP₀ (by pm_omega)
   have hInRaw := straight_det_len P w M (mapMInitPre K dst) hinit (mapMInitPre_length K dst)
   have hPushRaw := straight_det_len P w M mapMPushTail hpush mapMPushTail_length
   have hPushB : ∀ k s, BlockSpec (spec := wireSpec I) w M p oJ 8
@@ -1906,9 +2038,9 @@ private theorem genCClean_mapM {B : ℕ} {Γ : List (Ty S)} {t u : Ty S} (K : �
       (fun c c' => c' = execs mapMPushTail c ∧
         MapInv w enc A fM L tfM hb dst room (tl ρ) c₀ k s c') 8
       (fun c => pure (some (execs mapMPushTail c))) := fun k s =>
-    block_mono hPushRaw (fun _ _ h => (mapM_push (by omega) (by omega) hP₀ h).1)
-      (fun _ _ _ h _ hq => ⟨hq.1, hq.1 ▸ (mapM_push (by omega) (by omega) hP₀ h).2⟩) le_rfl
-  have hBodySpec := mapMRound_JSpec K l f offs dst room o ll lf tl tf (by omega) hpre hpost
+    block_mono hPushRaw (fun _ _ h => (mapM_push (by pm_omega) (by pm_omega) hP₀ h).1)
+      (fun _ _ _ h _ hq => ⟨hq.1, hq.1 ▸ (mapM_push (by pm_omega) (by pm_omega) hP₀ h).2⟩) le_rfl
+  have hBodySpec := mapMRound_JSpec K l f offs dst room o ll lf tl tf (by pm_omega) hpre hpost
     ρ hb c₀ hP₀ hfit₀ hAtb
   have hPreRaw := straight_det_len P w M mapMPre (blockAt_cast (oJ + 8 + 1) hpre (by simp only [oJ])) mapMPre_length
   have hBodyClean : ∀ k s, BlockExitsClean (spec := wireSpec I) P w M p (oJ + 8 + 1) lb
@@ -1918,22 +2050,22 @@ private theorem genCClean_mapM {B : ℕ} {Γ : List (Ty S)} {t u : Ty S} (K : �
     rcases s with ⟨acc, _ | ⟨x, xs⟩⟩
     · have hxs := hI.2.2.1; dsimp only at hxs; rw [drop_sub_succ L hI.1] at hxs; cases hxs
     · have hd_eq := drop_sub_succ L hI.1
-      have hlt_idx : L.length - (k + 1) < L.length := by have := hI.1; omega
+      have hlt_idx : L.length - (k + 1) < L.length := by have := hI.1; pm_omega
       have hx_eq : x = L[L.length - (k + 1)]'hlt_idx := by
         have hxs := hI.2.2.1; dsimp only at hxs; rw [hd_eq] at hxs; exact (List.cons.inj hxs).1
       have hrt_x : roundTime L tfM 16 k = 2 + tfM x + 14 := by
-        simp only [roundTime, hd_eq, ← hx_eq]; omega
+        simp only [roundTime, hd_eq, ← hx_eq]; pm_omega
       obtain ⟨_, _, hFP_b, hcf_b, -⟩ :=
-        mapM_bodyPre (by omega) (by dsimp only [L] at hT_bound; omega) hP₀ hfit₀ hI
+        mapM_bodyPre (by pm_omega) (by dsimp only [L] at hT_bound; pm_omega) hP₀ hfit₀ hI
       have hRunR := (hBodySpec k (acc, x :: xs)).run c hpc ⟨hI, hcnd⟩ T' hT'
       dsimp only [mapRound, mapStep] at hRunR
-      refine cleanAt_det_sub_run (P := P) ⟨le_rfl, by simp only [lb]; omega⟩ hPreRaw hpc
-        (mapMPre_safe c) (by omega) hRunR fun hpc1 htm1 _ hRun1 =>
-        cleanAt_step_tail (P := P) ⟨by simp only [oJ]; omega, by simp only [oJ, lb]; omega⟩
-          ((h2.2 (.cons x ρ) hb) T' _ (by simp only [oJ] at hpc1 ⊢; omega) ⟨hFP_b, hcf_b⟩
-            (by rw [hrt_x] at hT'; dsimp only [tfM] at hT' ⊢; omega))
-          ((hAtb x).2.run _ (by simp only [oJ] at hpc1 ⊢; omega) ⟨hFP_b, hcf_b⟩ T'
-            (by rw [hrt_x] at hT'; dsimp only [tfM] at hT' ⊢; omega))
+      refine cleanAt_det_sub_run (P := P) ⟨le_rfl, by simp only [lb]; pm_omega⟩ hPreRaw hpc
+        (mapMPre_safe c) (by pm_omega) hRunR fun hpc1 htm1 _ hRun1 =>
+        cleanAt_step_tail (P := P) ⟨by simp only [oJ]; pm_omega, by simp only [oJ, lb]; pm_omega⟩
+          ((h2.2 (.cons x ρ) hb) T' _ (by simp only [oJ] at hpc1 ⊢; pm_omega) ⟨hFP_b, hcf_b⟩
+            (by rw [hrt_x] at hT'; dsimp only [tfM] at hT' ⊢; pm_omega))
+          ((hAtb x).2.run _ (by simp only [oJ] at hpc1 ⊢; pm_omega) ⟨hFP_b, hcf_b⟩ T'
+            (by rw [hrt_x] at hT'; dsimp only [tfM] at hT' ⊢; pm_omega))
           hRun1 (hBodySpec k (acc, x :: xs)) hpc ⟨hI, hcnd⟩ le_rfl
           fun vc hvc => (mem_support_bind_iff _ _ _).2 ⟨some vc, hvc, by simp⟩
   have hbr' : p[oJ + 8]? = some (.branch (.eq r2 r3) (oJ + (8 + lb + 2))) := by
@@ -1958,19 +2090,19 @@ private theorem genCClean_mapM {B : ℕ} {Γ : List (Ty S)} {t u : Ty S} (K : �
   have hloop_tm : loopT (fun k => roundTime L tfM 16 k + 8) n =
       1 + n * 26 + loopX K (l.eval ρ) tfM := by
     have : (fun k => roundTime L tfM 16 k + 8) = roundTime L tfM 24 := by
-      funext k; unfold roundTime; split <;> omega
+      funext k; unfold roundTime; split <;> pm_omega
     rw [this]; exact loopT_loopX K (l.eval ρ) tfM 24
   have hRunAll := hOf.1.2.run c₀ hpc₀ ⟨hP₀, hfit₀⟩ T hT
   dsimp only [mapMModel] at hRunAll
-  refine cleanAt_det_sub_run (P := P) ⟨le_rfl, by omega⟩ hgL hpc₀ ⟨hPl, hfl⟩ (by omega) hRunAll
+  refine cleanAt_det_sub_run (P := P) ⟨le_rfl, by pm_omega⟩ hgL hpc₀ ⟨hPl, hfl⟩ (by pm_omega) hRunAll
     fun hpc1 htm1 ⟨_, _, hdL⟩ hRun1 => ?_
-  have hsafeI := (mapM_init (A := A) (u := u) fM tfM (by omega) (by omega) hK_fit hP₀ hdL).1
-  refine cleanAt_det_sub_run (P := P) ⟨by omega, by omega⟩ hInRaw hpc1 hsafeI (by omega) hRun1
+  have hsafeI := (mapM_init (A := A) (u := u) fM tfM (by pm_omega) (by pm_omega) hK_fit hP₀ hdL).1
+  refine cleanAt_det_sub_run (P := P) ⟨by pm_omega, by pm_omega⟩ hInRaw hpc1 hsafeI (by pm_omega) hRun1
     fun hpc2 htm2 _ hRun2 => ?_
   have hInv0 := hOf.2 c₀ hpc₀ hP₀ hfit₀
-  exact cleanAt_step_tail (P := P) ⟨by simp only [oJ]; omega, by simp only [oJ, lb]; omega⟩
-    (hLoopClean T _ (by simp only [oJ]; omega) hInv0 (by rw [hloop_tm]; omega))
-    (hLoopSpec.run _ (by simp only [oJ]; omega) hInv0 T (by rw [hloop_tm]; omega))
+  exact cleanAt_step_tail (P := P) ⟨by simp only [oJ]; pm_omega, by simp only [oJ, lb]; pm_omega⟩
+    (hLoopClean T _ (by simp only [oJ]; pm_omega) hInv0 (by rw [hloop_tm]; pm_omega))
+    (hLoopSpec.run _ (by simp only [oJ]; pm_omega) hInv0 T (by rw [hloop_tm]; pm_omega))
     hRun2 hOf.1.2 hpc₀ ⟨hP₀, hfit₀⟩ le_rfl
     fun sc hsc => (mem_support_bind_iff _ _ _).2 ⟨some sc, hsc, by simp⟩
 
@@ -1988,7 +2120,7 @@ private theorem genCClean_consumeFirstM {B : ℕ} {Γ : List (Ty S)} {t : Ty S} 
   obtain ⟨hlL, tL, hbL, okL⟩ := hL
   obtain ⟨hlP, tp, hbP, okP⟩ := hP
   obtain ⟨hlM, tm, hbM, okM⟩ := hM
-  refine ⟨fun offs dst o => by simp [codeConsumeFirstM, consumeFirstMLen, hlL, hlP, hlM]; omega,
+  refine ⟨fun offs dst o => by simp [codeConsumeFirstM, consumeFirstMLen, hlL, hlP, hlM]; pm_omega,
     fun ρ => tL ρ + cfmListTime (fun u => tp (.cons u ρ)) (fun u => tm (.cons u ρ))
       ((l.eval ρ).take K),
     fun ρ => by
@@ -1998,7 +2130,7 @@ private theorem genCClean_consumeFirstM {B : ℕ} {Γ : List (Ty S)} {t : Ty S} 
         (expr_cost_pos mk) (fun u _ => ⟨hbP (.cons u ρ), hbM (.cons u ρ)⟩)
       have key : B * (Comp.consumeFirstM K l pComp mk).cost =
           B * l.cost + K * (B * (pComp.cost + mk.cost + 1)) + B := by simp only [Comp.cost]; ring
-      dsimp only [Ty.denote] at h2 ⊢; omega, ?_⟩
+      dsimp only [Ty.denote] at h2 ⊢; pm_omega, ?_⟩
   intro prog offs dst room o hr hblk
   simp only [consumeFirstMReq, codeConsumeFirstM, List.append_assoc, List.singleton_append] at hr hblk
   obtain ⟨b1r, hblk⟩ := ba_split hblk (hlL _ _ _) (o' := o + ll)
@@ -2014,15 +2146,15 @@ private theorem genCClean_consumeFirstM {B : ℕ} {Γ : List (Ty S)} {t : Ty S} 
   obtain ⟨b11, hblk⟩ := ba_split hblk (nfCore_length dst) (o' := o + ll + 64 + lp)
   obtain ⟨b12, hblk⟩ := ba_cons hblk (o' := o + ll + 65 + lp)
   obtain ⟨b13r, b14⟩ := ba_split hblk (hlM _ _ _) (o' := o + ll + 65 + lp + lm)
-  have b1 := okL prog offs (dst + 1) (room - 1) o (by omega) b1r
-  have b6 := okP prog ((dst + 5) :: offs) (dst + 6) (room - 6) (o + ll + 34) (by omega) b6r
-  have b13 := okM prog ((dst + 5) :: offs) (dst + 6) (room - 6) (o + ll + 65 + lp) (by omega) b13r
+  have b1 := okL prog offs (dst + 1) (room - 1) o (by pm_omega) b1r
+  have b6 := okP prog ((dst + 5) :: offs) (dst + 6) (room - 6) (o + ll + 34) (by pm_omega) b6r
+  have b13 := okM prog ((dst + 5) :: offs) (dst + 6) (room - 6) (o + ll + 65 + lp) (by pm_omega) b13r
   simp only [consumeFirstMLen]
   refine compOKGClean_of_both P fun ρ hb => ?_
   obtain ⟨gL, hgL⟩ := b1 ρ hb (spec := wireSpec I)
   choose Fp hAGp hAtp using fun u : t.denote => b6.1 (.cons u ρ) hb
   choose gM hgM using fun u : t.denote => b13 (.cons u ρ) hb (spec := wireSpec I)
-  have hOf := CompOKG_consumeFirstM_of K l pComp mk offs dst room o ll lp lm tL tp tm (by omega)
+  have hOf := CompOKG_consumeFirstM_of K l pComp mk offs dst room o ll lp lm tL tp tm (by pm_omega)
     ρ hb hgL b2 b3 b4 b5 hAtp b7 b8 b9 b10 b11 b12 hgM b14
   refine ⟨⟨consumeFirstMModel K dst o ll lp lm ((l.eval ρ).take K) gL Fp gM
       (fun u => mk.eval (.cons u ρ)), fun _ => by
@@ -2051,13 +2183,13 @@ private theorem genCClean_consumeFirstM {B : ℕ} {Γ : List (Ty S)} {t : Ty S} 
           c' v c'' ∧ v ∈ gsupp I A (wireEval pComp (.cons u ρ))) (tp (.cons u ρ)) (Fp u) :=
       fun u => by rw [show o_loop + 11 = o + ll + 34 by simp only [o_loop]]; exact (hAtp u).2
     have hSearchSpec := cfmSearch_jspec pComp mk tp tm Fp gM ρ offs hb dst room Td o_loop lp lm
-      c₀ (by omega) b5 hJp' (blockAt_cast (o_loop + 11 + lp) b7 (by simp only [o_loop]))
+      c₀ (by pm_omega) b5 hJp' (blockAt_cast (o_loop + 11 + lp) b7 (by simp only [o_loop]))
       (by rw [show o_loop + 15 + lp = o + ll + 38 + lp by simp only [o_loop]]; exact b8)
       (blockAt_cast (o_loop + 16 + lp) b9 (by simp only [o_loop]))
       (by rw [show o_loop + 23 + lp = o + ll + 46 + lp by simp only [o_loop]]; exact b10)
       (blockAt_cast (o_loop + 24 + lp) b11 (by simp only [o_loop]))
       (by rw [show o_loop + 41 + lp = o + ll + 64 + lp by simp only [o_loop],
-            show o_loop + (lp + lm + 81) = o_end by simp only [o_loop, o_end]; omega]; exact b12)
+            show o_loop + (lp + lm + 81) = o_end by simp only [o_loop, o_end]; pm_omega]; exact b12)
       (fun u => by rw [show o_loop + 42 + lp = o + ll + 65 + lp by simp only [o_loop]]; exact hgM u)
       (by rw [show o_loop + 42 + lp + lm = o + ll + 65 + lp + lm by simp only [o_loop]]; exact b14)
     have hScRaw := straight_det_len P w M (stepCursor (dst + 3) (dst + 5)) b5 (stepCursor_length _ _)
@@ -2077,16 +2209,16 @@ private theorem genCClean_consumeFirstM {B : ℕ} {Γ : List (Ty S)} {t : Ty S} 
       | ind n ih =>
         intro xs pref y s c hlen hpc hInv hTs
         obtain ⟨_, hm, hs, hfitL, _, hs4, _, hc_cur, -⟩ := id hInv
-        obtain ⟨hc₁_pc, hPre_p, hcp_y⟩ := cfm_stepPre (by omega) hpc hInv
+        obtain ⟨hc₁_pc, hPre_p, hcp_y⟩ := cfm_stepPre (by pm_omega) hpc hInv
         obtain ⟨hsafe_sc, hm₁, -, -, hfp₁, -, -, hoth₁⟩ :=
           stepCursor_chain (curSlot := dst + 3) (elemSlot := dst + 5) (T := Td)
-            (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) hPre0 hm hc_cur
+            (by pm_omega) (by pm_omega) (by pm_omega) (by pm_omega) (by pm_omega) (by pm_omega) hPre0 hm hc_cur
         have hRunS := (hSearchSpec xs pref y s).run c hpc hInv T hTs
-        rw [show o_loop + (lp + lm + 81) = o_end by simp only [o_loop, o_end]; omega] at hRunS
+        rw [show o_loop + (lp + lm + 81) = o_end by simp only [o_loop, o_end]; pm_omega] at hRunS
         have hTs16 : 16 + tp (.cons y ρ) ≤ cfmSearchTime (fun u => tp (.cons u ρ))
             (fun u => tm (.cons u ρ)) pref.length y xs := by cases xs <;> simp [cfmSearchTime]
-        refine cleanAt_det_sub_run (P := P) ⟨le_rfl, by simp only [o_loop, o_end]; omega⟩
-          hScRaw hpc hsafe_sc (by omega) hRunS fun hsc_pc hsc_tm _ hRun1 => ?_
+        refine cleanAt_det_sub_run (P := P) ⟨le_rfl, by simp only [o_loop, o_end]; pm_omega⟩
+          hScRaw hpc hsafe_sc (by pm_omega) hRunS fun hsc_pc hsc_tm _ hRun1 => ?_
         have hRun1' : runIn (spec := wireSpec I) w M prog o_loop o_end T
             (execs (stepCursor (dst + 3) (dst + 5)) c) =
             Option.map Prod.snd <$> obind (Fp y (execs (stepCursor (dst + 3) (dst + 5)) c))
@@ -2102,9 +2234,9 @@ private theorem genCClean_consumeFirstM {B : ℕ} {Γ : List (Ty S)} {t : Ty S} 
                       (pref ++ [y]) z zs (goto (execs (cntDec (dst + 4))
                         (goto (execs (iteHead (dst + 5)) bc.2) (o_loop + 16 + lp))) o_loop)) := by
           cases xs <;> exact hRun1
-        refine cleanAt_step_sub (P := P) ⟨by omega, by simp only [o_end]; omega⟩
-          ((b6.2 (.cons y ρ) hb) T _ (by simp only [o_loop] at hc₁_pc ⊢; omega) ⟨hPre_p, hcp_y⟩ (by omega))
-          ((hAtp y).2.run _ (by simp only [o_loop] at hc₁_pc ⊢; omega) ⟨hPre_p, hcp_y⟩ T (by omega))
+        refine cleanAt_step_sub (P := P) ⟨by pm_omega, by simp only [o_end]; pm_omega⟩
+          ((b6.2 (.cons y ρ) hb) T _ (by simp only [o_loop] at hc₁_pc ⊢; pm_omega) ⟨hPre_p, hcp_y⟩ (by pm_omega))
+          ((hAtp y).2.run _ (by simp only [o_loop] at hc₁_pc ⊢; pm_omega) ⟨hPre_p, hcp_y⟩ T (by pm_omega))
           hRun1' fun b c_p hbp hp_pc hp_tm hRunP => ?_
         cases b with
         | true =>
@@ -2116,7 +2248,7 @@ private theorem genCClean_consumeFirstM {B : ℕ} {Γ : List (Ty S)} {t : Ty S} 
                 pref y xs c) := by
             cases xs <;> exact (mem_support_bind_iff _ _ _).2 ⟨some (true, c_p), hbp, by simp⟩
           obtain ⟨hpc_e, htm_e, -⟩ := (hSearchSpec xs pref y s).post c hpc hInv _ _ hmem
-          exact cleanAt_of_pure_runIn hRunP (by simp only [o_loop, o_end] at hpc_e ⊢; omega) htm_e
+          exact cleanAt_of_pure_runIn hRunP (by simp only [o_loop, o_end] at hpc_e ⊢; pm_omega) htm_e
         | false =>
           rcases xs with _ | ⟨z, zs⟩
           · simp only [Bool.false_eq_true, ↓reduceIte, map_pure, Option.map_some] at hRunP
@@ -2128,7 +2260,7 @@ private theorem genCClean_consumeFirstM {B : ℕ} {Γ : List (Ty S)} {t : Ty S} 
                   pref y [] c) :=
               (mem_support_bind_iff _ _ _).2 ⟨some (false, c_p), hbp, by simp⟩
             obtain ⟨hpc_e, htm_e, -⟩ := (hSearchSpec [] pref y s).post c hpc hInv _ _ hmem
-            exact cleanAt_of_pure_runIn hRunP (by simp only [o_loop, o_end] at hpc_e ⊢; omega) htm_e
+            exact cleanAt_of_pure_runIn hRunP (by simp only [o_loop, o_end] at hpc_e ⊢; pm_omega) htm_e
           · simp only [List.length_cons] at hlen
             simp only [cfmSearchTime] at hs hTs ⊢
             have hmx2 : 8 + cfmSearchTime (fun u => tp (.cons u ρ)) (fun u => tm (.cons u ρ))
@@ -2137,45 +2269,45 @@ private theorem genCClean_consumeFirstM {B : ℕ} {Γ : List (Ty S)} {t : Ty S} 
                   (8 + cfmSearchTime (fun u => tp (.cons u ρ)) (fun u => tm (.cons u ρ))
                     (pref.length + 1) z zs) := le_max_right _ _
             obtain ⟨_, -, hd_p, -⟩ :=
-              (hAtp y).2.post _ (by simp only [o_loop] at hc₁_pc ⊢; omega) ⟨hPre_p, hcp_y⟩ false c_p hbp
+              (hAtp y).2.post _ (by simp only [o_loop] at hc₁_pc ⊢; pm_omega) ⟨hPre_p, hcp_y⟩ false c_p hbp
             have hm_p := Mid.ofDisc hd_p
             have hm_cp : Mid dst room (s + tp (.cons y ρ)) c₀ c_p :=
-              hm₁.trans (hm_p.widen (by omega) (by omega))
-            have hP_cp := pre_of_mid hPre0 hm_cp (by omega) le_rfl le_rfl
+              hm₁.trans (hm_p.widen (by pm_omega) (by pm_omega))
+            have hP_cp := pre_of_mid hPre0 hm_cp (by pm_omega) le_rfl le_rfl
             have hpf_cp := pre_fits hP_cp
             have hsafe_ite : SafeAll w (iteHead (dst + 5)) c_p :=
-              iteHead_safe (dst + 5) c_p (hpf_cp.1 6 (by omega)).1 (hpf_cp.1 6 (by omega)).2
-                (by have := fits_one hP_cp; unfold Fits at this ⊢; omega)
-            refine cleanAt_det_sub (P := P) ⟨by simp only [o_loop]; omega, by simp only [o_end]; omega⟩
-              hIteRaw hp_pc hsafe_ite (by omega) fun hite_pc hite_tm _ o_res₃ hm_ite => ?_
+              iteHead_safe (dst + 5) c_p (hpf_cp.1 6 (by pm_omega)).1 (hpf_cp.1 6 (by pm_omega)).2
+                (by have := fits_one hP_cp; unfold Fits at this ⊢; pm_omega)
+            refine cleanAt_det_sub (P := P) ⟨by simp only [o_loop]; pm_omega, by simp only [o_end]; pm_omega⟩
+              hIteRaw hp_pc hsafe_ite (by pm_omega) fun hite_pc hite_tm _ o_res₃ hm_ite => ?_
             set c₂ := execs (iteHead (dst + 5)) c_p
             obtain ⟨im, ifp, ihp, ir2, ir3⟩ := iteHead_facts (dst + 5) c_p
             have hslot6 : c_p.data.mem (c_p.data.regs regFp + ((dst + 5) + 1)) = 0 := by
-              rw [show (dst + 5) + 1 = dst + 6 by omega]; exact disc_repr hd_p
+              rw [show (dst + 5) + 1 = dst + 6 by pm_omega]; exact disc_repr hd_p
             have hcndF : condHolds c₂ (.lt r3 r2) = false := by
               simp [c₂, condHolds, ir2, ir3, hslot6]
-            rw [runInOrHalt_branch w M prog (by simp only [InR, o_loop, o_end]; omega) (by omega)
-              (by rw [show c₂.pc = o + ll + 38 + lp by omega]; exact b8), hcndF] at hm_ite
+            rw [runInOrHalt_branch w M prog (by simp only [InR, o_loop, o_end]; pm_omega) (by pm_omega)
+              (by rw [show c₂.pc = o + ll + 38 + lp by pm_omega]; exact b8), hcndF] at hm_ite
             simp only [Bool.false_eq_true, ↓reduceIte] at hm_ite
-            rw [show c₂.pc + 1 = o + ll + 39 + lp by omega] at hm_ite
+            rw [show c₂.pc + 1 = o + ll + 39 + lp by pm_omega] at hm_ite
             set c₃_pre := goto c₂ (o + ll + 39 + lp)
             have hm₂ : Mid dst room (s + tp (.cons y ρ)) c₀ c₂ :=
               ⟨ifp.trans hm_cp.1, by rw [ihp]; exact hm_cp.2.1, by rw [ihp]; exact hm_cp.2.2.1,
                 fun a ha hw => by rw [im]; exact hm_cp.2.2.2 a ha hw⟩
-            have hP_c₂ := pre_of_mid hPre0 hm₂ (by omega) le_rfl le_rfl
+            have hP_c₂ := pre_of_mid hPre0 hm₂ (by pm_omega) le_rfl le_rfl
             have hpf_c₂ := pre_fits hP_c₂
             have hs4₂ : c₂.data.mem (c₂.data.regs regFp + (dst + 4)) = (y :: z :: zs).length := by
               obtain ⟨-, -, -, hw_p, hbh_p, -, -⟩ := hPre_p
               have hs4₁ : (execs (stepCursor (dst + 3) (dst + 5)) c).data.mem
                   ((execs (stepCursor (dst + 3) (dst + 5)) c).data.regs regFp + (dst + 4)) =
-                  (y :: z :: zs).length := by rw [hfp₁, hoth₁ _ (by omega) (by omega), hs4]
-              rw [im, ifp, hm_p.1, hm_p.2.2.2 _ (by omega) (Or.inl (by omega)), hs4₁]
+                  (y :: z :: zs).length := by rw [hfp₁, hoth₁ _ (by pm_omega) (by pm_omega), hs4]
+              rw [im, ifp, hm_p.1, hm_p.2.2.2 _ (by pm_omega) (Or.inl (by pm_omega)), hs4₁]
             have hsafe_dec : SafeAll w (cntDec (dst + 4)) c₃_pre :=
-              cntDec_safe (dst + 4) c₃_pre (hpf_c₂.1 4 (by omega)).1 (hpf_c₂.1 4 (by omega)).2
+              cntDec_safe (dst + 4) c₃_pre (hpf_c₂.1 4 (by pm_omega)).1 (hpf_c₂.1 4 (by pm_omega)).2
                 (fits_one hP_c₂) (by change Fits w (c₂.data.mem (c₂.data.regs regFp + (dst + 4)))
                                      rw [hs4₂]; exact fits_mono hfitL (by simp))
-            refine cleanAt_det_sub (P := P) ⟨by simp only [o_loop]; omega, by simp only [o_end]; omega⟩
-              hDecRaw rfl hsafe_dec (by simp [c₃_pre, goto_time]; omega)
+            refine cleanAt_det_sub (P := P) ⟨by simp only [o_loop]; pm_omega, by simp only [o_end]; pm_omega⟩
+              hDecRaw rfl hsafe_dec (by simp [c₃_pre, goto_time]; pm_omega)
               (fun hdec_pc hdec_tm _ o_res₄ hm_dec => ?_) o_res₃ hm_ite
             set c₃ := execs (cntDec (dst + 4)) c₃_pre
             obtain ⟨_, _, _, dr2, dr3⟩ := cntDec_facts (dst + 4) c₃_pre
@@ -2184,56 +2316,56 @@ private theorem genCClean_consumeFirstM {B : ℕ} {Γ : List (Ty S)} {t : Ty S} 
                 change c₂.data.mem (c₂.data.regs regFp + (dst + 4)) - 1 = (z :: zs).length
                 rw [hs4₂]; simp
               simp [c₃, condHolds, dr2, dr3, this]
-            rw [runInOrHalt_branch w M prog (by simp only [InR, o_loop, o_end]; omega)
-              (by simp [c₃_pre, goto_time] at hdec_tm ⊢; omega)
-              (by rw [show c₃.pc = o + ll + 46 + lp by omega]; exact b10), hcndB] at hm_dec
+            rw [runInOrHalt_branch w M prog (by simp only [InR, o_loop, o_end]; pm_omega)
+              (by simp [c₃_pre, goto_time] at hdec_tm ⊢; pm_omega)
+              (by rw [show c₃.pc = o + ll + 46 + lp by pm_omega]; exact b10), hcndB] at hm_dec
             simp only [↓reduceIte] at hm_dec
-            have hNext := cfm_falseNext (by omega) hJp' hpc hInv hbp
+            have hNext := cfm_falseNext (by pm_omega) hJp' hpc hInv hbp
             have hc₃_eq : c₃ = execs (cntDec (dst + 4)) (goto c₂ (o_loop + 16 + lp)) := by
-              simp only [c₃, c₃_pre, o_loop, show o + ll + 23 + 16 + lp = o + ll + 39 + lp by omega]
+              simp only [c₃, c₃_pre, o_loop, show o + ll + 23 + 16 + lp = o + ll + 39 + lp by pm_omega]
             rw [hc₃_eq] at hm_dec hdec_tm
             have hj_eq : (pref ++ [y]).length = pref.length + 1 := by simp
-            have hSub := ih zs.length (by omega) zs (pref ++ [y]) z (s + tp (.cons y ρ)) _ rfl hNext.1 hNext.2
-              (by rw [hj_eq]; simp [c₃_pre, goto_time] at hdec_tm ⊢; omega) o_res₄ hm_dec
+            have hSub := ih zs.length (by pm_omega) zs (pref ++ [y]) z (s + tp (.cons y ρ)) _ rfl hNext.1 hNext.2
+              (by rw [hj_eq]; simp [c₃_pre, goto_time] at hdec_tm ⊢; pm_omega) o_res₄ hm_dec
             rw [hj_eq] at hSub
-            exact hSub.mono_time (by simp [c₃_pre, goto_time] at hdec_tm ⊢; omega)
+            exact hSub.mono_time (by simp [c₃_pre, goto_time] at hdec_tm ⊢; pm_omega)
     have ⟨hK_fit, hfl, _⟩ := hfit0
-    have hPl := pre_sub hPre0 (by omega) (by omega : tL ρ ≤ _)
+    have hPl := pre_sub hPre0 (by pm_omega) (by pm_omega : tL ρ ≤ _)
     have hInitRaw := straight_det_len P w M (listLoopInit K (dst + 1) (dst + 2)) b2 (listLoopInit_length K _ _)
     have hCopyRaw := straight_det_len P w M cfmCopyInit b4 cfmCopyInit_length
     have hTd_ne : Td = tL ρ + (23 + cfmSearchTime (fun u => tp (.cons u ρ))
         (fun u => tm (.cons u ρ)) 0 y0 xs0) := by simp [Td, hLk, cfmListTime]
-    refine cleanAt_det_sub (P := P) ⟨le_rfl, by simp only [o_end]; omega⟩ hgL hpc₀ ⟨hPl, hfl⟩
-      (by omega) fun hl_pc hl_tm ⟨_, _, hdL⟩ => ?_
-    have hmL := (Mid.ofDisc hdL).widen (dst := dst) (room := room) (by omega) (by omega)
+    refine cleanAt_det_sub (P := P) ⟨le_rfl, by simp only [o_end]; pm_omega⟩ hgL hpc₀ ⟨hPl, hfl⟩
+      (by pm_omega) fun hl_pc hl_tm ⟨_, _, hdL⟩ => ?_
+    have hmL := (Mid.ofDisc hdL).widen (dst := dst) (room := room) (by pm_omega) (by pm_omega)
     obtain ⟨hsafe_init, hmid_i, -, -, hr2_i, hr3_i, -⟩ :=
-      listLoopInit_chain (K := K) (curSlot := dst + 1) (cntSlot := dst + 2) hK_fit (by omega)
-        (by omega) (by omega) (by omega) (by omega) (by omega) hPre0 hmL (disc_repr hdL)
-    refine cleanAt_det_sub (P := P) ⟨by omega, by simp only [o_end]; omega⟩ hInitRaw hl_pc
-      hsafe_init (by omega) fun hi_pc hi_tm _ o_res hm_i => ?_
+      listLoopInit_chain (K := K) (curSlot := dst + 1) (cntSlot := dst + 2) hK_fit (by pm_omega)
+        (by pm_omega) (by pm_omega) (by pm_omega) (by pm_omega) (by pm_omega) hPre0 hmL (disc_repr hdL)
+    refine cleanAt_det_sub (P := P) ⟨by pm_omega, by simp only [o_end]; pm_omega⟩ hInitRaw hl_pc
+      hsafe_init (by pm_omega) fun hi_pc hi_tm _ o_res hm_i => ?_
     set c_i := execs (listLoopInit K (dst + 1) (dst + 2)) (gL c₀)
     have hcnd0 : condHolds c_i (.eq r2 r3) = false := by
       have : 0 < c_i.data.regs r2 := by rw [hr2_i]; simp [L, hLk]
-      simp [condHolds, hr3_i]; omega
-    rw [runInOrHalt_branch w M prog (by simp only [InR, o_end]; omega) (by omega)
-      (by rw [show c_i.pc = o + ll + 15 by omega]; exact b3), hcnd0] at hm_i
+      simp [condHolds, hr3_i]; pm_omega
+    rw [runInOrHalt_branch w M prog (by simp only [InR, o_end]; pm_omega) (by pm_omega)
+      (by rw [show c_i.pc = o + ll + 15 by pm_omega]; exact b3), hcnd0] at hm_i
     simp only [Bool.false_eq_true, ↓reduceIte] at hm_i
-    rw [show c_i.pc + 1 = o + ll + 16 by omega] at hm_i
+    rw [show c_i.pc + 1 = o + ll + 16 by pm_omega] at hm_i
     set c_cp0 := goto c_i (o + ll + 16)
-    have hP_cp0 := pre_of_mid hPre0 hmid_i (by omega) le_rfl le_rfl
+    have hP_cp0 := pre_of_mid hPre0 hmid_i (by pm_omega) le_rfl le_rfl
     have hpf_cp0 := pre_fits hP_cp0
     have hsafe_cp : SafeAll w cfmCopyInit c_cp0 :=
       cfmCopyInit_safe c_cp0
         (by simp only [c_cp0, goto_data, hmid_i.1.trans hmL.1.symm]; exact listLoopInit_r4 K (dst + 1) (dst + 2) (gL c₀))
-        (fits_one hP_cp0) (by simpa [c_cp0, goto_data] using (hpf_cp0.1 4 (by omega)).2)
-    refine cleanAt_det_sub (P := P) ⟨by omega, by simp only [o_end]; omega⟩ hCopyRaw rfl
-      hsafe_cp (by simp [c_cp0, goto_time]; omega) (fun hcp_pc hcp_tm _ => ?_) o_res hm_i
+        (fits_one hP_cp0) (by simpa [c_cp0, goto_data] using (hpf_cp0.1 4 (by pm_omega)).2)
+    refine cleanAt_det_sub (P := P) ⟨by pm_omega, by simp only [o_end]; pm_omega⟩ hCopyRaw rfl
+      hsafe_cp (by simp [c_cp0, goto_time]; pm_omega) (fun hcp_pc hcp_tm _ => ?_) o_res hm_i
     obtain ⟨hc_loop_pc, hInv0⟩ := hOf.2 c₀ y0 xs0 hpc₀ hPre0 hfit0 hLk
-    exact cleanAt_sub_out ⟨by simp only [o_loop]; omega, le_rfl⟩ rfl
+    exact cleanAt_sub_out ⟨by simp only [o_loop]; pm_omega, le_rfl⟩ rfl
       (by have hcp_t : c_cp0.time = c_i.time + 1 := goto_time c_i _
-          dsimp only [List.length]; omega)
+          dsimp only [List.length]; pm_omega)
       (hSearchClean xs0.length xs0 [] y0 (tL ρ) (execs cfmCopyInit c_cp0) rfl hc_loop_pc hInv0
-        (by dsimp only [List.length]; simp [c_cp0, goto_time] at hcp_tm ⊢; omega))
+        (by dsimp only [List.length]; simp [c_cp0, goto_time] at hcp_tm ⊢; pm_omega))
 
 /-! ### Top-level `concreteExtCodeC` compiler lifts (`GenOKCFClean` at `compCostAtL` & `GenOKCClean`) -/
 
@@ -2249,9 +2381,9 @@ theorem concreteCompileComp_cleanAtL_on {B w : ℕ} {Uo : O.Op → Prop} {Uq : I
       (compLen E (concreteExtCodeC sc qc) cm) (compReq E (concreteExtCodeC sc qc) cm)
       (fun ρ => B * compCostAtL cm ρ + X ρ) cm := by
   have hExpr := fun {Γ' : List (Ty S)} {t' : Ty S} (e : Expr O Γ' t') (he : ExprOps Uo e) =>
-    compileExpr_okOn (M := M) (enc := enc) E hE (by omega) hw e he
+    compileExpr_okOn (M := M) (enc := enc) E hE (by pm_omega) hw e he
   have hExprAt := fun {Γ' : List (Ty S)} {t' : Ty S} (e : Expr O Γ' t') (he : ExprOps Uo e) =>
-    compileExpr_okAtL (M := M) (enc := enc) E hE (by omega) hw e he
+    compileExpr_okAtL (M := M) (enc := enc) E hE (by pm_omega) hw e he
   have toC : ∀ {Γ' : List (Ty S)} {t' : Ty S} {g : Gen} {l rq : ℕ} {cm' : Comp O I Γ' t'}
       {X' : Env Γ' → ℕ},
       GenOKCFClean P w M enc A g l rq (fun ρ => B * compCostAtL cm' ρ + X' ρ) cm' →
@@ -2264,7 +2396,7 @@ theorem concreteCompileComp_cleanAtL_on {B w : ℕ} {Uo : O.Op → Prop} {Uq : I
     obtain ⟨hl, time, hb, ok⟩ := hExprAt e hO
     exact ⟨hl, time, fun ρ => by
         have := hb ρ; have := h ρ; dsimp only at *
-        simp only [compCostAtL, Nat.mul_add, Nat.mul_one]; omega,
+        simp only [compCostAtL, Nat.mul_add, Nat.mul_one]; pm_omega,
       fun p offs dst room o hr hblk => CompOKGClean_ret P e (ok p offs dst room o hr hblk)⟩
   | bind c k Xc Xk X _ _ h ihc ihk =>
     intro hO hU
@@ -2274,64 +2406,64 @@ theorem concreteCompileComp_cleanAtL_on {B w : ℕ} {Uo : O.Op → Prop} {Uq : I
     · intro ρ x hx
       have h2 := (h ρ).2 x hx
       rcases hp : c.pureEval? ρ with _ | x0
-      · have := Nat.mul_le_mul_left B (compCostAtL_le_cost k (.cons x ρ)); dsimp only; omega
-      · obtain rfl := eq_of_mem_gsupp_of_pureEval? A hp hx; dsimp only; omega
+      · have := Nat.mul_le_mul_left B (compCostAtL_le_cost k (.cons x ρ)); dsimp only; pm_omega
+      · obtain rfl := eq_of_mem_gsupp_of_pureEval? A hp hx; dsimp only; pm_omega
     · intro ρ
       have h1 := (h ρ).1
       rcases hp : c.pureEval? ρ with _ | x0 <;>
-        simp only [compCostAtL, hp, Nat.mul_add, Nat.mul_one] <;> omega
+        simp only [compCostAtL, hp, Nat.mul_add, Nat.mul_one] <;> pm_omega
   | ite b c d Xc Xd X _ _ h ihc ihd =>
     intro hO hU
-    refine (genCFClean_ite P (B := B) b c d (by omega) (hExprAt b hO.1)
+    refine (genCFClean_ite P (B := B) b c d (by pm_omega) (hExprAt b hO.1)
       (ihc hO.2.1 hU.1) (ihd hO.2.2 hU.2)).mono fun ρ => ?_
     have h1 := h ρ; dsimp only [compCostAtL]
-    split_ifs at h1 ⊢ <;> simp only [Nat.mul_add, Nat.mul_one] <;> omega
+    split_ifs at h1 ⊢ <;> simp only [Nat.mul_add, Nat.mul_one] <;> pm_omega
   | caseOpt e n s Xn Xs X _ _ h ihn ihs =>
     intro hO hU
-    refine (genCFClean_caseOpt P (B := B) e n s (by omega) (hExprAt e hO.1)
+    refine (genCFClean_caseOpt P (B := B) e n s (by pm_omega) (hExprAt e hO.1)
       (ihn hO.2.1 hU.1) (ihs hO.2.2 hU.2)).mono fun ρ => ?_
     have h1 := h ρ; dsimp only [compCostAtL]
     rcases he : e.eval ρ with _ | x <;> simp only [he, Option.elim] at h1 ⊢ <;>
-      simp only [Nat.mul_add, Nat.mul_one] <;> omega
+      simp only [Nat.mul_add, Nat.mul_one] <;> pm_omega
   | caseSum e l r Xl Xr X _ _ h ihl ihr =>
     intro hO hU
-    refine (genCFClean_caseSum P (B := B) e l r (by omega) (hExprAt e hO.1)
+    refine (genCFClean_caseSum P (B := B) e l r (by pm_omega) (hExprAt e hO.1)
       (ihl hO.2.1 hU.1) (ihr hO.2.2 hU.2)).mono fun ρ => ?_
     have h1 := h ρ; dsimp only [compCostAtL]
     rcases he : e.eval ρ with x | y <;> simp only [he, Sum.elim_inl, Sum.elim_inr] at h1 ⊢ <;>
-      simp only [Nat.mul_add, Nat.mul_one] <;> omega
+      simp only [Nat.mul_add, Nat.mul_one] <;> pm_omega
   | sample s e X h =>
     intro hO _
     exact (genCClean_sample P hsc s e (hExpr e hO)).mono fun ρ => by
-      have := h ρ; dsimp only [compCostAtL, concreteExtCodeC, asmExtCodeC, mkExtCodeC] at this ⊢; omega
+      have := h ρ; dsimp only [compCostAtL, concreteExtCodeC, asmExtCodeC, mkExtCodeC] at this ⊢; pm_omega
   | query g e X h =>
     intro hO hU
     exact (genCClean_query_on P g e hqc hU (hExpr e hO)).mono fun ρ => by
-      have := h ρ; dsimp only [compCostAtL, concreteExtCodeC, asmExtCodeC, mkExtCodeC] at this ⊢; omega
+      have := h ρ; dsimp only [compCostAtL, concreteExtCodeC, asmExtCodeC, mkExtCodeC] at this ⊢; pm_omega
   | iter n e body Xb Y X _ hY h ihb =>
     intro hO hU
-    exact (genCClean_iter P n e body Y (hExpr e hO.1) (toC (ihb hO.2 hU)) hY (by omega)).mono fun ρ => by
-      have := h ρ; dsimp only [compCostAtL]; omega
+    exact (genCClean_iter P n e body Y (hExpr e hO.1) (toC (ihb hO.2 hU)) hY (by pm_omega)).mono fun ρ => by
+      have := h ρ; dsimp only [compCostAtL]; pm_omega
   | findM K l p Xp X _ h ihp =>
     intro hO hU
-    exact (genCClean_loopM P true K l p (hExpr l hO.1) (toC (ihp hO.2 hU)) (by omega)).mono fun ρ => by
-      have := h ρ; dsimp only [compCostAtL]; omega
+    exact (genCClean_loopM P true K l p (hExpr l hO.1) (toC (ihp hO.2 hU)) (by pm_omega)).mono fun ρ => by
+      have := h ρ; dsimp only [compCostAtL]; pm_omega
   | anyM K l p Xp X _ h ihp =>
     intro hO hU
-    exact (genCClean_loopM P false K l p (hExpr l hO.1) (toC (ihp hO.2 hU)) (by omega)).mono fun ρ => by
-      have := h ρ; dsimp only [compCostAtL]; omega
+    exact (genCClean_loopM P false K l p (hExpr l hO.1) (toC (ihp hO.2 hU)) (by pm_omega)).mono fun ρ => by
+      have := h ρ; dsimp only [compCostAtL]; pm_omega
   | mapM K l f Xf X _ h ihf =>
     intro hO hU
     exact (genCClean_mapM P K l f (hExpr l hO.1) (toC (ihf hO.2 hU)) hB).mono fun ρ => by
-      have := h ρ; dsimp only [compCostAtL]; omega
+      have := h ρ; dsimp only [compCostAtL]; pm_omega
   | consumeFirstM K l p mk Xp X _ h ihp =>
     intro hO hU
     exact (genCClean_consumeFirstM P K l p mk (hExpr l hO.1) (toC (ihp hO.2.1 hU)) (hExpr mk hO.2.2) hB).mono
-      fun ρ => by have := h ρ; dsimp only [compCostAtL]; omega
+      fun ρ => by have := h ρ; dsimp only [compCostAtL]; pm_omega
   | foldM K l z f Xf Y X _ hY h ihf =>
     intro hO hU
-    exact (genCClean_foldM P K l z f Y (hExpr l hO.1) (hExpr z hO.2.1) (toC (ihf hO.2.2 hU)) hY (by omega)).mono
-      fun ρ => by have := h ρ; dsimp only [compCostAtL]; omega
+    exact (genCClean_foldM P K l z f Y (hExpr l hO.1) (hExpr z hO.2.1) (toC (ihf hO.2.2 hU)) hY (by pm_omega)).mono
+      fun ρ => by have := h ρ; dsimp only [compCostAtL]; pm_omega
 
 theorem concreteCompileComp_cleanOn_on {B w : ℕ} {Uo : O.Op → Prop} {Uq : I.Tag → Prop}
     (E : ExtCode O) (sc : SampCode I) (qc : QueryCode I)
@@ -2373,8 +2505,8 @@ private theorem runInOrHalt_const_step {ι' : Type} {spec' : OracleSpec ι'}
     runInOrHalt (spec := spec') w M p lo hi T c =
       runInOrHalt w M p lo hi T (adv c (c.data.set dst v) c.touched) :=
   runInOrHalt_next_step hR hT (ramStep_const w M p c dst v hp hf)
-    (fun _ hi => by rw [hp] at hi; cases hi; simp [ramInstrPreCost]; omega)
-    (by simp [adv_time]; omega) (by simp [adv_time])
+    (fun _ hi => by rw [hp] at hi; cases hi; simp [ramInstrPreCost]; pm_omega)
+    (by simp [adv_time]; pm_omega) (by simp [adv_time])
 
 private theorem runInOrHalt_halt_zero {ι' : Type} {spec' : OracleSpec ι'}
     [BitCodec spec'.Domain] [BitCodec (Σ q : spec'.Domain, spec'.Range q)]
@@ -2383,14 +2515,14 @@ private theorem runInOrHalt_halt_zero {ι' : Type} {spec' : OracleSpec ι'}
     (hp : p[c.pc]? = some (.halt rZ rZ)) (h0 : c.data.regs rZ = 0) :
     ∃ c_end, runInOrHalt (spec := spec') w M p lo hi T c = pure (some (.inr ([], c_end))) := by
   have hwf0 : wordsFor w 0 = 0 := by
-    simp [wordsFor, show w ≠ 0 by omega, Nat.div_eq_of_lt (show w - 1 < w by omega)]
+    simp [wordsFor, show w ≠ 0 by pm_omega, Nat.div_eq_of_lt (show w - 1 < w by pm_omega)]
   have hpre : c.time + ramInstrPreCost w M (.halt rZ rZ) c.data.regs ≤ T := by
-    simp [ramInstrPreCost, h0, hwf0]; omega
+    simp [ramInstrPreCost, h0, hwf0]; pm_omega
   refine ⟨{ c with time := c.time + 1 + 0, touched := c.touched ∪ Finset.Ico 0 (0 + 0) }, ?_⟩
   rw [runInOrHalt_step w M p lo hi T c hR hT]; unfold ramStepWithin ramStep
   simp [hp, hpre, h0, hwf0, show Fits w (0 + 0) from Nat.two_pow_pos w,
     show unpackWords w c.data.mem 0 0 = [] by simp [unpackWords],
-    show c.time + 1 ≤ T by omega, runInOrHaltK]
+    show c.time + 1 ≤ T by pm_omega, runInOrHaltK]
 
 /-- Guard block clean contract: on `A g x y` it exits cleanly at `o + lG` within `tG |aEnc|`;
 on `¬ A g x y` (with `Fits w |aEnc|`) it halts cleanly with `out = []` within `tG |aEnc|`. -/
@@ -2456,33 +2588,33 @@ theorem zeroLenGuardClean_any
     have h5 : p[o + 4 + 1]? = some (.halt rD rD) := by
       simpa [zeroLenGuardBlk] using hblk 5 (by simp [zeroLenGuardBlk])
     have hd0 : c.data.regs regT - c.data.regs regQ = ansLen x y := by
-      have := hsplit x y; rw [hAns.1, hq]; omega
-    have hcap : Fits w cap := fits_mono hFext (by omega)
+      have := hsplit x y; rw [hAns.1, hq]; pm_omega
+    have hcap : Fits w cap := fits_mono hFext (by pm_omega)
     have hF0 : Fits w 0 := fits_mono hcap (Nat.zero_le cap)
     have hfitSub : Fits w (RAMBinOp.sub.eval (c.data.regs regT) (c.data.regs regQ)) :=
       fits_mono hFitT (by simp [RAMBinOp.eval])
     set c₁ := adv c (c.data.set rD (RAMBinOp.sub.eval (c.data.regs regT) (c.data.regs regQ))) c.touched
     set c₂ := adv c₁ (c₁.data.set rX cap) c₁.touched
-    have hlt : cap < ansLen x y := by have := mt (hA x y).2 hnA; omega
+    have hlt : cap < ansLen x y := by have := mt (hA x y).2 hnA; pm_omega
     have hcnd : condHolds c₂ (.lt rX rD) = true := by
       simp [c₂, c₁, condHolds, RAMData.set, RAMBinOp.eval, hd0, hlt]
-    rw [runInOrHalt_next_step (by simp only [InR]; omega) (by omega)
+    rw [runInOrHalt_next_step (by simp only [InR]; pm_omega) (by pm_omega)
       (ramStep_bin w M p c .sub rD regT regQ h0 hfitSub)
-      (fun _ hi => by rw [h0] at hi; cases hi; simp [ramInstrPreCost]; omega)
-      (by simp [adv_time]; omega) (by simp [adv_time])] at hm
-    rw [runInOrHalt_const_step (by simp only [InR, adv_pc]; omega) (by simp [adv_time]; omega)
+      (fun _ hi => by rw [h0] at hi; cases hi; simp [ramInstrPreCost]; pm_omega)
+      (by simp [adv_time]; pm_omega) (by simp [adv_time])] at hm
+    rw [runInOrHalt_const_step (by simp only [InR, adv_pc]; pm_omega) (by simp [adv_time]; pm_omega)
       (by simpa [c₁] using h1) hcap] at hm
-    rw [runInOrHalt_branch w M p (by simp only [InR, adv_pc]; omega) (by simp [adv_time]; omega)
+    rw [runInOrHalt_branch w M p (by simp only [InR, adv_pc]; pm_omega) (by simp [adv_time]; pm_omega)
       (by simpa [c₂, c₁] using h2), hcnd] at hm
     simp only [↓reduceIte] at hm
     set c₃ := goto c₂ (o + 4)
-    rw [runInOrHalt_const_step (by simp only [InR, c₃, goto_pc]; omega)
-      (by simp [c₃, c₂, c₁, adv_time, goto_time]; omega) (by simpa [c₃] using h4) hF0] at hm
+    rw [runInOrHalt_const_step (by simp only [InR, c₃, goto_pc]; pm_omega)
+      (by simp [c₃, c₂, c₁, adv_time, goto_time]; pm_omega) (by simpa [c₃] using h4) hF0] at hm
     set c₄ := adv c₃ (c₃.data.set rD 0) c₃.touched
     obtain ⟨_, hHalt⟩ := runInOrHalt_halt_zero (spec' := wireSpec I) hw
       (lo := o) (hi := o + 6) (T := T) (M := M) (p := p) (c := c₄) (rZ := rD)
-      (by simp only [InR, c₄, c₃, adv_pc, goto_pc]; omega)
-      (by simp [c₄, c₃, c₂, c₁, adv_time, goto_time]; omega)
+      (by simp only [InR, c₄, c₃, adv_pc, goto_pc]; pm_omega)
+      (by simp [c₄, c₃, c₂, c₁, adv_time, goto_time]; pm_omega)
       (by simpa [c₄, c₃] using h5) (by simp [c₄, RAMData.set])
     rw [hHalt, supportWhere_pure, Set.mem_singleton_iff] at hm
     exact hm ▸ ⟨rfl, fun _ h => by cases h⟩
@@ -2534,7 +2666,7 @@ theorem queryPrimOKN_stk_clean
   have hCompOK := (hok0 p offs dst room o hroom hblk).mono_time
     (time' := fun ρ => stk + 2 * tS (envHead ρ) + L (envHead ρ) + ext +
       tG (L (envHead ρ)) + tD (LAns (envHead ρ)) + 14) fun (.cons x ρ) => htm0 x ρ
-  have hoG : o + 6 + lS + 1 = o + (6 + lS) + 1 := by omega
+  have hoG : o + 6 + lS + 1 = o + (6 + lS) + 1 := by pm_omega
   simp only [codeQueryNS, List.append_assoc, List.singleton_append] at hblk; rw [hoG] at hblk
   obtain ⟨hB1, hblk⟩ := ba_split hblk (qSeg1S_length stk (offs.headD 0)) (o' := o + 6)
   obtain ⟨hBS, hblk⟩ := ba_split hblk (hlS (o + 6)) (o' := o + (6 + lS))
@@ -2542,7 +2674,7 @@ theorem queryPrimOKN_stk_clean
   obtain ⟨hBG, hblk⟩ := ba_split hblk (hlG _) (o' := o + (6 + lS) + 1 + lG)
   obtain ⟨hB3, hblk⟩ := ba_split hblk (la := 4) (by simp [qSeg3N]) (o' := o + (6 + lS) + 1 + (lG + 4))
   obtain ⟨hBD, hB4⟩ := ba_split hblk (hlD _) (o' := o + (6 + lS) + 1 + (lG + 4 + lD))
-  rw [show o + (6 + lS) + 1 + lG + 4 = o + (6 + lS) + 1 + (lG + 4) by omega] at hBD
+  rw [show o + (6 + lS) + 1 + lG + 4 = o + (6 + lS) + 1 + (lG + 4) by pm_omega] at hBD
   let OutS : ℕ → List ℕ → (I.dom g).denote → Prop :=
     fun n ws v => ws = packBits w (S0.bits v) ∧ n = (S0.bits v).length
   have h13Q : 13 ≤ regQ.val := by decide
@@ -2556,7 +2688,7 @@ theorem queryPrimOKN_stk_clean
   dsimp only [CompOKGAt, envHead_cons]
   let Y1 := 2 * tS x + L x + ext + tG (L x) + tD (LAns x) + 14
   let Y := stk + Y1
-  rw [show stk + 2 * tS x + L x + ext + tG (L x) + tD (LAns x) + 14 = Y by dsimp only [Y, Y1]; omega]
+  rw [show stk + 2 * tS x + L x + ext + tG (L x) + tD (LAns x) + 14 = Y by dsimp only [Y, Y1]; pm_omega]
   have key : ∀ a : (I.cod g).denote, ∃ bs : List Bool, A g x a → In bs a ∧
       bs.length ≤ LAns x ∧ aEncI I g x a = qEnc I g x ++ bs := fun a =>
     if ha : A g x a then let ⟨bs, h⟩ := hsplitN x a ha; ⟨bs, fun _ => h⟩
@@ -2570,8 +2702,8 @@ theorem queryPrimOKN_stk_clean
       (qSeg1S stk (offs.headD 0)) o hB1).mono'
       (fun c hc => by
         obtain ⟨-, _⟩ := framePre_head hc; obtain ⟨-, -, -, _, _, hfit, -⟩ := hc
-        exact qSeg1S_safe stk _ c (fits_mono hfit (by omega))
-          (fits_mono hfit (by dsimp only [Y]; omega)))
+        exact qSeg1S_safe stk _ c (fits_mono hfit (by pm_omega))
+          (fits_mono hfit (by dsimp only [Y]; pm_omega)))
       (fun _ _ hc _ => hc) le_rfl) (qSeg1S_length _ _)
   obtain ⟨gS, hSd⟩ := det_param (spec := wireSpec I) (w := w) (M := M) (p := p)
     (o := o + 6) (len := lS) (t := tS x)
@@ -2579,7 +2711,7 @@ theorem queryPrimOKN_stk_clean
     (fun d => d.data.regs regHp - stk)
     (fun H0 d => d.data.regs regHp = H0 + stk ∧ SerFSPre w enc stk hb H0 regX (tS x) (I.dom g) x d)
     (SerFSPost regQ stk (SerKeepN regQ) (tS x) OutS x)
-    (fun d ⟨H0, h1, h2⟩ => ⟨by omega, by rw [show d.data.regs regHp - stk = H0 by omega]; exact h2⟩)
+    (fun d ⟨H0, h1, h2⟩ => ⟨by pm_omega, by rw [show d.data.regs regHp - stk = H0 by pm_omega]; exact h2⟩)
     (fun H0 => by
       obtain ⟨g1, hg1⟩ := nwSer_serFSOK_of (spec := wireSpec I) hw h13Q S0 M p (o + 6) hb H0 regX
         (Keep := SerKeepN regQ) (tS := tS) (Out := OutS)
@@ -2608,17 +2740,17 @@ theorem queryPrimOKN_stk_clean
     refine ⟨⟨(gS (execs (qSeg1S stk (offs.headD 0)) c)).data.mem, ws, ⟨hws, hn⟩,
         by rw [hhp', ← hC1]; exact mem_eq_writeWords_self hW1⟩,
       by rw [hn, hbits x], by rw [hcur, hC1, hhp', hws, hbits x],
-      by dsimp only [tS]; omega, by unfold qEnc; rw [← hbits x, ← hws]; exact hwsl,
-      h0, by rw [hhp']; omega, by rw [hfp]; omega,
+      by dsimp only [tS]; pm_omega, by unfold qEnc; rw [← hbits x, ← hws]; exact hwsl,
+      h0, by rw [hhp']; pm_omega, by rw [hfp]; pm_omega,
       by rw [hhp', show c.data.regs regHp + stk + Y1 = c.data.regs regHp + Y by
-        dsimp only [Y]; omega]; exact hfit⟩
+        dsimp only [Y]; pm_omega]; exact hfit⟩
   have hGuard := hG p (o + (6 + lS) + 1) hBG
   have hDes := hD p (o + (6 + lS) + 1 + (lG + 4)) hb hBD
   have hHead_spec := det_seq hH1d hSd fun c _ _ _ hc => by
     obtain ⟨hR, _⟩ := framePre_head hc.2; obtain ⟨-, -, -, -, -, hfit, -⟩ := hc.2
     obtain ⟨hX, hC, hHp, _, hM⟩ := qSeg1S_exec stk (offs.headD 0) c
     exact ⟨c.data.regs regHp, hHp, by rw [hX, hM]; exact hR, by rw [hC],
-      by rw [hC]; exact fits_mono hfit (by dsimp only [Y, Y1]; omega)⟩
+      by rw [hC]; exact fits_mono hfit (by dsimp only [Y, Y1]; pm_omega)⟩
   let oQ := o + (6 + lS); let lK := lG + 4 + lD + 3
   let tQ := tS x + L x + ext + tG (L x) + tD (LAns x) + 8
   -- Shared query-instruction setup from `PreQ c`
@@ -2632,9 +2764,9 @@ theorem queryPrimOKN_stk_clean
     intro c T hpc ⟨⟨_, ws, ⟨hws, hn⟩, hm_w⟩, hQ, _, _, hle, _, _, _, hF⟩ hT
     have hwf : wordsFor w (c.data.regs regQ) = ws.length := by rw [hQ, ← packBits_length hw, hws, hbits x]
     have hpreT : c.time + ramInstrPreCost w M (.query regHp regQ regC regT) c.data.regs ≤ T := by
-      simp [ramInstrPreCost, hQ, ← packBits_length hw]; dsimp only [tQ] at hT; omega
+      simp [ramInstrPreCost, hQ, ← packBits_length hw]; dsimp only [tQ] at hT; pm_omega
     have hfitQ : Fits w (c.data.regs regHp + wordsFor w (c.data.regs regQ)) := by
-      rw [hQ, ← packBits_length hw]; exact fits_mono hF (by dsimp only [Y1]; omega)
+      rw [hQ, ← packBits_length hw]; exact fits_mono hF (by dsimp only [Y1]; pm_omega)
     have hinQ : queryIn (spec := wireSpec I) w c regHp regQ = some (⟨g, x⟩, []) := by
       unfold queryIn; rw [hm_w, unpackWords_writeWords_take _ _ _ hwf, hws, hn, hbits x]
       obtain ⟨_, -, he⟩ := packBits_spec hw (qEnc I g x); rw [he]; simpa using hdec x
@@ -2659,44 +2791,44 @@ theorem queryPrimOKN_stk_clean
     have hWfA := wordsFor_le_self hw (aEncI I g x a).length
     dsimp only [aEncI, Compile.QueryG.aEnc] at hLa hPkA hWfA
     have hok' : queryOK (spec := wireSpec I) w c regC ⟨g, x⟩ a :=
-      ⟨fits_mono hF (by dsimp only [Y1]; omega), fits_mono hF (by rw [hC]; dsimp only [Y1]; omega)⟩
+      ⟨fits_mono hF (by dsimp only [Y1]; pm_omega), fits_mono hF (by rw [hC]; dsimp only [Y1]; pm_omega)⟩
     set qc := queryCfg (spec := wireSpec I) w c regHp regQ regC regT ⟨g, x⟩ a
     have hr : ∀ {r}, r ≠ regT → qc.data.regs r = c.data.regs r := fun h => queryCfg_regs_ne h
     have hqcT : qc.time ≤ T := by
-      simp only [qc, queryCfg]; rw [hQ, ← packBits_length hw]; dsimp only [tQ] at hT; omega
+      simp only [qc, queryCfg]; rw [hQ, ← packBits_length hw]; dsimp only [tQ] at hT; pm_omega
     have hAns : AnsBits w regC regT qc (aEncI I g x a) :=
       ⟨queryCfg_regs_outLen, by rw [hr (by decide)]; exact wordsAt_writeWords _ _ _,
        by rw [hr (by decide)]; exact hok'.2⟩
     have hql : qc.data.regs regQ = (qEnc I g x).length := by rw [hr (by decide)]; exact hQ
     have hFext : Fits w (qc.data.regs regC + qc.data.regs regQ + ext) := by
-      rw [hr (by decide), hr (by decide), hC, hQ]; exact fits_mono hF (by dsimp only [Y1, tS] at *; omega)
+      rw [hr (by decide), hr (by decide), hC, hQ]; exact fits_mono hF (by dsimp only [Y1, tS] at *; pm_omega)
     refine ⟨hok', hqcT, hAns, hql, hFext, fun ha => ?_⟩
     obtain ⟨_, hbsL, _⟩ := hbsf a ha; have hmG_le := hmG hLa; have hmD_le := hmD hbsL
     refine ⟨⟨hAns, hql, by rw [hr (by decide), hr (by decide)]; exact hC,
-        h0, by rw [hr (by decide)]; omega, by rw [hr (by decide)]; exact hfd,
-        by rw [hr (by decide), hC]; exact fits_mono hF (by dsimp only [Y1, aEncI, Compile.QueryG.aEnc] at *; omega)⟩,
+        h0, by rw [hr (by decide)]; pm_omega, by rw [hr (by decide)]; exact hfd,
+        by rw [hr (by decide), hC]; exact fits_mono hF (by dsimp only [Y1, aEncI, Compile.QueryG.aEnc] at *; pm_omega)⟩,
       by rwa [← hql], by
         simp only [qc, queryCfg]; rw [hQ, ← packBits_length hw]
-        dsimp only [tQ, aEncI, Compile.QueryG.aEnc] at hT ⊢; omega⟩
+        dsimp only [tQ, aEncI, Compile.QueryG.aEnc] at hT ⊢; pm_omega⟩
   refine ⟨?_, ?_⟩
   · -- Part 1: lift `F` from `queryPrimOKN_stk` via `F' c := guardRun I A (F c)`
     obtain ⟨F, hEq, hJ⟩ := hCompOK (.cons x ρ') hb
     simp only [envHead] at hJ
-    rw [show stk + 2 * tS x + L x + ext + tG (L x) + tD (LAns x) + 14 = Y by dsimp only [Y, Y1]; omega] at hJ
+    rw [show stk + 2 * tS x + L x + ext + tG (L x) + tD (LAns x) + 14 = Y by dsimp only [Y, Y1]; pm_omega] at hJ
     refine ⟨fun c => guardRun I A (F c), fun c => guardRun_idem (F c),
       fun c => by rw [guardRun_idem]; exact hEq c,
       ⟨fun c hpc hc T hT => ?_, fun c hpc hc v c' hv =>
         hJ.post c hpc hc v c' (support_guardRun_subset (F c) hv)⟩⟩
     rw [← guardRun_map_eq, ← hJ.run c hpc hc T hT,
-      show lS + lG + lD + 14 = (6 + lS) + (1 + lK) by dsimp only [lK]; omega,
-      runIn_sub (spec := wireSpec I) w M p (a := o) (b := o + (6 + lS)) T ⟨le_rfl, by omega⟩ c,
-      hHead_spec.run c ⟨hpc, hc.1⟩ T (by dsimp only [Y, Y1] at hT; omega), obind_pure_some]
+      show lS + lG + lD + 14 = (6 + lS) + (1 + lK) by dsimp only [lK]; pm_omega,
+      runIn_sub (spec := wireSpec I) w M p (a := o) (b := o + (6 + lS)) T ⟨le_rfl, by pm_omega⟩ c,
+      hHead_spec.run c ⟨hpc, hc.1⟩ T (by dsimp only [Y, Y1] at hT; pm_omega), obind_pure_some]
     set cQ := gS (execs (qSeg1S stk (offs.headD 0)) c)
     obtain ⟨⟨hpcQ, _, _, _, hd2⟩, htmQ⟩ := hHead_spec.post c ⟨hpc, hc.1⟩ cQ (by simp [cQ])
     have hPreQc : PreQ cQ := hHeadPreQ c hc.1 hd2
-    have hTQ : cQ.time + tQ ≤ T := by dsimp only [Y, Y1, tQ] at hT ⊢; omega
-    rw [runIn_step w M p o (o + ((6 + lS) + (1 + lK))) T cQ (by simp only [InR]; omega)
-        (by dsimp only [tQ] at hTQ; omega), hQStep cQ T hpcQ hPreQc hTQ, bind_assoc,
+    have hTQ : cQ.time + tQ ≤ T := by dsimp only [Y, Y1, tQ] at hT ⊢; pm_omega
+    rw [runIn_step w M p o (o + ((6 + lS) + (1 + lK))) T cQ (by simp only [InR]; pm_omega)
+        (by dsimp only [tQ] at hTQ; pm_omega), hQStep cQ T hpcQ hPreQc hTQ, bind_assoc,
       guardRun_query_inr]
     refine bind_congr fun a => ?_
     by_cases ha : A g x a
@@ -2704,7 +2836,7 @@ theorem queryPrimOKN_stk_clean
       obtain ⟨hok', hqcT, _, _, _, hTail⟩ := hQAns cQ T a hPreQc hTQ (hL x a ha)
       obtain ⟨hPK, hFext', hTtail⟩ := hTail ha
       set qc := queryCfg (spec := wireSpec I) w cQ regHp regQ regC regT ⟨g, x⟩ a
-      have htt : cQ.time < qc.time := by simp [qc, queryCfg]; omega
+      have htt : cQ.time < qc.time := by simp [qc, queryCfg]; pm_omega
       simp only [hok', hqcT, ↓reduceIte, pure_bind, runInK, htt]
       obtain ⟨hIn, _, hsp⟩ := hbsf a ha
       obtain ⟨gK, hgK⟩ := queryTailN_at hw g x a ha hGuard.1 hB3 hKD hDes hB4 _ _ _ hIn rfl rfl hsp
@@ -2712,15 +2844,15 @@ theorem queryPrimOKN_stk_clean
       have hExit : runIn (spec := wireSpec I) w M p o (o + ((6 + lS) + (1 + lK))) T qc =
           pure (some (gK qc)) := by
         rw [runIn_sub (spec := wireSpec I) w M p (a := oQ + 1) (b := oQ + 1 + lK) T
-          ⟨by simp only [oQ]; omega, by simp only [oQ]; omega⟩ qc,
+          ⟨by simp only [oQ]; pm_omega, by simp only [oQ]; pm_omega⟩ qc,
           hgK.run qc ⟨hpc1, hPK, hFext'⟩ T hTtail, obind_pure_some]
         have hpK := hgK.post qc ⟨hpc1, hPK, hFext'⟩ (gK qc) (by simp)
-        exact runIn_out w M p o (o + ((6 + lS) + (1 + lK))) T (gK qc) (by simp only [InR] at hpK ⊢; omega)
+        exact runIn_out w M p o (o + ((6 + lS) + (1 + lK))) T (gK qc) (by simp only [InR] at hpK ⊢; pm_omega)
       rw [hExit, guardRun_pure]
     · simp only [ha, ↓reduceIte]
       split_ifs with hok' hqcT
       · set qc := queryCfg (spec := wireSpec I) w cQ regHp regQ regC regT ⟨g, x⟩ a
-        have htt : cQ.time < qc.time := by simp [qc, queryCfg]; omega
+        have htt : cQ.time < qc.time := by simp [qc, queryCfg]; pm_omega
         simp only [pure_bind, runInK, htt, ↓reduceIte]
         obtain ⟨_, hQ, hC, _, _, _, _, _, hF⟩ := hPreQc
         obtain ⟨gG, hGB⟩ := hGuard.1 x a (spec := wireSpec I)
@@ -2731,21 +2863,21 @@ theorem queryPrimOKN_stk_clean
               by rw [hne cQ x a regC (by decide)]; exact hok'.2⟩,
              by rw [hne cQ x a regQ (by decide)]; exact hQ,
              by rw [hne cQ x a regC (by decide), hne cQ x a regQ (by decide), hC, hQ]
-                exact fits_mono hF (by dsimp only [Y1, tS] at *; omega)⟩ T
+                exact fits_mono hF (by dsimp only [Y1, tS] at *; pm_omega)⟩ T
         rw [runIn_sub (spec := wireSpec I) w M p (a := oQ + 1) (b := oQ + 1 + lG) T
-          ⟨by simp only [oQ]; omega, by simp only [oQ, lK]; omega⟩ qc, hGnone, obind_pure_none]
+          ⟨by simp only [oQ]; pm_omega, by simp only [oQ, lK]; pm_omega⟩ qc, hGnone, obind_pure_none]
       · simp [runInK]
       · simp [runInK]
   · -- Part 2: `BlockExitsClean P` for `codeQueryNS`
     have hQC : BlockExitsClean (spec := wireSpec I) P w M p oQ (1 + lK) PreQ tQ := by
       intro T c hpc hc hT o_res hm
-      rw [runInOrHalt_step w M p oQ (oQ + (1 + lK)) T c (by simp only [InR]; omega)
-        (by dsimp only [tQ] at hT; omega), hQStep c T hpc hc hT, bind_assoc] at hm
+      rw [runInOrHalt_step w M p oQ (oQ + (1 + lK)) T c (by simp only [InR]; pm_omega)
+        (by dsimp only [tQ] at hT; pm_omega), hQStep c T hpc hc hT, bind_assoc] at hm
       obtain ⟨a, hPa, hk⟩ := (mem_supportWhere_query_inr_bind (⟨g, x⟩ : (wireSpec I).Domain)).1 hm
       have hLaP := hLP x a hPa
       obtain ⟨hok', hqcT, hAns, hql, hFext, hTail⟩ := hQAns c T a hc hT hLaP
       set qc := queryCfg (spec := wireSpec I) w c regHp regQ regC regT ⟨g, x⟩ a
-      have htt : c.time < qc.time := by simp [qc, queryCfg]; omega
+      have htt : c.time < qc.time := by simp [qc, queryCfg]; pm_omega
       simp only [hok', hqcT, ↓reduceIte, pure_bind, runInOrHaltK, htt] at hk
       have hpc1 : qc.pc = oQ + 1 := by simp [qc, queryCfg, hpc]
       obtain ⟨_, hQ, _, _, hle, _, _, _, _⟩ := hc
@@ -2755,18 +2887,18 @@ theorem queryPrimOKN_stk_clean
         obtain ⟨hIn, hbsL, hsp⟩ := hbsf a ha
         obtain ⟨gK, hgK⟩ := queryTailN_at hw g x a ha hGuard.1 hB3 hKD hDes hB4 _ _ _ hIn rfl rfl hsp
         have hmG_le := hmG hLaP; have hmD_le := hmD hbsL
-        exact cleanAt_sub_out ⟨by omega, by omega⟩ (by omega)
+        exact cleanAt_sub_out ⟨by pm_omega, by pm_omega⟩ (by pm_omega)
           (by simp only [qc, queryCfg]; rw [hQ, ← packBits_length hw]
               dsimp only [tQ, aEncI, Compile.QueryG.aEnc] at hLaP hPkA hmG_le ⊢
-              omega)
+              pm_omega)
           ((blockExitsClean_of_det (P := P) hgK fun _ _ h => h) T qc hpc1 ⟨hPK, hFext'⟩ hqc_tail_T)
           o_res hk
       · have hmG_le := hmG hLaP
         have hqc_g_T : qc.time + tG (aEncI I g x a).length ≤ T := by
           simp only [qc, queryCfg]; rw [hQ, ← packBits_length hw]
-          dsimp only [tQ, aEncI, Compile.QueryG.aEnc] at hT hLaP hPkA hmG_le ⊢; omega
+          dsimp only [tQ, aEncI, Compile.QueryG.aEnc] at hT hLaP hPkA hmG_le ⊢; pm_omega
         rw [runInOrHalt_sub (spec := wireSpec I) w M p (a := oQ + 1) (b := oQ + 1 + lG) T
-          ⟨by omega, by dsimp only [lK]; omega⟩ qc] at hk
+          ⟨by pm_omega, by dsimp only [lK]; pm_omega⟩ qc] at hk
         obtain ⟨r₁, hr₁, hcont⟩ := (mem_supportWhere_bind P).1 hk
         obtain ⟨hCl, hNoInl⟩ :=
           (hGuard.2 x a hPa).2 ha T qc hpc1 hAns hql (hAns.1 ▸ hok'.1) hFext hqc_g_T r₁ hr₁
@@ -2782,8 +2914,8 @@ theorem queryPrimOKN_stk_clean
       ((blockExitsClean_of_det (P := P) hHead_spec fun _ _ h => h).mono (fun _ _ hc => hc.1) le_rfl)
       hQC (fun _ _ hc => hc.1)
       fun c c₂ _ ⟨hFP, _⟩ _ _ ⟨_, e2, _, hd2⟩ => by subst e2; exact hHeadPreQ c hFP hd2
-    rw [show lS + lG + lD + 14 = (6 + lS) + (1 + lK) by dsimp only [lK]; omega]
-    exact hAll.mono (fun _ _ h => h) (by dsimp only [Y, Y1, tQ]; omega)
+    rw [show lS + lG + lD + 14 = (6 + lS) + (1 + lK) by dsimp only [lK]; pm_omega]
+    exact hAll.mono (fun _ _ h => h) (by dsimp only [Y, Y1, tQ]; pm_omega)
 
 end QueryClean
 end CompilerClean
@@ -2793,7 +2925,7 @@ section CompKindQueryClean
 private theorem self_le_ndesTD {S : Sig} {t : Ty S} (L : Lay t) (w m : ℕ) : m ≤ ndesTD L w m := by
   unfold ndesTD
   have : 1 * (m + 1) ≤ (layK L + 1) * (m + 1) := Nat.mul_le_mul_right (m + 1) (Nat.succ_pos _)
-  omega
+  pm_omega
 
 theorem e2eOp_layEnc_kindWire {S : Setup} {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     (MP : ModelPrimArgs ℓ Pt) (hw : 0 < w)
@@ -2820,7 +2952,7 @@ theorem e2eOpRawExt_dyn {ℓ : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
     (hdyn : isDynAnsE2EOp o = true) (n : ℕ) :
     e2eOpRawExt ℓ o n = n + (18 * ℓ + 2 ^ 18) := by
   rcases o with (_ | (_ | _)) | ((_ | _) | os | (_ | _)) <;> try exact Bool.noConfusion hdyn
-  cases os <;> first | exact Bool.noConfusion hdyn | (dsimp only [e2eOpRawExt]; omega)
+  cases os <;> first | exact Bool.noConfusion hdyn | (dsimp only [e2eOpRawExt]; pm_omega)
 
 theorem e2eOpRawExt_stat {ℓ : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
     (o : (atomicE2EOps ℓ (Pt := Pt) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT).Op)
@@ -2942,10 +3074,10 @@ theorem compKindQueryCode_cleanOn_wire_gen {S : Setup} {ℓ w B capGuard capRaw 
         by_cases hdyn : isDynAnsE2EOp o = true
         · refine ⟨18 * ℓ + 2 ^ 18, ?_, fun x => ?_⟩
           · have := e2eOpRawExt_dyn (MP := MP) o hdyn 0
-            have := e2eOpGuardCap_le_rawExt ℓ o 0; dsimp only [gCap]; omega
-          · have := e2eOpRawExt_dyn (MP := MP) o hdyn (BitCodec.encode (Bij.toQ g0 x)).length; omega
+            have := e2eOpGuardCap_le_rawExt ℓ o 0; dsimp only [gCap]; pm_omega
+          · have := e2eOpRawExt_dyn (MP := MP) o hdyn (BitCodec.encode (Bij.toQ g0 x)).length; pm_omega
         · exact ⟨e2eOpRawExt ℓ o 0, e2eOpGuardCap_le_rawExt ℓ o 0, fun x => by
-            rw [e2eOpRawExt_stat (MP := MP) o (Bool.eq_false_iff.2 hdyn)]; omega⟩
+            rw [e2eOpRawExt_stat (MP := MP) o (Bool.eq_false_iff.2 hdyn)]; pm_omega⟩
       simp only [compKindQueryCode, g0, hnh, ↓reduceDIte, hpowF, Bool.false_eq_true, ↓reduceIte]
       refine PrimOKCClean.mono_time
         (queryPrimOKN_stk_clean (O := O) P (ext := ext0) (KeepD := (· = regFp)) hw g0 S0.2
@@ -2963,7 +3095,7 @@ theorem compKindQueryCode_cleanOn_wire_gen {S : Setup} {ℓ w B capGuard capRaw 
             compKindBij_sigma_split S ℓ Pt MP w hw g0 x y⟩)
           (fun x y hA => hLP_fn x y (compKindRawShortAns_of_ansPred (cap := capGuard) MP hw g0 x y hA))
           (fun x y hP => hLP_fn x y (hPA_raw g0 x y hg hP)) (fun _ _ _ => le_rfl) (ndesTD_mono _ w))
-        fun x => by have := hExtLe x; dsimp only [Bij, g0, gCap, S0] at this ⊢; omega
+        fun x => by have := hExtLe x; dsimp only [Bij, g0, gCap, S0] at this ⊢; pm_omega
   · nomatch s
   · cases gK
     let S0 := NSerS.ofNSerI (keyIndChalSer (ℓ := ℓ) (Pt := Pt) S w regQ_ge13 [true])
@@ -2992,7 +3124,7 @@ theorem compKindQueryCode_cleanOn_wire_gen {S : Setup} {ℓ w B capGuard capRaw 
           dsimp only [compKindAnsPred, g0] at hA
           exact hL_fn x y (by dsimp only [compKindRawShortAns, g0]; exact shortAnsAt_mono hA hCapLe))
         (fun x y hP => hL_fn x y (hPA_raw g0 x y hg hP)) (fun _ _ _ => le_rfl) (ndesTD_mono _ w))
-      fun x => by dsimp only [Bij, g0, S0]; omega
+      fun x => by dsimp only [Bij, g0, S0]; pm_omega
   · exact hg.elim
 
 end CompKindQueryClean
@@ -3009,9 +3141,9 @@ private theorem phaseProg_halt_at (pc : PhaseCode) (body : List (RAMInstr numReg
     (hlen : body.length = lB) :
     (phaseProg pc body)[pc.pre.length + lB + pc.suf.length]? = some (.halt pc.ptr pc.len) := by
   simp only [phaseProg, List.append_assoc]
-  rw [List.getElem?_append_right (by omega), List.getElem?_append_right (by omega),
-    List.getElem?_append_right (by omega)]
-  simp [hlen, show pc.pre.length + lB + pc.suf.length - pc.pre.length - lB - pc.suf.length = 0 by omega]
+  rw [List.getElem?_append_right (by pm_omega), List.getElem?_append_right (by pm_omega),
+    List.getElem?_append_right (by pm_omega)]
+  simp [hlen, show pc.pre.length + lB + pc.suf.length - pc.pre.length - lB - pc.suf.length = 0 by pm_omega]
 
 private theorem phase_body_post {w : ℕ} {M : RAMMacros} {enc : (b : S.Base) → S.den b → List Bool}
     {Ans : AnsPred I} {Γ : List (Ty S)} {t : Ty S} {cm : Comp O I Γ t}
@@ -3061,16 +3193,16 @@ theorem phase_clean_wCost
   have hhalt := phaseProg_halt_at pc (g pc.offs pc.dst pc.pre.length) (hl _ _ _)
   have hc0_pc : c0.pc = 0 := ramLoad_pc hload; have hc0_t : c0.time = 0 := ramLoad_time hload
   have hpP := hP.post c0 ⟨hc0_pc, rfl⟩ (gP c0) (by simp)
-  have hgP_pc : (gP c0).pc = pc.pre.length := by have := hpP.1.1; omega
-  have hgP_t : (gP c0).time ≤ tP := by omega
+  have hgP_pc : (gP c0).pc = pc.pre.length := by have := hpP.1.1; pm_omega
+  have hgP_t : (gP c0).time ≤ tP := by pm_omega
   have hpre_tm : FramePre w enc ρ pc.offs hb pc.dst pc.room (time ρ) (gP c0) :=
     FramePre.mono_head hpre htm
   have hW_F : WCost P (fun q => wt q.1) (F (gP c0)) B := by
     rw [← hAG (gP c0), ← wCost_map_iff (Option.map Prod.fst), hEqA (gP c0)]
     exact wireQueriesWithin_imp_wCost P _ B hGQ
-  have hRunBody := hJ.run (gP c0) hgP_pc ⟨hpre_tm, hfits⟩ fuel (by omega)
+  have hRunBody := hJ.run (gP c0) hgP_pc ⟨hpre_tm, hfits⟩ fuel (by pm_omega)
   have hP0_run : runIn (spec := wireSpec I) w M Pprog 0 pc.pre.length fuel c0 = pure (some (gP c0)) := by
-    simpa [Nat.zero_add] using hP.run c0 ⟨hc0_pc, rfl⟩ fuel (by omega)
+    simpa [Nat.zero_add] using hP.run c0 ⟨hc0_pc, rfl⟩ fuel (by pm_omega)
   unfold ramRunPhase; rw [hload]
   refine (Nat.zero_add B ▸ wCost_ramRunWithin_of_runIn_add P (fun q => wt q.1) w M Pprog
     0 pc.pre.length fuel fuel c0 0 B (by rw [hP0_run]; exact wCost_pure _ 0) fun c₁ hc₁ F' => ?_)
@@ -3079,20 +3211,20 @@ theorem phase_clean_wCost
   refine wCost_ramRunWithin_of_runIn P (fun q => wt q.1) w M Pprog pc.pre.length
     (pc.pre.length + lB) fuel F' (gP c0) B (by rw [hRunBody, wCost_map_iff]; exact hW_F) fun c₂ hc₂ F'' => ?_
   obtain ⟨v, hpc₂, htm₂, hd, hv⟩ :=
-    phase_body_post hJ hgP_pc hpre_tm hfits (by omega) (supportWhere_subset_support P _ hc₂)
+    phase_body_post hJ hgP_pc hpre_tm hfits (by pm_omega) (supportWhere_subset_support P _ hc₂)
   obtain ⟨hPreS, hFitH, hWordsH, -⟩ := hsuf (time ρ) htm v c₂ hpc₂ hd hv
   refine wCost_ramRunWithin_of_runIn P (fun q => wt q.1) w M Pprog (pc.pre.length + lB)
     (pc.pre.length + lB + pc.suf.length) fuel F'' c₂ 0
-    (by rw [hS.run c₂ ⟨hpc₂, hPreS⟩ fuel (by omega)]; exact wCost_pure _ 0) fun c₃ hc₃ F''' => ?_
+    (by rw [hS.run c₂ ⟨hpc₂, hPreS⟩ fuel (by pm_omega)]; exact wCost_pure _ 0) fun c₃ hc₃ F''' => ?_
   have hc₃_raw := supportWhere_subset_support P _ hc₃
-  rw [hS.run c₂ ⟨hpc₂, hPreS⟩ fuel (by omega), support_pure, Set.mem_singleton_iff,
+  rw [hS.run c₂ ⟨hpc₂, hPreS⟩ fuel (by pm_omega), support_pure, Set.mem_singleton_iff,
     Option.some.injEq] at hc₃_raw; subst hc₃_raw
   have hpS := hS.post c₂ ⟨hpc₂, hPreS⟩ (gS c₂) (by simp)
   cases F''' with
   | zero => rw [ramRunWithin_zero]; exact wCost_pure none 0
   | succ F'''' =>
     rw [ramRunWithin_halt w M Pprog fuel (gS c₂) pc.ptr pc.len
-      (by rw [hpS.1.1]; exact hhalt) hFitH (by omega) F'''']
+      (by rw [hpS.1.1]; exact hhalt) hFitH (by pm_omega) F'''']
     exact wCost_pure _ 0
 
 /-- **Core wire-level halting without `hPA`** from `DesSerOKG` + `GenOKCFClean`. -/
@@ -3124,8 +3256,8 @@ theorem phase_clean_haltsAt_core
   have hhalt := phaseProg_halt_at pc (g pc.offs pc.dst pc.pre.length) (hl _ _ _)
   have hc0_pc : c0.pc = 0 := ramLoad_pc hload; have hc0_t : c0.time = 0 := ramLoad_time hload
   have hpP := hP.post c0 ⟨hc0_pc, rfl⟩ (gP c0) (by simp)
-  have hgP_pc : (gP c0).pc = pc.pre.length := by have := hpP.1.1; omega
-  have hgP_t : (gP c0).time ≤ tP := by omega
+  have hgP_pc : (gP c0).pc = pc.pre.length := by have := hpP.1.1; pm_omega
+  have hgP_t : (gP c0).time ≤ tP := by pm_omega
   have hpre_tm : FramePre w enc ρ pc.offs hb pc.dst pc.room (time ρ) (gP c0) :=
     FramePre.mono_head hpre htm
   let T_body := (gP c0).time + time ρ
@@ -3153,23 +3285,23 @@ theorem phase_clean_haltsAt_core
       simulateQ (implWhere P)
         (obind (runInOrHalt w M Pprog pc.pre.length (pc.pre.length + lB) T_body (gP c0)) tailModel) :=
     fun F₁ hF₁ => (ramRunWithin_runInOrHalt_sim (implWhere P) w M Pprog pc.pre.length
-      (pc.pre.length + lB) T_body fuel (tS + 1) (by dsimp only [T_body]; omega) id
+      (pc.pre.length + lB) T_body fuel (tS + 1) (by dsimp only [T_body]; pm_omega) id
       (fun c₂ => pure (some (haltOut w pc.ptr pc.len (gS c₂), haltCfg w pc.ptr pc.len (gS c₂))))
-      (gP c0) F₁ (by dsimp only [T_body]; omega)
+      (gP c0) F₁ (by dsimp only [T_body]; pm_omega)
       (by rw [← supportWhere_eq_support_simulateQ]; exact fun hn => hCleanBody none hn)
       fun c₂ hc₂ F₂ hF₂ => by
         rw [← supportWhere_eq_support_simulateQ] at hc₂
         obtain ⟨_, hpc₂, htm₂, _, hPreS, hFitH, hWordsH, -⟩ := hBodyInl c₂ hc₂
         simpa [obind] using codeSpec_ramRunWithin_eq_sim (implWhere P) hS (c := c₂) ⟨hpc₂, hPreS⟩
           (by simp) id (fun c₃ => pure (some (haltOut w pc.ptr pc.len c₃, haltCfg w pc.ptr pc.len c₃)))
-          fuel 1 (by omega) (fun c₃ hc₃ F₃ hF₃ => by
+          fuel 1 (by pm_omega) (fun c₃ hc₃ F₃ hF₃ => by
             have hc₃_raw := Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset (implWhere P) _ hc₃
             simp only [support_pure, Set.mem_singleton_iff, Option.some.injEq] at hc₃_raw; subst hc₃_raw
             have hpS := hS.post c₂ ⟨hpc₂, hPreS⟩ (gS c₂) (by simp)
-            obtain ⟨F₃', rfl⟩ : ∃ F₃', F₃ = F₃' + 1 := ⟨F₃ - 1, by omega⟩
+            obtain ⟨F₃', rfl⟩ : ∃ F₃', F₃ = F₃' + 1 := ⟨F₃ - 1, by pm_omega⟩
             rw [ramRunWithin_halt w M Pprog fuel (gS c₂) pc.ptr pc.len
-              (by rw [hpS.1.1]; exact hhalt) hFitH (by omega) F₃']
-            simp [haltOut, haltCfg]) F₂ (by omega)).trans
+              (by rw [hpS.1.1]; exact hhalt) hFitH (by pm_omega) F₃']
+            simp [haltOut, haltCfg]) F₂ (by pm_omega)).trans
       (congrArg _ (obind_congr _ fun res _ => by cases res <;> rfl))
   have hPhaseSim : simulateQ (implWhere P) (ramRunPhase (spec := wireSpec I) w M Pprog fuel snap bs) =
       simulateQ (implWhere P)
@@ -3178,11 +3310,11 @@ theorem phase_clean_haltsAt_core
         id <$> ramRunWithin w M Pprog fuel fuel c0 := by unfold ramRunPhase; rw [hload]; simp
     have hPreSim := codeSpec_ramRunWithin_eq_sim (implWhere P) hP (c := c0) ⟨hc0_pc, rfl⟩ (by simp) id
       (fun _ => obind (runInOrHalt w M Pprog pc.pre.length (pc.pre.length + lB) T_body (gP c0)) tailModel)
-      fuel (time ρ + tS + 1) (by omega)
+      fuel (time ρ + tS + 1) (by pm_omega)
       (fun c₁ hc₁ F₁ hF₁ => by
         have hc₁_raw := Computational.Proofs.WordRAM.Compile.PhaseSim.support_simulateQ_subset (implWhere P) _ hc₁
         simp only [support_pure, Set.mem_singleton_iff, Option.some.injEq] at hc₁_raw
-        subst hc₁_raw; exact hBodySim F₁ hF₁) fuel (by omega)
+        subst hc₁_raw; exact hBodySim F₁ hF₁) fuel (by pm_omega)
     rw [hrun, hPreSim]; simp [obind]
   intro o ho
   have ho_raw : o ∈ supportWhere P

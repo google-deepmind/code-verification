@@ -304,6 +304,61 @@ private theorem genSpkB_act_eval (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT
           simp only [hCond2, Bool.not_false, ↓reduceIte]
           exact hgen _ (by simpa [Ext.wk, Env.get] using hs) (by simpa [Ext.wk, Env.get] using hx)
 
+private theorem caseSumV_eval_inl_congr {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface pqSig T}
+    {Γ : List PT} {a b c : PT} (e : Expr pqxdhOps Γ (.sum a b))
+    (fl₁ fl₂ : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) c)
+    (fr₁ fr₂ : Var (b :: Γ) b → Comp pqxdhOps I (b :: Γ) c)
+    (env : Env Γ) {x : a.denote} (he : e.eval env = .inl x)
+    (h : (fl₁ .zero).eval (.cons x env) = (fl₂ .zero).eval (.cons x env)) :
+    (caseSumV e fl₁ fr₁).eval env = (caseSumV e fl₂ fr₂).eval env := by
+  simp only [caseSumV, Comp.eval, he, h]
+
+private theorem caseSumV_eval_inr_congr {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface pqSig T}
+    {Γ : List PT} {a b c : PT} (e : Expr pqxdhOps Γ (.sum a b))
+    (fl₁ fl₂ : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) c)
+    (fr₁ fr₂ : Var (b :: Γ) b → Comp pqxdhOps I (b :: Γ) c)
+    (env : Env Γ) {y : b.denote} (he : e.eval env = .inr y)
+    (h : (fr₁ .zero).eval (.cons y env) = (fr₂ .zero).eval (.cons y env)) :
+    (caseSumV e fl₁ fr₁).eval env = (caseSumV e fl₂ fr₂).eval env := by
+  simp only [caseSumV, Comp.eval, he, h]
+
+private theorem caseSumV_eval_inl {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface pqSig T}
+    {Γ : List PT} {a b c : PT} (e : Expr pqxdhOps Γ (.sum a b))
+    (fl : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) c)
+    (fr : Var (b :: Γ) b → Comp pqxdhOps I (b :: Γ) c)
+    (env : Env Γ) {x : a.denote} (he : e.eval env = .inl x) :
+    (caseSumV e fl fr).eval env = (fl .zero).eval (.cons x env) := by
+  simp only [caseSumV, Comp.eval, he]
+
+private theorem caseSumV_eval_inr {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface pqSig T}
+    {Γ : List PT} {a b c : PT} (e : Expr pqxdhOps Γ (.sum a b))
+    (fl : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) c)
+    (fr : Var (b :: Γ) b → Comp pqxdhOps I (b :: Γ) c)
+    (env : Env Γ) {y : b.denote} (he : e.eval env = .inr y) :
+    (caseSumV e fl fr).eval env = (fr .zero).eval (.cons y env) := by
+  simp only [caseSumV, Comp.eval, he]
+
+private theorem postC_nonGen_eq (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] (sV : Var Γ₁ shcrStTy) (qV : Var Γ₂ keyIndQueryTy) (env : Env Δ)
+    (q : KeyIndQuery S) (hq : env.get (Ext.wk qV) = keyIndQueryToVal q)
+    (hng : ∀ u j, q ≠ .genSPK u j) :
+    (shcr1KeyActivePostC S K sV qV).eval env = (shcr1KeyPostC S K sV qV).eval env := by
+  have hqv : (v qV).eval env = keyIndQueryToVal q := hq
+  rcases h : keyIndQueryToVal q with u | (u | (x | r))
+  · unfold shcr1KeyActivePostC shcr1KeyPostC
+    exact caseSumV_eval_inl_congr _ _ _ _ _ _ (hqv.trans h) rfl
+  · unfold shcr1KeyActivePostC shcr1KeyPostC
+    refine caseSumV_eval_inr_congr _ _ _ _ _ _ (hqv.trans h) ?_
+    unfold shcrActivePostTailC shcrPostTailC
+    exact caseSumV_eval_inl_congr _ _ _ _ _ _ rfl rfl
+  · cases q <;> simp [keyIndQueryToVal] at h
+    exact absurd rfl (hng _ _)
+  · unfold shcr1KeyActivePostC shcr1KeyPostC
+    refine caseSumV_eval_inr_congr _ _ _ _ _ _ (hqv.trans h) ?_
+    unfold shcrActivePostTailC shcrPostTailC
+    refine caseSumV_eval_inr_congr _ _ _ _ _ _ rfl ?_
+    exact caseSumV_eval_inr_congr _ _ _ _ _ _ rfl rfl
+
 private theorem postC_eval (S : Setup) (K n : Nat) {Γ₁ Γ₂ Δ : List PT}
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] (sV : Var Γ₁ shcrStTy) (qV : Var Γ₂ keyIndQueryTy) (env : Env Δ)
     (q : KeyIndQuery S) (h : KeyIndShCrState S) (sIdx : Nat) (chosen : Bytes)
@@ -313,31 +368,27 @@ private theorem postC_eval (S : Setup) (K n : Nat) {Γ₁ Γ₂ Δ : List PT}
     (shcr1KeyActivePostC S K sV qV).eval env =
       encRS sIdx chosen <$> (pqxdhKeyIndShCrActivePrimImpl1Key true S q).run h := by
   have hPost := shcr1KeyPostC_eval S K n sV qV env q (scaleTB S h) sIdx chosen hs hq hB hn
-  have hNonGen (hng : ∀ u j, q ≠ .genSPK u j) :
-      (shcr1KeyActivePostC S K sV qV).eval env = (shcr1KeyPostC S K sV qV).eval env := by
-    cases q with
-    | genSPK u j => exact absurd rfl (hng u j)
-    | _ =>
-      unfold shcr1KeyActivePostC shcr1KeyPostC shcrActivePostTailC shcrPostTailC
-      simp [caseSumV, Comp.eval, Expr.eval, v, hq, keyIndQueryToVal]
   cases q with
   | genSPK u j =>
-    unfold shcr1KeyActivePostC shcrActivePostTailC
-    simp only [caseSumV, Comp.eval, Expr.eval, v, hq, keyIndQueryToVal, Env.get, Ext.wk]
+    have hqv : (v qV).eval env = .inr (.inr (.inl (u.val, j.val))) := hq
+    unfold shcr1KeyActivePostC
+    rw [caseSumV_eval_inr _ _ _ _ hqv]
+    unfold shcrActivePostTailC
+    rw [caseSumV_eval_inr _ _ _ _ rfl, caseSumV_eval_inl _ _ _ _ rfl]
     exact genSpkB_act_eval S K sV _ h sIdx chosen (by simpa [Ext.wk, Env.get] using hs) htv (hB.mono (by omega)) .zero u j rfl
   | initiateOPK u i bu | initiateNoOPK u i bu =>
-    rw [hNonGen (fun _ _ h => by cases h), hPost]
+    rw [postC_nonGen_eq S K sV qV env _ hq (fun _ _ h => by cases h), hPost]
     dsimp only [pqxdhKeyIndShCrPrimImpl1Key, pqxdhKeyIndShCrActivePrimImpl1Key, pqxdhKeyIndShCrPrimImpl]
     split
     · rfl
     · change encSCS sIdx chosen <$> (runKeyIndShCrInitiatePrim S _ u bu).run (scaleTB S h) = _
       rw [initPrim_scaleTB, Functor.map_map]; rfl
   | acceptOPK k j _ hdr | acceptNoOPK k j _ hdr =>
-    rw [hNonGen (fun _ _ h => by cases h), hPost]
+    rw [postC_nonGen_eq S K sV qV env _ hq (fun _ _ h => by cases h), hPost]
     change encSCS sIdx chosen <$> (runKeyIndShCrAcceptPrim S k j hdr _).run (scaleTB S h) = _
     rw [accPrim_scaleTB, Functor.map_map]; rfl
   | _ =>
-    rw [hNonGen (fun _ _ h => by cases h), hPost]
+    rw [postC_nonGen_eq S K sV qV env _ hq (fun _ _ h => by cases h), hPost]
     change encSCS sIdx chosen <$> (liftShCrBasePrim _).run (scaleTB S h) = _
     rw [liftBase_scaleTB, Functor.map_map]; rfl
 

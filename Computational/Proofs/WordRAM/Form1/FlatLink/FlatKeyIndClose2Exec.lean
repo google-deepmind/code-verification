@@ -26,6 +26,7 @@ import Computational.Proofs.WordRAM.Link.PqxdhLink1Witness
 import Computational.Proofs.WordRAM.Link.TransducerCompose
 import Computational.Proofs.WordRAM.Link.TransducerLink2
 import Mathlib.Tactic.Linarith
+meta import Lean
 
 /-!
 # Flat Multi-Stage 2-Stage `KemShCr` KeyInd Closer — Gadget & Phase Execution (`FlatKeyIndClose2Exec`)
@@ -40,6 +41,137 @@ public section
 set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.FlatLink.FlatKeyIndClose2Exec
+
+private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
+
+private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
+  let ty := ty.cleanupAnnotations
+  let h := ty.getAppFn
+  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
+     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
+    let args := ty.getAppArgs
+    args.size >= 1 && isNatLikeType args[0]!
+  else if h.isConstOf ``Not then
+    let args := ty.getAppArgs
+    args.size == 1 && isArithProp args[0]!
+  else if h.isConstOf ``And || h.isConstOf ``Or then
+    let args := ty.getAppArgs
+    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
+  else false
+
+private meta def hasRamAccess (e : Lean.Expr) : Bool :=
+  (e.find? fun t => match t with
+    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
+    | _ => false).isSome
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def fvarsSubset (a b : Lean.FVarIdSet) : Bool :=
+  a.all fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  if (← Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.refl; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
+  let g ← if isFalseGoal then pure g else do
+    let some g' ← g.falseOrByContra | return
+    pure g'
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    let mut negFVar? : Option Lean.FVarId := none
+    if !isFalseGoal then
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        negFVar? := some decl.fvarId
+    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if some decl.fvarId == negFVar? then continue
+      let ty ← Lean.instantiateMVars decl.type
+      if !isArithProp ty then continue
+      if !(← Lean.Meta.isProp ty) then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      let isRam := hasRamAccess ty
+      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
+    if let some negFVar := negFVar? then
+      let negExpr := Lean.mkFVar negFVar
+      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+      if (← tryFacts [negExpr]) then return
+      let goalRam := hasRamAccess negTy
+      let seed0 := (Lean.collectFVars {} negTy).fvarSet
+      let mut t1s : Array Lean.Expr := #[negExpr]
+      let mut t1a : Array Lean.Expr := #[negExpr]
+      let mut t1b : Array Lean.Expr := #[negExpr]
+      let mut fvs1 := seed0
+      for (e, fvs, nonAnd, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
+          t1b := t1b.push e
+          if nonAnd then
+            t1a := t1a.push e
+            if fvarsSubset fvs seed0 then t1s := t1s.push e
+          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
+      if t1s.size > 1 && t1s.size < t1a.size && (← tryFacts t1s.toList) then return
+      if t1a.size > 1 && (← tryFacts t1a.toList) then return
+      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+      let mut t2 : Array Lean.Expr := #[negExpr]
+      for (e, fvs, _, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
+          t2 := t2.push e
+      if t2.size > t1b.size && (← tryFacts t2.toList) then return
+      let mut t3 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > t2.size && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if (← tryFacts t4.toList) then return
+    else
+      let mut t3 : Array Lean.Expr := #[]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > 0 && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if t4.size > 0 && (← tryFacts t4.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    let prf ← Lean.instantiateMVars g'
+    g.assign prf
+
+local syntax (name := pmOmegaTac) "pm_omega" : tactic
+
+@[local tactic pmOmegaTac]
+private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
+  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
 
 open scoped BigOperators
 open OracleComp OracleSpec
@@ -101,7 +233,7 @@ local macro "ki2_reg_val" : tactic =>
       sysReg_val, capReg_val, fR_val, fA_val, regKiFuel_val, regKiRem0_val, regKiRem1_val,
       regKiPrimRem_val, regKiSaveOut_val, regKiSavePh_val, regKiMode_val,
       sBit_val, embStage, rChain, Fin.val_mk]
-    first | decide | ((repeat' apply And.intro) <;> omega)))
+    first | decide | ((repeat' apply And.intro) <;> pm_omega)))
 
 local macro "ki2_ne" : tactic => `(tactic| exact reg_ne_of_val (by ki2_reg_val))
 local macro "ki2_nm" : tactic => `(tactic| exact reg_not_mem_of_val (by ki2_reg_val))
@@ -133,7 +265,7 @@ private theorem ki2Router_exec {ι : Type} {spec : OracleSpec ι}
         c'.data.regs regKiPrimRem = c.data.regs regKiPrimRem - 1 ∧
         (∀ rg, rg ≠ regKiPrimRem → c'.data.regs rg = c.data.regs rg) := by
   have d := capDecFall_dnq (w := w) (maxTime := maxTime) regKiPrimRem regZero regOne c
-    hProg hpc hZero hOne (by unfold Fits at hFitP ⊢; omega) hTime
+    hProg hpc hZero hOne (by unfold Fits at hFitP ⊢; pm_omega) hTime
   split_ifs with hZ <;> simp only [hZ, ↓reduceIte] at d
   · exact ⟨_, d.ramExec_eq (spec := spec), rfl, rfl, rfl, rfl, le_rfl⟩
   · exact ⟨_, d.ramExec_eq (spec := spec), rfl, rfl, rfl, rfl, le_rfl,
@@ -166,17 +298,17 @@ private theorem ki2_constCopy_exec {ι : Type} {spec : OracleSpec ι}
   let cP : KiCfg r_A :=
     ⟨basePC + pairs.length, ⟨applyConsts c.data.regs pairs, c.data.mem⟩,
       c.time + pairs.length, c.queries, c.touched⟩
-  have dP : DetNonQuery w p maxTime c cP := constInstrs_dnq pairs c hProgP hpc hFitP (by omega)
+  have dP : DetNonQuery w p maxTime c cP := constInstrs_dnq pairs c hProgP hpc hFitP (by pm_omega)
   obtain ⟨c', hs, hpc', hMem, hq, hTc, ht, hFr⟩ :=
     copyWordsCode_exec (spec := spec) (w := w) (maxTime := maxTime) hCRegs hProgC cP rfl hOne
       (by dsimp only [cP]; rw [hSrc, hDst, hCnt]; exact hDisj)
       (by dsimp only [cP]; rw [hSrc, hCnt]; exact hFitS)
       (by dsimp only [cP]; rw [hDst, hCnt]; exact hFitD)
-      (by dsimp only [cP]; rw [hCnt]; omega)
+      (by dsimp only [cP]; rw [hCnt]; pm_omega)
   exact ⟨c', (dP.ramExec_eq (spec := spec)).trans hs, hpc',
     by rw [hMem]; dsimp only [cP]; rw [hSrc, hDst, hCnt],
     hq, fun a ha => by simpa [hSrc, hDst, hCnt, cP] using hTc ha,
-    by dsimp only [cP] at ht; rw [hCnt] at ht; omega,
+    by dsimp only [cP] at ht; rw [hCnt] at ht; pm_omega,
     fun rg hrg => by
       simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hrg
       exact hFr rg hrg.1 hrg.2.1 hrg.2.2⟩
@@ -211,14 +343,14 @@ private theorem ki2_shr1Post_exec {ι : Type} {spec : OracleSpec ι}
     shr1FromRegCode_exec (spec := spec) (w := w) (maxTime := maxTime) hw64 hPShr c hpc hZ hO hW
       (by rw [hAL]; simp) (by rw [hAL]; exact hFitLen) (by rw [hAL]; exact hMemFits)
       (by rw [hAL, hOP]; simpa using hDisj) (by rw [hAL]; exact hFitA)
-      (by rw [hAL, hOP]; simpa using hFitD) (by rw [hAL]; simp; omega)
+      (by rw [hAL, hOP]; simpa using hFitD) (by rw [hAL]; simp; pm_omega)
   have hOL1' : c1.data.regs regOutLen = tl.length := by rw [hOL1, hAL]; simp
   let post2 : KiProg r_A := [.const regAPtr dst, .copy regALen regOutLen]
   let c' := straightCfgRun post2 c1
   have ht1' : c1.time ≤ c.time + 11 * wordsFor w tl.length + 18 := by
     rw [hAL] at ht1; simp only [List.length_cons, Nat.add_sub_cancel] at ht1; exact ht1
   have dP := straightCfgRun_dnq (w := w) (maxTime := maxTime) post2 c1 hPPost hpc1
-    (by simp [post2]; omega) ⟨by simp [straightStepOK]; unfold Fits at hFitD ⊢; omega, trivial, trivial⟩
+    (by simp [post2]; pm_omega) ⟨by simp [straightStepOK]; unfold Fits at hFitD ⊢; pm_omega, trivial, trivial⟩
   refine ⟨c', hs1.trans (dP.ramExec_eq (spec := spec)),
     by rw [straightCfgRun_pc post2 c1 (by simp [post2, instrStraightTag]), hpc1]; rfl,
     by ki2_simp_regs [c', post2], by ki2_simp_regs [c', post2, hOL1'],
@@ -228,7 +360,7 @@ private theorem ki2_shr1Post_exec {ι : Type} {spec : OracleSpec ι}
     fun a ha => by
       have ha1 := hTc1 (by rwa [straightCfgRun_touched post2 c1 (by simp [post2, instrNoMemOp])] at ha)
       rw [hAL, hOP] at ha1; simpa only [List.length_cons, Nat.add_sub_cancel] using ha1,
-    by rw [straightCfgRun_time post2 c1 (by simp [post2, instrStraightTag])]; dsimp [post2]; omega,
+    by rw [straightCfgRun_time post2 c1 (by simp [post2, instrStraightTag])]; dsimp [post2]; pm_omega,
     fun rg hrg => by
       simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hrg
       exact (straightCfgRun_reg_frame post2 c1 rg
@@ -240,8 +372,8 @@ private theorem ki2_touched_union2 {s : Finset ℕ} {a₁ b₁ a₂ b₂ B : ℕ
   simp only [Finset.mem_union, Finset.mem_Ico] at hx
   rcases hx with (h | ⟨_, _⟩) | ⟨_, _⟩
   · exact hs x h
-  · omega
-  · omega
+  · pm_omega
+  · pm_omega
 
 set_option maxHeartbeats 600000 in
 /-- Execute `ki2PreExitCode` (`83` instrs) on `outBits`. -/
@@ -298,15 +430,15 @@ theorem ki2PreExit_exec {ι : Type} {spec : OracleSpec ι}
             c'.queries = c.queries ∧ c'.time ≤ c.time + 11 * wordsFor w respBits.length + 30 ∧
             (∀ rg, rg ∉ ([regAPtr, regALen, regSrcB, regOutPtr, regOutLen, regStage, regCur,
               regPaused, regTmp1, regTmp2, regTmp3] : List _) → c'.data.regs rg = c.data.regs rg) := by
-  have hw64 := G_geom.hw_lo; have hw0 : 0 < w := by omega
+  have hw64 := G_geom.hw_lo; have hw0 : 0 < w := by pm_omega
   have hPow := G_geom.pow_eq; have hSlotHi := G_geom.hSlot_fit
   obtain ⟨hBankGe4, hStageEnd⟩ := ki_stageBank_bounds (w := w) j
   let nW := 1 + wordsFor w ramWireMin
-  have hBakGe : 14 * bankSz w ≤ kiBank0BakSlot w slotWords := by unfold kiBank0BakSlot slotBase; omega
+  have hBakGe : 14 * bankSz w ≤ kiBank0BakSlot w slotWords := by unfold kiBank0BakSlot slotBase; pm_omega
   have hBakEnd : kiBank0BakSlot w slotWords + nW ≤ 15 * bankSz w := by
-    unfold kiBank0BakSlot slotBase; dsimp [nW]; omega
-  have hInGe : 14 * bankSz w ≤ kiInSlot w slotWords := by unfold kiInSlot slotBase; omega
-  have hInEnd : kiInSlot w slotWords + slotWords ≤ 15 * bankSz w := by unfold kiInSlot slotBase; omega
+    unfold kiBank0BakSlot slotBase; dsimp [nW]; pm_omega
+  have hInGe : 14 * bankSz w ≤ kiInSlot w slotWords := by unfold kiInSlot slotBase; pm_omega
+  have hInEnd : kiInSlot w slotWords + slotWords ≤ 15 * bankSz w := by unfold kiInSlot slotBase; pm_omega
   unfold ki2PreExitCode at hProg
   obtain ⟨hP7, hPFPost0⟩ := ProgAt.split_append hProg
   obtain ⟨hP6, hPFShr0⟩ := ProgAt.split_append hP7
@@ -338,7 +470,7 @@ theorem ki2PreExit_exec {ι : Type} {spec : OracleSpec ι}
       have hFitAnd1 : Fits w (c.data.mem (c.data.regs regAPtr) &&& 1) :=
         Nat.lt_of_le_of_lt Nat.and_le_right (ki_fits_of_lt_64 hw64 (by decide))
       have hT4 : c.time + 4 ≤ maxTime := by
-        cases hd <;> dsimp only at hTime <;> [split_ifs at hTime <;> omega; omega]
+        cases hd <;> dsimp only at hTime <;> [split_ifs at hTime <;> pm_omega; pm_omega]
       let w0 := c.data.mem (c.data.regs regAPtr)
       let head3 : KiProg r_A :=
         [.branch (.eq regALen regZero) abortPC, .load regTmp1 regAPtr, .bin .and regTmp1 regTmp1 regOne]
@@ -350,7 +482,7 @@ theorem ki2PreExit_exec {ι : Type} {spec : OracleSpec ι}
       have hT1_3 : c3.data.regs regTmp1 = w0 &&& 1 := by ki2_simp_regs [c3, head3, hG.hOne, w0]
       have hTcC3 : ∀ a ∈ c3.touched, a < 15 * bankSz w := fun a ha => by
         simp only [c3, head3, straightCfgRun, straightCfgStep, Finset.mem_insert] at ha
-        rcases ha with rfl | haC; omega; exact hG.hTouched a haC
+        rcases ha with rfl | haC; pm_omega; exact hG.hTouched a haC
       have hC3_m : c3.data.mem = c.data.mem := straightCfgRun_mem head3 c (by simp [head3, instrNoStore])
       have hC3_q : c3.queries = c.queries := straightCfgRun_queries head3 c
       have hC3_t : c3.time = c.time + 3 := straightCfgRun_time head3 c (by simp [head3, instrStraightTag])
@@ -361,7 +493,7 @@ theorem ki2PreExit_exec {ι : Type} {spec : OracleSpec ι}
             fun h => absurd ((and_one_eq_zero_iff w0).1 h) (by rw [hBit0]; decide)
           have dHead4 := straightCfgRun_dnq (w := w) (maxTime := maxTime)
             (head3 ++ [.branch (.eq regTmp1 regZero) (basePC + 48)]) c hPHead hpc
-            (by simp [head3]; omega)
+            (by simp [head3]; pm_omega)
             (by ki2_simp_regs [head3, List.cons_append, List.nil_append, hAL, hG.hZero, hG.hOne]
                 exact ⟨by simp, trivial, hFitAnd1, hAnd1Ne, trivial⟩)
           let c4 := straightCfgRun (head3 ++ [.branch (.eq regTmp1 regZero) (basePC + 48)]) c
@@ -386,23 +518,23 @@ theorem ki2PreExit_exec {ι : Type} {spec : OracleSpec ι}
                 rcases hkv with rfl | rfl | rfl | rfl
                 · exact ki_fits_of_lt_64 hw64 (by dsimp; decide)
                 · exact Nat.two_pow_pos w
-                · unfold Fits; omega
-                · unfold Fits; dsimp [nW]; omega)
+                · unfold Fits; pm_omega
+                · unfold Fits; dsimp [nW]; pm_omega)
               c4 (by rw [hc4_eq])
               (by simpa [pT4] using applyConsts_getElem_of_nodup c4.data.regs pT4 1 (by simp [pT4]) hND4)
               (by simpa [pT4] using applyConsts_getElem_of_nodup c4.data.regs pT4 2 (by simp [pT4]) hND4)
               (by simpa [pT4] using applyConsts_getElem_of_nodup c4.data.regs pT4 3 (by simp [pT4]) hND4)
               ((applyConsts_eq_of_not_mem_fst _ pT4 regOne (by simp only [pT4]; ki2_nm)).trans
                 (by rw [hc4_eq]; exact (hC3_fr regOne (by ki2_ne)).trans hG.hOne))
-              (Or.inl (by dsimp [nW]; omega)) (by unfold Fits; dsimp [nW]; omega)
-              (by unfold Fits; omega) (by rw [hc4_eq]; dsimp [pT4, nW]; omega)
+              (Or.inl (by dsimp [nW]; pm_omega)) (by unfold Fits; dsimp [nW]; pm_omega)
+              (by unfold Fits; pm_omega) (by rw [hc4_eq]; dsimp [pT4, nW]; pm_omega)
           let c10 : KiCfg r_A :=
             ⟨basePC + 17, c9.data.set regOutPtr (hubBuf1Addr w), c9.time + 1, c9.queries, c9.touched⟩
           have d10 : DetNonQuery w p maxTime c9 c10 := by
             simpa [c10, hpc9, pT4, Nat.add_assoc] using dnq_const (w := w) (maxTime := maxTime) c9
               (by rw [hpc9]; simpa [pT4, copyWordsCode_length, Nat.add_assoc] using hPTSetO0 0 (by simp))
-              (by unfold Fits hubBuf1Addr; omega)
-              (by rw [hc4_eq] at ht9; dsimp [pT4, nW] at ht9; omega)
+              (by unfold Fits hubBuf1Addr; pm_omega)
+              (by rw [hc4_eq] at ht9; dsimp [pT4, nW] at ht9; pm_omega)
           have hFrC10 : ∀ rg,
               rg ∉ ([regKiMode, regSrcB, regOutPtr, regCur, regTmp1, regTmp2, regTmp3] : List _) →
               c10.data.regs rg = c.data.regs rg := fun rg hrg => by
@@ -419,9 +551,9 @@ theorem ki2PreExit_exec {ι : Type} {spec : OracleSpec ι}
               c10.data.mem a = c.data.mem a := fun a h1 h2 => by
             rw [hMem10_eq]; unfold copyWordsMem
             simp only [show ¬(kiBank0BakSlot w slotWords ≤ a ∧ a < kiBank0BakSlot w slotWords + nW)
-              by omega, ↓reduceIte]
+              by pm_omega, ↓reduceIte]
           have hWfTlLe : wordsFor w tl.length ≤ bankSz w :=
-            le_trans (wordsFor_mono w (by simp : tl.length ≤ (true :: tl).length)) (by omega)
+            le_trans (wordsFor_mono w (by simp : tl.length ≤ (true :: tl).length)) (by pm_omega)
           obtain ⟨hPTPost2, hPTHalt⟩ := ProgAt.split_append
             (s₁ := [.const regAPtr (hubBuf1Addr w), .copy regALen regOutLen])
             (s₂ := [.halt regAPtr regALen])
@@ -434,31 +566,31 @@ theorem ki2PreExit_exec {ι : Type} {spec : OracleSpec ι}
               ((hFrC10 regW (by ki2_nm)).trans hG.hW) (by simp [c10, RAMData.set])
               ((hFrC10 regALen (by ki2_nm)).trans hAL) hFitLen
               (by rw [hAP10]; exact (unpackWords_congr w (c.data.regs regAPtr) (true :: tl).length
-                fun u hu => hMem10_stage _ (by omega) (by omega)).trans hUnp)
-              (fun k hk => by rw [hAP10, hMem10_stage _ (by omega) (by omega)]; exact hG.hMemFits _)
-              (Or.inl (by rw [hAP10]; unfold hubBuf1Addr; omega))
-              (by rw [hAP10]; unfold Fits; omega) (by unfold Fits hubBuf1Addr; omega)
-              (by rw [hc4_eq] at ht9; dsimp [c10, pT4, nW] at ht9 ⊢; omega)
+                fun u hu => hMem10_stage _ (by pm_omega) (by pm_omega)).trans hUnp)
+              (fun k hk => by rw [hAP10, hMem10_stage _ (by pm_omega) (by pm_omega)]; exact hG.hMemFits _)
+              (Or.inl (by rw [hAP10]; unfold hubBuf1Addr; pm_omega))
+              (by rw [hAP10]; unfold Fits; pm_omega) (by unfold Fits hubBuf1Addr; pm_omega)
+              (by rw [hc4_eq] at ht9; dsimp [c10, pT4, nW] at ht9 ⊢; pm_omega)
           have ht13' : c13.time ≤ c.time + 7 * wordsFor w ramWireMin + 11 * wordsFor w tl.length + 38 := by
-            rw [hc4_eq] at ht9; dsimp [c10, pT4, nW] at ht9 ht13; omega
+            rw [hc4_eq] at ht9; dsimp [c10, pT4, nW] at ht9 ht13; pm_omega
           let cEnd : KiCfg r_A :=
             ⟨c13.pc, c13.data, c13.time + 1 + wordsFor w tl.length, c13.queries,
               c13.touched ∪ Finset.Ico (hubBuf1Addr w) (hubBuf1Addr w + wordsFor w tl.length)⟩
           have hsHalt : ramExec (spec := spec) w p maxTime c13 = pure (some (tl, cEnd)) := by
-            rw [ramExec_step w p maxTime c13 (by omega)]
+            rw [ramExec_step w p maxTime c13 (by pm_omega)]
             have hp2 : p[basePC + 47]? = some (.halt regAPtr regALen) := by
               simpa [Nat.add_assoc] using hPTHalt 0 (by simp)
             have hUnp13 : unpackWords w c13.data.mem (hubBuf1Addr w) tl.length = tl := by
               rw [hMem13, unpackWords_writeWords_packBits hw0]
             have hFitH : Fits w (hubBuf1Addr w + wordsFor w tl.length) := by
-              unfold Fits hubBuf1Addr; omega
-            have hLeT : c13.time + (1 + wordsFor w tl.length) ≤ maxTime := by omega
+              unfold Fits hubBuf1Addr; pm_omega
+            have hLeT : c13.time + (1 + wordsFor w tl.length) ≤ maxTime := by pm_omega
             unfold ramStepWithin ramStep
             simp only [hpc13, hp2, ramInstrPreCost, hAL13, hAP13, hFitH, hUnp13, cEnd, Nat.add_assoc,
               hLeT, ↓reduceIte, pure_bind]
           have hTcC10 : ∀ a ∈ c10.touched, a < 15 * bankSz w := fun a ha =>
             ki2_touched_union2 (fun x hx => hTcC3 x (by rw [hc4_eq] at hx; exact hx))
-              (by dsimp [nW]; omega) (by omega) a (hTc9 ha)
+              (by dsimp [nW]; pm_omega) (by pm_omega) a (hTc9 ha)
           refine ⟨cEnd,
             (dHead4.ramExec_eq (spec := spec)).trans
               (hs9.trans ((d10.ramExec_eq (spec := spec)).trans (hs13.trans hsHalt))),
@@ -468,18 +600,18 @@ theorem ki2PreExit_exec {ι : Type} {spec : OracleSpec ι}
               exact applyConsts_getElem_of_nodup c4.data.regs pT4 0 (by simp [pT4]) hND4),
             fun a ha => by
               change c13.data.mem _ = _
-              rw [hMem13, writeWords_out _ _ _ _ (by rw [packBits_length hw0]; unfold hubBuf1Addr; omega),
+              rw [hMem13, writeWords_out _ _ _ _ (by rw [packBits_length hw0]; unfold hubBuf1Addr; pm_omega),
                 hMem10_eq]
               unfold copyWordsMem
               simp only [show kiBank0BakSlot w slotWords ≤ kiBank0BakSlot w slotWords + a ∧
                   kiBank0BakSlot w slotWords + a < kiBank0BakSlot w slotWords + nW by
-                dsimp [nW]; omega, and_self, ↓reduceIte, Nat.add_sub_cancel_left, Nat.zero_add],
+                dsimp [nW]; pm_omega, and_self, ↓reduceIte, Nat.add_sub_cancel_left, Nat.zero_add],
             fun a hOutBak hOutHub => by
               change c13.data.mem _ = _
               rw [hMem13, writeWords_out _ _ _ _ (by rw [packBits_length hw0]; exact hOutHub), hMem10_eq]
               unfold copyWordsMem
               simp only [show ¬(kiBank0BakSlot w slotWords ≤ a ∧ a < kiBank0BakSlot w slotWords + nW) by
-                dsimp [nW]; omega, ↓reduceIte],
+                dsimp [nW]; pm_omega, ↓reduceIte],
             fun a => by
               change c13.data.mem a < 2 ^ w; rw [hMem13]
               refine writeWords_packBits_lt
@@ -487,9 +619,9 @@ theorem ki2PreExit_exec {ι : Type} {spec : OracleSpec ι}
             fun a ha => by
               simp only [cEnd, Finset.mem_union, Finset.mem_Ico] at ha
               rcases ha with ha13 | ⟨_, hHi⟩
-              · exact ki2_touched_union2 hTcC10 (by rw [hAP10]; omega)
-                  (by unfold hubBuf1Addr; omega) a (hTc13 ha13)
-              · unfold hubBuf1Addr at hHi; omega,
+              · exact ki2_touched_union2 hTcC10 (by rw [hAP10]; pm_omega)
+                  (by unfold hubBuf1Addr; pm_omega) a (hTc13 ha13)
+              · unfold hubBuf1Addr at hHi; pm_omega,
             by change c13.queries = _; rw [hq13]; dsimp [c10]; rw [hq9, hc4_eq],
             fun rg hrg => by
               simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hrg
@@ -498,18 +630,18 @@ theorem ki2PreExit_exec {ι : Type} {spec : OracleSpec ι}
           dsimp only at hTime ⊢
           have hAnd1Eq : w0 &&& 1 = 0 := (and_one_eq_zero_iff w0).2 hBit0
           have dHead4 := straightCfgRun_dnq_branch_eq (w := w) (maxTime := maxTime)
-            head3 regTmp1 regZero c hPHead hpc (by simp [head3]; omega) hHead3OK
+            head3 regTmp1 regZero c hPHead hpc (by simp [head3]; pm_omega) hHead3OK
             (by rw [hT1_3, hC3_fr regZero (by ki2_ne), hG.hZero]; exact hAnd1Eq)
           let c4 : KiCfg r_A := ⟨basePC + 48, c3.data, c3.time + 1, c3.queries, c3.touched⟩
-          have hFitTl : Fits w tl.length := by unfold Fits at hFitLen ⊢; simp at hFitLen; omega
-          have hT7 : c.time + 7 ≤ maxTime := by split_ifs at hTime <;> omega
+          have hFitTl : Fits w tl.length := by unfold Fits at hFitLen ⊢; simp at hFitLen; pm_omega
+          have hT7 : c.time + 7 ≤ maxTime := by split_ifs at hTime <;> pm_omega
           let fPre2 : KiProg r_A := [.bin .sub regTmp2 regALen regOne, .const regTmp1 n]
           obtain ⟨hPFPre2, hPFPreRest⟩ := ProgAt.split_append (s₁ := fPre2)
             (s₂ := [.branch (.lt regTmp1 regTmp2) abortPC, .const regOutPtr (kiInSlot w slotWords)])
             (by simpa [fPre2, copyWordsCode_length, shr1FromRegCode_length, Nat.add_assoc] using hPFPre0)
           let c6 := straightCfgRun fPre2 c4
           have dFPre2 := straightCfgRun_dnq (w := w) (maxTime := maxTime) fPre2 c4 hPFPre2 rfl
-            (by simp [fPre2, c4]; omega)
+            (by simp [fPre2, c4]; pm_omega)
             ⟨by simp [straightStepOK, RAMBinOp.eval, c4, hC3_fr regALen (by ki2_ne),
               hC3_fr regOne (by ki2_ne), hAL, hG.hOne, hFitTl], hFitN, trivial⟩
           have hT1_6 : c6.data.regs regTmp1 = n := by ki2_simp_regs [c6, fPre2]
@@ -524,7 +656,7 @@ theorem ki2PreExit_exec {ι : Type} {spec : OracleSpec ι}
           have hC6_pc : c6.pc = basePC + 50 := by
             rw [straightCfgRun_pc fPre2 c4 (by simp [fPre2, instrStraightTag])]; rfl
           have hC6_t : c6.time = c.time + 6 := by
-            rw [straightCfgRun_time fPre2 c4 (by simp [fPre2, instrStraightTag])]; dsimp [c4, fPre2]; omega
+            rw [straightCfgRun_time fPre2 c4 (by simp [fPre2, instrStraightTag])]; dsimp [c4, fPre2]; pm_omega
           have hC6_m : c6.data.mem = c.data.mem :=
             (straightCfgRun_mem fPre2 c4 (by simp [fPre2, instrNoStore])).trans hC3_m
           have hC6_q : c6.queries = c.queries := (straightCfgRun_queries fPre2 c4).trans hC3_q
@@ -533,12 +665,12 @@ theorem ki2PreExit_exec {ι : Type} {spec : OracleSpec ι}
           split_ifs with hGt
           · have d7 := dnq_branch_lt_true (w := w) (maxTime := maxTime) c6
               (by rw [hC6_pc]; simpa [fPre2, Nat.add_assoc] using hPFPreRest 0 (by simp))
-              (by rw [hT1_6, hT2_6]; exact hGt) (by omega)
+              (by rw [hT1_6, hT2_6]; exact hGt) (by pm_omega)
             have hG7 : GlobalStateInv w ⟨abortPC, c6.data, c6.time + 1, c6.queries, c6.touched⟩ :=
               mkGInv_frame_caps hG hFrC6 (by ki2_nm) (by ki2_nm) (by ki2_nm) (fun cls => by ki2_nm)
                 (fun a => by rw [hC6_m]; exact hG.hMemFits a) (fun a ha => hTcC3 a (hC6_tc ▸ ha))
             exact ⟨_, (dHead4.trans (dFPre2.trans d7)).ramExec_eq (spec := spec), hG7, rfl,
-              by dsimp; omega, hC6_q, hFrC6 regKiMode (by ki2_nm)⟩
+              by dsimp; pm_omega, hC6_q, hFrC6 regKiMode (by ki2_nm)⟩
           · simp only [hGt, ↓reduceIte] at hTime
             have hWfTlSlot : wordsFor w tl.length ≤ slotWords :=
               le_trans (wordsFor_mono w (Nat.le_of_not_lt hGt)) hSlotN
@@ -546,8 +678,8 @@ theorem ki2PreExit_exec {ι : Type} {spec : OracleSpec ι}
               [.branch (.lt regTmp1 regTmp2) abortPC, .const regOutPtr (kiInSlot w slotWords)]
             let c8 := straightCfgRun fPreTail c6
             have d8 := straightCfgRun_dnq (w := w) (maxTime := maxTime) fPreTail c6
-              (by simpa [fPre2, Nat.add_assoc] using hPFPreRest) hC6_pc (by simp [fPreTail]; omega)
-              ⟨by simp [straightStepOK, hT1_6, hT2_6]; omega, by simp [straightStepOK, Fits]; omega,
+              (by simpa [fPre2, Nat.add_assoc] using hPFPreRest) hC6_pc (by simp [fPreTail]; pm_omega)
+              ⟨by simp [straightStepOK, hT1_6, hT2_6]; pm_omega, by simp [straightStepOK, Fits]; pm_omega,
                 trivial⟩
             have hFrC8 : ∀ rg, rg ∉ ([regOutPtr, regTmp1, regTmp2] : List _) →
                 c8.data.regs rg = c.data.regs rg := fun rg hrg => by
@@ -560,7 +692,7 @@ theorem ki2PreExit_exec {ι : Type} {spec : OracleSpec ι}
               (straightCfgRun_mem fPreTail c6 (by simp [fPreTail, instrNoStore])).trans hC6_m
             have hC8_t : c8.time = c.time + 8 := by
               rw [straightCfgRun_time fPreTail c6 (by simp [fPreTail, instrStraightTag])]
-              dsimp [fPreTail]; omega
+              dsimp [fPreTail]; pm_omega
             obtain ⟨hPFPost2, hPFJmp⟩ := ProgAt.split_append
               (s₁ := [.const regAPtr (kiInSlot w slotWords), .copy regALen regOutLen])
               (s₂ := [.jump subQRetPC])
@@ -575,10 +707,10 @@ theorem ki2PreExit_exec {ι : Type} {spec : OracleSpec ι}
                 ((hFrC8 regW (by ki2_nm)).trans hG.hW) (by ki2_simp_regs [c8, fPreTail])
                 ((hFrC8 regALen (by ki2_nm)).trans hAL) hFitLen
                 (by rw [hAP8, hC8_m, hUnp]) (fun _ _ => by rw [hC8_m]; exact hG.hMemFits _)
-                (Or.inl (by rw [hAP8]; omega)) (by rw [hAP8]; unfold Fits; omega)
-                (by unfold Fits; omega) (by omega)
+                (Or.inl (by rw [hAP8]; pm_omega)) (by rw [hAP8]; unfold Fits; pm_omega)
+                (by unfold Fits; pm_omega) (by pm_omega)
             have dJmp := dnq_jump (w := w) (maxTime := maxTime) c11
-              (by rw [hpc11]; simpa [Nat.add_assoc] using hPFJmp 0 (by simp)) (by omega)
+              (by rw [hpc11]; simpa [Nat.add_assoc] using hPFJmp 0 (by simp)) (by pm_omega)
             have hFr12 : ∀ rg, rg ∉ ([regAPtr, regALen, regSrcB, regOutPtr, regOutLen, regStage,
                 regCur, regPaused, regTmp1, regTmp2, regTmp3] : List _) →
                 c11.data.regs rg = c.data.regs rg := fun rg hrg => by
@@ -592,13 +724,13 @@ theorem ki2PreExit_exec {ι : Type} {spec : OracleSpec ι}
             have hG12 : GlobalStateInv w ⟨subQRetPC, c11.data, c11.time + 1, c11.queries, c11.touched⟩ :=
               mkGInv_frame_caps hG hFr12 (by ki2_nm) (by ki2_nm) (by ki2_nm) (fun cls => by ki2_nm)
                 (fun a => by rw [hC11_m]; exact writeWords_packBits_lt hG.hMemFits _ _ a)
-                (fun a ha => ki2_touched_union2 hTcC8 (by rw [hAP8]; omega) (by omega) a (hTc11 ha))
+                (fun a ha => ki2_touched_union2 hTcC8 (by rw [hAP8]; pm_omega) (by pm_omega) a (hTc11 ha))
             exact ⟨_, ((dHead4.trans (dFPre2.trans d8)).ramExec_eq (spec := spec)).trans
                 (hs11.trans (dJmp.ramExec_eq (spec := spec))),
               hG12, rfl, hAP11, hAL11, by rw [hC11_m, unpackWords_writeWords_packBits hw0],
               fun a hOut => by rw [hC11_m, writeWords_out _ _ _ _ (by rw [packBits_length hw0]; exact hOut)],
               by change c11.queries = _; rw [hq11, straightCfgRun_queries, hC6_q],
-              by dsimp; omega, hFr12⟩
+              by dsimp; pm_omega, hFr12⟩
 
 set_option maxHeartbeats 800000 in
 /-- Execute Stage-2 boot (`constBootHeader` + `seg0` + `ki2Boot2Code`, `43` instrs). -/
@@ -652,17 +784,17 @@ theorem ki2Boot2_exec {ι : Type} {spec : OracleSpec ι}
         ∃ c' : KiCfg r_A, ramExec (spec := spec) w p maxTime c₀ = ramExec (spec := spec) w p maxTime c' ∧
           GlobalStateInv w c' ∧ c'.pc = abortPC ∧ c'.queries = 0 ∧
           c'.time ≤ 7 * wordsFor w ramWireMin + 32 := by
-  have hw64 := G_geom.hw_lo; have hw192 := G_geom.hw_hi; have hw0 : 0 < w := by omega
+  have hw64 := G_geom.hw_lo; have hw192 := G_geom.hw_hi; have hw0 : 0 < w := by pm_omega
   have hPow := G_geom.pow_eq; have hSlotHi := G_geom.hSlot_fit
   obtain ⟨hStageGe4, hStageEnd⟩ := ki_stageBank_bounds (w := w) j
   let nW := 1 + wordsFor w ramWireMin
-  have hInGe : 14 * bankSz w ≤ kiInSlot w slotWords := by unfold kiInSlot slotBase; omega
+  have hInGe : 14 * bankSz w ≤ kiInSlot w slotWords := by unfold kiInSlot slotBase; pm_omega
   have hInEnd : kiInSlot w slotWords + nW ≤ 15 * bankSz w := by
-    unfold kiInSlot slotBase; dsimp [nW]; omega
+    unfold kiInSlot slotBase; dsimp [nW]; pm_omega
   have hBakGe : kiInSlot w slotWords + nW ≤ kiBank0BakSlot w slotWords := by
-    unfold kiInSlot kiBank0BakSlot slotBase; dsimp [nW]; omega
+    unfold kiInSlot kiBank0BakSlot slotBase; dsimp [nW]; pm_omega
   have hBakEnd : kiBank0BakSlot w slotWords + nW ≤ 15 * bankSz w := by
-    unfold kiBank0BakSlot slotBase; dsimp [nW]; omega
+    unfold kiBank0BakSlot slotBase; dsimp [nW]; pm_omega
   obtain ⟨hpc0, ht0, hq0, hRegs0, hMem0, hTc0⟩ :
       c₀.pc = 0 ∧ c₀.time = 0 ∧ c₀.queries = 0 ∧ c₀.data.regs = snap.data.regs ∧
       c₀.data.mem = writeWords snap.data.mem 0 (xBits.length :: packBits w xBits) ∧
@@ -674,26 +806,26 @@ theorem ki2Boot2_exec {ι : Type} {spec : OracleSpec ι}
     by_cases hb : b = 0
     · subst hb; rw [Function.update_self]
       have : ramWireMin < 2 ^ 64 := by unfold ramWireMin; decide
-      exact ki_fits_of_lt_64 hw64 (by omega)
+      exact ki_fits_of_lt_64 hw64 (by pm_omega)
     · rw [Function.update_of_ne hb]; exact hSnapMem b
   have hTc0Lt : ∀ a ∈ c₀.touched, a < 15 * bankSz w := fun a ha => by
     rw [hTc0] at ha; simp only [Finset.mem_union, Finset.mem_range] at ha
-    rcases ha with haS | _; exact hSnapTc a haS; have := wordsFor_mono w hXLen; omega
+    rcases ha with haS | _; exact hSnapTc a haS; have := wordsFor_mono w hXLen; pm_omega
   obtain ⟨c1, hs1, hpc1, hMem1, hq1, hTc1, ht1, hZ1, hO1, hC0', hC1', hC2', hC3', hFr1⟩ :=
-    constBootHeader_exec (spec := spec) (w := w) (maxTime := maxTime) (by omega) hPBoot c₀ hpc0 (by omega)
-  have hFitW : Fits w w := ki_fits_of_lt_64 hw64 (by omega)
+    constBootHeader_exec (spec := spec) (w := w) (maxTime := maxTime) (by pm_omega) hPBoot c₀ hpc0 (by pm_omega)
+  have hFitW : Fits w w := ki_fits_of_lt_64 hw64 (by pm_omega)
   have hCapEq1 : ∀ cls : Fin 4, c1.data.regs (capReg cls) = (![qPrimR + cExec, cExec, 0, 0] : Fin 4 → ℕ) cls :=
     fun cls => by
       fin_cases cls
-      · change c1.data.regs regCap0 = qPrimR + cExec; rw [hC0']; unfold Fits at hCap0; omega
-      · change c1.data.regs regCap1 = cExec; rw [hC1']; unfold Fits at hCap1; omega
+      · change c1.data.regs regCap0 = qPrimR + cExec; rw [hC0']; unfold Fits at hCap0; pm_omega
+      · change c1.data.regs regCap1 = cExec; rw [hC1']; unfold Fits at hCap1; pm_omega
       · change c1.data.regs regCap2 = 0; rw [hC2']; simp
       · change c1.data.regs regCap3 = 0; rw [hC3']; simp
   let c3 : KiCfg r_A := ⟨bootPC, c1.data.set regW w, c1.time + 2, c1.queries, c1.touched⟩
   have dSeg0 : DetNonQuery w p maxTime c1 c3 := by
     simpa [c3, straightCfgRun, straightCfgStep, Nat.add_assoc] using
       straightCfgRun_dnq_jump (w := w) (maxTime := maxTime) [.const regW w] c1 hPSeg0 hpc1
-        (by simp; omega) ⟨hFitW, trivial⟩
+        (by simp; pm_omega) ⟨hFitW, trivial⟩
   unfold ki2Boot2Code at hPKiBoot
   obtain ⟨hB6, hBSetEnd0⟩ := ProgAt.split_append hPKiBoot
   obtain ⟨hB5, hBCopy3_0⟩ := ProgAt.split_append hB6
@@ -717,15 +849,15 @@ theorem ki2Boot2_exec {ι : Type} {spec : OracleSpec ι}
         rcases hkv with rfl | rfl | rfl | rfl
         · exact hQF
         · exact Nat.two_pow_pos w
-        · unfold Fits; omega
-        · unfold Fits; dsimp [nW]; omega)
+        · unfold Fits; pm_omega
+        · unfold Fits; dsimp [nW]; pm_omega)
       c3 rfl
       (by simpa [p4] using applyConsts_getElem_of_nodup c3.data.regs p4 1 (by simp [p4]) hND4)
       (by simpa [p4] using applyConsts_getElem_of_nodup c3.data.regs p4 2 (by simp [p4]) hND4)
       (by simpa [p4] using applyConsts_getElem_of_nodup c3.data.regs p4 3 (by simp [p4]) hND4) hOne3
-      (Or.inl (by dsimp [nW]; omega)) (by unfold Fits; dsimp [nW]; omega) (by unfold Fits; omega)
-      (by dsimp [c3, p4, nW]; omega)
-  have ht5' : c5.time ≤ 7 * wordsFor w ramWireMin + 22 := by dsimp [c3, p4, nW] at ht5; omega
+      (Or.inl (by dsimp [nW]; pm_omega)) (by unfold Fits; dsimp [nW]; pm_omega) (by unfold Fits; pm_omega)
+      (by dsimp [c3, p4, nW]; pm_omega)
+  have ht5' : c5.time ≤ 7 * wordsFor w ramWireMin + 22 := by dsimp [c3, p4, nW] at ht5; pm_omega
   have hq5' : c5.queries = 0 := by rw [hq5]; simp [c3, hq1, hq0]
   have hPreExec : ramExec (spec := spec) w p maxTime c₀ = ramExec (spec := spec) w p maxTime c5 :=
     hs1.trans ((dSeg0.ramExec_eq (spec := spec)).trans hs5)
@@ -763,7 +895,7 @@ theorem ki2Boot2_exec {ι : Type} {spec : OracleSpec ι}
   have hC5_InLen : c5.data.mem (kiInSlot w slotWords) = xBits.length := by
     rw [hC5_MemEq]
     simp only [show kiInSlot w slotWords ≤ kiInSlot w slotWords ∧
-        kiInSlot w slotWords < kiInSlot w slotWords + nW by dsimp [nW]; omega,
+        kiInSlot w slotWords < kiInSlot w slotWords + nW by dsimp [nW]; pm_omega,
       and_self, ↓reduceIte, Nat.sub_self, hMem0]
     exact writeWords_in snap.data.mem 0 (xBits.length :: packBits w xBits) 0 (by simp)
   have hC5_InBits : unpackWords w c5.data.mem (kiInSlot w slotWords + 1) xBits.length = xBits := by
@@ -774,11 +906,11 @@ theorem ki2Boot2_exec {ι : Type} {spec : OracleSpec ι}
         have huW : u < wordsFor w ramWireMin := lt_of_lt_of_le hu (wordsFor_mono w hXLen)
         rw [hC5_MemEq]
         simp only [show kiInSlot w slotWords ≤ kiInSlot w slotWords + 1 + u ∧
-            kiInSlot w slotWords + 1 + u < kiInSlot w slotWords + nW by dsimp [nW]; omega,
-          and_self, ↓reduceIte, show kiInSlot w slotWords + 1 + u - kiInSlot w slotWords = u + 1 by omega,
+            kiInSlot w slotWords + 1 + u < kiInSlot w slotWords + nW by dsimp [nW]; pm_omega,
+          and_self, ↓reduceIte, show kiInSlot w slotWords + 1 + u - kiInSlot w slotWords = u + 1 by pm_omega,
           hMem0]
         have h1 := writeWords_in snap.data.mem 0 (xBits.length :: packBits w xBits) (u + 1)
-          (by simp [packBits_length hw0]; omega)
+          (by simp [packBits_length hw0]; pm_omega)
         have h2 := writeWords_in c5.data.mem (kiInSlot w slotWords + 1) (packBits w xBits) u
           (by rw [packBits_length hw0]; exact hu)
         simp only [Nat.zero_add, List.getElem_cons_succ] at h1; rw [h1, h2]
@@ -786,7 +918,7 @@ theorem ki2Boot2_exec {ι : Type} {spec : OracleSpec ι}
   have hG5 : GlobalStateInv w c5 :=
     ⟨hC5_Z, hC5_O, hC5_W, fun a => by rw [hC5_MemEq a]; split_ifs <;> exact hMem0Fits _,
      fun a ha => ki2_touched_union2 (fun x hx => hTc0Lt x (by simpa [c3, hTc1] using hx))
-       (by dsimp [nW]; omega) (by omega) a (hTc5 ha),
+       (by dsimp [nW]; pm_omega) (by pm_omega) a (hTc5 ha),
      fun cls => by rw [hC5_Caps cls]; fin_cases cls <;>
        [exact hCap0; exact hCap1; exact Nat.two_pow_pos w; exact Nat.two_pow_pos w]⟩
   have hBDisp : ProgAt p (bootPC + 12)
@@ -795,23 +927,23 @@ theorem ki2Boot2_exec {ι : Type} {spec : OracleSpec ι}
     simpa [copyWordsCode_length, Nat.add_assoc] using hBDisp0
   rcases hM : snap.data.regs regKiMode with _ | _ | k
   · have d6 := dnq_branch_eq_true (w := w) (maxTime := maxTime) c5
-      (by rw [hpc5]; simpa [p4] using hBDisp 0 (by simp)) (by rw [hC5_Mode, hM, hC5_Z]) (by omega)
+      (by rw [hpc5]; simpa [p4] using hBDisp 0 (by simp)) (by rw [hC5_Mode, hM, hC5_Z]) (by pm_omega)
     exact ⟨_, hPreExec.trans (d6.ramExec_eq (spec := spec)),
       ⟨hG5.hZero, hG5.hOne, hG5.hW, hG5.hMemFits, hG5.hTouched, hG5.hCapsFit⟩, rfl, hq5',
-      by dsimp; omega, hC5_Fuel, hC5_Caps, hC5_InLen, hC5_InBits,
+      by dsimp; pm_omega, hC5_Fuel, hC5_Caps, hC5_InLen, hC5_InBits,
       fun a hGe hOut => by
         rw [hC5_MemEq a]
         simp only [show ¬(kiInSlot w slotWords ≤ a ∧ a < kiInSlot w slotWords + nW) by
-          dsimp [nW]; omega, ↓reduceIte, hMem0]
+          dsimp [nW]; pm_omega, ↓reduceIte, hMem0]
         exact writeWords_out _ _ _ _ (by
-          right; simp only [List.length_cons, packBits_length hw0]; have := wordsFor_mono w hXLen; omega),
+          right; simp only [List.length_cons, packBits_length hw0]; have := wordsFor_mono w hXLen; pm_omega),
       hFrC5_snap⟩
   · have hBDisp2 := (ProgAt.split_append
       (s₁ := [.branch (.eq regKiMode regZero) loadFinPC, .branch (.eq regKiMode regOne) (bootPC + 15)])
       (s₂ := [.jump abortPC]) hBDisp).1
     have dDisp := straightCfgRun_dnq_branch_eq (w := w) (maxTime := maxTime)
       [.branch (.eq regKiMode regZero) loadFinPC] regKiMode regOne c5 hBDisp2
-      (by simpa [p4] using hpc5) (by simp; omega)
+      (by simpa [p4] using hpc5) (by simp; pm_omega)
       ⟨by simp [straightStepOK, hC5_Mode, hM, hC5_Z], trivial⟩
       (by simp [straightCfgRun, straightCfgStep, hC5_Mode, hM, hC5_O])
     let c7 : KiCfg r_A := ⟨bootPC + 15, c5.data, c5.time + 2, c5.queries, c5.touched⟩
@@ -826,17 +958,17 @@ theorem ki2Boot2_exec {ι : Type} {spec : OracleSpec ι}
         (fun kv hkv => by
           simp only [p3, List.mem_cons, List.not_mem_nil, or_false] at hkv
           rcases hkv with rfl | rfl | rfl
-          · unfold Fits; dsimp; omega
+          · unfold Fits; dsimp; pm_omega
           · exact Nat.two_pow_pos w
-          · unfold Fits; dsimp [nW]; omega)
+          · unfold Fits; dsimp [nW]; pm_omega)
         c7 rfl
         (by simpa [p3] using applyConsts_getElem_of_nodup c7.data.regs p3 0 (by simp [p3]) hND3)
         (by simpa [p3] using applyConsts_getElem_of_nodup c7.data.regs p3 1 (by simp [p3]) hND3)
         (by simpa [p3] using applyConsts_getElem_of_nodup c7.data.regs p3 2 (by simp [p3]) hND3)
         ((applyConsts_eq_of_not_mem_fst _ p3 regOne (by simp only [p3]; ki2_nm)).trans hC5_O)
-        (Or.inr (by dsimp [nW]; omega)) (by unfold Fits; omega) (by unfold Fits; dsimp [nW]; omega)
-        (by dsimp [c7, p3, nW]; omega)
-    have ht11' : c11.time ≤ 14 * wordsFor w ramWireMin + 38 := by dsimp [c7, p3, nW] at ht11; omega
+        (Or.inr (by dsimp [nW]; pm_omega)) (by unfold Fits; pm_omega) (by unfold Fits; dsimp [nW]; pm_omega)
+        (by dsimp [c7, p3, nW]; pm_omega)
+    have ht11' : c11.time ≤ 14 * wordsFor w ramWireMin + 38 := by dsimp [c7, p3, nW] at ht11; pm_omega
     have hC11_MemEq : ∀ a, c11.data.mem a =
         if a < nW then snap.data.mem (kiBank0BakSlot w slotWords + a) else c5.data.mem a := fun a => by
       rw [hMem11]; unfold copyWordsMem
@@ -844,16 +976,16 @@ theorem ki2Boot2_exec {ι : Type} {spec : OracleSpec ι}
       · simp only [Nat.zero_le, Nat.zero_add, ha, and_self, ↓reduceIte, Nat.sub_zero]
         rw [hC5_MemEq]
         simp only [show ¬(kiInSlot w slotWords ≤ kiBank0BakSlot w slotWords + a ∧
-            kiBank0BakSlot w slotWords + a < kiInSlot w slotWords + nW) by omega, ↓reduceIte, hMem0]
+            kiBank0BakSlot w slotWords + a < kiInSlot w slotWords + nW) by pm_omega, ↓reduceIte, hMem0]
         exact writeWords_out _ _ _ _ (by
-          right; simp only [List.length_cons, packBits_length hw0]; have := wordsFor_mono w hXLen; omega)
+          right; simp only [List.length_cons, packBits_length hw0]; have := wordsFor_mono w hXLen; pm_omega)
       · simp only [Nat.zero_le, Nat.zero_add, ha, and_false, ↓reduceIte]; rfl
     have hC11_InLen : c11.data.mem (kiInSlot w slotWords) = xBits.length := by
-      rw [hC11_MemEq]; simp only [show ¬(kiInSlot w slotWords < nW) by dsimp [nW]; omega, ↓reduceIte]
+      rw [hC11_MemEq]; simp only [show ¬(kiInSlot w slotWords < nW) by dsimp [nW]; pm_omega, ↓reduceIte]
       exact hC5_InLen
     have hWordsFormula : (xBits.length + (w - 1)) / w = wordsFor w xBits.length := by
-      unfold wordsFor; simp only [show ¬ w = 0 by omega, ↓reduceIte]
-      rw [show xBits.length + (w - 1) = xBits.length + w - 1 by omega]
+      unfold wordsFor; simp only [show ¬ w = 0 by pm_omega, ↓reduceIte]
+      rw [show xBits.length + (w - 1) = xBits.length + w - 1 by pm_omega]
     have hC11_Fr5 : ∀ rg,
         rg ∉ ([regSrcB, regOutPtr, regOutLen, regCur, regTmp1, regTmp2] : List _) →
         c11.data.regs rg = c5.data.regs rg := fun rg hrg => by
@@ -869,19 +1001,19 @@ theorem ki2Boot2_exec {ι : Type} {spec : OracleSpec ι}
     have hFitWSub1 : Fits w (w - 1) := lt_of_le_of_lt (Nat.sub_le w 1) hFitW
     have hFitAdd : Fits w (xBits.length + (w - 1)) := by
       have : ramWireMin + 192 < 2 ^ 64 := by unfold ramWireMin; decide
-      exact ki_fits_of_lt_64 hw64 (by omega)
+      exact ki_fits_of_lt_64 hw64 (by pm_omega)
     let c17 := straightCfgRun prep3 c11
     have d17 := straightCfgRun_dnq (w := w) (maxTime := maxTime) prep3 c11
       (by simpa [prep3, copyWordsCode_length, Nat.add_assoc] using hBPrep3_0)
-      (by simpa [p3] using hpc11) (by simp [prep3]; omega)
+      (by simpa [p3] using hpc11) (by simp [prep3]; pm_omega)
       (by ki2_simp_regs [prep3, hC11_InLen, hC11_W, hC11_O, hWordsFormula]
-          exact ⟨by unfold Fits; omega, by unfold Fits; omega, trivial, hFitWSub1, hFitAdd,
-            by unfold Fits; omega, by unfold Fits; omega, trivial⟩)
+          exact ⟨by unfold Fits; pm_omega, by unfold Fits; pm_omega, trivial, hFitWSub1, hFitAdd,
+            by unfold Fits; pm_omega, by unfold Fits; pm_omega, trivial⟩)
     obtain ⟨hSrc17, hDst17, hLen17⟩ :
         c17.data.regs regSrcB = kiInSlot w slotWords ∧ c17.data.regs regOutPtr = stageBank w j ∧
         c17.data.regs regOutLen = 1 + wordsFor w xBits.length := by
       ki2_simp_regs [c17, prep3, hC11_InLen, hC11_W, hC11_O, hWordsFormula]
-      exact ⟨trivial, trivial, by omega⟩
+      exact ⟨trivial, trivial, by pm_omega⟩
     have hC17_t : c17.time = c11.time + 7 :=
       straightCfgRun_time prep3 c11 (by simp [prep3, instrStraightTag])
     have hC17_m : c17.data.mem = c11.data.mem :=
@@ -891,9 +1023,9 @@ theorem ki2Boot2_exec {ι : Type} {spec : OracleSpec ι}
         (by simpa [copyWordsCode_length, Nat.add_assoc] using hBCopy3_0) c17
         (by rw [straightCfgRun_pc prep3 c11 (by simp [prep3, instrStraightTag]), hpc11]; rfl)
         ((straightCfgRun_reg_frame prep3 c11 regOne (by simp only [prep3]; ki2_nm)).trans hC11_O)
-        (by rw [hSrc17, hDst17, hLen17]; right; omega)
-        (by rw [hSrc17, hLen17]; unfold Fits; dsimp [nW] at hInEnd; omega)
-        (by rw [hDst17, hLen17]; unfold Fits; omega) (by rw [hLen17]; omega)
+        (by rw [hSrc17, hDst17, hLen17]; right; pm_omega)
+        (by rw [hSrc17, hLen17]; unfold Fits; dsimp [nW] at hInEnd; pm_omega)
+        (by rw [hDst17, hLen17]; unfold Fits; pm_omega) (by rw [hLen17]; pm_omega)
     let pEnd2 : List (KiReg r_A × ℕ) := [(regBank, stageBank w j), (regKiSavePh, 0)]
     let c20 : KiCfg r_A :=
       ⟨bootPC + 43, ⟨applyConsts c18.data.regs pEnd2, c18.data.mem⟩,
@@ -903,8 +1035,8 @@ theorem ki2Boot2_exec {ι : Type} {spec : OracleSpec ι}
         (by simpa [pEnd2, constInstrs, copyWordsCode_length, Nat.add_assoc] using hBSetEnd0) hpc18
         (fun kv hkv => by
           simp only [pEnd2, List.mem_cons, List.not_mem_nil, or_false] at hkv
-          rcases hkv with rfl | rfl; unfold Fits; omega; exact Nat.two_pow_pos w)
-        (by rw [hLen17] at ht18; dsimp [pEnd2]; omega)
+          rcases hkv with rfl | rfl; unfold Fits; pm_omega; exact Nat.two_pow_pos w)
+        (by rw [hLen17] at ht18; dsimp [pEnd2]; pm_omega)
     have hFrC20_c5 : ∀ rg,
         rg ∉ ([regBank, regKiSavePh, regSrcB, regOutPtr, regOutLen, regCur, regTmp1, regTmp2,
           regTmp3] : List _) → c20.data.regs rg = c5.data.regs rg := fun rg hrg => by
@@ -922,87 +1054,87 @@ theorem ki2Boot2_exec {ι : Type} {spec : OracleSpec ι}
     have h11Fit : ∀ b, c11.data.mem b < 2 ^ w := fun b => by
       rw [hC11_MemEq b]; split_ifs; exact hSnapMem _; exact hG5.hMemFits b
     have hTc11Lt : ∀ a ∈ c11.touched, a < 15 * bankSz w := fun a ha =>
-      ki2_touched_union2 hG5.hTouched (by omega) (by dsimp [nW]; omega) a (hTc11 ha)
+      ki2_touched_union2 hG5.hTouched (by pm_omega) (by dsimp [nW]; pm_omega) a (hTc11 ha)
     have hTc17Lt : ∀ a ∈ c17.touched, a < 15 * bankSz w := fun a ha => by
       simp only [c17, prep3, straightCfgRun, straightCfgStep, RAMData.set, Function.update_self,
         Function.update_of_ne (by ki2_ne : regSrcB (r_A := r_A) ≠ regOutPtr), Finset.mem_insert] at ha
-      rcases ha with rfl | ha11; dsimp [nW] at hInEnd; omega; exact hTc11Lt a ha11
+      rcases ha with rfl | ha11; dsimp [nW] at hInEnd; pm_omega; exact hTc11Lt a ha11
     have hG20 : GlobalStateInv w c20 :=
       mkGInv_frame_caps hG5 hFrC20_c5 (by ki2_nm) (by ki2_nm) (by ki2_nm) (fun cls => by ki2_nm)
         (fun a => by rw [hC20_MemEq a]; split_ifs <;> exact h11Fit _)
         (fun a ha =>
           ki2_touched_union2 (b₁ := kiInSlot w slotWords + (1 + wordsFor w xBits.length))
             (b₂ := stageBank w j + (1 + wordsFor w xBits.length))
-            hTc17Lt (by dsimp [nW] at hInEnd; omega) (by omega) a
+            hTc17Lt (by dsimp [nW] at hInEnd; pm_omega) (by pm_omega) a
             (by rw [hSrc17, hDst17, hLen17] at hTc18; exact hTc18 ha))
     have hNDEnd2 : (pEnd2.map Prod.fst).Nodup := ki_nodup_of_val_map (by simp only [pEnd2]; ki2_reg_val)
     exact ⟨c20, hPreExec.trans ((dDisp.ramExec_eq (spec := spec)).trans
         (hs11.trans ((d17.ramExec_eq (spec := spec)).trans (hs18.trans (d20.ramExec_eq (spec := spec)))))),
       hG20, rfl, by dsimp [c20]; rw [hq18, straightCfgRun_queries, hq11]; exact hq5',
-      by rw [hLen17] at ht18; dsimp [c20]; omega,
+      by rw [hLen17] at ht18; dsimp [c20]; pm_omega,
       (hFrC20_c5 regKiFuel (by ki2_nm)).trans hC5_Fuel,
       by simpa [c20, pEnd2] using applyConsts_getElem_of_nodup c18.data.regs pEnd2 0 (by simp [pEnd2]) hNDEnd2,
       by simpa [c20, pEnd2] using applyConsts_getElem_of_nodup c18.data.regs pEnd2 1 (by simp [pEnd2]) hNDEnd2,
       fun cls => (hFrC20_c5 _ (by ki2_nm)).trans (hC5_Caps cls),
       by rw [hC20_MemEq]
          simp only [show ¬(stageBank w j ≤ kiInSlot w slotWords ∧
-           kiInSlot w slotWords < stageBank w j + (1 + wordsFor w xBits.length)) by omega, ↓reduceIte]
+           kiInSlot w slotWords < stageBank w j + (1 + wordsFor w xBits.length)) by pm_omega, ↓reduceIte]
          exact hC11_InLen,
       (unpackWords_congr w (kiInSlot w slotWords + 1) xBits.length fun u hu => by
         rw [hC20_MemEq]
         simp only [show ¬(stageBank w j ≤ kiInSlot w slotWords + 1 + u ∧
-          kiInSlot w slotWords + 1 + u < stageBank w j + (1 + wordsFor w xBits.length)) by omega,
+          kiInSlot w slotWords + 1 + u < stageBank w j + (1 + wordsFor w xBits.length)) by pm_omega,
           ↓reduceIte]
         rw [hC11_MemEq]
-        simp only [show ¬(kiInSlot w slotWords + 1 + u < nW) by dsimp [nW]; omega, ↓reduceIte]).trans
+        simp only [show ¬(kiInSlot w slotWords + 1 + u < nW) by dsimp [nW]; pm_omega, ↓reduceIte]).trans
         hC5_InBits,
       fun u hu => by
         rw [hC20_MemEq]
         simp only [show ¬(stageBank w j ≤ u ∧ u < stageBank w j + (1 + wordsFor w xBits.length)) by
-          omega, ↓reduceIte]
+          pm_omega, ↓reduceIte]
         rw [hC11_MemEq]
         simp only [show u < nW by dsimp [nW]; exact hu, ↓reduceIte],
       fun u hu => by
         rw [hC20_MemEq (stageBank w j + u)]
         by_cases hU : u < 1 + wordsFor w xBits.length
         · simp only [show stageBank w j ≤ stageBank w j + u ∧
-              stageBank w j + u < stageBank w j + (1 + wordsFor w xBits.length) by omega,
+              stageBank w j + u < stageBank w j + (1 + wordsFor w xBits.length) by pm_omega,
             and_self, ↓reduceIte, Nat.add_sub_cancel_left]
           rw [hC11_MemEq]
-          simp only [show ¬(kiInSlot w slotWords + u < nW) by dsimp [nW]; omega, ↓reduceIte]
+          simp only [show ¬(kiInSlot w slotWords + u < nW) by dsimp [nW]; pm_omega, ↓reduceIte]
           rw [hC5_MemEq]
           simp only [show kiInSlot w slotWords ≤ kiInSlot w slotWords + u ∧
-              kiInSlot w slotWords + u < kiInSlot w slotWords + nW by dsimp [nW]; omega,
+              kiInSlot w slotWords + u < kiInSlot w slotWords + nW by dsimp [nW]; pm_omega,
             and_self, ↓reduceIte, Nat.add_sub_cancel_left, hMem0]
           have h1 := writeWords_in snap.data.mem 0 (xBits.length :: packBits w xBits) u
-            (by simp [packBits_length hw0]; omega)
+            (by simp [packBits_length hw0]; pm_omega)
           have h2 := writeWords_in (fun k => snap.data.mem (stageBank w j + k)) 0
-            (xBits.length :: packBits w xBits) u (by simp [packBits_length hw0]; omega)
+            (xBits.length :: packBits w xBits) u (by simp [packBits_length hw0]; pm_omega)
           simp only [Nat.zero_add] at h1 h2; rw [h1, h2]
         · simp only [show ¬(stageBank w j ≤ stageBank w j + u ∧
-            stageBank w j + u < stageBank w j + (1 + wordsFor w xBits.length)) by omega, ↓reduceIte]
+            stageBank w j + u < stageBank w j + (1 + wordsFor w xBits.length)) by pm_omega, ↓reduceIte]
           rw [hC11_MemEq]
-          simp only [show ¬(stageBank w j + u < nW) by dsimp [nW]; omega, ↓reduceIte]
+          simp only [show ¬(stageBank w j + u < nW) by dsimp [nW]; pm_omega, ↓reduceIte]
           rw [hC5_MemEq]
           simp only [show ¬(kiInSlot w slotWords ≤ stageBank w j + u ∧
-            stageBank w j + u < kiInSlot w slotWords + nW) by omega, ↓reduceIte, hMem0]
-          rw [writeWords_out _ _ _ _ (by right; simp [packBits_length hw0]; omega),
-            writeWords_out _ _ _ _ (by right; simp [packBits_length hw0]; omega)],
+            stageBank w j + u < kiInSlot w slotWords + nW) by pm_omega, ↓reduceIte, hMem0]
+          rw [writeWords_out _ _ _ _ (by right; simp [packBits_length hw0]; pm_omega),
+            writeWords_out _ _ _ _ (by right; simp [packBits_length hw0]; pm_omega)],
       fun a hGe hOutSt hOutIn => by
         rw [hC20_MemEq]
         simp only [show ¬(stageBank w j ≤ a ∧
-          a < stageBank w j + (1 + wordsFor w xBits.length)) by omega, ↓reduceIte]
-        rw [hC11_MemEq]; simp only [show ¬(a < nW) by dsimp [nW]; omega, ↓reduceIte]
+          a < stageBank w j + (1 + wordsFor w xBits.length)) by pm_omega, ↓reduceIte]
+        rw [hC11_MemEq]; simp only [show ¬(a < nW) by dsimp [nW]; pm_omega, ↓reduceIte]
         rw [hC5_MemEq]
         simp only [show ¬(kiInSlot w slotWords ≤ a ∧ a < kiInSlot w slotWords + nW) by
-          dsimp [nW]; omega, ↓reduceIte, hMem0]
-        exact writeWords_out _ _ _ _ (by right; simp [packBits_length hw0]; omega),
+          dsimp [nW]; pm_omega, ↓reduceIte, hMem0]
+        exact writeWords_out _ _ _ _ (by right; simp [packBits_length hw0]; pm_omega),
       fun rg hrg => by
         simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hrg
         exact (hFrC20_c5 rg (by simp [hrg])).trans (hFrC5_snap rg (by simp [hrg]))⟩
   · have dAb := straightCfgRun_dnq_jump (w := w) (maxTime := maxTime)
       [.branch (.eq regKiMode regZero) loadFinPC, .branch (.eq regKiMode regOne) (bootPC + 15)]
-      c5 hBDisp (by simpa [p4] using hpc5) (by simp; omega)
+      c5 hBDisp (by simpa [p4] using hpc5) (by simp; pm_omega)
       ⟨by simp [straightStepOK, hC5_Mode, hM, hC5_Z],
        by simp [straightStepOK, straightCfgStep, hC5_Mode, hM, hC5_O], trivial⟩
     exact ⟨_, hPreExec.trans (dAb.ramExec_eq (spec := spec)),
@@ -1012,7 +1144,7 @@ theorem ki2Boot2_exec {ι : Type} {spec : OracleSpec ι}
        by simp [straightCfgRun, straightCfgStep]; exact hG5.hMemFits,
        by simp [straightCfgRun, straightCfgStep]; exact hG5.hTouched,
        fun cls => by simp [straightCfgRun, straightCfgStep, hG5.hCapsFit cls]⟩,
-      rfl, hq5', by dsimp [straightCfgRun, straightCfgStep]; omega⟩
+      rfl, hq5', by dsimp [straightCfgRun, straightCfgStep]; pm_omega⟩
 
 private theorem or_bit0_double (m : ℕ) (b : Bool) :
     (2 * m) ||| (if b then 1 else 0) = (if b then 1 else 0) + 2 * m := by
@@ -1024,14 +1156,14 @@ private theorem or_bit0_double (m : ℕ) (b : Bool) :
       | zero => simp [Nat.testBit_zero]
       | succ k =>
           rw [show (1 : ℕ).testBit (k + 1) = false by rw [Nat.testBit_succ]; simp, Bool.or_false,
-            Nat.testBit_succ, Nat.testBit_succ, show (2 * m) / 2 = m by omega,
-            show (1 + 2 * m) / 2 = m by omega]
+            Nat.testBit_succ, Nat.testBit_succ, show (2 * m) / 2 = m by pm_omega,
+            show (1 + 2 * m) / 2 = m by pm_omega]
 
 private theorem packBits_cons_eq_or_bit0 {w : ℕ} (hw : 1 ≤ w) (b : Bool) (bs : List Bool) :
     packBits w (b :: bs) = match packBits w (false :: bs) with
       | [] => []
       | w0 :: rest => (w0 ||| (if b then 1 else 0)) :: rest := by
-  have hw0 : 0 < w := by omega
+  have hw0 : 0 < w := by pm_omega
   have hLenF : (packBits w (false :: bs)).length = wordsFor w (bs.length + 1) := by
     rw [packBits_length hw0]; rfl
   have hLenB : (packBits w (b :: bs)).length = wordsFor w (bs.length + 1) := by
@@ -1039,7 +1171,7 @@ private theorem packBits_cons_eq_or_bit0 {w : ℕ} (hw : 1 ≤ w) (b : Bool) (bs
   have hPos : 1 ≤ wordsFor w (bs.length + 1) :=
     Nat.succ_le_of_lt (by simpa using wordsFor_gt_div_of_lt hw0 (Nat.succ_pos bs.length))
   cases hPF : packBits w (false :: bs) with
-  | nil => rw [hPF] at hLenF; simp at hLenF; omega
+  | nil => rw [hPF] at hLenF; simp at hLenF; pm_omega
   | cons w0 rest =>
       have hLenR : (w0 :: rest).length = wordsFor w (bs.length + 1) := by rw [← hPF, hLenF]
       refine List.ext_getElem (by simp only [List.length_cons] at hLenR ⊢; rw [hLenB, ← hLenR])
@@ -1053,7 +1185,7 @@ private theorem packBits_cons_eq_or_bit0 {w : ℕ} (hw : 1 ≤ w) (b : Bool) (bs
             simpa [hPF] using packBits_getElem (w := w) (false :: bs) 0 (by rw [hPF]; simp)
           rw [hB0, hF0]
           cases w with
-          | zero => omega
+          | zero => pm_omega
           | succ w' =>
               simp only [List.take_succ_cons, bitsToNat, Bool.false_eq_true, ↓reduceIte, Nat.zero_add]
               exact (or_bit0_double _ b).symm
@@ -1063,7 +1195,7 @@ private theorem packBits_cons_eq_or_bit0 {w : ℕ} (hw : 1 ≤ w) (b : Bool) (bs
           simp only [hPF, List.getElem_cons_succ] at hF
           rw [packBits_getElem (w := w) (b :: bs) (k' + 1) hk1, hF]
           have hPosM : 1 ≤ (k' + 1) * w := Nat.mul_pos (Nat.succ_pos k') hw0
-          rw [show (k' + 1) * w = ((k' + 1) * w - 1) + 1 by omega]; simp
+          rw [show (k' + 1) * w = ((k' + 1) * w - 1) + 1 by pm_omega]; simp
 
 /-- Execute `ki2LoadFinCode` (`42` instrs). -/
 theorem ki2LoadFin_exec {ι : Type} {spec : OracleSpec ι}
@@ -1089,13 +1221,13 @@ theorem ki2LoadFin_exec {ι : Type} {spec : OracleSpec ι}
           regCur, regPaused, regSrcB, regTmp1, regTmp2, regTmp3] : List _) →
         c'.data.regs rg = c.data.regs rg := by
   have hw64 := G_geom.hw_lo
-  have hw0 : 0 < w := by omega
+  have hw0 : 0 < w := by pm_omega
   have hPow := G_geom.pow_eq
   have hBPos : 0 < bankSz w := Nat.two_pow_pos (w - 4); have hSlotHi := G_geom.hSlot_fit
   obtain ⟨_, hStageEnd⟩ := ki_stageBank_bounds (w := w) j
-  have hInGe : 14 * bankSz w ≤ kiInSlot w slotWords := by unfold kiInSlot slotBase; omega
+  have hInGe : 14 * bankSz w ≤ kiInSlot w slotWords := by unfold kiInSlot slotBase; pm_omega
   have hInEnd : kiInSlot w slotWords + (1 + wordsFor w ramWireMin) ≤ 15 * bankSz w := by
-    unfold kiInSlot slotBase; omega
+    unfold kiInSlot slotBase; pm_omega
   have hWfXLe : wordsFor w xBits.length ≤ wordsFor w ramWireMin := wordsFor_mono w hXLen
   have hDivLe : xBits.length / w ≤ wordsFor w xBits.length := wordsFor_ge hw0 xBits.length
   unfold ki2LoadFinCode at hProg
@@ -1105,8 +1237,8 @@ theorem ki2LoadFin_exec {ι : Type} {spec : OracleSpec ι}
      .const regAPtr (kiInSlot w slotWords + 1)]
   let c3 := straightCfgRun pre3 c
   have dPre3 := straightCfgRun_dnq (w := w) (maxTime := maxTime) pre3 c hPPre hpc
-    (by simp [pre3]; omega)
-    ⟨by simp [straightStepOK, Fits]; omega, trivial, by simp [straightStepOK, Fits]; omega, trivial⟩
+    (by simp [pre3]; pm_omega)
+    ⟨by simp [straightStepOK, Fits]; pm_omega, trivial, by simp [straightStepOK, Fits]; pm_omega, trivial⟩
   have hFrC3 : ∀ rg, rg ∉ ([regAPtr, regALen, regTmp1] : List _) → c3.data.regs rg = c.data.regs rg :=
     fun rg hrg => by
       simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hrg
@@ -1117,19 +1249,19 @@ theorem ki2LoadFin_exec {ι : Type} {spec : OracleSpec ι}
   have hC3_t : c3.time = c.time + 3 := straightCfgRun_time pre3 c (by simp [pre3, instrStraightTag])
   have hFitLen1 : Fits w (xBits.length + 1) := by
     have : ramWireMin + 1 < 2 ^ 64 := by unfold ramWireMin; decide
-    exact ki_fits_of_lt_64 hw64 (by omega)
+    exact ki_fits_of_lt_64 hw64 (by pm_omega)
   obtain ⟨c4, hs4, hpc4, _, hAL4, hMem4, hq4, hTc4, ht4, hFr4⟩ :=
     fastShiftLeft1Code_exec (spec := spec) (w := w) (maxTime := maxTime) hw64 (by simpa using hPShl0)
       c3 (by rw [straightCfgRun_pc pre3 c (by simp [pre3, instrStraightTag]), hpc]; rfl)
       ((hFrC3 regZero (by ki2_nm)).trans hG.hZero) ((hFrC3 regOne (by ki2_nm)).trans hG.hOne)
       ((hFrC3 regW (by ki2_nm)).trans hG.hW) (by rw [hAL3]; exact hFitLen1)
       (fun k _ => by rw [hC3_m]; exact hG.hMemFits _)
-      (Or.inr (by rw [hAP3, hAL3]; omega)) (by rw [hAP3, hAL3]; unfold Fits; omega)
-      (by rw [hAL3]; unfold Fits; omega) (by rw [hAL3]; omega)
+      (Or.inr (by rw [hAP3, hAL3]; pm_omega)) (by rw [hAP3, hAL3]; unfold Fits; pm_omega)
+      (by rw [hAL3]; unfold Fits; pm_omega) (by rw [hAL3]; pm_omega)
   have hAL4' : c4.data.regs regALen = xBits.length + 1 := by rw [hAL4, hAL3]
   have hMem4Eq : c4.data.mem = writeWords c.data.mem (stageBank w j + 1) (packBits w (false :: xBits)) := by
     rw [hMem4, hAP3, hAL3, hC3_m, hInBits]
-  have ht4' : c4.time ≤ c.time + 11 * wordsFor w xBits.length + 25 := by rw [hAL3] at ht4; omega
+  have ht4' : c4.time ≤ c.time + 11 * wordsFor w xBits.length + 25 := by rw [hAL3] at ht4; pm_omega
   have hC4_Fr : ∀ rg, rg ∉ ([regKiSaveOut, regAPtr, regALen, regOutPtr, regOutLen, regStage, regCur,
       regPaused, regSrcB, regTmp1, regTmp2, regTmp3] : List _) → c4.data.regs rg = c.data.regs rg :=
     fun rg hrg => by
@@ -1140,14 +1272,14 @@ theorem ki2LoadFin_exec {ι : Type} {spec : OracleSpec ι}
   have hPF_ne : (packBits w (false :: xBits)).length ≥ 1 := by
     rw [packBits_length hw0]
     exact Nat.succ_le_of_lt (by simpa using wordsFor_gt_div_of_lt hw0 (Nat.succ_pos xBits.length))
-  let w0 := (packBits w (false :: xBits))[0]'(by omega)
+  let w0 := (packBits w (false :: xBits))[0]'(by pm_omega)
   have hReadW0 : Function.update c4.data.mem (stageBank w j) (xBits.length + 1) (stageBank w j + 1) = w0 := by
-    rw [Function.update_of_ne (by omega), hMem4Eq]
-    simpa [w0] using writeWords_in c.data.mem (stageBank w j + 1) (packBits w (false :: xBits)) 0 (by omega)
+    rw [Function.update_of_ne (by pm_omega), hMem4Eq]
+    simpa [w0] using writeWords_in c.data.mem (stageBank w j + 1) (packBits w (false :: xBits)) 0 (by pm_omega)
   have hFitW0' : Fits w (w0 ||| if b then 1 else 0) :=
     Nat.or_lt_two_pow (packBits_mem_lt (false :: xBits) (List.getElem_mem _))
-      (by cases b <;> [exact Nat.two_pow_pos w; exact Nat.one_lt_two_pow (by omega)])
-  have hSBitNe : ∀ k : ℕ, k < 22 → (sBit (r_A := r_A) j).val ≠ k := fun k hk => by rw [sBit_val]; omega
+      (by cases b <;> [exact Nat.two_pow_pos w; exact Nat.one_lt_two_pow (by pm_omega)])
+  have hSBitNe : ∀ k : ℕ, k < 22 → (sBit (r_A := r_A) j).val ≠ k := fun k hk => by rw [sBit_val]; pm_omega
   let post7 : KiProg r_A :=
     [.const regBank (stageBank w j), .store regBank regALen, .bin .add regTmp1 regBank regOne,
      .load regTmp2 regTmp1, .bin .or regTmp2 regTmp2 (sBit j), .store regTmp1 regTmp2,
@@ -1155,16 +1287,16 @@ theorem ki2LoadFin_exec {ι : Type} {spec : OracleSpec ι}
   let c11 := straightCfgRun post7 c4
   have dPost7 := straightCfgRun_dnq (w := w) (maxTime := maxTime) post7 c4
     (by simpa [post7, fastShiftLeft1Code_length, Nat.add_assoc] using hPPost0) hpc4
-    (by simp [post7]; omega)
+    (by simp [post7]; pm_omega)
     (by ki2_simp_regs [post7, hSBitNe 17 (by decide), hSBitNe 16 (by decide), hSBitNe 3 (by decide),
           hAL4', hC4_O, hReadW0, hC4_SBit]
-        exact ⟨by unfold Fits; omega, trivial, by unfold Fits; omega, trivial, hFitW0', trivial,
+        exact ⟨by unfold Fits; pm_omega, trivial, by unfold Fits; pm_omega, trivial, hFitW0', trivial,
           ki_fits_of_lt_64 hw64 (by decide), trivial⟩)
   have hMem11Eq : c11.data.mem =
       writeWords c.data.mem (stageBank w j) ((b :: xBits).length :: packBits w (b :: xBits)) := by
     ki2_simp_regs [c11, post7, hSBitNe 17 (by decide), hSBitNe 16 (by decide), hSBitNe 3 (by decide),
       hAL4', hC4_O, hReadW0, hC4_SBit]
-    rw [hMem4Eq, packBits_cons_eq_or_bit0 (by omega) b xBits]
+    rw [hMem4Eq, packBits_cons_eq_or_bit0 (by pm_omega) b xBits]
     cases hPF : packBits w (false :: xBits) with
     | nil => rw [hPF] at hPF_ne; simp at hPF_ne
     | cons x0 rest =>
@@ -1181,13 +1313,13 @@ theorem ki2LoadFin_exec {ι : Type} {spec : OracleSpec ι}
             by_cases haIn : stageBank w j + 2 ≤ a ∧ a < stageBank w j + 2 + rest.length
             · let m := a - (stageBank w j + 2)
               have hL := writeWords_in c.data.mem (stageBank w j + 1) (x0 :: rest) (m + 1)
-                (by dsimp [m]; simp; omega)
+                (by dsimp [m]; simp; pm_omega)
               have hR := writeWords_in c.data.mem (stageBank w j)
                 ((b :: xBits).length :: (x0 ||| if b then 1 else 0) :: rest) (m + 2)
-                (by dsimp [m]; simp; omega)
-              rw [show stageBank w j + 1 + (m + 1) = a by dsimp [m]; omega] at hL
-              rw [show stageBank w j + (m + 2) = a by dsimp [m]; omega] at hR; rw [hL, hR]; rfl
-            · rw [writeWords_out _ _ _ _ (by simp; omega), writeWords_out _ _ _ _ (by simp; omega)]
+                (by dsimp [m]; simp; pm_omega)
+              rw [show stageBank w j + 1 + (m + 1) = a by dsimp [m]; pm_omega] at hL
+              rw [show stageBank w j + (m + 2) = a by dsimp [m]; pm_omega] at hR; rw [hL, hR]; rfl
+            · rw [writeWords_out _ _ _ _ (by simp; pm_omega), writeWords_out _ _ _ _ (by simp; pm_omega)]
   have hFr11 : ∀ rg : KiReg r_A,
       rg ∉ ([regBank, regKiSavePh, regKiSaveOut, regAPtr, regALen, regOutPtr, regOutLen, regStage,
         regCur, regPaused, regSrcB, regTmp1, regTmp2, regTmp3] : List _) →
@@ -1208,20 +1340,20 @@ theorem ki2LoadFin_exec {ι : Type} {spec : OracleSpec ι}
           Function.update_self, Function.update_of_ne (by ki2_ne : regOne (r_A := r_A) ≠ regBank),
           Function.update_of_ne (by ki2_ne : regTmp1 (r_A := r_A) ≠ regTmp2), hC4_O,
           Finset.mem_insert] at ha
-        rcases ha with rfl | rfl | rfl | ha4; omega; omega; omega
+        rcases ha with rfl | rfl | rfl | ha4; pm_omega; pm_omega; pm_omega
         have ha3 := hTc4 ha4; rw [hAP3, hAL3] at ha3
         simp only [Finset.mem_union, Finset.mem_Ico] at ha3
         rcases ha3 with (haC | ⟨_, _⟩) | ⟨_, _⟩
         · simp only [c3, pre3, straightCfgRun, straightCfgStep, RAMData.set, Function.update_self,
             Finset.mem_insert] at haC
-          rcases haC with rfl | hC; omega; exact hG.hTouched a hC
-        · omega
-        · omega)
+          rcases haC with rfl | hC; pm_omega; exact hG.hTouched a hC
+        · pm_omega
+        · pm_omega)
   exact ⟨c11, (dPre3.ramExec_eq (spec := spec)).trans (hs4.trans (dPost7.ramExec_eq (spec := spec))),
     hG11, by rw [straightCfgRun_pc post7 c4 (by simp [post7, instrStraightTag]), hpc4]; rfl,
     by ki2_simp_regs [c11, post7], by ki2_simp_regs [c11, post7], hMem11Eq,
     (straightCfgRun_queries post7 c4).trans (hq4.trans (straightCfgRun_queries pre3 c)),
-    by rw [straightCfgRun_time post7 c4 (by simp [post7, instrStraightTag])]; dsimp [post7]; omega,
+    by rw [straightCfgRun_time post7 c4 (by simp [post7, instrStraightTag])]; dsimp [post7]; pm_omega,
     hFr11⟩
 
 /-- Unified 2-stage 3-phase execution engine: delegates directly to
@@ -1314,7 +1446,7 @@ theorem ki2Phase_exec (ℓ : ℕ) (Pt : Type) [BitCodec Pt]
       have hPRQ : c_q.data.regs regKiPrimRem = rCaps 0 := (hFrQ _ (by ki2_nm)).trans hPPre
       have hRtr := ki2Router_exec (spec := MPrimGA ℓ Pt) (w := w) (maxTime := maxTime) hPRouter c_q
         hpcQ hZQ ((hFrQ _ (by ki2_nm)).trans hGPre.hOne)
-        (by rw [hPRQ]; unfold Fits at hFitR0 ⊢; omega) (by omega)
+        (by rw [hPRQ]; unfold Fits at hFitR0 ⊢; pm_omega) (by pm_omega)
       simp only [show c_q.data.regs regKiPrimRem = 0 by rw [hPRQ]; exact hCap0, ↓reduceIte] at hRtr
       obtain ⟨c_ab, hsAb, hpcAb, hDataAb, _, hTcAb, _⟩ := hRtr
       have hGAb : GlobalStateInv w c_ab :=
@@ -1326,7 +1458,7 @@ theorem ki2Phase_exec (ℓ : ℕ) (Pt : Type) [BitCodec Pt]
         rw [hDataAb, hFrQ _ (by ki2_nm)]
         exact hPrPre regKiMode ⟨by ki2_ne, by ki2_ne, by ki2_ne, by simp,
           fun cls => by ki2_ne, fun i => by ki2_ne, by ki2_nm⟩
-      dsimp only [KiSimOut]; rw [hsAb]; exact hAbortCoup caps c_ab hGAb hpcAb hModeAb (by omega))
+      dsimp only [KiSimOut]; rw [hsAb]; exact hAbortCoup caps c_ab hGAb hpcAb hModeAb (by pm_omega))
     (fun hPhaseRetExec qRem rCaps caps c₀ c_q ptr len outR outLen k hk q_src rem K_after
         hPosR hFits0 hSite hAtQ hPreT0 hPreQ0 hDec hInBank0 hAns hpcQ hZQ hALQ hAPGe hAPEnd hUnpQ
         hAOutQ hRetQ hRegsQ hMemQ hPre hResume => by
@@ -1335,7 +1467,7 @@ theorem ki2Phase_exec (ℓ : ℕ) (Pt : Type) [BitCodec Pt]
       have hPRQ : c_q.data.regs regKiPrimRem = rCaps 0 := (hFrQ _ (by ki2_nm)).trans hPPre
       have hRtr := ki2Router_exec (spec := MPrimGA ℓ Pt) (w := w) (maxTime := maxTime) hPRouter c_q
         hpcQ hZQ ((hFrQ _ (by ki2_nm)).trans hGPre.hOne)
-        (by rw [hPRQ]; unfold Fits at hFitR0 ⊢; omega) (by omega)
+        (by rw [hPRQ]; unfold Fits at hFitR0 ⊢; pm_omega) (by pm_omega)
       simp only [show c_q.data.regs regKiPrimRem ≠ 0 by rw [hPRQ]; exact Nat.ne_of_gt hPosR,
         ↓reduceIte] at hRtr
       obtain ⟨c_r1, hsR1, hpcR1, hMemR1, _, hTcR1, htR1, hPR_r1, hFrR1⟩ := hRtr
@@ -1352,10 +1484,10 @@ theorem ki2Phase_exec (ℓ : ℕ) (Pt : Type) [BitCodec Pt]
         (p₀ := p₀) (basePC := basePC) (T₀ := T₀) (df := df) (tailReserve := tailReserve)
         (maxTime := maxTime) j G_geom hr₀ phIdx ki2SrcCls (ki2SimSrc ℓ Pt) ([] : List _)
         (fun _ _ => True) c_start rCaps₀ Rel_final (by decide) (by decide) hWT0 hT0Bank hPShl
-        (by rw [show rCallPC + 2 + 32 = rCallPC + 34 by omega]; exact hPPrep1)
-        (by rw [show rCallPC + 2 + 34 = dPC₁ by omega]; exact hPD1)
-        (by rw [show rCallPC + 2 + 34 + queryDispatchLen .twoSum = afterD1 by omega]; exact hPShr)
-        (fun c_r hpcR => hPhaseRetExec c_r (by rw [hpcR]; omega))
+        (by rw [show rCallPC + 2 + 32 = rCallPC + 34 by pm_omega]; exact hPPrep1)
+        (by rw [show rCallPC + 2 + 34 = dPC₁ by pm_omega]; exact hPD1)
+        (by rw [show rCallPC + 2 + 34 + queryDispatchLen .twoSum = afterD1 by pm_omega]; exact hPShr)
+        (fun c_r hpcR => hPhaseRetExec c_r (by rw [hpcR]; pm_omega))
         (q_src := q_src) (q_out := .inl q_src) (rem := rem) rfl rfl
         (fun cls hne => by fin_cases cls <;> simp at hne <;> rfl)
         (fun a => a)
@@ -1363,7 +1495,7 @@ theorem ki2Phase_exec (ℓ : ℕ) (Pt : Type) [BitCodec Pt]
           primAnsBudget (sessPrimAnsBudget ℓ) q_src a).1 ha)
         (fun _ => rfl) rfl (fun bs hD => decode_sum_inl_cons hD)
         (fun v _ hb0 _ => by simp [leafBitTag, hb0]) (fun h => absurd h (by decide)) hPreInv
-        (by omega) (hMemR1.trans hMemQ_pre) hGR1 hpcR1
+        (by pm_omega) (hMemR1.trans hMemQ_pre) hGR1 hpcR1
         ((hFrR1 _ (by ki2_ne)).trans ((hFrQ _ (by ki2_nm)).trans hPhPre))
         ((hFrR1 _ (by ki2_ne)).trans ((hFrQ _ (by ki2_nm)).trans hBkPre))
         (by rw [hPR_r1, hPRQ])

@@ -309,16 +309,17 @@ theorem cliRunElf_of_partialReachable_aborted_valid
 theorem cliRunElf_of_partialFinalExited
     {elf : ElfImage} {addrs : CliElfAddrs} {fs : ElfFullSpecPlaced}
     {realInp : Inputs} {fastInp : ProcessInputs} {k : Nat} {src : MkPartialCkpt}
-    {code : BitVec 64} {realStdout fastStdout : List (BitVec 8)}
+    {code : BitVec 64} {exitCode : Nat} {realStdout fastStdout : List (BitVec 8)}
     {outFiles : List (String × List (BitVec 8))}
     (hv : ElfFullValidElf addrs elf fs)
     (hinp : cliProcessInputs realInp = fastInp)
     (hstd : realStdout = fastStdout)
     (hreach : ElfPartialReachable fs fastInp src)
-    (hok : checkPartialFinalExited fs fastInp k src code fastStdout outFiles = true) :
+    (hok : checkPartialFinalExited fs fastInp k src code fastStdout outFiles = true)
+    (hcode : code.toNat % 256 = exitCode := by rfl) :
     cliRunElf elf addrs realInp =
-      some (.exited (code.toNat % 256) realStdout (filesOf outFiles)) := by
-  subst hinp hstd
+      some (.exited exitCode realStdout (filesOf outFiles)) := by
+  subst hinp hstd hcode
   unfold checkPartialFinalExited at hok
   cases hinit : initPartialStateForElf fs (cliProcessInputs realInp) with
   | none => rw [hinit] at hok; cases hok
@@ -372,16 +373,17 @@ theorem cliRunElf_of_partialFinalAborted
 theorem cliRunElf_of_partialFinalExactExited
     {elf : ElfImage} {addrs : CliElfAddrs} {fs : ElfFullSpecPlaced}
     {realInp : Inputs} {fastInp : ProcessInputs} {n : Nat} {src : MkPartialCkpt}
-    {code : BitVec 64} {realStdout fastStdout : List (BitVec 8)}
+    {code : BitVec 64} {exitCode : Nat} {realStdout fastStdout : List (BitVec 8)}
     {outFiles : List (String × List (BitVec 8))}
     (hv : ElfFullValidElf addrs elf fs)
     (hinp : cliProcessInputs realInp = fastInp)
     (hstd : realStdout = fastStdout)
     (hreach : ElfPartialReachable fs fastInp src)
-    (hok : checkPartialFinalExactExited fs fastInp n src code fastStdout outFiles = true) :
+    (hok : checkPartialFinalExactExited fs fastInp n src code fastStdout outFiles = true)
+    (hcode : code.toNat % 256 = exitCode := by rfl) :
     cliRunElf elf addrs realInp =
-      some (.exited (code.toNat % 256) realStdout (filesOf outFiles)) := by
-  subst hinp hstd
+      some (.exited exitCode realStdout (filesOf outFiles)) := by
+  subst hinp hstd hcode
   unfold checkPartialFinalExactExited at hok
   cases hinit : initPartialStateForElf fs (cliProcessInputs realInp) with
   | none => rw [hinit] at hok; cases hok

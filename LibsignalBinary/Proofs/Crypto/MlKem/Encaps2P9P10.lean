@@ -344,7 +344,6 @@ private theorem step_p10_copy_sret {onExit : ProcessOutcome → Prop}
     repeat rw [ptsToUninit_add (by decide)]
     simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]
   sep_rw [hsret_split]
-  try simp only [AtomSep.sepConj_assoc]
   sym_encaps2_seg segP10b segP10b_len segP10b_norel segP10b_al to 0x0100
   apply bind_regs2; intro rb1 hrb1
   have hmerge :
@@ -417,6 +416,92 @@ private theorem with_codeAtom {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     Reaches onExit pc P post :=
   Reaches.mono_pre (Entails.trans hhas_ctx (sepConj_mono_left P hcode)) hk
 
+private theorem p10_fast_word32_eq {xs : List (BitVec 8)} {off : Nat} {w : BitVec 32}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off xs) = w) :
+    AsmCore.word32OfBytesLE xs off = w := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]; exact h
+
+private theorem p10_fast_len_eq {xs : List (BitVec 8)} {n : Nat}
+    (h : AtomSep.Process.fastLenBytes xs = n) :
+    xs.length = n := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; exact h
+
+private meta def evalNatFast? (e : Lean.Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  match ec with
+  | .lit (.natVal n) => some n
+  | _ =>
+    if ec.isAppOfArity ``OfNat.ofNat 3 then
+      match (ec.getArg! 1).cleanupAnnotations with
+      | .lit (.natVal n) => some n
+      | _ => none
+    else none
+
+private meta def evalBv32Fast? (e : Lean.Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  if ec.isAppOfArity ``BitVec.ofNat 2 then
+    if evalNatFast? (ec.getArg! 0) == some 32 then evalNatFast? (ec.getArg! 1) else none
+  else if ec.isAppOfArity ``OfNat.ofNat 3 then evalNatFast? (ec.getArg! 1)
+  else none
+
+private meta partial def rewriteFastStepProof (e : Lean.Expr) :
+    Lean.MonadCacheT Lean.ExprStructEq Lean.Expr Lean.MetaM Lean.Expr :=
+  Lean.checkCache (⟨e⟩ : Lean.ExprStructEq) fun _ => do
+    if e.isAppOfArity ``id 2 then
+      let ty := (e.getArg! 0).cleanupAnnotations
+      if let some (eqTy, lhs, rhs) := ty.eq? then
+        let lhsC := lhs.cleanupAnnotations
+        if lhsC.isAppOfArity ``Arm64.decode 1 then
+          let wArg := lhsC.getArg! 0
+          if let some wNat := evalBv32Fast? wArg then
+            let rhsC := rhs.cleanupAnnotations
+            if rhsC.isAppOfArity ``Option.some 2 then
+              if let some prf ← LibsignalBinary.Proofs.Crypto.MlKem.SimdStep.mkFastDecodeProofCore?
+                  wNat.toUInt32 wArg (rhsC.getArg! 1) then
+                return prf
+        else if lhsC.isAppOfArity ``AsmCore.word32OfBytesLE 2 then
+          let bsExpr := lhsC.getArg! 0; let offExpr := lhsC.getArg! 1
+          if !bsExpr.hasLooseBVars && !bsExpr.hasFVar && !offExpr.hasLooseBVars && !rhs.hasLooseBVars &&
+             (evalNatFast? offExpr).isSome then
+            let bv32Ty := Lean.mkApp (Lean.mkConst ``BitVec) (Lean.mkNatLit 32)
+            let hFast ← Lean.Meta.mkExpectedTypeHint
+              (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) bv32Ty rhs)
+              (← Lean.Meta.mkEq (Lean.mkApp (Lean.mkConst ``AtomSep.ObjLink.headWord4)
+                (Lean.mkApp2 (Lean.mkConst ``AtomSep.Process.fastDropBytes) offExpr bsExpr)) rhs)
+            return Lean.mkAppN (Lean.mkConst ``p10_fast_word32_eq) #[bsExpr, offExpr, rhs, hFast]
+        else if eqTy.cleanupAnnotations.isConstOf ``Nat && lhsC.isAppOfArity ``List.length 2 then
+          let elemTy := (lhsC.getArg! 0).cleanupAnnotations
+          let bsExpr := lhsC.getArg! 1
+          if elemTy.isAppOfArity ``BitVec 1 && evalNatFast? (elemTy.getArg! 0) == some 8 &&
+             !bsExpr.hasLooseBVars && !bsExpr.hasFVar && !rhs.hasLooseBVars then
+            if let some nVal := evalNatFast? rhs then
+              if nVal > 16 then
+                let hFast ← Lean.Meta.mkExpectedTypeHint
+                  (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Nat) rhs)
+                  (← Lean.Meta.mkEq (Lean.mkApp (Lean.mkConst ``AtomSep.Process.fastLenBytes) bsExpr) rhs)
+                return Lean.mkAppN (Lean.mkConst ``p10_fast_len_eq) #[bsExpr, rhs, hFast]
+    match e with
+    | .app f a => return e.updateApp! (← rewriteFastStepProof f) (← rewriteFastStepProof a)
+    | .lam _ t b _ => return e.updateLambdaE! t (← rewriteFastStepProof b)
+    | .letE _ t v b _ => return e.updateLetE! t (← rewriteFastStepProof v) (← rewriteFastStepProof b)
+    | .mdata _ b => return e.updateMData! (← rewriteFastStepProof b)
+    | _ => return e
+
+local syntax (name := p10FastMlkemTac) "fast_mlkem_to " num : tactic
+
+@[local tactic p10FastMlkemTac]
+private meta def elabP10FastMlkem : Lean.Elab.Tactic.Tactic
+  | `(tactic| fast_mlkem_to $stopStx:num) => Lean.Elab.Tactic.withMainContext do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let mSeg ← g.withContext do Lean.Meta.mkFreshExprSyntheticOpaqueMVar (← g.getType) (← g.getTag)
+    Lean.Elab.Tactic.setGoals [mSeg.mvarId!]
+    Lean.Elab.Tactic.evalTactic (← `(tactic| mlkem_chunk_steps to $stopStx))
+    let rem ← Lean.Elab.Tactic.getGoals
+    g.withContext do
+      g.assign (← (rewriteFastStepProof (← Lean.instantiateMVars mSeg)).run)
+    Lean.Elab.Tactic.setGoals rem
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
 set_option maxHeartbeats 400000 in
 set_option maxRecDepth 262144 in
 private theorem step_p10_load_3bb0 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -439,7 +524,7 @@ private theorem step_p10_load_3bb0 {onExit : ProcessOutcome → Prop} {pl : Link
   have h3bb0_bytes : word128OfBytesLE cst16_off3bb0Atom.bytes 0 = cst3bb0Vec := by decide
   have hrb_sp : rb = { rb with sp := sp } := by cases rb; subst hsp; rfl
   rw [hrb_sp]
-  mlkem_chunk_steps to 0x29b8
+  fast_mlkem_to 0x29b8
   apply bind_regs2; intro rb1 hrb1
   refine Reaches.mono_pre (by sep_frame; try exact Entails.rfl)
     (hcont rb1 (by subst hrb1; rfl) (by subst hrb1; rfl)
@@ -703,6 +788,7 @@ private theorem encaps2_frame_bupd (sp : BitVec 64)
 
 set_option maxHeartbeats 400000 in
 set_option maxRecDepth 262144 in
+attribute [local irreducible] neonInvNttMontgomery16 neonPolyNttMul16 neonCompressSerialize4 in
 theorem step_encaps2_p0_p10 {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx R : SepProp} [SepPersistent ctx]
     {dqEs dqEk : Dfrac} {es ek : List (BitVec 8)}

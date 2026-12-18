@@ -27,6 +27,7 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Simd
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Step
 import LibsignalBinary.Proofs.Crypto.MlKem.SimdEval
 import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
+import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768SubReloc
 meta import GeneratedLean.CryptoAtoms
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Step
@@ -59,7 +60,8 @@ open CryptoGames.MLKEM (Poly16 byteDecodeRaw bytesToPoly16 decodeAndDecompress
   neonPolyNttMul16 neonBarrettReduce16 neonMontgomeryReduce16 neonMontgomeryMul16
   neonInvNttStage16 zetasTimesMontgomeryR)
 open LibsignalBinary.Generated.Crypto (cst16_off3b70Atom cst16_off3b80Atom cst16_off3b90Atom
-  cst16_off3ba0Atom lanon_20fd3809e27370e8d94213001821c248_0Atom)
+  cst16_off3ba0Atom cst16_off3b90AtomId cst16_off3ba0AtomId
+  lanon_20fd3809e27370e8d94213001821c248_0Atom lanon_20fd3809e27370e8d94213001821c248_0AtomId)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (lane16 pack8x16 pack2x64 lane64
   dup8x16 ext_lane16 lane16_pack8x16 lane16_dup8x16 PolyVec128 lane16_polyVec128)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps (simdAdd8h simdSub8h simdMul8h
@@ -85,24 +87,101 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Encaps2DeserMul (step_encaps2_p0_p5)
 
 @[expose] def segP6 : CodeAtom := subAtom 10 (slice_sub_atom% encaps2Atom 0x0f88 0x0070)
 @[expose] def segP7 : CodeAtom := subAtom 11 (slice_sub_atom% encaps2Atom 0x1020 0x0058)
-set_option maxRecDepth 4096 in
-private theorem segP6_len : segP6.bytes.length = 0x0070 := rfl
+private def p6SetupBytes : List (BitVec 8) := slice_sub_atom% encaps2Atom 0x0f5c 0x002c
+private def p7SetupBytes : List (BitVec 8) := slice_sub_atom% encaps2Atom 0x0ff8 0x0028
+private def p6SetupRelocs : List AtomSep.ObjLink.RelocSite := [
+  { offset := 0x00, kind := .adrpHi21, target := .atom cst16_off3b90AtomId 0, addend := 0 },
+  { offset := 0x08, kind := .adrpHi21, target := .atom lanon_20fd3809e27370e8d94213001821c248_0AtomId 0, addend := 248 },
+  { offset := 0x0c, kind := .addLo12, target := .atom lanon_20fd3809e27370e8d94213001821c248_0AtomId 0, addend := 248 },
+  { offset := 0x10, kind := .ldst128Lo12, target := .atom cst16_off3b90AtomId 0, addend := 0 }
+]
+private def p7SetupRelocs : List AtomSep.ObjLink.RelocSite := [
+  { offset := 0x08, kind := .adrpHi21, target := .atom cst16_off3ba0AtomId 0, addend := 0 },
+  { offset := 0x14, kind := .ldst128Lo12, target := .atom cst16_off3ba0AtomId 0, addend := 0 },
+  { offset := 0x1c, kind := .adrpHi21, target := .atom lanon_20fd3809e27370e8d94213001821c248_0AtomId 0, addend := 124 },
+  { offset := 0x20, kind := .addLo12, target := .atom lanon_20fd3809e27370e8d94213001821c248_0AtomId 0, addend := 124 }
+]
+private def p6SetupSubAtom : CodeAtom := Decaps768SubReloc.subAtomRel 901 p6SetupBytes p6SetupRelocs
+private def p7SetupSubAtom : CodeAtom := Decaps768SubReloc.subAtomRel 902 p7SetupBytes p7SetupRelocs
+
+private noncomputable def fastMatchAll : List (List (BitVec 8)) → List (BitVec 8) → Bool
+  | [], _ => true
+  | s :: ss, rest =>
+    match AtomSep.Process.fastMatchBytes s rest with
+    | none => false
+    | some rem => fastMatchAll ss rem
+
+private theorem fastMatchAll_sound :
+    ∀ (ss : List (List (BitVec 8))) (rest : List (BitVec 8)),
+      fastMatchAll ss rest = true → ∃ tail, rest = ss.flatten ++ tail
+  | [], rest, _ => ⟨rest, rfl⟩
+  | s :: ss, rest, h => by
+    unfold fastMatchAll at h
+    cases hm : AtomSep.Process.fastMatchBytes s rest with
+    | none => rw [hm] at h; cases h
+    | some rem =>
+      rw [hm] at h
+      have hs := AtomSep.Process.fastMatchBytes_sound s hm
+      rcases fastMatchAll_sound ss rem h with ⟨tail, ht⟩
+      exact ⟨tail, by rw [hs, ht, List.flatten_cons, List.append_assoc]⟩
+
+private theorem p67_all_slices :
+    p6SetupBytes = (encaps2Atom.bytes.drop 0x0f5c).take 0x002c ∧
+    segP6.bytes = (encaps2Atom.bytes.drop 0x0f88).take 0x0070 ∧
+    p7SetupBytes = (encaps2Atom.bytes.drop 0x0ff8).take 0x0028 ∧
+    segP7.bytes = (encaps2Atom.bytes.drop 0x1020).take 0x0058 := by
+  have hm : fastMatchAll [p6SetupBytes, segP6.bytes, p7SetupBytes, segP7.bytes]
+      (AtomSep.Process.fastDropBytes 0x0f5c encaps2Atom.bytes) = true := rfl
+  rcases fastMatchAll_sound _ _ hm with ⟨tail, htail⟩
+  rw [AtomSep.Process.fastDropBytes_eq_drop] at htail
+  have step : ∀ {s rest : List (BitVec 8)} {off len : Nat},
+      encaps2Atom.bytes.drop off = s ++ rest →
+      AtomSep.Process.fastLenBytes s = len →
+      s = (encaps2Atom.bytes.drop off).take len ∧
+      encaps2Atom.bytes.drop (off + len) = rest := by
+    intro s rest off len h hlen
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    refine ⟨by rw [h, ← hlen, List.take_left], ?_⟩
+    rw [← List.drop_drop, h, ← hlen, List.drop_left]
+  simp only [List.flatten_cons, List.flatten_nil, List.nil_append, List.append_assoc] at htail
+  obtain ⟨h0, r0⟩ := step htail (len := 0x002c) rfl
+  obtain ⟨h1, r1⟩ := step r0 (len := 0x0070) rfl
+  obtain ⟨h2, r2⟩ := step r1 (len := 0x0028) rfl
+  obtain ⟨h3, _⟩ := step r2 (len := 0x0058) rfl
+  exact ⟨h0, h1, h2, h3⟩
+
+private theorem segP6_len : segP6.bytes.length = 0x0070 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 private theorem segP6_norel : segP6.relocs = [] := rfl
 private theorem segP6_al : Nat.max segP6.align 4 % 4 = 0 := rfl
-set_option maxRecDepth 4096 in
-private theorem segP7_len : segP7.bytes.length = 0x0058 := rfl
+private theorem segP7_len : segP7.bytes.length = 0x0058 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 private theorem segP7_norel : segP7.relocs = [] := rfl
 private theorem segP7_al : Nat.max segP7.align 4 % 4 = 0 := rfl
-set_option maxRecDepth 65536 in
 private theorem subslice_p6 (pl : LinkPlacement) :
     CodeAtomLoaded encaps2Atom pl ⊢
       CodeAtomLoaded segP6 (shiftPl pl (pl.atomAddr encaps2Atom.id + 0x0f88#64)) :=
-  codeAtomLoaded_subslice_noRelocs (start := 0x0f88) (len := 0x0070) rfl (hbnd := by rw [encaps2_bytes_len]; decide)
-set_option maxRecDepth 65536 in
+  codeAtomLoaded_subslice_noRelocs (start := 0x0f88) (len := 0x0070) p67_all_slices.2.1 (hbnd := by rw [encaps2_bytes_len]; decide)
 private theorem subslice_p7 (pl : LinkPlacement) :
     CodeAtomLoaded encaps2Atom pl ⊢
       CodeAtomLoaded segP7 (shiftPl pl (pl.atomAddr encaps2Atom.id + 0x1020#64)) :=
-  codeAtomLoaded_subslice_noRelocs (start := 0x1020) (len := 0x0058) rfl (hbnd := by rw [encaps2_bytes_len]; decide)
+  codeAtomLoaded_subslice_noRelocs (start := 0x1020) (len := 0x0058) p67_all_slices.2.2.2 (hbnd := by rw [encaps2_bytes_len]; decide)
+private theorem subslice_p6Setup (pl : LinkPlacement) :
+    CodeAtomLoaded encaps2Atom pl ⊢
+      CodeAtomLoaded p6SetupSubAtom
+        (Decaps768SubReloc.shiftPlSub pl (Decaps768SubReloc.subRelId 901) encaps2Atom.id 0x0f5c) :=
+  Decaps768SubReloc.codeAtomLoaded_subslice (idx := 901) (start := 0x0f5c) (len := 0x002c)
+    p67_all_slices.1 rfl (by decide) (by decide) (by decide)
+    (by rw [encaps2_bytes_len]; omega)
+    (by decide) (by decide) (by decide) (by decide)
+private theorem subslice_p7Setup (pl : LinkPlacement) :
+    CodeAtomLoaded encaps2Atom pl ⊢
+      CodeAtomLoaded p7SetupSubAtom
+        (Decaps768SubReloc.shiftPlSub pl (Decaps768SubReloc.subRelId 902) encaps2Atom.id 0x0ff8) :=
+  Decaps768SubReloc.codeAtomLoaded_subslice (idx := 902) (start := 0x0ff8) (len := 0x0028)
+    p67_all_slices.2.2.1 rfl (by decide) (by decide) (by decide)
+    (by rw [encaps2_bytes_len]; omega)
+    (by decide) (by decide) (by decide) (by decide)
 
 private theorem neonInvNttStage16_eq_butterfly_pub (len kInit : Nat) (barrettFirst : Bool) (p : Poly16) :
     neonInvNttStage16 len kInit barrettFirst p =
@@ -209,81 +288,77 @@ private theorem p7_chunk_eq_stage16 {p : Poly16} (hp : p.size = 256) {c : Nat} (
       (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (124 - 4 * c) 4) ∗
     zetasDesc4 zBase n (c + 1)
 
-private theorem zetas_asc_slots (zBase : BitVec 64) (start stride : Nat) :
+private def zetasAsc (bs : List (BitVec 8)) (zBase : BitVec 64) (start stride : Nat) : Nat → SepProp
+  | 0 => emp
+  | n + 1 =>
+    ptsTo (zBase + BitVec.ofNat 64 start) .discarded (AtomSep.Pure.readSlice bs start stride) ∗
+    zetasAsc bs zBase (start + stride) stride n
+
+private theorem zetas_asc_slots (bs : List (BitVec 8)) (hbs : bs.length = 256)
+    (zBase : BitVec 64) (start stride : Nat) :
     ∀ n : Nat, start + stride * n ≤ 256 →
       ptsTo (zBase + BitVec.ofNat 64 start) .discarded
-        (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes start (stride * n)) =
-      (List.range n).foldr
-        (fun k acc =>
-          ptsTo (zBase + BitVec.ofNat 64 (start + stride * k)) .discarded
-            (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (start + stride * k) stride) ∗ acc)
-        emp := by
+        (AtomSep.Pure.readSlice bs start (stride * n)) =
+      zetasAsc bs zBase start stride n := by
   intro n
   induction n generalizing start with
-  | zero => intro _; simp [AtomSep.Pure.readSlice]
+  | zero => intro _; simp [AtomSep.Pure.readSlice, zetasAsc]
   | succ m ih =>
     intro hbnd
-    have hzlen := zetas_atom_length
     have hmul : stride * (m + 1) = stride + stride * m := by rw [Nat.mul_succ, Nat.add_comm]
+    have h256 : 256 ≤ 2 ^ 64 := by decide
+    have hle1 : start + stride ≤ bs.length := by
+      have : stride + stride * m ≤ 256 := by rw [← hmul]; omega
+      omega
+    have hle2 : start + stride + stride * m ≤ bs.length := by
+      rw [Nat.add_assoc, ← hmul]; omega
     have hsl :
-        AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes start (stride * (m + 1)) =
-        AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes start stride ++
-        AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (start + stride) (stride * m) := by
+        AtomSep.Pure.readSlice bs start (stride * (m + 1)) =
+        AtomSep.Pure.readSlice bs start stride ++
+        AtomSep.Pure.readSlice bs (start + stride) (stride * m) := by
       unfold AtomSep.Pure.readSlice
-      rw [hmul, ← List.take_append_drop stride ((lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes.drop start).take (stride + stride * m)),
-          List.take_take, Nat.min_eq_left (by omega), List.drop_take, List.drop_drop, Nat.add_sub_cancel_left]
-    have hl1 : (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes start stride).length = stride :=
-      AtomSep.Pure.readSlice_length (by omega)
-    have hl2 : (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (start + stride) (stride * m)).length = stride * m :=
-      AtomSep.Pure.readSlice_length (by omega)
-    rw [hsl, ptsTo_append (by omega), hl1,
+      rw [hmul, ← List.take_append_drop stride ((bs.drop start).take (stride + stride * m)),
+          List.take_take, Nat.min_eq_left (Nat.le_add_right stride (stride * m)),
+          List.drop_take, List.drop_drop, Nat.add_sub_cancel_left]
+    have hl1 : (AtomSep.Pure.readSlice bs start stride).length = stride :=
+      AtomSep.Pure.readSlice_length hle1
+    have hl2 : (AtomSep.Pure.readSlice bs (start + stride) (stride * m)).length = stride * m :=
+      AtomSep.Pure.readSlice_length hle2
+    have hlen64 : (AtomSep.Pure.readSlice bs start stride).length +
+        (AtomSep.Pure.readSlice bs (start + stride) (stride * m)).length ≤ 2 ^ 64 := by
+      rw [hl1, hl2, ← hmul]; exact Nat.le_trans (Nat.le_trans (Nat.le_add_left _ start) hbnd) h256
+    rw [hsl, ptsTo_append hlen64, hl1,
         show (zBase + BitVec.ofNat 64 start) + BitVec.ofNat 64 stride = zBase + BitVec.ofNat 64 (start + stride) by
           rw [BitVec.add_assoc, ← BitVec.ofNat_add],
-        ih (start + stride) (by omega), List.range_succ_eq_map, List.foldr_cons, Nat.mul_zero, Nat.add_zero]
-    congr 1
-    rw [List.foldr_map]
-    suffices hfg : ∀ l : List Nat,
-        l.foldr (fun k acc =>
-            ptsTo (zBase + BitVec.ofNat 64 (start + stride + stride * k)) .discarded
-              (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes
-                (start + stride + stride * k) stride) ∗ acc) emp =
-        l.foldr (fun k acc =>
-            ptsTo (zBase + BitVec.ofNat 64 (start + stride * (k + 1))) .discarded
-              (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes
-                (start + stride * (k + 1)) stride) ∗ acc) emp from hfg (List.range m)
-    intro l; induction l with
-    | nil => rfl
-    | cons k ks ihk =>
-      dsimp only [List.foldr]
-      rw [ihk]
-      simp only [Nat.mul_succ, Nat.add_assoc, Nat.add_comm stride]
+        ih (start + stride) (by rw [Nat.add_assoc, ← hmul]; exact hbnd)]
+    rfl
 
 private theorem zetas_to_desc8_desc4 (zBase : BitVec 64) :
     ptsTo zBase .discarded lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes ⊢
       zetasDesc4 zBase 16 0 ∗ zetasDesc8 zBase 16 0 := by
   have hzlen := zetas_atom_length
-  have heq : lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes =
-      AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes 0 (4 * 32) ++
-      AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes 128 (8 * 16) := by
+  dsimp only [zetasDesc4, zetasDesc8, Nat.mul_zero, Nat.reduceMul, Nat.reduceAdd, Nat.reduceSub]
+  generalize lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes = zbs at hzlen ⊢
+  have heq : zbs =
+      AtomSep.Pure.readSlice zbs 0 (4 * 32) ++
+      AtomSep.Pure.readSlice zbs 128 (8 * 16) := by
     unfold AtomSep.Pure.readSlice
     rw [List.drop_zero,
-        show (lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes.drop 128).take 128 =
-          lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes.drop 128 by
+        show (zbs.drop 128).take 128 = zbs.drop 128 by
           apply List.take_of_length_le; simp [hzlen],
         List.take_append_drop]
-  have hl1 : (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes 0 128).length = 128 :=
+  have hl1 : (AtomSep.Pure.readSlice zbs 0 128).length = 128 :=
     AtomSep.Pure.readSlice_length (by omega)
-  have hl2 : (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes 128 128).length = 128 :=
+  have hl2 : (AtomSep.Pure.readSlice zbs 128 128).length = 128 :=
     AtomSep.Pure.readSlice_length (by omega)
   conv_lhs => rw [heq]
   rw [ptsTo_append (by dsimp; rw [hl1, hl2]; decide), hl1,
        ← BitVec.add_zero zBase, show (0#64 : BitVec 64) = BitVec.ofNat 64 0 from rfl,
-      zetas_asc_slots zBase 0 4 32 (by decide),
+      zetas_asc_slots zbs hzlen zBase 0 4 32 (by decide),
       show (zBase + BitVec.ofNat 64 0) + BitVec.ofNat 64 128 = zBase + BitVec.ofNat 64 128 by
         rw [BitVec.add_assoc]; rfl,
-      zetas_asc_slots zBase 128 8 16 (by decide)]
-  dsimp only [List.range, List.range.loop, List.foldr, zetasDesc4, zetasDesc8,
-    Nat.zero_add, Nat.mul_zero, Nat.reduceMul, Nat.reduceAdd, Nat.reduceSub]
+      zetas_asc_slots zbs hzlen zBase 128 8 16 (by decide)]
+  dsimp only [zetasAsc, Nat.zero_add, Nat.reduceAdd]
   sep_cancel
 
 /-! ## 3. Stepping `P6` (`+0x0f88 .. +0x0ff8`) and `P7` (`+0x1020 .. +0x1078`) -/
@@ -636,14 +711,31 @@ private theorem step_p6_setup {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       (CodeAtomLoaded encaps2Atom pl ∗ regsOwn rb ∗
         ptsTo (pl.atomAddr cst16_off3b90Atom.id) .discarded cst16_off3b90Atom.bytes ∗ R) post := by
   have hcst90_len : cst16_off3b90Atom.bytes.length = 16 := rfl
-  have h3b90_bytes : word128OfBytesLE cst16_off3b90Atom.bytes 0 = cst3b90Vec := by decide
-  rw [eq_set_sp rb hsp]; mlkem_chunk_steps to 0x0f88; apply bind_regs2; intro rb1 hrb1
-  refine Reaches.mono_pre (by sep_frame; try exact Entails.rfl)
+  have h3b90_bytes : word128OfBytesLE cst16_off3b90Atom.bytes 0 = cst3b90Vec := rfl
+  let plSub := Decaps768SubReloc.shiftPlSub pl (Decaps768SubReloc.subRelId 901) encaps2Atom.id 0x0f5c
+  have hSubAddr : plSub.atomAddr p6SetupSubAtom.id = pl.atomAddr encaps2Atom.id + 0x0f5c#64 := by
+    simp only [plSub, p6SetupSubAtom, Decaps768SubReloc.subAtomRel, Decaps768SubReloc.shiftPlSub,
+      beq_self_eq_true, ↓reduceIte]
+  have hdup : (CodeAtomLoaded encaps2Atom pl ∗ regsOwn rb ∗
+      ptsTo (pl.atomAddr cst16_off3b90Atom.id) .discarded cst16_off3b90Atom.bytes ∗ R) ⊢
+      CodeAtomLoaded p6SetupSubAtom plSub ∗ regsOwn rb ∗
+      ptsTo (pl.atomAddr cst16_off3b90Atom.id) .discarded cst16_off3b90Atom.bytes ∗
+      (CodeAtomLoaded encaps2Atom pl ∗ R) := by
+    conv => lhs; lhs; rw [AtomSep.pers_dup (CodeAtomLoaded encaps2Atom pl)]
+    exact Entails.trans (AtomSep.sepConj_mono (AtomSep.sepConj_mono (subslice_p6Setup pl) (Entails.refl _)) (Entails.refl _)) (by sep_perm)
+  refine Reaches.mono_pre hdup ?_
+  rw [← hSubAddr, eq_set_sp rb hsp]
+  mlkem_chunk_steps to 0x002c; apply bind_regs2; intro rb1 hrb1
+  rw [show plSub.atomAddr p6SetupSubAtom.id + 0x002c#64 = pl.atomAddr encaps2Atom.id + 0x0f88#64 by
+    rw [hSubAddr, BitVec.add_assoc]; rfl]
+  refine Reaches.mono_pre (Entails.trans (AtomSep.sepConj_elim_right _ _) (by sep_perm))
     (hcont rb1 (by subst hrb1; rfl) (by subst hrb1; rfl)
-      (by subst hrb1; dsimp only [AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase]; simp only [BitVec.add_zero]; rfl)
+      (by subst hrb1; dsimp only [AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase, plSub, Decaps768SubReloc.shiftPlSub]; simp only [BitVec.add_zero]; rfl)
       (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl)
       (by subst hrb1; rfl) (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl⟩)
-      (by subst hrb1; dsimp only; decide) (by subst hrb1; dsimp only; decide) (by subst hrb1; exact h3b90_bytes))
+      (by subst hrb1; dsimp only; rfl)
+      (by subst hrb1; dsimp only; rfl)
+      (by subst hrb1; exact h3b90_bytes))
 
 set_option maxHeartbeats 400000 in
 set_option maxRecDepth 262144 in
@@ -665,11 +757,26 @@ private theorem step_p7_setup {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       (CodeAtomLoaded encaps2Atom pl ∗ regsOwn rb ∗
         ptsTo (pl.atomAddr cst16_off3ba0Atom.id) .discarded cst16_off3ba0Atom.bytes ∗ R) post := by
   have hcsta0_len : cst16_off3ba0Atom.bytes.length = 16 := rfl
-  have h3ba0_bytes : word128OfBytesLE cst16_off3ba0Atom.bytes 0 = cst3ba0Vec := by decide
-  rw [eq_set_sp rb hsp]; mlkem_chunk_steps to 0x1020; apply bind_regs2; intro rb1 hrb1
-  refine Reaches.mono_pre (by sep_frame; try exact Entails.rfl)
+  have h3ba0_bytes : word128OfBytesLE cst16_off3ba0Atom.bytes 0 = cst3ba0Vec := rfl
+  let plSub := Decaps768SubReloc.shiftPlSub pl (Decaps768SubReloc.subRelId 902) encaps2Atom.id 0x0ff8
+  have hSubAddr : plSub.atomAddr p7SetupSubAtom.id = pl.atomAddr encaps2Atom.id + 0x0ff8#64 := by
+    simp only [plSub, p7SetupSubAtom, Decaps768SubReloc.subAtomRel, Decaps768SubReloc.shiftPlSub,
+      beq_self_eq_true, ↓reduceIte]
+  have hdup : (CodeAtomLoaded encaps2Atom pl ∗ regsOwn rb ∗
+      ptsTo (pl.atomAddr cst16_off3ba0Atom.id) .discarded cst16_off3ba0Atom.bytes ∗ R) ⊢
+      CodeAtomLoaded p7SetupSubAtom plSub ∗ regsOwn rb ∗
+      ptsTo (pl.atomAddr cst16_off3ba0Atom.id) .discarded cst16_off3ba0Atom.bytes ∗
+      (CodeAtomLoaded encaps2Atom pl ∗ R) := by
+    conv => lhs; lhs; rw [AtomSep.pers_dup (CodeAtomLoaded encaps2Atom pl)]
+    exact Entails.trans (AtomSep.sepConj_mono (AtomSep.sepConj_mono (subslice_p7Setup pl) (Entails.refl _)) (Entails.refl _)) (by sep_perm)
+  refine Reaches.mono_pre hdup ?_
+  rw [← hSubAddr, eq_set_sp rb hsp]
+  mlkem_chunk_steps to 0x0028; apply bind_regs2; intro rb1 hrb1
+  rw [show plSub.atomAddr p7SetupSubAtom.id + 0x0028#64 = pl.atomAddr encaps2Atom.id + 0x1020#64 by
+    rw [hSubAddr, BitVec.add_assoc]; rfl]
+  refine Reaches.mono_pre (Entails.trans (AtomSep.sepConj_elim_right _ _) (by sep_perm))
     (hcont rb1 (by subst hrb1; rfl) (by subst hrb1; rfl)
-      (by subst hrb1; dsimp only [AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase]; simp only [BitVec.add_zero]; rfl)
+      (by subst hrb1; dsimp only [AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase, plSub, Decaps768SubReloc.shiftPlSub]; simp only [BitVec.add_zero]; rfl)
       (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; exact ⟨rfl, rfl, rfl, rfl⟩)
       (by subst hrb1; dsimp only; apply ext_lane16; intro i; rw [lane16_mapSimdLanes, lane16_dup8x16]; rfl)
       (by subst hrb1; dsimp only; apply ext_lane16; intro i; rw [lane16_mapSimdLanes, lane16_dup8x16]; rfl)

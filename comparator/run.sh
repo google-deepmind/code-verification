@@ -49,6 +49,8 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$repo_root"
+run_helpers="$repo_root/comparator/run_helpers.py"
+[[ -f "$run_helpers" ]] || { echo "::error::missing helper script $run_helpers" >&2; exit 1; }
 
 cli_kernel=""
 cfg_args=()
@@ -157,11 +159,33 @@ ulimit -S -s 1048576 2> /dev/null || ulimit -S -s 524288 2> /dev/null || true
 comparator_home="$repo_root/.lake/comparator-home"
 mkdir -p "$comparator_home"
 
+# Resolve Lake build concurrency via the bundled engine policy (present in both internal and
+# public exports), preserving caller-configured `LAKE_JOBS`/`LEAN_JOBS`/`LEAN_NUM_THREADS` if
+# the policy script is unavailable.
+lean_num_threads=""
+if [[ -r "$repo_root/arm64-semantics/scripts/lean-mem-policy" ]]; then
+  lean_num_threads="$(sh "$repo_root/arm64-semantics/scripts/lean-mem-policy" --jobs 2>/dev/null || true)"
+fi
+if [[ ! "$lean_num_threads" =~ ^[1-9][0-9]*$ ]]; then
+  lean_num_threads=""
+  caller_threads=""
+  if [[ -n "${LEAN_NUM_THREADS:-}" && "${LEAN_NUM_THREADS:-}" != "${LEAN_SLOT_SET_NUM_THREADS:-}" ]]; then
+    caller_threads="$LEAN_NUM_THREADS"
+  fi
+  for ov in "${LAKE_JOBS:-}" "${LEAN_JOBS:-}" "$caller_threads"; do
+    if [[ "$ov" =~ ^[1-9][0-9]*$ ]]; then
+      lean_num_threads="$ov"
+      break
+    fi
+  done
+  lean_num_threads="${lean_num_threads:-8}"
+fi
+
 build_env=(
   "PATH=$PATH"
   "HOME=$comparator_home"
   "LEAN_ABORT_ON_PANIC=1"
-  "LEAN_NUM_THREADS=$(scripts/lean-mem-policy --jobs 2>/dev/null || echo 8)"
+  "LEAN_NUM_THREADS=$lean_num_threads"
   "LAKE_RESTORE_ARTIFACTS=true"
   "LAKE_ARTIFACT_CACHE=false"
   "LAKE_ROOT_ARTIFACT_CACHE=true"
@@ -223,8 +247,8 @@ echo "comparator: starting (stack $(ulimit -s) KiB, kernel $(uname -r), sandbox_
 
 # 0. Strictly validate input configs via `comparator/ShardConfigs.lean` (no `.olean`s loaded yet).
 targets_json="$(env HOME="$comparator_home" lake env lean --run "$repo_root/comparator/ShardConfigs.lean" --validate-targets "${cfg_args[@]}")"
-mapfile -t challenge_build_targets < <(python3 -c 'import json,sys; print("\n".join(json.loads(sys.argv[1])["challenge_modules"]))' "$targets_json")
-mapfile -t solution_build_targets < <(python3 -c 'import json,sys; print("\n".join(json.loads(sys.argv[1])["solution_modules"]))' "$targets_json")
+mapfile -t challenge_build_targets < <(python3 "$run_helpers" targets-field "$targets_json" challenge_modules)
+mapfile -t solution_build_targets < <(python3 "$run_helpers" targets-field "$targets_json" solution_modules)
 [[ ${#challenge_build_targets[@]} -gt 0 ]] || { echo "::error::no challenge_modules resolved" >&2; exit 1; }
 [[ ${#solution_build_targets[@]} -gt 0 ]] || { echo "::error::no solution_modules resolved" >&2; exit 1; }
 
@@ -235,47 +259,7 @@ mapfile -t solution_build_targets < <(python3 -c 'import json,sys; print("\n".jo
 merge_split_root() {
   local merged="$1" root="$2"
   shift 2
-  python3 - "$merged" "$root" "$@" <<'PY'
-import os, sys
-
-merged, root, *dirs = sys.argv[1:]
-dirs = [os.path.abspath(d) for d in dirs]
-
-def link_checked(src: str, dst: str, label: str) -> None:
-    if os.path.lexists(dst):
-        if os.path.realpath(dst) == os.path.realpath(src):
-            return
-        sys.exit(f"comparator/run.sh: multiple halves of `{root}` contain {label}")
-    os.symlink(src, dst)
-
-has_any = False
-for d in dirs:
-    if os.path.isdir(os.path.join(d, root)):
-        has_any = True
-        break
-    if os.path.isdir(d) and any(e.startswith(f"{root}.") for e in os.listdir(d)):
-        has_any = True
-        break
-
-if not has_any:
-    sys.exit(0)
-
-os.makedirs(os.path.join(merged, root), exist_ok=True)
-for d in dirs:
-    if os.path.isdir(d):
-        for name in os.listdir(d):
-            if name.startswith(f"{root}."):
-                link_checked(os.path.join(d, name), os.path.join(merged, name), name)
-    sub_root = os.path.join(d, root)
-    if os.path.isdir(sub_root):
-        for dirpath, _dirnames, filenames in os.walk(sub_root):
-            rel_dir = os.path.relpath(dirpath, sub_root)
-            dst_dir = os.path.join(merged, root) if rel_dir == "." else os.path.join(merged, root, rel_dir)
-            os.makedirs(dst_dir, exist_ok=True)
-            for fn in filenames:
-                rel_file = fn if rel_dir == "." else os.path.join(rel_dir, fn)
-                link_checked(os.path.join(dirpath, fn), os.path.join(dst_dir, fn), rel_file)
-PY
+  python3 "$run_helpers" merge-split-root "$merged" "$root" "$@"
 }
 
 build_merged_lean_path() {
@@ -307,19 +291,13 @@ build_merged_lean_path
 challenge_plan="$work_dir/challenge_plan.json"
 run_shard_configs --challenge-plan --out "$challenge_plan" "${cfg_args[@]}"
 
-mapfile -t chal_rows < <(python3 - "$challenge_plan" <<'PY'
-import json, pathlib, sys
-p = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-for c in p["challenges"]:
-    print(f"{c['id']}\t{c['challenge_module']}")
-PY
-)
+mapfile -t chal_rows < <(python3 "$run_helpers" challenge-rows "$challenge_plan")
 declare -A chal_mod_to_id=()
 for row in "${chal_rows[@]}"; do
   cid="${row%%$'\t'*}"
   cmod="${row#*$'\t'}"
   chal_mod_to_id["$cmod"]="$cid"
-  mapfile -t ctargets < <(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print("\n".join(next(c["export_targets"] for c in p["challenges"] if c["id"]==sys.argv[2])))' "$challenge_plan" "$cid")
+  mapfile -t ctargets < <(python3 "$run_helpers" challenge-targets "$challenge_plan" "$cid")
   cndjson="$export_dir/challenge.$cid.ndjson"
   t0=$SECONDS
   echo "[$(printf '%4ds' "$((SECONDS - t_suite0))") challenge:$cid] official leanexport $cmod (${#ctargets[@]} root consts) in bwrap..."
@@ -344,14 +322,14 @@ run_shard_configs \
   --nproc "$nproc_count" \
   "${cfg_args[@]}"
 
-mapfile -t shard_ids < <(python3 -c 'import json,sys; print("\n".join(s["id"] for s in json.load(open(sys.argv[1]))["shards"]))' "$resolved_plan")
-parallel_shards="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["parallel_shards"])' "$resolved_plan")"
-ram_budget_gib="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ram_budget_gib"])' "$resolved_plan")"
-ext_jobs="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["external_kernel_jobs"])' "$resolved_plan")"
+mapfile -t shard_ids < <(python3 "$run_helpers" plan-shard-ids "$resolved_plan")
+parallel_shards="$(python3 "$run_helpers" plan-field "$resolved_plan" parallel_shards)"
+ram_budget_gib="$(python3 "$run_helpers" plan-field "$resolved_plan" ram_budget_gib)"
+ext_jobs="$(python3 "$run_helpers" plan-field "$resolved_plan" external_kernel_jobs)"
 
 # Link every shard to its pre-exported challenge stream (exported BEFORE solution build!).
 for sid in "${shard_ids[@]}"; do
-  cmod="$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print(next(s["challenge_module"] for s in p["shards"] if s["id"]==sys.argv[2]))' "$resolved_plan" "$sid")"
+  cmod="$(python3 "$run_helpers" shard-field "$resolved_plan" "$sid" challenge_module)"
   cid="${chal_mod_to_id[$cmod]:-}"
   if [[ -z "$cid" || ! -f "$export_dir/challenge.$cid.ndjson" ]]; then
     echo "::error::$sid: missing pre-exported challenge stream for challenge_module '$cmod'" >&2
@@ -377,6 +355,8 @@ abort_active_workers() {
 # 3. Export each zero-cut Solution shard inside read-only `bwrap` (early abort on first failure).
 export_par="$parallel_shards"
 [[ "$export_par" -le 4 ]] || export_par=4
+[[ "$export_par" -le "${#shard_ids[@]}" ]] || export_par="${#shard_ids[@]}"
+[[ "$export_par" -ge 1 ]] || export_par=1
 per_exp_jobs="$(( export_jobs / export_par ))"
 [[ "$per_exp_jobs" -ge 4 ]] || per_exp_jobs=4
 
@@ -410,8 +390,8 @@ for sid in "${shard_ids[@]}"; do
     fi
   done
   (
-    smod="$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print(next(s["solution_module"] for s in p["shards"] if s["id"]==sys.argv[2]))' "$resolved_plan" "$sid")"
-    mapfile -t stargets < <(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print("\n".join(next(s["export_targets"] for s in p["shards"] if s["id"]==sys.argv[2])))' "$resolved_plan" "$sid")
+    smod="$(python3 "$run_helpers" shard-field "$resolved_plan" "$sid" solution_module)"
+    mapfile -t stargets < <(python3 "$run_helpers" shard-field "$resolved_plan" "$sid" export_targets)
     sndjson="$export_dir/$sid.solution.ndjson"
     elog="$log_dir/$sid.export.log"
 
@@ -494,27 +474,7 @@ chmod +x "$bwrap_timed"
 prescreen_wall_s=0
 if [[ "$failed" -eq 0 ]]; then
   mapfile -t prescreen_rows < <(
-    python3 - "$resolved_plan" "$export_dir" "$ram_budget_gib" <<'PY'
-import json, math, pathlib, sys
-plan = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-exp = pathlib.Path(sys.argv[2])
-budget = max(8, int(sys.argv[3]))
-rows = []
-for s in plan["shards"]:
-    ps = s.get("prescreen_kernel")
-    if not ps:
-        continue
-    sid = s["id"]
-    sz_bytes = (exp / f"{sid}.solution.ndjson").stat().st_size
-    sz_gib = sz_bytes / float(1024 ** 3)
-    # `con-ron --verified --jobs=8` peaks around ~1.2x-2.0x NDJSON size (much lower than
-    # single-threaded `leanchecker`'s ~4.5x), allowing concurrent pre-screen on >=128 GiB hosts.
-    est_gib = min(budget, max(2, int(math.ceil(sz_gib * 2.0))))
-    rows.append((sz_bytes, sid, est_gib))
-rows.sort(reverse=True)
-for _, sid, est_gib in rows:
-    print(f"{sid} {est_gib}")
-PY
+    python3 "$run_helpers" schedule-shards --prescreen "$resolved_plan" "$export_dir" "$ram_budget_gib"
   )
 
   if [[ "${#prescreen_rows[@]}" -gt 0 ]]; then
@@ -558,7 +518,7 @@ PY
         t_k0=$SECONDS
         pslog="$log_dir/$sid.prescreen.log"
         sndjson="$export_dir/$sid.solution.ndjson"
-        mapfile -t ps_cmd < <(python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); print("\n".join(next(s["prescreen_kernel"]["cmd"] for s in p["shards"] if s["id"]==sys.argv[2])))' "$resolved_plan" "$sid")
+        mapfile -t ps_cmd < <(python3 "$run_helpers" shard-field "$resolved_plan" "$sid" prescreen_cmd)
         ps_exe="${ps_cmd[0]}"
         ps_args=("${ps_cmd[@]:1}")
         echo "[$(printf '%4ds' "$((SECONDS - t_suite0))") $sid] pre-screen: ${ps_exe##*/} ${ps_args[*]}..."
@@ -602,25 +562,7 @@ official_wall_s=0
 if [[ "$failed" -eq 0 ]]; then
   t_off0=$SECONDS
   mapfile -t sched_rows < <(
-    python3 - "$resolved_plan" "$export_dir" "$ram_budget_gib" <<'PY'
-import json, math, pathlib, sys
-plan = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-exp = pathlib.Path(sys.argv[2])
-budget = max(8, int(sys.argv[3]))
-rows = []
-for s in plan["shards"]:
-    sid = s["id"]
-    sz_bytes = (exp / f"{sid}.solution.ndjson").stat().st_size
-    sz_gib = sz_bytes / float(1024 ** 3)
-    # Measured full-tree peak RSS is ~1.35x NDJSON during `LeanExport.parseStream` and ~1.4x-2.05x
-    # during official `leanchecker --from-export`; 2.2x allows concurrent computational + symbolic
-    # on >=192 GiB hosts while serializing safely on 128 GiB CI runners.
-    est_gib = min(budget, max(2, int(math.ceil(sz_gib * 2.2))))
-    rows.append((sz_bytes, sid, est_gib))
-rows.sort(reverse=True)
-for _, sid, est_gib in rows:
-    print(f"{sid} {est_gib}")
-PY
+    python3 "$run_helpers" schedule-shards "$resolved_plan" "$export_dir" "$ram_budget_gib"
   )
   echo "[$(printf '%4ds' "$((SECONDS - t_suite0))") lake-comparator] running ${#sched_rows[@]} zero-cut shard(s) (parallel_shards=$parallel_shards, ram_budget=${ram_budget_gib}GiB, ext_kernel=$ext_kernel_mode, ext_jobs=$ext_jobs)..."
 
@@ -663,122 +605,12 @@ PY
       slog="$log_dir/$sid.log"
       rss_file="$log_dir/$sid.proc_rss_kb"
       shard_subpid="$BASHPID"
-      python3 - "$shard_subpid" "$rss_file" <<'PY' &
-import os, pathlib, sys, time
-root_pid = int(sys.argv[1])
-out_file = pathlib.Path(sys.argv[2])
-peak_tree_kb = 0
-peak_single_kb = 0
-def sample():
-    children = {}
-    rss = {}
-    for entry in os.scandir("/proc"):
-        if not entry.name.isdigit():
-            continue
-        pid = int(entry.name)
-        try:
-            txt = pathlib.Path(f"/proc/{pid}/status").read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
-        ppid = 0
-        vmrss = 0
-        for line in txt.splitlines():
-            if line.startswith("PPid:"):
-                ppid = int(line.split()[1])
-            elif line.startswith("VmRSS:"):
-                vmrss = int(line.split()[1])
-        children.setdefault(ppid, []).append(pid)
-        rss[pid] = vmrss
-    stack = [root_pid]
-    seen = set()
-    total = 0
-    best = 0
-    while stack:
-        cur = stack.pop()
-        if cur in seen:
-            continue
-        seen.add(cur)
-        r = rss.get(cur, 0)
-        total += r
-        if r > best:
-            best = r
-        stack.extend(children.get(cur, ()))
-    return total, best
-try:
-    while True:
-        t_kb, s_kb = sample()
-        if t_kb > peak_tree_kb:
-            peak_tree_kb = t_kb
-        if s_kb > peak_single_kb:
-            peak_single_kb = s_kb
-        out_file.write_text(f"{peak_tree_kb} {peak_single_kb}\n", encoding="utf-8")
-        time.sleep(1.0)
-except BaseException:
-    pass
-PY
+      python3 "$run_helpers" monitor-rss "$shard_subpid" "$rss_file" &
       mon_pid=$!
 
       set +e
       env HOME="$comparator_home" COMPARATOR_BWRAP="$bwrap_timed" \
-        "${timer[@]}" python3 - "$sid" "$work_dir/$sid.lake_config.json" "$export_dir/$sid.challenge.ndjson" "$export_dir/$sid.solution.ndjson" <<'PY' 2>&1 | tee "$slog"
-import os, pty, select, subprocess, sys, time
-sid, cfg, chal, sol = sys.argv[1:5]
-t0 = time.monotonic()
-mfd, sfd = pty.openpty()
-p = subprocess.Popen(
-    [
-        "lake", "comparator",
-        f"--config={cfg}",
-        f"--challenge-from-export={chal}",
-        f"--solution-from-export={sol}",
-    ],
-    stdin=subprocess.DEVNULL,
-    stdout=sfd,
-    stderr=sfd,
-    close_fds=True,
-)
-os.close(sfd)
-buf = b""
-while True:
-    try:
-        r, _, _ = select.select([mfd], [], [], 0.25)
-    except OSError:
-        break
-    if r:
-        try:
-            chunk = os.read(mfd, 4096)
-        except OSError:
-            chunk = b""
-        if not chunk:
-            break
-        buf += chunk
-        while b"\n" in buf:
-            line, buf = buf.split(b"\n", 1)
-            dt = time.monotonic() - t0
-            sys.stdout.write(f"[{dt:7.2f}s {sid}] " + line.decode("utf-8", "replace").rstrip("\r") + "\n")
-            sys.stdout.flush()
-    elif p.poll() is not None:
-        while select.select([mfd], [], [], 0)[0]:
-            try:
-                chunk = os.read(mfd, 4096)
-            except OSError:
-                break
-            if not chunk:
-                break
-            buf += chunk
-            while b"\n" in buf:
-                line, buf = buf.split(b"\n", 1)
-                dt = time.monotonic() - t0
-                sys.stdout.write(f"[{dt:7.2f}s {sid}] " + line.decode("utf-8", "replace").rstrip("\r") + "\n")
-                sys.stdout.flush()
-        break
-if buf:
-    dt = time.monotonic() - t0
-    sys.stdout.write(f"[{dt:7.2f}s {sid}] " + buf.decode("utf-8", "replace").rstrip("\r") + "\n")
-    sys.stdout.flush()
-os.close(mfd)
-sys.exit(p.wait())
-PY
+        "${timer[@]}" python3 "$run_helpers" run-comparator "$sid" "$work_dir/$sid.lake_config.json" "$export_dir/$sid.challenge.ndjson" "$export_dir/$sid.solution.ndjson" 2>&1 | tee "$slog"
       pipe_status=("${PIPESTATUS[@]}")
       rc="${pipe_status[0]}"
       pipe_rc="${pipe_status[1]:-0}"
@@ -813,326 +645,17 @@ fi
 #    and verify verdicts fail-closed.
 summary=""
 if [[ "$failed" -eq 0 ]]; then
-  summary="$(python3 - "$resolved_plan" "$log_dir" "$export_dir" "$work_dir" "$sandbox_mode" "$prescreen_wall_s" "$official_wall_s" "$((SECONDS - t_suite0))" <<'PY'
-import json, pathlib, re, sys
-
-plan = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-log_dir = pathlib.Path(sys.argv[2])
-export_dir = pathlib.Path(sys.argv[3])
-work_dir = pathlib.Path(sys.argv[4])
-sandbox_mode = sys.argv[5]
-prescreen_wall_s = int(sys.argv[6])
-official_wall_s = int(sys.argv[7])
-total_wall_s = int(sys.argv[8])
-
-lines = [
-    "| Shard | NDJSON (MiB) | Theorems | Decls | Export (s) | Parse+Cmp (s) | Ext Kernel (s / GiB) | Official `leanchecker` (s / GiB) | Shard Tree RSS (GiB) | Verdict |",
-    "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
-]
-shard_metrics = []
-any_failed = False
-
-for sh in plan["shards"]:
-    sid = sh["id"]
-    slog_path = log_dir / f"{sid}.log"
-    slog = slog_path.read_text(encoding="utf-8", errors="replace") if slog_path.is_file() else ""
-    pslog_path = log_dir / f"{sid}.prescreen.log"
-    pslog = pslog_path.read_text(encoding="utf-8", errors="replace") if pslog_path.is_file() else ""
-    sol_path = export_dir / f"{sid}.solution.ndjson"
-    ndjson_mb = round(sol_path.stat().st_size / (1024 * 1024), 1) if sol_path.is_file() else None
-    n_thms = len(sh["theorem_names"])
-    req_ext = list(sh.get("expects_external_kernel") or [])
-    has_prescreen = sh.get("prescreen_kernel") is not None
-
-    exp_s_txt = (log_dir / f"{sid}.export_s").read_text().strip() if (log_dir / f"{sid}.export_s").is_file() else "?"
-    lc_s_txt = (log_dir / f"{sid}.lake_comparator_s").read_text().strip() if (log_dir / f"{sid}.lake_comparator_s").is_file() else "?"
-    rc_txt = (log_dir / f"{sid}.rc").read_text().strip() if (log_dir / f"{sid}.rc").is_file() else "1"
-    ps_rc_txt = (log_dir / f"{sid}.prescreen_rc").read_text().strip() if (log_dir / f"{sid}.prescreen_rc").is_file() else ("0" if not has_prescreen else "1")
-    ps_s_txt = (log_dir / f"{sid}.prescreen_s").read_text().strip() if (log_dir / f"{sid}.prescreen_s").is_file() else None
-
-    m_acc = re.search(r"con-ron: accepted (\d+) declarations \(--verified\)", pslog + "\n" + slog)
-    decls = int(m_acc.group(1)) if m_acc else None
-    if decls is None and sol_path.is_file():
-        cnt = 0
-        with sol_path.open("rb") as fh:
-            for raw in fh:
-                if raw.startswith((b'{"axiom":', b'{"def":', b'{"thm":', b'{"opaque":', b'{"quot":', b'{"inductive":')):
-                    cnt += 1
-        decls = cnt
-    if decls is not None:
-        (log_dir / f"{sid}.decls").write_text(f"{decls}\n", encoding="utf-8")
-
-    # Parse per-kernel start/accept timestamps and inner-`bwrap` `/usr/bin/time -v` Max RSS.
-    kernel_start = {}
-    kernel_wall = {}
-    kernel_rss_kb = {}
-    first_kernel_ts = None
-    pending_rss_kb = None
-    outer_rss_kb = 0
-
-    for line in slog.splitlines():
-        m_ts = re.match(r"^\[\s*([0-9.]+)s\s+\S+\]\s*(.*)$", line)
-        if m_ts:
-            ts = float(m_ts.group(1))
-            body = m_ts.group(2)
-            m_run = re.match(r"^Running (.+) kernel on solution$", body)
-            if m_run:
-                kname = m_run.group(1)
-                kernel_start[kname] = ts
-                pending_rss_kb = None
-                if first_kernel_ts is None:
-                    first_kernel_ts = ts
-                continue
-            m_rss_in = re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)", body)
-            if m_rss_in:
-                pending_rss_kb = int(m_rss_in.group(1))
-                continue
-            m_ok = re.match(r"^(.+) kernel (accepts|rejected) the solution$", body)
-            if m_ok:
-                kname = m_ok.group(1)
-                if kname in kernel_start:
-                    kernel_wall[kname] = round(ts - kernel_start[kname], 2)
-                if pending_rss_kb is not None:
-                    kernel_rss_kb[kname] = pending_rss_kb
-                pending_rss_kb = None
-        else:
-            m_rss_out = re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)", line)
-            if m_rss_out:
-                outer_rss_kb = max(outer_rss_kb, int(m_rss_out.group(1)))
-
-    # Parse pre-screen kernel timing & RSS from `<sid>.prescreen.log`.
-    ps_rss_kb = None
-    ps_wall_s = None
-    if has_prescreen:
-        m_ps_rss = re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)", pslog)
-        if m_ps_rss:
-            ps_rss_kb = int(m_ps_rss.group(1))
-        m_ps_el = re.search(r"Elapsed \(wall clock\) time.*?:\s*(?:(\d+):)?(\d+):([0-9.]+)", pslog)
-        if m_ps_el:
-            hrs = int(m_ps_el.group(1) or 0)
-            mins = int(m_ps_el.group(2))
-            secs = float(m_ps_el.group(3))
-            ps_wall_s = round(hrs * 3600 + mins * 60 + secs, 2)
-        elif ps_s_txt is not None and ps_s_txt.isdigit():
-            ps_wall_s = float(ps_s_txt)
-
-    proc_tree_kb = 0
-    if (log_dir / f"{sid}.proc_rss_kb").is_file():
-        parts = (log_dir / f"{sid}.proc_rss_kb").read_text().split()
-        if parts:
-            proc_tree_kb = int(parts[0])
-    all_rss_kbs = [proc_tree_kb, outer_rss_kb] + list(kernel_rss_kb.values())
-    if ps_rss_kb is not None:
-        all_rss_kbs.append(ps_rss_kb)
-    tree_rss_kb = max(all_rss_kbs)
-    tree_rss_gib = round(tree_rss_kb / 1048576.0, 2) if tree_rss_kb > 0 else None
-
-    ext_s = None
-    ext_rss_gib = None
-    if has_prescreen:
-        ext_s = ps_wall_s
-        if ps_rss_kb is not None:
-            ext_rss_gib = round(ps_rss_kb / 1048576.0, 2)
-    elif req_ext:
-        k0 = req_ext[0]
-        ext_s = kernel_wall.get(k0)
-        if k0 in kernel_rss_kb:
-            ext_rss_gib = round(kernel_rss_kb[k0] / 1048576.0, 2)
-
-    off_s = kernel_wall.get("Lean default")
-    off_rss_gib = round(kernel_rss_kb["Lean default"] / 1048576.0, 2) if "Lean default" in kernel_rss_kb else None
-    parse_cmp_s = round(first_kernel_ts, 2) if first_kernel_ts is not None else None
-
-    prescreen_ok = (not has_prescreen) or (
-        ps_rc_txt == "0" and "con-ron: accepted " in pslog and "(--verified)" in pslog
-    )
-    lake_ext_req = [] if has_prescreen else req_ext
-    shard_ok = (
-        prescreen_ok
-        and rc_txt == "0"
-        and "] Lean default kernel accepts the solution" in slog
-        and "] Your solution is okay!" in slog
-        and all(f"] {k} kernel accepts the solution" in slog for k in lake_ext_req)
-    )
-
-    ext_cell = "-"
-    if req_ext:
-        ext_cell = f"{ext_s if ext_s is not None else '?'}s / {ext_rss_gib if ext_rss_gib is not None else '?'} GiB"
-    off_cell = f"{off_s if off_s is not None else '?'}s / {off_rss_gib if off_rss_gib is not None else '?'} GiB"
-
-    verdict_labels = [f"`{k}`" for k in req_ext] + ["`leanchecker`"]
-    if shard_ok:
-        (work_dir / f"{sid}.passed").write_text("1\n", encoding="utf-8")
-        mode_tag = " [self-comparison benchmark]" if sh.get("is_self_comparison") else ""
-        verdict_str = f"PASS ({' + '.join(verdict_labels)}){mode_tag}"
-    else:
-        any_failed = True
-        sys.stderr.write(f"::error::{sid}: verification failed (prescreen_rc={ps_rc_txt}, lake_rc={rc_txt}); see {slog_path}\n")
-        verdict_str = f"**FAIL (ps={ps_rc_txt}, lc={rc_txt})**"
-
-    lines.append(
-        f"| `{sid}` | {ndjson_mb if ndjson_mb is not None else '?'} | {n_thms} | {decls if decls is not None else '?'} "
-        f"| {exp_s_txt} | {parse_cmp_s if parse_cmp_s is not None else '?'} | {ext_cell} | {off_cell} "
-        f"| {tree_rss_gib if tree_rss_gib is not None else '?'} | {verdict_str} |"
-    )
-    shard_metrics.append({
-        "id": sid,
-        "challenge_module": sh["challenge_module"],
-        "solution_module": sh["solution_module"],
-        "theorems": n_thms,
-        "decls": decls,
-        "ndjson_mib": ndjson_mb,
-        "is_self_comparison": bool(sh.get("is_self_comparison")),
-        "export_s": float(exp_s_txt) if exp_s_txt.replace(".", "", 1).isdigit() else None,
-        "lake_comparator_s": float(lc_s_txt) if lc_s_txt.replace(".", "", 1).isdigit() else None,
-        "parse_and_compare_s": parse_cmp_s,
-        "external_kernels": req_ext,
-        "ext_kernel_s": ext_s,
-        "ext_kernel_rss_gib": ext_rss_gib,
-        "official_leanchecker_s": off_s,
-        "official_leanchecker_rss_gib": off_rss_gib,
-        "shard_tree_rss_gib": tree_rss_gib,
-        "ok": shard_ok,
-    })
-
-# Measure exact exported declaration overlap across shards from the actual NDJSON files.
-decl_overlap = []
-if not any_failed and len(plan["shards"]) >= 2:
-    def scan_ndjson_decls(p):
-        names = {}
-        decls = set()
-        with p.open("r", encoding="utf-8") as fh:
-            for line in fh:
-                if line.startswith('{"in":'):
-                    obj = json.loads(line)
-                    idx = obj["in"]
-                    if "str" in obj:
-                        pre = names.get(obj["str"]["pre"], "")
-                        names[idx] = f"{pre}.{obj['str']['str']}" if pre else obj["str"]["str"]
-                    elif "num" in obj:
-                        v = obj["num"]
-                        pre = names.get(v["pre"], "")
-                        names[idx] = f"{pre}.{v.get('i', v.get('num', ''))}"
-                elif line.startswith(('{"axiom":', '{"def":', '{"thm":', '{"opaque":', '{"quot":', '{"inductive":')):
-                    obj = json.loads(line)
-                    for k in ("axiom", "def", "thm", "opaque", "quot", "inductive"):
-                        if k in obj:
-                            v = obj[k]
-                            if isinstance(v, dict) and isinstance(v.get("name"), int):
-                                decls.add((k, names.get(v["name"], str(v["name"]))))
-                            elif k == "inductive" and isinstance(v, dict) and "types" in v:
-                                for t in v["types"]:
-                                    decls.add((k, names.get(t["name"], str(t["name"]))))
-                            elif k == "quot":
-                                decls.add(("quot", "quot"))
-                            break
-        return decls
-
-    shard_decl_sets = {}
-    for sh in plan["shards"]:
-        sp = export_dir / f"{sh['id']}.solution.ndjson"
-        if sp.is_file():
-            shard_decl_sets[sh["id"]] = scan_ndjson_decls(sp)
-    sids = [sh["id"] for sh in plan["shards"] if sh["id"] in shard_decl_sets]
-    for i in range(len(sids)):
-        for j in range(i + 1, len(sids)):
-            a, b = sids[i], sids[j]
-            da, db = shard_decl_sets[a], shard_decl_sets[b]
-            inter = len(da & db)
-            if inter > 0:
-                decl_overlap.append({
-                    "shard_a": a,
-                    "shard_b": b,
-                    "shared_decls": inter,
-                    "decls_a": len(da),
-                    "decls_b": len(db),
-                    "pct_a": round(100.0 * inter / max(len(da), 1), 1),
-                    "pct_b": round(100.0 * inter / max(len(db), 1), 1),
-                })
-
-(log_dir / "timing_summary.json").write_text(
-    json.dumps(
-        {
-            "sandbox_mode": sandbox_mode,
-            "external_kernel_mode": plan["external_kernel_mode"],
-            "prescreen_wall_s": prescreen_wall_s,
-            "official_wall_s": official_wall_s,
-            "total_wall_s": total_wall_s,
-            "shards": shard_metrics,
-            "module_overlaps": plan.get("overlaps", []),
-            "exported_decl_overlaps": decl_overlap,
-        },
-        indent=2,
-    ) + "\n",
-    encoding="utf-8",
-)
-if decl_overlap:
-    lines.append("")
-    lines.append("| Shard A | Shard B | Shared Exported Decls |")
-    lines.append("| --- | --- | ---: |")
-    for o in decl_overlap:
-        lines.append(f"| `{o['shard_a']}` | `{o['shard_b']}` | {o['shared_decls']} ({o['pct_a']}% of A={o['decls_a']}, {o['pct_b']}% of B={o['decls_b']}) |")
-
-print("\n".join(lines))
-sys.exit(1 if any_failed else 0)
-PY
-  )" || failed=1
+  summary="$(python3 "$run_helpers" summarize \
+    "$resolved_plan" "$log_dir" "$export_dir" "$work_dir" \
+    "$sandbox_mode" "$prescreen_wall_s" "$official_wall_s" "$((SECONDS - t_suite0))")" || failed=1
 fi
 
 # 6. Independent fail-closed completeness check: reads the ACTUAL `<sid>.lake_config.json` files
 #    passed to `lake comparator` (not just `resolved_plan.json`) and asserts challenge-module &
 #    permitted_axioms rules on default headline runs.
 if [[ "$failed" -eq 0 ]]; then
-  python3 - "$resolved_plan" "$work_dir" "$is_default_headlines" "${cfg_args[@]}" <<'PY'
-import json, pathlib, sys
-plan = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-work_dir = pathlib.Path(sys.argv[2])
-is_default_headlines = (sys.argv[3] == "1")
-cfg_paths = sys.argv[4:] or ["comparator/computational.json", "comparator/symbolic.json"]
-std3 = {"propext", "Quot.sound", "Classical.choice"}
-
-passed_by_src = {}
-defs_by_src = {}
-for sh in plan["shards"]:
-    sid = sh["id"]
-    if not (work_dir / f"{sid}.passed").is_file():
-        raise SystemExit(f"missing pass marker for shard {sid}")
-    lake_cfg_path = work_dir / f"{sid}.lake_config.json"
-    if not lake_cfg_path.is_file():
-        raise SystemExit(f"missing lake_config.json for shard {sid}")
-    lake_cfg = json.loads(lake_cfg_path.read_text(encoding="utf-8"))
-    if is_default_headlines:
-        cmod = lake_cfg.get("challenge_module", "")
-        if not cmod.startswith("ComparatorChallenge."):
-            raise SystemExit(f"shard {sid}: challenge_module '{cmod}' does not start with 'ComparatorChallenge.'")
-        bad_ax = set(lake_cfg.get("permitted_axioms", [])) - std3
-        if bad_ax:
-            raise SystemExit(f"shard {sid}: disallowed permitted_axioms {sorted(bad_ax)}")
-    src = sh["source_config"]
-    passed_by_src.setdefault(src, []).extend(lake_cfg.get("theorem_names", []))
-    if lake_cfg.get("definition_names"):
-        defs_by_src.setdefault(src, set()).update(lake_cfg["definition_names"])
-
-total = 0
-for p in cfg_paths:
-    in_cfg = json.loads(pathlib.Path(p).read_text(encoding="utf-8"))
-    expected = list(dict.fromkeys(in_cfg["theorem_names"]))
-    got_list = passed_by_src.get(p, [])
-    if len(got_list) != len(set(got_list)):
-        raise SystemExit(f"duplicate theorem coverage across shards for {p}")
-    got = set(got_list)
-    missing = sorted(set(expected) - got)
-    extra = sorted(got - set(expected))
-    if missing or extra:
-        raise SystemExit(f"theorem coverage mismatch for {p}: missing={missing} extra={extra}")
-    exp_defs = set(in_cfg.get("definition_names") or [])
-    if exp_defs and not exp_defs.issubset(defs_by_src.get(p, set())):
-        raise SystemExit(f"missing definition_names coverage for {p}: {sorted(exp_defs - defs_by_src.get(p, set()))}")
-    total += len(expected)
-
-print(f"Verified 100% theorem coverage across {len(plan['shards'])} zero-cut lake comparator shard(s) ({total} theorem(s), external_kernel={plan.get('external_kernel_mode')}).")
-print("Your solution is okay!")
-PY
+  python3 "$run_helpers" verify-coverage -- \
+    "$resolved_plan" "$work_dir" "$is_default_headlines" "${cfg_args[@]}"
 fi
 
 if [[ "${COMPARATOR_KEEP_EXPORTS:-0}" != "1" ]]; then

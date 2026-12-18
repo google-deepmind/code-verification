@@ -194,6 +194,31 @@ private theorem c1c2_length_1568 (u0 u1 u2 u3 vEnc : Poly) :
       compressAndEncode 5 vEnc).length = 1568 := by
   simp [compressAndEncode_length]
 
+private theorem getD_arr4_0 {α : Type} (a b c d z : α) : #[a, b, c, d].getD 0 z = a := rfl
+private theorem getD_arr4_1 {α : Type} (a b c d z : α) : #[a, b, c, d].getD 1 z = b := rfl
+private theorem getD_arr4_2 {α : Type} (a b c d z : α) : #[a, b, c, d].getD 2 z = c := rfl
+private theorem getD_arr4_3 {α : Type} (a b c d z : α) : #[a, b, c, d].getD 3 z = d := rfl
+
+private theorem polyRep_arr4_0 {p : CryptoGames.MLKEM.Poly16} {a b c d : Poly}
+    (h : LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul.PolyRepresents p a) :
+    LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul.PolyRepresents p (#[a, b, c, d].getD 0 zeroPoly) := by
+  rw [getD_arr4_0]; exact h
+
+private theorem polyRep_arr4_1 {p : CryptoGames.MLKEM.Poly16} {a b c d : Poly}
+    (h : LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul.PolyRepresents p b) :
+    LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul.PolyRepresents p (#[a, b, c, d].getD 1 zeroPoly) := by
+  rw [getD_arr4_1]; exact h
+
+private theorem polyRep_arr4_2 {p : CryptoGames.MLKEM.Poly16} {a b c d : Poly}
+    (h : LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul.PolyRepresents p c) :
+    LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul.PolyRepresents p (#[a, b, c, d].getD 2 zeroPoly) := by
+  rw [getD_arr4_2]; exact h
+
+private theorem polyRep_arr4_3 {p : CryptoGames.MLKEM.Poly16} {a b c d : Poly}
+    (h : LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul.PolyRepresents p d) :
+    LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul.PolyRepresents p (#[a, b, c, d].getD 3 zeroPoly) := by
+  rw [getD_arr4_3]; exact h
+
 attribute [local irreducible]
   sha3_256List sha3_512List shake256List
   byteDecodeMod compressAndEncode decodeAndDecompress
@@ -265,7 +290,8 @@ theorem kyber_decapsulate_neon_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       (by decide) (by decide)
       hs0_len hs1_len hs2_len hs3_len hu0_len hu1_len hu2_len hu3_len
       hs0_b hs1_b hs2_b hs3_b hu0_b hu1_b hu2_b hu3_b
-      hs0_r hs1_r hs2_r hs3_r hu0_r hu1_r hu2_r hu3_r
+      (polyRep_arr4_0 hs0_r) (polyRep_arr4_1 hs1_r) (polyRep_arr4_2 hs2_r) (polyRep_arr4_3 hs3_r)
+      (polyRep_arr4_0 hu0_r) (polyRep_arr4_1 hu1_r) (polyRep_arr4_2 hu2_r) (polyRep_arr4_3 hu3_r)
       fun rb4 tHat0Bs tHat1Bs tHat2Bs tHat3Bs
         hsp4 hx29_4 hx20_4 hx22_4 hx26_4 hm'_len
         ht0_len ht1_len ht2_len ht3_len
@@ -406,8 +432,9 @@ theorem kyber_decapsulate_neon_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       ⟨ha10.2.2.2, ha11.2.2.2, ha12.2.2.2, ha13.2.2.2⟩
       ⟨ha20.2.2.2, ha21.2.2.2, ha22.2.2.2, ha23.2.2.2⟩
       ⟨ha30.2.2.2, ha31.2.2.2, ha32.2.2.2, ha33.2.2.2⟩
-      ⟨ht0_r, ht1_r, ht2_r, ht3_r⟩
-      hr_r he_b he_r
+      ⟨polyRep_arr4_0 ht0_r, polyRep_arr4_1 ht1_r, polyRep_arr4_2 ht2_r, polyRep_arr4_3 ht3_r⟩
+      ⟨polyRep_arr4_0 hr_r.1, polyRep_arr4_1 hr_r.2.1, polyRep_arr4_2 hr_r.2.2.1, polyRep_arr4_3 hr_r.2.2.2⟩
+      he_b he_r
       fun rb8 hsp8 hx29_8 hx22_8 => ?_)
   -- +0xe544 -> +0xe6e4 (`step_decaps_finish`) + pure pipeline bridge
   have hctP_len :

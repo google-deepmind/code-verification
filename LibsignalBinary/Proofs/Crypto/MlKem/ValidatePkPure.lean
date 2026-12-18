@@ -369,6 +369,24 @@ private theorem truncate32_eq_lane64_0_truncate32 (u : BitVec 128) :
   intro k hk
   simp [lane64, BitVec.truncate_eq_setWidth, hk, show k < 64 by omega]
 
+private theorem ser12StoreBytes_eq_neonSerialize12Bytes (v0 v1 : BitVec 128)
+    (h0 : ∀ j : Fin 8, (lane16 v0 j).toNat < 3329)
+    (h1 : ∀ j : Fin 8, (lane16 v1 j).toNat < 3329) :
+    let m0 := ser12VecPipe v0
+    let m0Hi := simdExt16b m0 m0 8
+    let m1 := ser12VecPipe v1
+    let m1Hi := simdExt16b m1 m1 8
+    leBytes32 (m0.truncate 32) ++ leBytes16 (lane16 m0 2) ++
+      leBytes32 (m0Hi.truncate 32) ++ leBytes16 (lane16 m0Hi 2) ++
+      leBytes32 (m1.truncate 32) ++ leBytes16 (lane16 m1 2) ++
+      leBytes32 (m1Hi.truncate 32) ++ leBytes16 (lane16 m1Hi 2) =
+      neonSerialize12Bytes v0 v1 := by
+  dsimp only
+  rw [ser12VecPipe_eq_mix v0 h0, ser12VecPipe_eq_mix v1 h1]
+  simp only [truncate32_eq_lane64_0_truncate32, List.append_assoc]
+  rfl
+
+attribute [local irreducible] byteDecodeRaw byteEncode Array.ofFn reducePolyModQ reducePoly16ModQ PolyVec128 in
 /-- The 8 writes of one `serialize_12` iteration equal the `c`-th 24-byte slice of `byteEncode 12`. -/
 theorem ser12StoreBytes_eq_slice (ekSlice : List (BitVec 8)) (c : Nat)
     (hc : c < 16) (_hlen : ekSlice.length = 384) :
@@ -383,13 +401,10 @@ theorem ser12StoreBytes_eq_slice (ekSlice : List (BitVec 8)) (c : Nat)
       leBytes32 (m1Hi.truncate 32) ++ leBytes16 (lane16 m1Hi 2) =
       AtomSep.Pure.readSlice (byteEncode 12 (reducePolyModQ ekSlice)) (24 * c) 24 := by
   dsimp only
-  set v0 := PolyVec128 (reducePoly16ModQ ekSlice) ⟨2 * c, by omega⟩
-  set v1 := PolyVec128 (reducePoly16ModQ ekSlice) ⟨2 * c + 1, by omega⟩
-  rw [ser12VecPipe_eq_mix v0 (lane16_polyVec128_reducePoly16ModQ_lt ekSlice _),
-      ser12VecPipe_eq_mix v1 (lane16_polyVec128_reducePoly16ModQ_lt ekSlice _)]
-  simp only [truncate32_eq_lane64_0_truncate32, List.append_assoc]
-  change neonSerialize12Bytes v0 v1 = _
-  rw [neonSerialize12Bytes_eq v0 v1]
+  rw [ser12StoreBytes_eq_neonSerialize12Bytes _ _
+        (lane16_polyVec128_reducePoly16ModQ_lt ekSlice _)
+        (lane16_polyVec128_reducePoly16ModQ_lt ekSlice _),
+      neonSerialize12Bytes_eq]
   unfold AtomSep.Pure.readSlice
   rw [show 24 * c = 2 * 12 * c by omega, show (24 : Nat) = 2 * 12 from rfl,
       byteEncode_chunk_slice_eq 12 (by decide) (reducePolyModQ ekSlice) c hc]
@@ -398,10 +413,10 @@ theorem ser12StoreBytes_eq_slice (ekSlice : List (BitVec 8)) (c : Nat)
   funext ⟨idx, hidx⟩
   have hj16 : idx / 12 < 16 := by omega
   by_cases hj8 : idx / 12 < 8
-  · simp only [hj8, ↓reduceDIte, v0, lane16_polyVec128,
+  · simp only [hj8, ↓reduceDIte, lane16_polyVec128,
       show 8 * (2 * c) + idx / 12 = 16 * c + idx / 12 by omega,
       reducePoly16ModQ_getD_eq ekSlice (idx := 16 * c + idx / 12) (by omega)]
-  · simp only [hj8, show idx / 12 - 8 < 8 by omega, ↓reduceDIte, v1, lane16_polyVec128,
+  · simp only [hj8, show idx / 12 - 8 < 8 by omega, ↓reduceDIte, lane16_polyVec128,
       show 8 * (2 * c + 1) + (idx / 12 - 8) = 16 * c + idx / 12 by omega,
       reducePoly16ModQ_getD_eq ekSlice (idx := 16 * c + idx / 12) (by omega)]
 

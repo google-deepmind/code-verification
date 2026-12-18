@@ -308,23 +308,128 @@ private theorem redOps_mapCostedReduction_local {S₁ S₂ : Sig} {O₁ : Ops S�
     | foldM _ _ _ _ ih => exact ⟨hE hc.1, hE hc.2.1, ih hc.2.2⟩
   exact ⟨hC hR.1, (hCCtx _ _ _).2 (hC hR.2.1), hC hR.2.2⟩
 
+section FastHop1OpCheckers
+
+private def isPureLeftOpB {ℓ : ℕ} :
+    (e2eAdapterOps ℓ x25519DecT x25519EncT).Op → Bool
+  | .inl .spqrStateSplit => false
+  | .inl _ => true
+  | .inr _ => false
+
+private noncomputable def fastExprOpsIsLeft {ℓ : ℕ}
+    {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)} (e : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ t) : Bool :=
+  @Expr.rec (e2eSig ℓ) (e2eAdapterOps ℓ x25519DecT x25519EncT) (fun _ _ _ => Bool)
+    (fun _ => true) true (fun _ => true) (fun _ => true)
+    (fun _ _ a b => Bool.and a b) (fun _ _ a b => Bool.and a b)
+    (fun _ _ a => a) (fun _ _ a => a) (fun _ _ a => a)
+    (fun _ _ a b => Bool.and a b) (fun _ _ a b => Bool.and a b)
+    (fun _ a => a) (fun _ _ a b => Bool.and a b)
+    (fun _ _ _ c a b => Bool.and (Bool.and c a) b)
+    (fun _ _ a b => Bool.and a b) (fun _ a => a) (fun _ a => a)
+    (fun _ a => a) (fun _ a => a)
+    true (fun _ a => a)
+    (fun _ _ _ e n s => Bool.and (Bool.and e n) s) (fun _ _ _ e l r => Bool.and (Bool.and e l) r)
+    (fun _ _ x b => Bool.and x b)
+    (fun o _ a => Bool.and (isPureLeftOpB o) a)
+    true (fun _ _ x l => Bool.and x l) (fun _ l => l)
+    (fun _ _ n l => Bool.and n l) (fun _ _ _ a b => Bool.and a b)
+    (fun _ _ _ l q => Bool.and l q) (fun _ _ _ l q => Bool.and l q) (fun _ _ _ l q => Bool.and l q)
+    (fun _ _ _ _ l z f => Bool.and (Bool.and l z) f)
+    (fun _ a => a) (fun _ _ m i => Bool.and m i) (fun _ _ _ m i a => Bool.and (Bool.and m i) a)
+    Γ t e
+
+private theorem exprOps_of_fastIsLeft {ℓ : ℕ}
+    {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)} (e : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ t)
+    (h : fastExprOpsIsLeft e = true) : ExprOps (IsPureLeftOp ℓ) e := by
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => trivial
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih h
+  | op o _ ih =>
+    have h1 : isPureLeftOpB o = true ∧ fastExprOpsIsLeft _ = true := Bool.and_eq_true_iff.1 h
+    have ho : IsPureLeftOp ℓ o := by
+      cases o with
+      | inl p => cases p <;> trivial
+      | inr _ => cases h1.1
+    exact ⟨ho, ih h1.2⟩
+  | add _ _ i1 i2 | sub _ _ i1 i2 | lt _ _ i1 i2 | eqN _ _ i1 i2 | and _ _ i1 i2
+  | pair _ _ i1 i2 | letE _ _ i1 i2 | cons _ _ i1 i2 | take _ _ i1 i2 | appendL _ _ _ i1 i2
+  | findB _ _ _ i1 i2 | anyB _ _ _ i1 i2 | mapB _ _ _ i1 i2 | tget _ _ i1 i2 =>
+    have h1 := Bool.and_eq_true_iff.1 h; exact ⟨i1 h1.1, i2 h1.2⟩
+  | ite _ _ _ i1 i2 i3 | caseOpt _ _ _ i1 i2 i3 | caseSum _ _ _ i1 i2 i3
+  | foldrB _ _ _ _ i1 i2 i3 | tset _ _ _ i1 i2 i3 =>
+    have h1 := Bool.and_eq_true_iff.1 h; have h2 := Bool.and_eq_true_iff.1 h1.1
+    exact ⟨i1 h2.1, i2 h2.2, i3 h1.2⟩
+
+private noncomputable def fastCompOpsIsLeft {ℓ : ℕ}
+    {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig ℓ) T}
+    {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)} (c : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT) I Γ t) : Bool :=
+  @Comp.rec (e2eSig ℓ) ι T (e2eAdapterOps ℓ x25519DecT x25519EncT) I (fun _ _ _ => Bool)
+    (fun e => fastExprOpsIsLeft e)
+    (fun _ _ a b => Bool.and a b)
+    (fun b _ _ c d => Bool.and (Bool.and (fastExprOpsIsLeft b) c) d)
+    (fun b _ _ c d => Bool.and (Bool.and (fastExprOpsIsLeft b) c) d)
+    (fun b _ _ c d => Bool.and (Bool.and (fastExprOpsIsLeft b) c) d)
+    (fun _ e => fastExprOpsIsLeft e)
+    (fun _ e => fastExprOpsIsLeft e)
+    (fun _ e _ b => Bool.and (fastExprOpsIsLeft e) b)
+    (fun _ e _ b => Bool.and (fastExprOpsIsLeft e) b)
+    (fun _ e _ b => Bool.and (fastExprOpsIsLeft e) b)
+    (fun _ e _ b => Bool.and (fastExprOpsIsLeft e) b)
+    (fun _ l _ mk p => Bool.and (Bool.and (fastExprOpsIsLeft l) p) (fastExprOpsIsLeft mk))
+    (fun _ l z _ f => Bool.and (Bool.and (fastExprOpsIsLeft l) (fastExprOpsIsLeft z)) f)
+    Γ t c
+
+private theorem compOps_of_fastIsLeft {ℓ : ℕ}
+    {ι : Type} {T : OracleSpec ι} {I : Iface (e2eSig ℓ) T}
+    {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)} (c : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT) I Γ t)
+    (h : fastCompOpsIsLeft c = true) : CompOps (IsPureLeftOp ℓ) c := by
+  induction c with
+  | ret e | sample _ e | query _ e => exact exprOps_of_fastIsLeft e h
+  | bind _ _ i1 i2 => have h1 := Bool.and_eq_true_iff.1 h; exact ⟨i1 h1.1, i2 h1.2⟩
+  | ite b _ _ i1 i2 | caseOpt b _ _ i1 i2 | caseSum b _ _ i1 i2 =>
+    have h1 := Bool.and_eq_true_iff.1 h; have h2 := Bool.and_eq_true_iff.1 h1.1
+    exact ⟨exprOps_of_fastIsLeft b h2.1, i1 h2.2, i2 h1.2⟩
+  | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
+    have h1 := Bool.and_eq_true_iff.1 h; exact ⟨exprOps_of_fastIsLeft e h1.1, ih h1.2⟩
+  | consumeFirstM _ l _ mk ih =>
+    have h1 := Bool.and_eq_true_iff.1 h; have h2 := Bool.and_eq_true_iff.1 h1.1
+    exact ⟨exprOps_of_fastIsLeft l h2.1, ih h2.2, exprOps_of_fastIsLeft mk h1.2⟩
+  | foldM _ l z _ ih =>
+    have h1 := Bool.and_eq_true_iff.1 h; have h2 := Bool.and_eq_true_iff.1 h1.1
+    exact ⟨exprOps_of_fastIsLeft l h2.1, exprOps_of_fastIsLeft z h2.2, ih h1.2⟩
+
+private noncomputable def fastSimpleCompWithSamp {S₀ : Sig} {O : Ops S₀}
+    {ι : Type} {T : OracleSpec ι} {I : Iface S₀ T}
+    {Γ : List (Ty S₀)} {t : Ty S₀} (c : Comp O I Γ t) : Bool :=
+  @Comp.rec S₀ ι T O I (fun _ _ _ => Bool)
+    (fun _ => true)
+    (fun _ _ a b => Bool.and a b)
+    (fun _ _ _ c d => Bool.and c d)
+    (fun _ _ _ c d => Bool.and c d)
+    (fun _ _ _ c d => Bool.and c d)
+    (fun _ _ => true)
+    (fun _ _ => true)
+    (fun _ _ _ _ => false) (fun _ _ _ _ => false) (fun _ _ _ _ => false)
+    (fun _ _ _ _ => false) (fun _ _ _ _ _ => false) (fun _ _ _ _ _ => false)
+    Γ t c
+
+private theorem simpleCompWithSamp_of_fast {S₀ : Sig} {O : Ops S₀}
+    {ι : Type} {T : OracleSpec ι} {I : Iface S₀ T}
+    {Γ : List (Ty S₀)} {t : Ty S₀} (c : Comp O I Γ t)
+    (h : fastSimpleCompWithSamp c = true) : SimpleCompWithSamp c := by
+  induction c with
+  | ret _ | sample _ _ | query _ _ => trivial
+  | bind _ _ i1 i2 | ite _ _ _ i1 i2 | caseOpt _ _ _ i1 i2 | caseSum _ _ _ i1 i2 =>
+    have h1 := Bool.and_eq_true_iff.1 h; exact ⟨i1 h1.1, i2 h1.2⟩
+  | iter _ _ _ _ | findM _ _ _ _ | anyM _ _ _ _ | mapM _ _ _ _ | consumeFirstM _ _ _ _ _ | foldM _ _ _ _ _ =>
+    cases h
+
+end FastHop1OpCheckers
+
 theorem redOps_isLeft_cliAdapterHop1KeygenProg (S : Setup) (ℓ : ℕ) (b : QueryBudget) (qStart : ℕ) :
-    RedOps (IsPureLeftOp ℓ) (cliAdapterHop1KeygenProg S ℓ b qStart x25519DecT x25519EncT) := by
-  refine ⟨by simp only [cliAdapterHop1KeygenProg, CompOps, ExprOps, and_self], ?_,
-    by simp only [cliAdapterHop1KeygenProg, CompOps, ExprOps]⟩
-  simp only [cliAdapterHop1KeygenProg, cliAdapterHop1KeygenHandle,
-    cliAdapterKiOrCtlArmHop1Keygen, cliAdapterSmDispatchKeygen,
-    cliAdapterTrArmKeygen, cliAdapterChArmKeygen, cliAdapterDlArmKeygen,
-    cliAdapterIjArmKeygen, adapterCrArm,
-    isRoQueryExpr, isUninitGenOpkExpr, sidInitPrinExpr,
-    stepBaseMirrorKeygenNonInitExpr, guardPromoteKeygenExpr,
-    translateKeyIndQDownExpr, translateKeyIndRUpExpr,
-    clampScalar25519Expr, bv256LowU32Expr, byteAt32ToNatExpr, natToByte1Expr,
-    shiftBundleUpExpr, shiftBundleDownExpr, shiftHdrUpExpr, shiftHdrDownExpr,
-    shiftPu32UpExpr, shiftPu32DownExpr, cliBobUpdateStateKeygenExpr, cliAliceUpdateStateKeygenExpr,
-    sidEqExpr, initRegIdExpr, adapterNoneSmRespExpr, isEmptyBytesExpr, capOkBytesExpr, byte1ToNatE,
-    cliQuery, adapterPureOp, IsPureLeftOp, CompOps, ExprOps, Expr.rename,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, and_self]
+    RedOps (IsPureLeftOp ℓ) (cliAdapterHop1KeygenProg S ℓ b qStart x25519DecT x25519EncT) :=
+  ⟨compOps_of_fastIsLeft _ rfl, compOps_of_fastIsLeft _ rfl, compOps_of_fastIsLeft _ rfl⟩
 
 theorem redOps_isInl_cliAdapterHop1KeygenAtomic (S : Setup) (ℓ : ℕ) (b : QueryBudget) (qStart : ℕ) :
     RedOps IsInlOp (cliAdapterHop1KeygenAtomic S ℓ b qStart x25519DecT x25519EncT) :=
@@ -343,10 +448,7 @@ theorem cliAdapterHop1KeygenPureSat_queriesIn_active (S : Setup) (ℓ : ℕ) (b 
 theorem simpleCompWithSamp_cliAdapterHop1KeygenProg (S : Setup) (ℓ : ℕ) (b : QueryBudget) (qStart : ℕ) :
     let R := cliAdapterHop1KeygenProg S ℓ b qStart x25519DecT x25519EncT
     SimpleCompWithSamp R.init ∧ SimpleCompWithSamp R.handle ∧ SimpleCompWithSamp R.finish :=
-  ⟨trivial, by simp only [cliAdapterHop1KeygenProg, cliAdapterHop1KeygenHandle,
-    cliAdapterKiOrCtlArmHop1Keygen, cliAdapterSmDispatchKeygen, cliAdapterTrArmKeygen,
-    cliAdapterChArmKeygen, cliAdapterDlArmKeygen, cliAdapterIjArmKeygen, adapterCrArm,
-    cliQuery, SimpleCompWithSamp, and_self], trivial⟩
+  ⟨trivial, simpleCompWithSamp_of_fast _ rfl, trivial⟩
 
 theorem compOps_cliAdapterHop1KeygenProg (S : Setup) (ℓ : ℕ) (b : QueryBudget) (qStart : ℕ) :
     let R := cliAdapterHop1KeygenProg S ℓ b qStart x25519DecT x25519EncT
@@ -1750,6 +1852,30 @@ private theorem pureAdapterRedOf_handle_eval_eq_reSamp (S : Setup) (ℓ : ℕ)
       (liftC_eval_of_untabled_any _ _ _ (by rintro (_ | _) h <;> [rfl; exact nomatch h]) _
         ((Computational.Proofs.WordRAM.Compile.ReSamp.compOps_reSampC _ _ R_orig.handle).2 hOpH) ρ))
 
+private theorem reSampC_mapComp_caseSum_inr_eval (S : Setup) (ℓ : ℕ)
+    (f : Computational.Proofs.WordRAM.Compile.ReSamp.SampFn (e2eBhAdapterIface S ℓ X25519Pt))
+    {Γ : List (Ty (e2eSig ℓ))} {a b t : Ty (e2eSig ℓ)}
+    (e : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ (.sum a b))
+    (l : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT) (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) (a :: Γ) t)
+    (r : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT) (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) (b :: Γ) t)
+    (ρ : Env (Γ.map (mapTy (adapterOpsHom ℓ x25519DecT x25519EncT).fSort)))
+    {y : (mapTy (adapterOpsHom ℓ x25519DecT x25519EncT).fSort b).denote}
+    (he : (mapExpr (adapterOpsHom ℓ x25519DecT x25519EncT) e).eval ρ = .inr y) :
+    (reSampC f (mapComp (adapterOpsHom ℓ x25519DecT x25519EncT) (adapterIfaceHom S ℓ X25519Pt) (.caseSum e l r))).eval ρ =
+      (reSampC f (mapComp (adapterOpsHom ℓ x25519DecT x25519EncT) (adapterIfaceHom S ℓ X25519Pt) r)).eval (.cons y ρ) := by
+  dsimp only [mapComp, reSampC, Comp.eval]; rw [he]
+
+private theorem reSampC_mapComp_ite_false_eval (S : Setup) (ℓ : ℕ)
+    (f : Computational.Proofs.WordRAM.Compile.ReSamp.SampFn (e2eBhAdapterIface S ℓ X25519Pt))
+    {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
+    (b : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ .bool)
+    (c d : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT) (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) Γ t)
+    (ρ : Env (Γ.map (mapTy (adapterOpsHom ℓ x25519DecT x25519EncT).fSort)))
+    (hb : (mapExpr (adapterOpsHom ℓ x25519DecT x25519EncT) b).eval ρ = false) :
+    (reSampC f (mapComp (adapterOpsHom ℓ x25519DecT x25519EncT) (adapterIfaceHom S ℓ X25519Pt) (.ite b c d))).eval ρ =
+      (reSampC f (mapComp (adapterOpsHom ℓ x25519DecT x25519EncT) (adapterIfaceHom S ℓ X25519Pt) d)).eval ρ := by
+  dsimp only [mapComp, reSampC, Comp.eval]; rw [hb]; rfl
+
 /-- Saturating-`idx` invariance of `cliAdapterHop1KeygenPureSat` on `.eval` whenever `qStart ≤ 2 ^ (w - 2)`. -/
 theorem cliAdapterHop1KeygenPureSat_eval_eq_pureR (S : Setup) (ℓ : ℕ) (b : QueryBudget)
     {qStart w : ℕ} (hw0 : 0 < w) (hq : qStart ≤ 2 ^ (w - 2))
@@ -1785,13 +1911,11 @@ theorem cliAdapterHop1KeygenPureSat_eval_eq_pureR (S : Setup) (ℓ : ℕ) (b : Q
                 (cliAdapterHop1KeygenProg S ℓ b qStart x25519DecT x25519EncT).handle)).eval
               (.cons s0 (.cons (.inr (j, smQenc sq)) .nil)) =
             pure ((Sum.inr (none, (none, none)) : (e2eBhAdapterCodec S ℓ X25519Pt).R.denote), s0) := fun s0 j hj => by
-          dsimp only [cliAdapterHop1KeygenProg, cliAdapterHop1KeygenHandle, mapComp, mapExpr, reSampC,
-            Computational.Proofs.E2E.Dsl.AtomicLiftDefs.mapVar, adapterNoneSmRespExpr, Comp.eval, Expr.eval,
-              Expr.v0, Expr.v1, Var.vz, Var.vs, Env.get]
-          change (if decide (j < qStart) = true then _ else pure ((Sum.inr (none, (none,
-            none)) : (e2eBhAdapterCodec S ℓ X25519Pt).R.denote), s0)) = _
-          rw [decide_eq_false hj]
-          rfl
+          dsimp only [cliAdapterHop1KeygenProg, cliAdapterHop1KeygenHandle]
+          rw [reSampC_mapComp_caseSum_inr_eval S ℓ _ _ _ _ _ rfl,
+              reSampC_mapComp_ite_false_eval S ℓ]
+          · rfl
+          · exact decide_eq_false hj
         let s0 : (cliAdapterHop1KeygenAtomic S ℓ b qStart x25519DecT x25519EncT).σ.denote := s
         let ρSat : Env [_, _] := .cons s0 (.cons ((e2eBhAdapterCodec S ℓ X25519Pt).qenc (.inr ⟨min idx (2 ^ (w - 2)),
           sq⟩)) .nil)
@@ -2949,26 +3073,156 @@ theorem cliAdapterHop1KeygenProg_size_le_50000 {S : Setup} (hS : SetupFits32 S) 
     (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.bhCtlUnStart (S :=
     S)) x25519DecT x25519EncT (drvMirrorKeygenTy S ℓ)
   have hB : bits 0 = 1 ∧ bits 1 = 1 ∧ bits 2 = 2 ∧ bits 3 = 2 ∧ bits 8 = 4 ∧ bits 31 = 5 ∧ bits 32 = 6 ∧
-    bits 64 = 7 ∧ bits 256 = 9 := by
-    decide
+    bits 64 = 7 ∧ bits 256 = 9 := by decide
+  have hTr : (cliAdapterTrArmKeygen S ℓ x25519DecT x25519EncT).size ≤ 500 := by
+    dsimp only [cliAdapterTrArmKeygen, cliQuery, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps, E2EPureOp.opSize,
+      Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]; decide
+  have hCh : (cliAdapterChArmKeygen S ℓ x25519DecT x25519EncT).size ≤ 500 := by
+    dsimp only [cliAdapterChArmKeygen, cliQuery, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps, E2EPureOp.opSize,
+      Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]; decide
+  have hDl : (cliAdapterDlArmKeygen S ℓ x25519DecT x25519EncT).size ≤ 2000 := by
+    dsimp only [cliAdapterDlArmKeygen, cliBobUpdateStateKeygenExpr, cliAliceUpdateStateKeygenExpr, isEmptyBytesExpr,
+      cliQuery, adapterNoneSmRespExpr, Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
+    simp only [expr_size_rename]
+    dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps, E2EPureOp.opSize, Expr.size]
+    simp only [expr_size_rename, Expr.size, hB.1]; decide
+  have hIj : (cliAdapterIjArmKeygen S ℓ x25519DecT x25519EncT).size ≤ 2000 := by
+    dsimp only [cliAdapterIjArmKeygen, cliAliceUpdateStateKeygenExpr, isEmptyBytesExpr, capOkBytesExpr,
+      cliQuery, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps, E2EPureOp.opSize,
+      Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
+    simp only [hB.1, hBCap]; decide
+  have hSm : (cliAdapterSmDispatchKeygen S ℓ x25519DecT x25519EncT).size ≤ 35000 := by
+    dsimp only [cliAdapterSmDispatchKeygen, Comp.size, Expr.size, Expr.v0]; clear * - hTr hCh hDl hIj hCr; omega
+  have hAdd3 : ∀ {x a b c M : ℕ}, a + b + c ≤ M → x + a + b + c ≤ x + M := fun h => by
+    clear * - h; omega
+  have hRo : ∀ {Γ : List (Ty (e2eSig ℓ))} (q : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ (keyIndQT S)),
+      (isRoQueryExpr q).size ≤ q.size + 200 := fun q => by
+    dsimp only [isRoQueryExpr, Expr.size, Expr.v0]; exact hAdd3 (by decide)
+  have hUn : ∀ {Γ : List (Ty (e2eSig ℓ))} (drv : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ (drvMirrorKeygenTy S ℓ))
+      (q : Expr _ Γ (keyIndQT S)),
+      (isUninitGenOpkExpr S b drv q).size ≤ drv.size + q.size + 300 := fun drv q => by
+    dsimp only [isUninitGenOpkExpr, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v4]
+    simp only [expr_size_rename]
+    dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps, E2EPureOp.opSize, Expr.size]
+    clear * - hbId; omega
+  have hQDn : ∀ {Γ : List (Ty (e2eSig ℓ))} (e : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ (keyIndQT S)),
+      (translateKeyIndQDownExpr e).size ≤ e.size + 600 := fun e => by
+    dsimp only [translateKeyIndQDownExpr, shiftBundleDownExpr, shiftHdrDownExpr, shiftPu32DownExpr,
+      adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps, E2EPureOp.opSize,
+      Expr.size, Expr.v0]; exact hAdd3 (by decide)
+  have hRUp : ∀ {Γ : List (Ty (e2eSig ℓ))} (e : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ keyIndRT),
+      (translateKeyIndRUpExpr e).size ≤ e.size + 3000 := fun e => by
+    dsimp only [translateKeyIndRUpExpr, shiftBundleUpExpr, shiftHdrUpExpr, shiftPu32UpExpr,
+      clampScalar25519Expr, byteAt32ToNatExpr, natToByte1Expr, byte1ToNatE,
+      adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps, E2EPureOp.opSize,
+      Expr.size, Expr.v0, Expr.v1]
+    simp only [List.length_cons, List.length_nil, hB.1, hB.2.1, hB.2.2.2.1, hB.2.2.2.2.1, hB.2.2.2.2.2.1,
+      hB.2.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.1]
+    exact hAdd3 (by decide)
+  have hStep : ∀ {Γ : List (Ty (e2eSig ℓ))} (drv : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ (drvMirrorKeygenTy S ℓ))
+      (kq : Expr _ Γ (keyIndQT S)) (kr : Expr _ Γ keyIndRT),
+      (stepBaseMirrorKeygenNonInitExpr S b drv kq kr).size ≤ drv.size + kq.size + kr.size + 1000 := fun drv kq kr => by
+    unfold stepBaseMirrorKeygenNonInitExpr
+    change (drv.size + (kq.size + kr.size + 1) + 1) + _ + 1 ≤ _
+    suffices hBdy : ∀ (c : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) _ (drvMirrorKeygenTy S ℓ)),
+        c.size ≤ 990 → (drv.size + (kq.size + kr.size + 1) + 1) + c.size + 1 ≤ drv.size + kq.size + kr.size + 1000 by
+      refine hBdy _ ?_
+      dsimp only [Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
+      clear * - hbSpk hbOpk hbSend; omega
+    intro _ hc; clear * - hc; omega
+  have hGuard : ∀ {Γ : List (Ty (e2eSig ℓ))} (drv : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ (drvMirrorKeygenTy S ℓ))
+      (sid : Expr _ Γ (sidT S)),
+      (guardPromoteKeygenExpr S b drv sid).size ≤ drv.size + sid.size + 1000 := fun drv sid => by
+    unfold guardPromoteKeygenExpr
+    change (drv.size + sid.size + 1) + _ + 1 ≤ _
+    suffices hBdy : ∀ (c : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) _ _),
+        c.size ≤ 990 → (drv.size + sid.size + 1) + c.size + 1 ≤ drv.size + sid.size + 1000 by
+      refine hBdy _ ?_
+      dsimp only [sidInitPrinExpr, shiftHdrUpExpr, shiftPu32UpExpr, sidEqExpr, initRegIdExpr,
+        Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4]
+      simp only [expr_size_rename]
+      dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps, E2EPureOp.opSize, Expr.size]
+      clear * - hbId hbSpk hbOpk hbSend; omega
+    intro _ hc; clear * - hc; omega
+  have hKi : (cliAdapterKiOrCtlArmHop1Keygen S ℓ b x25519DecT x25519EncT).size ≤ 14000 := by
+    have hCS : ∀ {Γ t u v} {e : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ (.sum t u)}
+        {l : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+          (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) (t :: Γ) v}
+        {r : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+          (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) (u :: Γ) v} {a b c M : ℕ},
+        e.size ≤ a → l.size ≤ b → r.size ≤ c → a + b + c + 1 ≤ M → (Comp.caseSum e l r).size ≤ M :=
+      fun h1 h2 h3 hM => by simp only [Comp.size]; clear * - h1 h2 h3 hM; omega
+    have hIte : ∀ {Γ v} {e : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ .bool}
+        {l r : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+          (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) Γ v} {a b c M : ℕ},
+        e.size ≤ a → l.size ≤ b → r.size ≤ c → a + b + c + 1 ≤ M → (Comp.ite e l r).size ≤ M :=
+      fun h1 h2 h3 hM => by simp only [Comp.size]; clear * - h1 h2 h3 hM; omega
+    have hBind : ∀ {Γ t u} {c : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+        (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) Γ t}
+        {k : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+          (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) (t :: Γ) u} {a b M : ℕ},
+        c.size ≤ a → k.size ≤ b → a + b + 1 ≤ M → (Comp.bind c k).size ≤ M :=
+      fun h1 h2 hM => by simp only [Comp.size]; clear * - h1 h2 hM; omega
+    have hOpt : ∀ {Γ u v} {e : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ (.opt u)}
+        {n : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+          (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) Γ v}
+        {s : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+          (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) (u :: Γ) v} {a b c M : ℕ},
+        e.size ≤ a → n.size ≤ b → s.size ≤ c → a + b + c + 1 ≤ M → (Comp.caseOpt e n s).size ≤ M :=
+      fun h1 h2 h3 hM => by simp only [Comp.size]; clear * - h1 h2 h3 hM; omega
+    unfold cliAdapterKiOrCtlArmHop1Keygen
+    refine hCS (a := 2) (b := 12000) (c := 1500) (by dsimp only [Expr.size, Expr.v0]; decide) ?_ ?_ (by decide)
+    · refine hIte (a := 210) (b := 20) (c := 11700)
+        ((hRo _).trans (by dsimp only [Expr.size, Expr.v0]; decide))
+        (by dsimp only [cliQuery, Comp.size, Expr.size, Expr.v0, Expr.v3]; decide) ?_ (by decide)
+      refine hIte (a := 320) (b := 20) (c := 11300)
+        ((hUn _ _).trans (by dsimp only [Expr.size, Expr.v0, Expr.v2]; decide))
+        (by dsimp only [Comp.size, Expr.size, Expr.v0, Expr.v2]; decide) ?_ (by decide)
+      refine hCS (a := 2) (b := 4500) (c := 6500) (by dsimp only [Expr.size, Expr.v0]; decide) ?_ ?_ (by decide)
+      · refine hBind (a := 20) (b := 4400)
+          (by dsimp only [cliQuery, Comp.size, Expr.size, Expr.v0]; decide) ?_ (by decide)
+        refine hCS (a := 2) (b := 20) (c := 4300) (by dsimp only [Expr.size, Expr.v0]; decide)
+          (by dsimp only [Comp.size, Expr.size, Expr.v0, Expr.v5]; decide) ?_ (by decide)
+        refine hCS (a := 2) (b := 800) (c := 3200) (by dsimp only [Expr.size, Expr.v0]; decide) ?_ ?_ (by decide)
+        · dsimp only [Comp.size, bv256LowU32Expr, byteAt32ToNatExpr, byte1ToNatE, adapterPureOp, e2eAdapterOps,
+            Ops.sum, Sum.elim, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+            E2EPureOp.opSize, Expr.size, Expr.v0, Expr.v1]
+          simp only [List.length_cons, List.length_nil, hB.1, hB.2.1, hB.2.2.1, hB.2.2.2.1, hB.2.2.2.2.2.2.2.2]
+          clear * - hbId; omega
+        · dsimp only [Comp.size, Expr.size]
+          grw [hRUp]
+          dsimp only [Expr.size, Expr.v2]
+          clear * -; omega
+      · refine hBind (a := 700) (b := 5700) ?_ ?_ (by decide)
+        · dsimp only [cliQuery, Comp.size, Expr.size]
+          grw [hQDn]
+          dsimp only [Expr.size, Expr.v0]
+          clear * -; omega
+        · dsimp only [Comp.size, Expr.size]
+          grw [hRUp, hStep, hQDn]
+          dsimp only [Expr.size, Expr.v0, Expr.v1, Expr.v4]
+          clear * -; omega
+    · refine hBind (a := 20) (b := 1400)
+        (by dsimp only [cliQuery, Comp.size, Expr.size, Expr.v0]; decide) ?_ (by decide)
+      refine hOpt (a := 2) (b := 20) (c := 1300) (by dsimp only [Expr.size, Expr.v0]; decide)
+        (by dsimp only [Comp.size, Expr.size, Expr.v0, Expr.v3]; decide) ?_ (by decide)
+      refine hOpt (a := 1050) (b := 20) (c := 200) ?_
+        (by dsimp only [Comp.size, Expr.size, Expr.v0, Expr.v4]; decide)
+        (by dsimp only [Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v5]; decide) (by decide)
+      grw [hGuard]
+      dsimp only [Expr.size, Expr.v2, Expr.v4]
+      clear * -; omega
   dsimp only [CostedReduction.size, cliAdapterHop1KeygenProg, cliAdapterHop1KeygenHandle,
-    cliAdapterKiOrCtlArmHop1Keygen, cliAdapterSmDispatchKeygen,
-    cliAdapterTrArmKeygen, cliAdapterChArmKeygen, cliAdapterDlArmKeygen, cliAdapterIjArmKeygen, isRoQueryExpr,
-      isUninitGenOpkExpr, sidInitPrinExpr,
-    stepBaseMirrorKeygenNonInitExpr, guardPromoteKeygenExpr, translateKeyIndQDownExpr, translateKeyIndRUpExpr,
-      clampScalar25519Expr, bv256LowU32Expr,
-    byteAt32ToNatExpr, natToByte1Expr, shiftBundleUpExpr, shiftBundleDownExpr, shiftHdrUpExpr, shiftHdrDownExpr,
-      shiftPu32UpExpr, shiftPu32DownExpr,
-    cliBobUpdateStateKeygenExpr, cliAliceUpdateStateKeygenExpr, sidEqExpr, initRegIdExpr, adapterNoneSmRespExpr,
-      isEmptyBytesExpr, capOkBytesExpr,
-    byte1ToNatE, cliQuery, Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
-  rw [hCr]
-  simp only [expr_size_rename]
-  dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
-    Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps, E2EPureOp.opSize, Expr.size]
-  simp only [expr_size_rename, Expr.size, List.length_cons, List.length_nil, hB.1, hB.2.1, hB.2.2.1, hB.2.2.2.1,
-    hB.2.2.2.2.1, hB.2.2.2.2.2.1, hB.2.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.2, hBCap]
-  omega
+    adapterNoneSmRespExpr, Comp.size, Expr.size, Expr.v0, Expr.v1]
+  clear * - hSm hKi hbq; omega
 
 private theorem dslExprSize_le_size_local {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀} (e : Expr O Γ t) :
     Computational.Proofs.WordRAM.Compile.CodeSizeDepth.dslExprSize e ≤ e.size := by
@@ -3108,36 +3362,258 @@ private theorem cliAdapterSmDispatchKeygen_cost_le (S : Setup) (ℓ : ℕ) :
     rw [show (1 <<< 20 : ℕ) = 2 ^ 20 by norm_num, Nat.log_pow (by decide : 1 < 2)]
   have h2 : (cliAdapterTrArmKeygen S ℓ x25519DecT x25519EncT).cost ≤ 512 + 4 * (ℓ / 32) := by
     dsimp only [cliAdapterTrArmKeygen, cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
-      e2eAdapterIface,
-      adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
-      E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]; omega
+      e2eAdapterIface, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+      E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]
+    clear * -; omega
   have h3 : (cliAdapterChArmKeygen S ℓ x25519DecT x25519EncT).cost ≤ 512 + 5 * (ℓ / 32) := by
     dsimp only [cliAdapterChArmKeygen, cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
-      e2eAdapterIface,
-      adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
-        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
-      E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]; omega
+      e2eAdapterIface, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+      E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
+    clear * -; omega
   have h4 : (cliAdapterDlArmKeygen S ℓ x25519DecT x25519EncT).cost ≤ 2048 + 4 * (ℓ / 32) := by
-    dsimp only [cliAdapterDlArmKeygen, cliBobUpdateStateKeygenExpr, cliAliceUpdateStateKeygenExpr,
-      isEmptyBytesExpr, cliQuery,
-      Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface, e2eAdapterIface, adapterNoneSmRespExpr,
-        Comp.cost, Expr.cost,
-      Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
-    simp only [expr_cost_rename]
-    dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
-      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps, E2EPureOp.cost, Expr.cost]
-    simp only [expr_cost_rename, Expr.cost, PNat.val_ofNat, hB.1, hB.2]
-    omega
+    have hBob : ∀ {Γ} (σV : Var (.opt Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.recvResultT :: Γ)
+          (cliAdapterKeygenStateTy S ℓ))
+        (iV : Var _ .nat) (inV : Var _ Computational.Proofs.E2E.Dsl.TablesHonest.adapterInstMetaT)
+        (mV : Var _ CryptoVerification.E2E.Costed.U32),
+        (cliBobUpdateStateKeygenExpr (decT := x25519DecT) (encT := x25519EncT) σV iV inV mV).cost ≤ 200 := fun _ _ _ _ => by
+      dsimp only [cliBobUpdateStateKeygenExpr, Expr.cost, Expr.v0]; decide
+    have hAli : ∀ {Γ} (σV : Var (.opt Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.recvResultT :: Γ)
+          (cliAdapterKeygenStateTy S ℓ)) (iV : Var _ .nat),
+        (cliAliceUpdateStateKeygenExpr (decT := x25519DecT) (encT := x25519EncT) σV iV).cost ≤ 200 := fun _ _ => by
+      dsimp only [cliAliceUpdateStateKeygenExpr, Expr.cost, Expr.v0]; decide
+    unfold cliAdapterDlArmKeygen
+    have hIte : ∀ {Γ t} {b : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ .bool}
+        {c d : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+          (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) Γ t} {B₁ B₂ M : ℕ},
+        b.cost ≤ B₁ → c.cost ≤ B₂ → d.cost ≤ B₂ → B₁ + B₂ + 1 ≤ M → (Comp.ite b c d).cost ≤ M :=
+      fun hb hc hd hM => by simp only [Comp.cost]; clear * - hb hc hd hM; omega
+    have hOpt : ∀ {Γ u t} {e : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ (.opt u)}
+        {n : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+          (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) Γ t}
+        {s : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+          (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) (u :: Γ) t} {B₁ B₂ M : ℕ},
+        e.cost ≤ B₁ → n.cost ≤ B₂ → s.cost ≤ B₂ → B₁ + B₂ + 1 ≤ M → (Comp.caseOpt e n s).cost ≤ M :=
+      fun he hn hs hM => by simp only [Comp.cost]; clear * - he hn hs hM; omega
+    refine hIte (B₁ := 4) (B₂ := 2040 + 4 * (ℓ / 32)) (by dsimp only [Expr.cost, Expr.v0]; decide) ?_ ?_ (by clear * -; omega)
+    · refine hOpt (B₁ := 80) (B₂ := 1950 + 4 * (ℓ / 32)) (by dsimp only [Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4]; decide)
+        (by dsimp only [Comp.cost, Expr.cost, adapterNoneSmRespExpr, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]; clear * -; omega) ?_ (by clear * -; omega)
+      refine hOpt (B₁ := 80) (B₂ := 1860 + 4 * (ℓ / 32)) (by dsimp only [Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]; decide)
+        (by dsimp only [Comp.cost, Expr.cost, adapterNoneSmRespExpr, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]; clear * -; omega) ?_ (by clear * -; omega)
+      refine hOpt (B₁ := 105) (B₂ := 1740 + 4 * (ℓ / 32))
+        (by dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+              Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+              E2EPureOp.cost, Expr.cost, Expr.v2]; decide) ?_ ?_ (by clear * -; omega)
+      · refine hOpt (B₁ := 105) (B₂ := 1620 + 4 * (ℓ / 32))
+          (by dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Expr.cost, Expr.v2]; decide)
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v2, Expr.v4, Expr.v5]; clear * -; omega) ?_ (by clear * -; omega)
+        refine hOpt (B₁ := 105) (B₂ := 1500 + 4 * (ℓ / 32))
+          (by dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Expr.cost, Expr.v0]; decide) ?_
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, adapterNoneSmRespExpr, Comp.cost, Expr.cost, Expr.v0, Expr.v4, Expr.v5, Expr.v6]; clear * -; omega)
+          (by clear * -; omega)
+        refine hIte (B₁ := 20) (B₂ := 1460 + 4 * (ℓ / 32))
+          (by dsimp only [isEmptyBytesExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Expr.cost, Expr.v0]; simp only [hB.1]; decide)
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v3, Expr.v5, Expr.v6]; clear * -; omega)
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, Comp.cost, Expr.cost, Expr.v0, Expr.v5, Expr.v6]; clear * -; omega)
+          (by clear * -; omega)
+      · refine hIte (B₁ := 20) (B₂ := 1700 + 4 * (ℓ / 32))
+          (by dsimp only [isEmptyBytesExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Expr.cost, Expr.v0]; simp only [hB.1]; decide)
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v3, Expr.v5, Expr.v6]; clear * -; omega) ?_ (by clear * -; omega)
+        refine hOpt (B₁ := 160) (B₂ := 1520 + 4 * (ℓ / 32))
+          (by dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Expr.cost, Expr.v2, Expr.v3]; decide)
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v3, Expr.v5, Expr.v6]; clear * -; omega) ?_ (by clear * -; omega)
+        dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+          e2eAdapterIface, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
+        grw [hBob]
+        dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+          E2EPureOp.cost, Expr.cost, Expr.rename, PNat.val_ofNat]
+        clear * -; omega
+    · refine hOpt (B₁ := 105) (B₂ := 1920 + 4 * (ℓ / 32))
+        (by dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+              Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+              E2EPureOp.cost, Expr.cost, Expr.v0]; decide) ?_ ?_ (by clear * -; omega)
+      · refine hIte (B₁ := 20) (B₂ := 1880 + 4 * (ℓ / 32))
+          (by dsimp only [isEmptyBytesExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Expr.cost, Expr.v0]; simp only [hB.1]; decide)
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, Comp.cost, Expr.cost, Expr.v0, Expr.v3, Expr.v4, Expr.v5]; clear * -; omega)
+          (by dsimp only [Comp.cost, Expr.cost, adapterNoneSmRespExpr, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]; clear * -; omega) (by clear * -; omega)
+      · refine hIte (B₁ := 20) (B₂ := 1880 + 4 * (ℓ / 32))
+          (by dsimp only [isEmptyBytesExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Expr.cost, Expr.v0]; simp only [hB.1]; decide)
+          (by dsimp only [Comp.cost, Expr.cost, adapterNoneSmRespExpr, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]; clear * -; omega) ?_ (by clear * -; omega)
+        dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+          e2eAdapterIface, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v4, Expr.v5]
+        grw [hAli]
+        clear * -; omega
   have h5 : (cliAdapterIjArmKeygen S ℓ x25519DecT x25519EncT).cost ≤ 2048 + 4 * (ℓ / 32) := by
-    dsimp only [cliAdapterIjArmKeygen, cliAliceUpdateStateKeygenExpr, isEmptyBytesExpr, capOkBytesExpr, cliQuery,
-      Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface, e2eAdapterIface, adapterNoneSmRespExpr,
-        adapterPureOp, e2eAdapterOps,
-      Ops.sum, Sum.elim, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
-        E2EPureOp.cost, Comp.cost, Expr.cost,
-      Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
-    simp only [PNat.val_ofNat, hB.1, hB.2, hBCap]
-    omega
+    have hAli : ∀ {Γ} (σV : Var (.opt Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.recvResultT :: Γ)
+          (cliAdapterKeygenStateTy S ℓ)) (iV : Var _ .nat),
+        (cliAliceUpdateStateKeygenExpr (decT := x25519DecT) (encT := x25519EncT) σV iV).cost ≤ 200 := fun _ _ => by
+      dsimp only [cliAliceUpdateStateKeygenExpr, Expr.cost, Expr.v0]; decide
+    unfold cliAdapterIjArmKeygen
+    have hIte : ∀ {Γ t} {b : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ .bool}
+        {c d : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+          (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) Γ t} {B₁ B₂ M : ℕ},
+        b.cost ≤ B₁ → c.cost ≤ B₂ → d.cost ≤ B₂ → B₁ + B₂ + 1 ≤ M → (Comp.ite b c d).cost ≤ M :=
+      fun hb hc hd hM => by simp only [Comp.cost]; clear * - hb hc hd hM; omega
+    have hOpt : ∀ {Γ u t} {e : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ (.opt u)}
+        {n : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+          (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) Γ t}
+        {s : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+          (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) (u :: Γ) t} {B₁ B₂ M : ℕ},
+        e.cost ≤ B₁ → n.cost ≤ B₂ → s.cost ≤ B₂ → B₁ + B₂ + 1 ≤ M → (Comp.caseOpt e n s).cost ≤ M :=
+      fun he hn hs hM => by simp only [Comp.cost]; clear * - he hn hs hM; omega
+    refine hIte (B₁ := 4) (B₂ := 2040 + 4 * (ℓ / 32)) (by dsimp only [Expr.cost, Expr.v0]; decide) ?_ ?_ (by clear * -; omega)
+    · refine hOpt (B₁ := 105) (B₂ := 1920 + 4 * (ℓ / 32))
+        (by dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+              Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+              E2EPureOp.cost, Expr.cost, Expr.v0]; decide) ?_ ?_ (by clear * -; omega)
+      · refine hOpt (B₁ := 105) (B₂ := 1800 + 4 * (ℓ / 32))
+          (by dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Expr.cost, Expr.v0]; decide)
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v4, Expr.v5, Expr.v6]; clear * -; omega) ?_ (by clear * -; omega)
+        refine hIte (B₁ := 60) (B₂ := 1720 + 4 * (ℓ / 32))
+          (by dsimp only [capOkBytesExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Expr.cost, Expr.v0, Expr.v1]; simp only [hBCap]; decide) ?_
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v5, Expr.v6]; clear * -; omega)
+          (by clear * -; omega)
+        refine hOpt (B₁ := 80) (B₂ := 1620 + 4 * (ℓ / 32))
+          (by dsimp only [Expr.cost, Expr.v5, Expr.v6]; decide)
+          (by dsimp only [Comp.cost, Expr.cost, adapterNoneSmRespExpr, Expr.v6]; clear * -; omega) ?_ (by clear * -; omega)
+        refine hOpt (B₁ := 80) (B₂ := 1520 + 4 * (ℓ / 32))
+          (by dsimp only [Expr.cost, Expr.v6]; decide)
+          (by dsimp only [Comp.cost, Expr.cost, adapterNoneSmRespExpr]; clear * -; omega) ?_ (by clear * -; omega)
+        refine hIte (B₁ := 10) (B₂ := 1500 + 4 * (ℓ / 32)) (by dsimp only [Expr.cost, Expr.v1]; decide)
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v3, Expr.v5, Expr.v6]; clear * -; omega) ?_ (by clear * -; omega)
+        refine hOpt (B₁ := 160) (B₂ := 1320 + 4 * (ℓ / 32))
+          (by dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Expr.cost, Expr.v1, Expr.v3]; decide)
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v3, Expr.v5, Expr.v6]; clear * -; omega) ?_ (by clear * -; omega)
+        refine hIte (B₁ := 20) (B₂ := 1280 + 4 * (ℓ / 32))
+          (by dsimp only [isEmptyBytesExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Expr.cost, Expr.v0]; simp only [hB.1]; decide)
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v4, Expr.v5, Expr.v6]; clear * -; omega) ?_ (by clear * -; omega)
+        refine hOpt (B₁ := 105) (B₂ := 1160 + 4 * (ℓ / 32))
+          (by dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Expr.cost, Expr.v0]; decide)
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, Comp.cost, Expr.cost, Expr.v0, Expr.v5, Expr.v6]; clear * -; omega)
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v5, Expr.v6]; clear * -; omega)
+          (by clear * -; omega)
+      · refine hIte (B₁ := 60) (B₂ := 1840 + 4 * (ℓ / 32))
+          (by dsimp only [capOkBytesExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Expr.cost, Expr.v1]; simp only [hBCap]; decide) ?_
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v5, Expr.v6]; clear * -; omega)
+          (by clear * -; omega)
+        refine hOpt (B₁ := 105) (B₂ := 1720 + 4 * (ℓ / 32))
+          (by dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Expr.cost, Expr.v0]; decide) ?_
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v5, Expr.v6]; clear * -; omega)
+          (by clear * -; omega)
+        refine hIte (B₁ := 20) (B₂ := 1680 + 4 * (ℓ / 32))
+          (by dsimp only [isEmptyBytesExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Expr.cost, Expr.v0]; simp only [hB.1]; decide)
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v5, Expr.v6]; clear * -; omega)
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, Comp.cost, Expr.cost, Expr.v0, Expr.v5, Expr.v6]; clear * -; omega)
+          (by clear * -; omega)
+    · refine hOpt (B₁ := 105) (B₂ := 1920 + 4 * (ℓ / 32))
+        (by dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+              Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+              E2EPureOp.cost, Expr.cost, Expr.v0]; decide)
+        (by dsimp only [Comp.cost, Expr.cost, adapterNoneSmRespExpr, Expr.v5]; clear * -; omega) ?_ (by clear * -; omega)
+      refine hIte (B₁ := 60) (B₂ := 1840 + 4 * (ℓ / 32))
+        (by dsimp only [capOkBytesExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+              Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+              E2EPureOp.cost, Expr.cost, Expr.v1]; simp only [hBCap]; decide) ?_
+        (by dsimp only [Comp.cost, Expr.cost, adapterNoneSmRespExpr, Expr.v6]; clear * -; omega) (by clear * -; omega)
+      refine hOpt (B₁ := 105) (B₂ := 1720 + 4 * (ℓ / 32))
+        (by dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+              Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+              E2EPureOp.cost, Expr.cost, Expr.v0]; decide) ?_ ?_ (by clear * -; omega)
+      · refine hIte (B₁ := 20) (B₂ := 1680 + 4 * (ℓ / 32))
+          (by dsimp only [isEmptyBytesExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Expr.cost, Expr.v0]; simp only [hB.1]; decide)
+          (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+                e2eAdapterIface, adapterNoneSmRespExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+                E2EPureOp.cost, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v5, Expr.v6]; clear * -; omega) ?_ (by clear * -; omega)
+        dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+          e2eAdapterIface, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v5, Expr.v6]
+        grw [hAli]
+        clear * -; omega
+      · dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+          e2eAdapterIface, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v5, Expr.v6]
+        grw [hAli]
+        dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+          E2EPureOp.cost, Expr.cost]
+        clear * -; omega
   have h6 := adapterCrArm_cost S ℓ BHDRCtlQuery.startDR
     (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.bhCtlUnStart (S :=
     S)) x25519DecT x25519EncT (drvMirrorKeygenTy S ℓ)
@@ -3148,7 +3624,7 @@ private theorem cliAdapterSmDispatchKeygen_cost_le (S : Setup) (ℓ : ℕ) :
   generalize (cliAdapterIjArmKeygen S ℓ x25519DecT x25519EncT).cost = c5 at h5 ⊢
   generalize (adapterCrArm S ℓ BHDRCtlQuery.startDR (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.bhCtlUnStart
     (S := S)) x25519DecT x25519EncT (drvMirrorKeygenTy S ℓ)).cost = c6 at h6 ⊢
-  omega
+  clear * - h2 h3 h4 h5 h6; omega
 
 private theorem clampScalar25519Expr_cost_le {ℓ : ℕ} {Γ : List (Ty (e2eSig ℓ))}
     (sk : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ (CryptoVerification.E2E.Costed.PB 32)) :
@@ -3289,8 +3765,51 @@ private theorem keygen_stepBaseMirror_cost_le (S : Setup) (ℓ : ℕ) (b : Query
     (kr : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ keyIndRT) :
     (stepBaseMirrorKeygenNonInitExpr S b drv kq kr).cost ≤
       drv.cost + kq.cost + kr.cost + bits (M_spk_on S b) + bits (M_opk_on S b) + 2 * bits (M_send_on S b) + 300 := by
-  dsimp [stepBaseMirrorKeygenNonInitExpr, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
-  omega
+  let B := bits (M_spk_on S b) + bits (M_opk_on S b) + 2 * bits (M_send_on S b) + 290
+  unfold stepBaseMirrorKeygenNonInitExpr
+  change (drv.cost + (kq.cost + kr.cost + 1) + 1) + _ + 1 ≤ _
+  suffices hBody : ∀ (c : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) _ (drvMirrorKeygenTy S ℓ)),
+      c.cost ≤ B → (drv.cost + (kq.cost + kr.cost + 1) + 1) + c.cost + 1 ≤
+        drv.cost + kq.cost + kr.cost + bits (M_spk_on S b) + bits (M_opk_on S b) + 2 * bits (M_send_on S b) + 300 by
+    refine hBody _ ?_
+    have hCS : ∀ {Δ t u v} {e : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Δ (.sum t u)}
+        {l : Expr _ (t :: Δ) v} {r : Expr _ (u :: Δ) v} {a c M : ℕ},
+        e.cost ≤ a → l.cost ≤ c → r.cost ≤ c → a + c + 1 ≤ M → (Expr.caseSum e l r).cost ≤ M :=
+      fun he hl hr hM => by dsimp only [Expr.cost]; clear * - he hl hr hM; omega
+    have hLeafSpk : ∀ {c : ℕ}, c ≤ bits (M_spk_on S b) + 240 → c ≤ B - 40 := fun h => by dsimp only [B]; clear * - h; omega
+    have hLeafOpk : ∀ {c : ℕ}, c ≤ bits (M_opk_on S b) + 240 → c ≤ B - 40 := fun h => by dsimp only [B]; clear * - h; omega
+    have hLeafSend : ∀ {c : ℕ}, c ≤ bits (M_send_on S b) + 240 → c ≤ B - 40 := fun h => by dsimp only [B]; clear * - h; omega
+    refine hCS (a := 4) (c := B - 5) (by dsimp only [Expr.cost, Expr.v0]; decide) (by dsimp only [Expr.cost, Expr.v1, B]; omega) ?_ (by dsimp only [B]; omega)
+    refine hCS (a := 2) (c := B - 8) (by dsimp only [Expr.cost, Expr.v0]; decide) (by dsimp only [Expr.cost, Expr.v2, B]; omega) ?_ (by dsimp only [B]; omega)
+    refine hCS (a := 2) (c := B - 11) (by dsimp only [Expr.cost, Expr.v0]; decide) ?_ ?_ (by dsimp only [B]; omega)
+    · refine hCS (a := 4) (c := B - 16) (by dsimp only [Expr.cost, Expr.v3]; decide) (by dsimp only [Expr.cost, Expr.v4, B]; omega) ?_ (by dsimp only [B]; omega)
+      refine hCS (a := 2) (c := B - 19) (by dsimp only [Expr.cost, Expr.v0]; decide) (by dsimp only [Expr.cost, Expr.v5, B]; omega) ?_ (by dsimp only [B]; omega)
+      refine hCS (a := 2) (c := B - 22) (by dsimp only [Expr.cost, Expr.v0]; decide) (by dsimp only [Expr.cost, Expr.v6, B]; omega) ?_ (by dsimp only [B]; omega)
+      refine hCS (a := 2) (c := B - 25) (by dsimp only [Expr.cost, Expr.v0]; decide) (by dsimp only [Expr.cost, B]; omega) ?_ (by dsimp only [B]; omega)
+      refine hCS (a := 2) (c := B - 40) (by dsimp only [Expr.cost, Expr.v0]; decide) ?_ (by dsimp only [Expr.cost, B]; omega) (by dsimp only [B]; omega)
+      exact hLeafSpk (by dsimp only [Expr.cost, Expr.v0, Expr.v5]; omega)
+    · refine hCS (a := 2) (c := B - 14) (by dsimp only [Expr.cost, Expr.v0]; decide) ?_ ?_ (by dsimp only [B]; omega)
+      · refine hCS (a := 4) (c := B - 19) (by dsimp only [Expr.cost, Expr.v4]; decide) (by dsimp only [Expr.cost, Expr.v5, B]; omega) ?_ (by dsimp only [B]; omega)
+        refine hCS (a := 2) (c := B - 22) (by dsimp only [Expr.cost, Expr.v0]; decide) (by dsimp only [Expr.cost, Expr.v6, B]; omega) ?_ (by dsimp only [B]; omega)
+        refine hCS (a := 2) (c := B - 40) (by dsimp only [Expr.cost, Expr.v0]; decide) ?_ (by dsimp only [Expr.cost, B]; omega) (by dsimp only [B]; omega)
+        exact hLeafOpk (by dsimp only [Expr.cost, Expr.v0, Expr.v3]; omega)
+      · refine hCS (a := 2) (c := B - 17) (by dsimp only [Expr.cost, Expr.v0]; decide) ?_ ?_ (by dsimp only [B]; omega)
+        · refine hCS (a := 4) (c := B - 22) (by dsimp only [Expr.cost, Expr.v5]; decide) (by dsimp only [Expr.cost, Expr.v6, B]; omega) ?_ (by dsimp only [B]; omega)
+          refine hCS (a := 2) (c := B - 25) (by dsimp only [Expr.cost, Expr.v0]; decide) (by dsimp only [Expr.cost, B]; omega) ?_ (by dsimp only [B]; omega)
+          refine hCS (a := 2) (c := B - 28) (by dsimp only [Expr.cost, Expr.v0]; decide) (by dsimp only [Expr.cost, B]; omega) ?_ (by dsimp only [B]; omega)
+          refine hCS (a := 2) (c := B - 31) (by dsimp only [Expr.cost, Expr.v0]; decide) (by dsimp only [Expr.cost, B]; omega) ?_ (by dsimp only [B]; omega)
+          refine hCS (a := 2) (c := B - 34) (by dsimp only [Expr.cost, Expr.v0]; decide) (by dsimp only [Expr.cost, B]; omega) ?_ (by dsimp only [B]; omega)
+          refine hCS (a := 2) (c := B - 40) (by dsimp only [Expr.cost, Expr.v0]; decide) ?_ (by dsimp only [Expr.cost, B]; omega) (by dsimp only [B]; omega)
+          exact hLeafSend (by dsimp only [Expr.cost, Expr.v0, Expr.v1, Expr.v5, Expr.v6]; omega)
+        · refine hCS (a := 2) (c := B - 20) (by dsimp only [Expr.cost, Expr.v0]; decide) ?_ (by dsimp only [Expr.cost, Expr.v6, B]; omega) (by dsimp only [B]; omega)
+          refine hCS (a := 4) (c := B - 25) (by dsimp only [Expr.cost, Expr.v6]; decide) (by dsimp only [Expr.cost, B]; omega) ?_ (by dsimp only [B]; omega)
+          refine hCS (a := 2) (c := B - 28) (by dsimp only [Expr.cost, Expr.v0]; decide) (by dsimp only [Expr.cost, B]; omega) ?_ (by dsimp only [B]; omega)
+          refine hCS (a := 2) (c := B - 31) (by dsimp only [Expr.cost, Expr.v0]; decide) (by dsimp only [Expr.cost, B]; omega) ?_ (by dsimp only [B]; omega)
+          refine hCS (a := 2) (c := B - 34) (by dsimp only [Expr.cost, Expr.v0]; decide) (by dsimp only [Expr.cost, B]; omega) ?_ (by dsimp only [B]; omega)
+          refine hCS (a := 2) (c := B - 37) (by dsimp only [Expr.cost, Expr.v0]; decide) (by dsimp only [Expr.cost, B]; omega) ?_ (by dsimp only [B]; omega)
+          refine hCS (a := 2) (c := B - 40) (by dsimp only [Expr.cost, Expr.v0]; decide) ?_ (by dsimp only [Expr.cost, B]; omega) (by dsimp only [B]; omega)
+          exact hLeafSend (by dsimp only [Expr.cost, Expr.v0, Expr.v1, Expr.v5, Expr.v6]; omega)
+  intro _ hc; dsimp only [B] at hc; clear * - hc; omega
 
 private theorem keygen_guardPromote_cost_le (S : Setup) (ℓ : ℕ) (b : QueryBudget) {Γ₀ : List (Ty (e2eSig ℓ))}
     (drv : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ₀ (drvMirrorKeygenTy S ℓ))
@@ -3305,7 +3824,7 @@ private theorem keygen_guardPromote_cost_le (S : Setup) (ℓ : ℕ) (b : QueryBu
       (.fst .v0) (.snd .v1)).cost ≤ 52 := by
     dsimp only [sidEqExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
       Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
-      E2EPureOp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3]; omega
+      E2EPureOp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3]; decide
   have hSendMul := Nat.mul_le_mul_left (M_send_on S b)
     (Nat.le_trans (Nat.add_le_add_right hS0 1) (by decide : 52 + 1 ≤ 64))
   rw [Nat.mul_comm (M_send_on S b) 64] at hSendMul
@@ -3320,15 +3839,54 @@ private theorem keygen_guardPromote_cost_le (S : Setup) (ℓ : ℕ) (b : QueryBu
       (.snd .v3)).cost ≤ 24 := by
     dsimp only [initRegIdExpr, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
       Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
-      E2EPureOp.cost, Expr.cost, Expr.v0, Expr.v3]; omega
-  dsimp only [guardPromoteKeygenExpr, sidInitPrinExpr, shiftHdrUpExpr, shiftPu32UpExpr, Expr.cost, Expr.v0,
-    Expr.v1, Expr.v2, Expr.v3, Expr.v4] at hSendMul hR0 ⊢
-  simp only [expr_cost_rename] at hSendMul hR0 ⊢
-  dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
-    Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps, E2EPureOp.cost,
-    Expr.cost] at hSendMul hR0 ⊢
-  simp only [PNat.val_ofNat] at hSendMul hR0 ⊢
-  omega
+      E2EPureOp.cost, Expr.cost, Expr.v0, Expr.v3]; decide
+  have hOpt : ∀ {Δ u t} {e : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Δ (.opt u)} {n : Expr _ Δ t}
+      {s : Expr _ (u :: Δ) t} {a c M : ℕ},
+      e.cost ≤ a → n.cost ≤ c → s.cost ≤ c → a + c + 1 ≤ M → (Expr.caseOpt e n s).cost ≤ M :=
+    fun he hn hs hM => by dsimp only [Expr.cost]; clear * - he hn hs hM; omega
+  have hIte : ∀ {Δ t} {c0 : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Δ .bool} {a0 b0 : Expr _ Δ t} {a c M : ℕ},
+      c0.cost ≤ a → a0.cost ≤ c → b0.cost ≤ c → a + c + 1 ≤ M → (Expr.ite c0 a0 b0).cost ≤ M :=
+    fun hc ha hb hM => by dsimp only [Expr.cost]; clear * - hc ha hb hM; omega
+  unfold guardPromoteKeygenExpr
+  change (drv.cost + sid.cost + 1) + _ + 1 ≤ _
+  suffices hBdy : ∀ (c : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) _ _),
+      c.cost ≤ 64 * M_send_on S b + 3300 * M_spk_on S b + 112 * M_id_on S b + 160 * M_opk_on S b + 390 →
+      (drv.cost + sid.cost + 1) + c.cost + 1 ≤
+        drv.cost + sid.cost + 64 * M_send_on S b + 3300 * M_spk_on S b + 112 * M_id_on S b + 160 * M_opk_on S b + 400 by
+    refine hBdy _ ?_
+    refine hOpt (a := 64 * M_send_on S b + 10)
+      (c := 3300 * M_spk_on S b + 112 * M_id_on S b + 160 * M_opk_on S b + 375)
+      (by dsimp only [Expr.cost, Expr.v0, Expr.v1] at hSendMul ⊢; clear * - hSendMul; omega)
+      (by dsimp only [Expr.cost]; clear * -; omega) ?_ (by clear * -; omega)
+    refine hOpt (a := 3300 * M_spk_on S b + 10)
+      (c := 112 * M_id_on S b + 160 * M_opk_on S b + 360)
+      (by
+        dsimp only [Expr.cost, Expr.v0, Expr.v1, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+          E2EPureOp.cost, PNat.val_ofNat]
+        clear * -; omega)
+      (by dsimp only [Expr.cost]; clear * -; omega) ?_ (by clear * -; omega)
+    refine hOpt (a := 84 * M_id_on S b + 10)
+      (c := 28 * M_id_on S b + 160 * M_opk_on S b + 345)
+      (by
+        dsimp only [Expr.cost, Expr.v0, Expr.v1, Expr.v2, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+          Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+          E2EPureOp.cost, PNat.val_ofNat]
+        clear * -; omega)
+      (by dsimp only [Expr.cost]; clear * -; omega) ?_ (by clear * -; omega)
+    refine hIte (a := 160 * M_opk_on S b + 20) (c := 28 * M_id_on S b + 320) ?_ ?_ (by dsimp only [Expr.cost]; clear * -; omega) (by clear * -; omega)
+    · refine hOpt (a := 10) (c := 160 * M_opk_on S b + 8) (by dsimp only [Expr.cost, Expr.v2]; decide) (by dsimp only [Expr.cost]; clear * -; omega) ?_ (by clear * -; omega)
+      dsimp only [Expr.cost, Expr.v0, Expr.v1, Expr.v3, Expr.v4, adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+        E2EPureOp.cost, PNat.val_ofNat]
+      clear * -; omega
+    · dsimp only [sidInitPrinExpr, shiftHdrUpExpr, shiftPu32UpExpr, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4] at hR0 ⊢
+      simp only [expr_cost_rename]
+      dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+        E2EPureOp.cost, Expr.cost] at hR0 ⊢
+      clear * - hR0; omega
+  intro _ hc; clear * - hc; omega
 
 private theorem keygen_kiOrCtlArm_cost_le (S : Setup) (ℓ : ℕ) (b : QueryBudget) :
     (cliAdapterKiOrCtlArmHop1Keygen S ℓ b x25519DecT x25519EncT).cost ≤
@@ -3340,9 +3898,7 @@ private theorem keygen_kiOrCtlArm_cost_le (S : Setup) (ℓ : ℕ) (b : QueryBudg
   have hRo : (isRoQueryExpr (S := S) (ℓ := ℓ) (O := e2eAdapterOps ℓ x25519DecT x25519EncT)
       (Γ := [keyIndQT S, .sum (keyIndQT S) (sidT S), cliAdapterKeygenStateTy S ℓ,
         (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterCodec S ℓ).Q]) .v0).cost ≤ 40 := by
-    dsimp only [isRoQueryExpr, Expr.cost, Expr.v0]
-    omega
-  dsimp only [Expr.v0] at hRo
+    dsimp only [isRoQueryExpr, Expr.cost, Expr.v0]; decide
   have hUn : (isUninitGenOpkExpr S b (decT := x25519DecT) (encT := x25519EncT) (Γ := [keyIndQT S,
     .sum (keyIndQT S) (sidT S), cliAdapterKeygenStateTy S ℓ,
       (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterCodec S ℓ).Q]) (.snd (.snd .v2)) .v0).cost ≤
@@ -3351,92 +3907,91 @@ private theorem keygen_kiOrCtlArm_cost_le (S : Setup) (ℓ : ℕ) (b : QueryBudg
     simp only [expr_cost_rename]
     dsimp only [adapterPureOp, e2eAdapterOps, Ops.sum, Sum.elim,
       Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps, E2EPureOp.cost, Expr.cost]
-    omega
-  dsimp only [Expr.v0, Expr.v2] at hUn
+    clear * -; omega
+  have hCS : ∀ {Γ t u v} {e : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ (.sum t u)}
+      {l : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+        (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) (t :: Γ) v}
+      {r : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+        (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) (u :: Γ) v} {a c M : ℕ},
+      e.cost ≤ a → l.cost ≤ c → r.cost ≤ c → a + c + 1 ≤ M → (Comp.caseSum e l r).cost ≤ M :=
+    fun he hl hr hM => by simp only [Comp.cost]; clear * - he hl hr hM; omega
+  have hIte : ∀ {Γ v} {c0 : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ .bool}
+      {l r : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+        (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) Γ v} {a c M : ℕ},
+      c0.cost ≤ a → l.cost ≤ c → r.cost ≤ c → a + c + 1 ≤ M → (Comp.ite c0 l r).cost ≤ M :=
+    fun hc hl hr hM => by simp only [Comp.cost]; clear * - hc hl hr hM; omega
+  have hOpt : ∀ {Γ u v} {e : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ (.opt u)}
+      {n : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+        (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) Γ v}
+      {s : Comp (e2eAdapterOps ℓ x25519DecT x25519EncT)
+        (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface S ℓ) (u :: Γ) v} {a c M : ℕ},
+      e.cost ≤ a → n.cost ≤ c → s.cost ≤ c → a + c + 1 ≤ M → (Comp.caseOpt e n s).cost ≤ M :=
+    fun he hn hs hM => by simp only [Comp.cost]; clear * - he hn hs hM; omega
   unfold cliAdapterKiOrCtlArmHop1Keygen
-  refine comp_caseSum_cost_le ?_ ?_
-  · refine add_add_le_of_mid_local (B' := B - 2) (comp_ite_cost_le ?_ ?_) (by dsimp only [Expr.cost, Expr.v0, B]; omega)
-    · dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface, e2eAdapterIface,
-        Comp.cost, Expr.cost, Expr.v0, Expr.v3, B]
-      omega
-    · refine add_add_le_of_mid_local (B' := B - 44) (comp_ite_cost_le ?_ ?_) (by dsimp only [Expr.v0, B]; omega)
-      · dsimp only [Comp.cost, Expr.cost, Expr.v0, Expr.v2, B]
-        omega
-      · refine add_add_le_of_mid_local (B' := B - 46 - (16 * M_id_on S b +
-          44)) (comp_caseSum_cost_le ?_ ?_) (by dsimp only [Expr.v0, Expr.v2, B]; omega)
-        · refine add_add_le_of_mid_local (B' := 2400 +
-            bits (M_id_on S b)) ?_ (by dsimp only [Expr.cost, Expr.v0, B]; omega)
-          rw [Comp.cost]
-          refine add_add_le_of_mid_local (B' := 2200 + bits (M_id_on S b)) (comp_caseSum_cost_le ?_ ?_)
-            (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface, e2eAdapterIface, Comp.cost, Expr.cost, Expr.v0]; omega)
-          · dsimp only [Comp.cost, Expr.cost, Expr.v0, Expr.v5]
-            omega
-          · refine add_add_le_of_mid_local (B' := 2190 +
-              bits (M_id_on S b)) (comp_caseSum_cost_le ?_ ?_) (by dsimp only [Expr.cost, Expr.v0]; omega)
-            · refine add_add_le_of_mid_local (B' := 2180 +
-                bits (M_id_on S b)) ?_ (by dsimp only [Expr.cost, Expr.v0]; omega)
-              have hBv : ∀ {Γ} {t1 t2 t3 t4 t5 t6 : Ty (e2eSig ℓ)} (M : ℕ)
-                  (e1 : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ t1) (e2 : Expr _ Γ t2) (e3 : Expr _ Γ t3)
-                  (e4 : Expr _ Γ t4) (e5 : Expr _ Γ t5) (r : Expr _ Γ CryptoVerification.E2E.Costed.BV256)
-                  (e6 : Expr _ Γ (.list (.prod t4 (.prod t5 CryptoVerification.E2E.Costed.U32)))) (e7 : Expr _ Γ t6),
-                  (Expr.pair e1 (.pair e2 (.pair e3 (.pair (.take (.nat M) (.cons (.pair e4 (.pair e5
-                    (bv256LowU32Expr r))) e6)) e7)))).cost ≤
-                    e1.cost + e2.cost + e3.cost + e4.cost + e5.cost + r.cost + e6.cost + e7.cost + bits M +
-                      820 := fun _ e1 e2 e3 e4 e5 r e6 e7 => by
-                have h := bv256LowU32Expr_cost_le r
-                dsimp only [Expr.cost]
-                omega
-              dsimp only [Comp.cost, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
-                e2eAdapterIface]
-              refine add_add_le_of_mid_local (Nat.add_le_add_right (hBv _ _ _ _ _ _ _ _ _) 1)
-                (by dsimp only [Expr.cost, Expr.v0, Expr.v1, E2EUnifBase.cost]; omega)
-            · refine add_add_le_of_mid_local (B' := 2180) ?_ (by dsimp only [Expr.cost, Expr.v0]; omega)
-              have hRet : ∀ {Γ} {t1 t2 t3 : Ty (e2eSig ℓ)}
-                (kr : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ keyIndRT) (s : Expr _ Γ t3),
-                  (Expr.pair (Expr.inl (u := t2) (Expr.inl (u := t1) (translateKeyIndRUpExpr kr))) s).cost ≤
-                    kr.cost + s.cost + 1705 := fun kr s => by
-                have h := translateKeyIndRUpExpr_cost_le kr
-                dsimp only [Expr.cost]
-                omega
-              dsimp only [Comp.cost]
-              refine Nat.le_trans (Nat.add_le_add_right (hRet _ _) 1) ?_
-              dsimp only [Expr.cost, Expr.v0, Expr.v2]
-              omega
-        · have hOth : ∀ {Γ} {t1 t2 : Ty (e2eSig ℓ)} (kq1 : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ (keyIndQT S))
-              (kq2 : Expr _ (keyIndRT :: Γ) (keyIndQT S)) (kr : Expr _ (keyIndRT :: Γ) keyIndRT)
-              (s1 : Expr _ (keyIndRT :: Γ) (.tbl (.opt Computational.Proofs.E2E.Dsl.TablesHonest.adapterInstMetaT)))
-              (s2 : Expr _ (keyIndRT :: Γ) (.tbl .bool)) (drv : Expr _ (keyIndRT :: Γ) (drvMirrorKeygenTy S ℓ)),
-              (Comp.bind (cliQuery E2EAdapterTag.ki (translateKeyIndQDownExpr kq1))
-                (.ret (.pair (Expr.inl (u := t2) (Expr.inl (u := t1) (translateKeyIndRUpExpr kr)))
-                  (.pair s1 (.pair s2 (stepBaseMirrorKeygenNonInitExpr S b drv
-                    (translateKeyIndQDownExpr kq2) kr)))))).cost ≤
-                kq1.cost + kq2.cost + 2 * kr.cost + s1.cost + s2.cost + drv.cost +
-                  bits (M_spk_on S b) + bits (M_opk_on S b) + 2 * bits (M_send_on S b) + 2600 :=
-                    fun kq1 kq2 kr s1 s2 drv => by
-            have hQ1 := translateKeyIndQDownExpr_cost_le kq1
-            have hQ2 := translateKeyIndQDownExpr_cost_le kq2
-            have hR := translateKeyIndRUpExpr_cost_le kr
-            have hm := keygen_stepBaseMirror_cost_le S ℓ b drv (translateKeyIndQDownExpr kq2) kr
-            dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
-              e2eAdapterIface, Comp.cost, Expr.cost] at hQ1 hQ2 hR hm ⊢
-            omega
-          refine add_add_le_of_mid_local (hOth _ _ _ _ _ _)
-            (by dsimp only [Expr.cost, Expr.v0, Expr.v1, Expr.v4, B]; omega)
-  · refine add_add_le_of_mid_local (B' := B - 10) ?_ (by dsimp only [Expr.cost, Expr.v0, B]; omega)
-    rw [Comp.cost]
-    refine add_add_le_of_mid_local (B' := B - 20) (comp_caseOpt_cost_le ?_ ?_)
-      (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface, e2eAdapterIface, Comp.cost, Expr.cost, Expr.v0, B]; omega)
-    · dsimp only [Comp.cost, Expr.cost, Expr.v0, Expr.v3, B]
-      omega
-    · have hg := keygen_guardPromote_cost_le S ℓ b
-        (Γ₀ := [.nat, .opt .nat, sidT S, .sum (keyIndQT S) (sidT S), cliAdapterKeygenStateTy S ℓ,
-          (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterCodec S ℓ).Q]) (.snd (.snd .v4)) .v2
-      refine add_add_le_of_mid_local (B' :=
-        B - 22) (comp_caseOpt_cost_le ?_ ?_) (by dsimp only [Expr.cost, Expr.v0, B]; omega)
-      · dsimp only [Comp.cost, Expr.cost, Expr.v0, Expr.v2, Expr.v4, B] at hg ⊢
-        omega
-      · dsimp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v4, Expr.v5, B] at hg ⊢
-        omega
+  refine hCS (a := 2) (c := 3990 + 64 * M_send_on S b + 3300 * M_spk_on S b + 112 * M_id_on S b + 160 * M_opk_on S b +
+      bits (M_id_on S b) + bits (M_spk_on S b) + bits (M_opk_on S b) + 2 * bits (M_send_on S b))
+    (by dsimp only [Expr.cost, Expr.v0]; decide) ?_ ?_ (by dsimp only [B]; clear * -; omega)
+  · refine hIte (a := 40) (c := 3900 + 16 * M_id_on S b +
+        bits (M_id_on S b) + bits (M_spk_on S b) + bits (M_opk_on S b) + 2 * bits (M_send_on S b))
+      hRo
+      (by dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface, e2eAdapterIface,
+            Comp.cost, Expr.cost, Expr.v0, Expr.v3]; clear * -; omega)
+      ?_ (by clear * -; omega)
+    refine hIte (a := 16 * M_id_on S b + 44)
+      (c := 3800 + bits (M_id_on S b) + bits (M_spk_on S b) + bits (M_opk_on S b) + 2 * bits (M_send_on S b))
+      hUn (by dsimp only [Comp.cost, Expr.cost, Expr.v0, Expr.v2]; clear * -; omega) ?_ (by clear * -; omega)
+    refine hCS (a := 2)
+      (c := 3700 + bits (M_id_on S b) + bits (M_spk_on S b) + bits (M_opk_on S b) + 2 * bits (M_send_on S b))
+      (by dsimp only [Expr.cost, Expr.v0]; decide) ?_ ?_ (by clear * -; omega)
+    · change _ + _ + 1 ≤ _
+      have hQ : (cliQuery (S := S) (ℓ := ℓ) (decT := x25519DecT) (encT := x25519EncT) E2EAdapterTag.ki
+          (Γ := [CryptoVerification.E2E.Costed.FinT S.N_id, keyIndQT S, .sum (keyIndQT S) (sidT S),
+            cliAdapterKeygenStateTy S ℓ, (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterCodec S ℓ).Q])
+          (.inl .v0)).cost ≤ 200 := by
+        dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+          e2eAdapterIface, Comp.cost, Expr.cost, Expr.v0]; decide
+      refine (Nat.add_le_add_right (Nat.add_le_add (d := 2500 + bits (M_id_on S b)) hQ ?_) 1).trans (by clear * -; omega)
+      refine hCS (a := 2) (c := 2200 + bits (M_id_on S b)) (by dsimp only [Expr.cost, Expr.v0]; decide)
+        (by dsimp only [Comp.cost, Expr.cost, Expr.v0, Expr.v5]; clear * -; omega) ?_ (by clear * -; omega)
+      refine hCS (a := 2) (c := 2190 + bits (M_id_on S b)) (by dsimp only [Expr.cost, Expr.v0]; decide) ?_ ?_ (by clear * -; omega)
+      · dsimp only [Comp.cost, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+          e2eAdapterIface, bv256LowU32Expr, byteAt32ToNatExpr, byte1ToNatE, adapterPureOp, e2eAdapterOps,
+          Ops.sum, Sum.elim, Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePureOps,
+          E2EPureOp.cost, Expr.cost, Expr.v0, Expr.v1, E2EUnifBase.cost, PNat.val_ofNat]
+        have hB : bits 0 = 1 ∧ bits 1 = 1 ∧ bits 2 = 2 ∧ bits 3 = 2 ∧ bits 256 = 9 := by decide
+        simp only [List.length_cons, List.length_nil]
+        clear * - hB; omega
+      · dsimp only [Comp.cost, Expr.cost, Expr.v0, Expr.v2]
+        grw [translateKeyIndRUpExpr_cost_le]
+        dsimp only [Expr.cost, Expr.v2]
+        clear * -; omega
+    · dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+        e2eAdapterIface, Comp.cost, Expr.cost]
+      grw [translateKeyIndRUpExpr_cost_le, keygen_stepBaseMirror_cost_le, translateKeyIndQDownExpr_cost_le,
+        translateKeyIndQDownExpr_cost_le]
+      dsimp only [Expr.cost, Expr.v0, Expr.v1, Expr.v4]
+      clear * -; omega
+  · change _ + _ + 1 ≤ _
+    have hQ : (cliQuery (S := S) (ℓ := ℓ) (decT := x25519DecT) (encT := x25519EncT) E2EAdapterTag.ctl
+        (Γ := [sidT S, .sum (keyIndQT S) (sidT S), cliAdapterKeygenStateTy S ℓ,
+          (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterCodec S ℓ).Q]) .v0).cost ≤ 10 := by
+      dsimp only [cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
+        e2eAdapterIface, Comp.cost, Expr.cost, Expr.v0]; decide
+    refine (Nat.add_le_add_right (Nat.add_le_add
+        (d := 64 * M_send_on S b + 3300 * M_spk_on S b + 112 * M_id_on S b + 160 * M_opk_on S b + 900) hQ ?_) 1).trans
+      (by clear * -; omega)
+    refine hOpt (a := 2)
+      (c := 64 * M_send_on S b + 3300 * M_spk_on S b + 112 * M_id_on S b + 160 * M_opk_on S b + 850)
+      (by dsimp only [Expr.cost, Expr.v0]; decide) (by dsimp only [Comp.cost, Expr.cost, Expr.v0, Expr.v3]; clear * -; omega) ?_ (by clear * -; omega)
+    have hg := keygen_guardPromote_cost_le S ℓ b
+      (Γ₀ := [.nat, .opt .nat, sidT S, .sum (keyIndQT S) (sidT S), cliAdapterKeygenStateTy S ℓ,
+        (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterCodec S ℓ).Q]) (.snd (.snd .v4)) .v2
+    refine hOpt (a := 64 * M_send_on S b + 3300 * M_spk_on S b + 112 * M_id_on S b + 160 * M_opk_on S b + 410)
+      (c := 350)
+      (hg.trans (by dsimp only [Expr.cost, Expr.v2, Expr.v4]; clear * -; omega))
+      (by dsimp only [Comp.cost, Expr.cost, Expr.v0, Expr.v4]; decide)
+      (by dsimp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v5]; decide)
+      (by clear * -; omega)
 
 /-- Unconditional `handle.cost ≤ 2 ^ 6 * P_inner` bound matching `bhAdapterCostBudgetByKind`. -/
 theorem cliAdapterHop1KeygenHandle_cost_le_P_on (S : Setup) (ℓ : ℕ) (b : QueryBudget) (qStart : ℕ) :
@@ -3460,8 +4015,18 @@ theorem cliAdapterHop1KeygenHandle_cost_le_P_on (S : Setup) (ℓ : ℕ) (b : Que
       decide
     · have := Nat.log_lt_self 2 h0
       omega
-  dsimp only [cliAdapterHop1KeygenHandle, adapterNoneSmRespExpr, Comp.cost, Expr.cost, Expr.v0, Expr.v1]
-  omega
+  unfold cliAdapterHop1KeygenHandle
+  refine comp_caseSum_cost_le ?_ ?_
+  · generalize (cliAdapterKiOrCtlArmHop1Keygen S ℓ b x25519DecT x25519EncT).cost = cKi at hKiC ⊢
+    generalize M_id_on S b = mId at hKiC hbId ⊢
+    generalize M_spk_on S b = mSpk at hKiC hbSpk ⊢
+    generalize M_opk_on S b = mOpk at hKiC hbOpk ⊢
+    generalize M_send_on S b = mSend at hKiC hbSend ⊢
+    dsimp only [Expr.cost]; omega
+  · refine add_add_le_of_mid_local (B' := 226100 + 8 * (ℓ / 32) + bits qStart + 20) (comp_ite_cost_le ?_ ?_) (by dsimp only [Expr.cost]; omega)
+    · generalize (cliAdapterSmDispatchKeygen S ℓ x25519DecT x25519EncT).cost = cSm at hSmC ⊢
+      dsimp only [Expr.cost, Expr.v0]; omega
+    · dsimp only [adapterNoneSmRespExpr, Comp.cost, Expr.cost, Expr.v0, Expr.v1]; omega
 
 private theorem split_cost_arith_local {ic fc hc c0 c1 qTot P_inner U_inner : ℕ}
     (hif : ic + fc ≤ 2 ^ 6 * P_inner) (hhc : hc ≤ 2 ^ 6 * P_inner) (hPpos : 2 ^ 12 ≤ P_inner)
@@ -3491,8 +4056,15 @@ theorem hop1Keygen_split_cost_le_two_stepCostMin (S : Setup) (ℓ : ℕ) (b : Qu
     2 * Nat.log 2 S.N_id + 8 * Nat.log 2 S.N_spk_tot + 2 * Nat.log 2 S.N_opk_tot + 2 * Nat.log 2 S.N_send_tot +
       4 * qStart + 4 * ℓ + 2 ^ 12
   have hPU : P_inner ≤ U_inner := by
-    dsimp only [P_inner, U_inner, mOn]
-    omega
+    have hm : mOn ≤ b.q_total := Nat.min_le_right _ _
+    have h1 := Nat.mul_le_mul_left 2 (min_le_min_right S.N_id hm)
+    have h2 := Nat.mul_le_mul_left 56 (min_le_min_right S.N_spk_tot hm)
+    have h3 := Nat.mul_le_mul_left 3 (min_le_min_right S.N_opk_tot hm)
+    have h4 := Nat.mul_le_mul_left 2 (min_le_min_right S.N_send_tot hm)
+    dsimp only [P_inner, U_inner]
+    exact Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_right
+      (Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_right
+        (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add h1 h2) h3) h4) _) _) _) _) _) _) _
   have hc0Eq : bhKindCounts b qStart qDR 0 = mOn + qStart + qDR := by simp [bhKindCounts, mOn]
   have hc1Eq : bhKindCounts b qStart qDR 1 = min b.q_ro b.q_total := by simp [bhKindCounts]
   have hc0 : mOn + qStart + qDR ≤ b.q_total + qStart + qDR := by
@@ -4076,7 +4648,7 @@ theorem qenc_clampSatGq_props {S : Setup} {ℓ w n : ℕ}
       refine ⟨fun b c hk => ?_, fun b c hk => ?_⟩
       · rcases sq with (((_ | _) | ⟨p0, c0⟩) | _) | _
         all_goals dsimp only [CryptoVerification.E2E.Costed.smQenc] at hk
-        any_goals cases hk
+        all_goals cases hk
         have hc : (BitCodec.encode (Sum.inl (Sum.inl (Sum.inr (p0,
           c))) : (SessG ℓ).Domain)).length = 4 + (9 * c.length + 1) := by
           cases p0 <;>
@@ -4084,7 +4656,7 @@ theorem qenc_clampSatGq_props {S : Setup} {ℓ w n : ℕ}
         omega
       · rcases sq with (((_ | _) | _) | ⟨p0, c0⟩) | _
         all_goals dsimp only [CryptoVerification.E2E.Costed.smQenc] at hk
-        any_goals cases hk
+        all_goals cases hk
         have hc : (BitCodec.encode (Sum.inl (Sum.inr (p0, c)) : (SessG ℓ).Domain)).length = 3 + (9 * c.length + 1) := by
           cases p0 <;>
             (change (false :: true :: _ :: BitCodec.encode c).length = _; simp only [List.length_cons]; rw [encode_bytes_length c]; omega)

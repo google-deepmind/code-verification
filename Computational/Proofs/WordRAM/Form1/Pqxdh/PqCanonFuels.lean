@@ -542,6 +542,9 @@ private theorem mapQueryRed2_totalCost_le_mul {ι κ : Type} {T : OracleSpec ι}
       at this
   unfold TwoStageCostedReduction.totalCost mapQueryRed2; dsimp only; simp only [Nat.mul_add]; omega
 
+private theorem ite_zero_le {P : Prop} [Decidable P] (a : ℕ) : (if P then 0 else a) ≤ a := by
+  split_ifs <;> omega
+
 private theorem cost_canonAuthPTagQuery_mul {ι : Type} {T : OracleSpec ι}
     {I : Iface pqAtomicSig T} {Γ : List (Ty pqAtomicSig)}
     (inj : ∀ (t : AuthPTag), Expr pqAtomicOps Γ t.dom → Comp pqAtomicOps I Γ t.cod)
@@ -552,46 +555,92 @@ private theorem cost_canonAuthPTagQuery_mul {ι : Type} {T : OracleSpec ι}
     (e : Expr pqAtomicOps Γ t.dom) :
     (canonAuthPTagQuery tightWidths inj t e).cost ≤ K * (e.cost + t.qCost) := by
   have h0 := AutoPqCanonMiscRen.cost_canonAuthPTagQuery_overhead tightWidths inj hinj t e
-  have hTW :
-      tightWidths.sig.val = 1569 ∧ tightWidths.hkdf.val = 192 ∧
-      tightWidths.spqrP.val = 32 ∧ tightWidths.spqrC.val = 8192 ∧
-      tightWidths.spqrRecvC.val = 8192 ∧ tightWidths.dmk.val = 32 ∧
-      tightWidths.encA.val = 8318 ∧ tightWidths.encM.val = 4096 ∧
-      tightWidths.encC.val = 8184 ∧ tightWidths.decA.val = 8318 ∧
-      tightWidths.decC.val = 8192 ∧ tightWidths.decM.val = 32 := by decide
   have hK55 : 55 * (e.cost + t.qCost) ≤ K * (e.cost + t.qCost) := Nat.mul_le_mul_right _ hK
   rcases t with t | t
-  · cases t <;>
-      simp only [AuthPTagInRange, AutoPqCanonMiscRen.canonAuthPTagOverhead,
-        AutoPqCanonMiscRen.widenPBEOverhead, CanonComp.canonAuthPTag, AuthPTag.qCost,
-        PTag.qCost] at ht h0 hK55 ⊢ <;>
-      (try split_ifs at h0) <;> omega
   · cases t with
-    | spqrInitRecv p c =>
-        have := hRecv p c rfl
+    | sigSign m | sigVerify m =>
         simp only [AuthPTagInRange, AutoPqCanonMiscRen.canonAuthPTagOverhead,
-          AutoPqCanonMiscRen.widenPBEOverhead, CanonComp.canonAuthPTag, AuthPTag.qCost,
-          FirstMsgPTag.qCost] at ht h0 hK55 ⊢
-        rcases this with h310 | hc1000
+          CanonComp.canonAuthPTag, AuthPTag.qCost, PTag.qCost] at ht h0 hK55 ⊢
+        have h1 : (if m = tightWidths.sig then 0 else AutoPqCanonMiscRen.widenPBEOverhead m tightWidths.sig + 20) ≤
+            tightWidths.sig.val + 21 :=
+          (ite_zero_le _).trans (Nat.add_le_add_right (widenPBEOverhead_le_of_le ht) 20)
+        have hTW : tightWidths.sig.val = 1569 := rfl
+        omega
+    | hkdfDerive96 m =>
+        simp only [AuthPTagInRange, AutoPqCanonMiscRen.canonAuthPTagOverhead,
+          CanonComp.canonAuthPTag, AuthPTag.qCost, PTag.qCost] at ht h0 hK55 ⊢
+        have h1 := widenPBEOverhead_le_of_le ht
+        have hTW : tightWidths.hkdf.val = 192 := rfl
+        omega
+    | _ =>
+        simp only [AutoPqCanonMiscRen.canonAuthPTagOverhead,
+          CanonComp.canonAuthPTag, AuthPTag.qCost, PTag.qCost] at h0 hK55 ⊢
+        omega
+  · cases t with
+    | rootCreateChain | chainKdfSeed | chainKdfNext =>
+        simp only [AutoPqCanonMiscRen.canonAuthPTagOverhead,
+          CanonComp.canonAuthPTag, AuthPTag.qCost, FirstMsgPTag.qCost] at h0 hK55 ⊢
+        omega
+    | deriveMsgKeys s =>
+        simp only [AuthPTagInRange, AutoPqCanonMiscRen.canonAuthPTagOverhead,
+          CanonComp.canonAuthPTag, AuthPTag.qCost, FirstMsgPTag.qCost] at ht h0 hK55 ⊢
+        have h1 : (if s = tightWidths.dmk then 0 else AutoPqCanonMiscRen.widenPBEOverhead s tightWidths.dmk + 20) ≤
+            tightWidths.dmk.val + 21 :=
+          (ite_zero_le _).trans (Nat.add_le_add_right (widenPBEOverhead_le_of_le ht) 20)
+        have hTW : tightWidths.dmk.val = 32 := rfl
+        omega
+    | spqrInitSend p c =>
+        simp only [AuthPTagInRange, AutoPqCanonMiscRen.canonAuthPTagOverhead,
+          CanonComp.canonAuthPTag, AuthPTag.qCost, FirstMsgPTag.qCost] at ht h0 hK55 ⊢
+        have h1 := ite_zero_le (P := p = tightWidths.spqrP ∧ c = tightWidths.spqrC)
+          (AutoPqCanonMiscRen.widenPBEOverhead tightWidths.spqrP p + AutoPqCanonMiscRen.widenPBEOverhead tightWidths.spqrC c + 25)
+        have hp := widenPBEOverhead_le_of_le ht.1
+        have hc := widenPBEOverhead_le_of_le ht.2
+        have hTW : tightWidths.spqrP.val = 32 ∧ tightWidths.spqrC.val = 8192 := ⟨rfl, rfl⟩
+        omega
+    | spqrInitRecv p c =>
+        have hr := hRecv p c rfl
+        simp only [AuthPTagInRange, AutoPqCanonMiscRen.canonAuthPTagOverhead,
+          CanonComp.canonAuthPTag, AuthPTag.qCost, FirstMsgPTag.qCost] at ht h0 hK55 ⊢
+        have h1 := ite_zero_le (P := c = tightWidths.spqrRecvC) (AutoPqCanonMiscRen.widenPBEOverhead c tightWidths.spqrRecvC + 15)
+        have h2 := ite_zero_le (P := p = tightWidths.spqrP) (AutoPqCanonMiscRen.widenPBEOverhead tightWidths.spqrP p + 20)
+        have hp := widenPBEOverhead_le_of_le ht.1
+        have hc := widenPBEOverhead_le_of_le ht.2
+        have hTW : tightWidths.spqrP.val = 32 ∧ tightWidths.spqrRecvC.val = 8192 := ⟨rfl, rfl⟩
+        rcases hr with h310 | hc1000
         · have : 310 * (e.cost + (65 + p.val + c.val)) ≤ K * (e.cost + (65 + p.val + c.val)) :=
             Nat.mul_le_mul_right _ h310
-          (try split_ifs at h0) <;> omega
-        · (try split_ifs at h0) <;> omega
-    | aeadDec a c m =>
-        have := hDec a c m rfl
+          omega
+        · omega
+    | aeadEnc a m c =>
         simp only [AuthPTagInRange, AutoPqCanonMiscRen.canonAuthPTagOverhead,
-          AutoPqCanonMiscRen.widenPBEOverhead, CanonComp.canonAuthPTag, AuthPTag.qCost,
-          FirstMsgPTag.qCost] at ht h0 hK55 ⊢
-        rcases this with h310 | hc1000
+          CanonComp.canonAuthPTag, AuthPTag.qCost, FirstMsgPTag.qCost] at ht h0 hK55 ⊢
+        have h1 := ite_zero_le (P := a = tightWidths.encA ∧ m = tightWidths.encM)
+          (AutoPqCanonMiscRen.widenPBEOverhead a tightWidths.encA + AutoPqCanonMiscRen.widenPBEOverhead m tightWidths.encM + 25)
+        have h2 := ite_zero_le (P := c = tightWidths.encC) (AutoPqCanonMiscRen.widenPBEOverhead tightWidths.encC c + 10)
+        have ha := widenPBEOverhead_le_of_le ht.1
+        have hm := widenPBEOverhead_le_of_le ht.2.1
+        have hc := widenPBEOverhead_le_of_le ht.2.2
+        have hTW : tightWidths.encA.val = 8318 ∧ tightWidths.encM.val = 4096 ∧ tightWidths.encC.val = 8184 :=
+          ⟨rfl, rfl, rfl⟩
+        omega
+    | aeadDec a c m =>
+        have hd := hDec a c m rfl
+        simp only [AuthPTagInRange, AutoPqCanonMiscRen.canonAuthPTagOverhead,
+          CanonComp.canonAuthPTag, AuthPTag.qCost, FirstMsgPTag.qCost] at ht h0 hK55 ⊢
+        have h1 := ite_zero_le (P := a = tightWidths.decA ∧ c = tightWidths.decC)
+          (AutoPqCanonMiscRen.widenPBEOverhead a tightWidths.decA + AutoPqCanonMiscRen.widenPBEOverhead c tightWidths.decC + 25)
+        have h2 := ite_zero_le (P := m = tightWidths.decM) (AutoPqCanonMiscRen.widenPBEOverhead tightWidths.decM m + 15)
+        have ha := widenPBEOverhead_le_of_le ht.1
+        have hc := widenPBEOverhead_le_of_le ht.2.1
+        have hm := widenPBEOverhead_le_of_le ht.2.2
+        have hTW : tightWidths.decA.val = 8318 ∧ tightWidths.decC.val = 8192 ∧ tightWidths.decM.val = 32 :=
+          ⟨rfl, rfl, rfl⟩
+        rcases hd with h310 | hc1000
         · have : 310 * (e.cost + (81 + a.val + c.val + m.val)) ≤
               K * (e.cost + (81 + a.val + c.val + m.val)) := Nat.mul_le_mul_right _ h310
-          (try split_ifs at h0) <;> omega
-        · (try split_ifs at h0) <;> omega
-    | _ =>
-        simp only [AuthPTagInRange, AutoPqCanonMiscRen.canonAuthPTagOverhead,
-          AutoPqCanonMiscRen.widenPBEOverhead, CanonComp.canonAuthPTag, AuthPTag.qCost,
-          FirstMsgPTag.qCost] at ht h0 hK55 ⊢
-        (try split_ifs at h0) <;> omega
+          omega
+        · omega
 
 /-! ### 2a. `KeyInd` `55×` & `Auth` `310×` / `hmH_exact` Query-Widening Multipliers -/
 
@@ -1964,6 +2013,14 @@ private theorem shcrKH_handleCost_le_five_RAM (S : Setup) (b : QueryBudget) :
     rw [ePre, ePost]; omega
   · exact (handleCost_le_of_totalCost _ hpos (shcrKH_totalCost_le_RAM S b)).trans (by omega)
 
+private theorem chDone_cost_le_totalCost {S : Sig} {O : Ops S} {ι κ : Type} {T : OracleSpec ι}
+    {I : Iface S T} {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut ch rIn2 out : Ty S}
+    (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out) (q : ℕ) :
+    R.chDone.cost ≤ 1 * R.totalCost q + 0 := by
+  unfold TwoStageCostedReduction.totalCost
+  have h := Nat.le_max_left R.chDone.cost R.resume.cost
+  omega
+
 theorem ki_shcr_fuels_ok (S : Setup) (b : QueryBudget) {w n : ℕ} (hs : UnboundedSide S b w n)
     (N : KeyIndSplitNums) (hSp : ArmSplit2OK (shcrKeyInd1KeyKindAtomicProgH S b)
       (keyIndKindCounts b) (stepCostBudgetSplitRAM S b b.q_ro) N.shcr) :
@@ -1996,10 +2053,7 @@ theorem ki_shcr_fuels_ok (S : Setup) (b : QueryBudget) {w n : ℕ} (hs : Unbound
     (by dsimp only [pqPrimToAuthR2, PqCanonClampIn.clampIn2]
         rw [pqPrimToAuthC_cost, pqPrimToAuthC_cost]; exact shcrKH_handleCost_le_five_RAM S b)
     (by rw [pqPrimToAuthR2_totalCost]; have := shcrKH_totalCost_le_RAM S b; omega)
-    (by unfold TwoStageCostedReduction.totalCost
-        have := Nat.le_max_left (canonKiShcrHR2 S b w (by have := hs.1.1; omega)).chDone.cost
-          (canonKiShcrHR2 S b w (by have := hs.1.1; omega)).resume.cost
-        dsimp only [canonKiShcrHR2] at this ⊢; omega)
+    (chDone_cost_le_totalCost _ b.q_total)
     (by dsimp only [pqPrimToAuthR2, PqCanonClampIn.clampIn2]
         rw [pqPrimToAuthC_cost, pqPrimToAuthC_cost, pqPrimToAuthC_cost, pqPrimToAuthC_cost]
         have := hSp.fix_le; omega)

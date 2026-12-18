@@ -74,7 +74,7 @@ Names are stable; line numbers are omitted. Related guides:
 
 ### §2.2 Machine-Code Semantics
 
-These live in the [`arm64-semantics`](../arm64-semantics/) submodule (`7f094ceac896` on `main`, `v0.78.0`). Everything under
+These live in the [`arm64-semantics`](../arm64-semantics/) submodule (`b8bb31b4645f` on `main`, `v0.90.4`). Everything under
 [`arm64-semantics/Arm64/Trusted/`](../arm64-semantics/Arm64/Trusted/) is trusted.
 
 | Paper | Code | Status / notes |

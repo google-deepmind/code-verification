@@ -974,6 +974,71 @@ private theorem gdhActiveHandle_eval_mapComp (S : Setup) (b : QueryBudget)
   unfold fgKeyInd1KeyGapDhActiveAtomicProg liftKeyInd1Stage fgKeyInd1KeyGapDhActiveDslProg
   exact liftKeyIndHandle_eval_mapComp tlSigDdhKeyInd S (gdh1KeyActiveHandle S b.q_total) sA t
 
+private theorem eval_mrl_letV {Γ Δ : List PT} {a τ : PT} (ξ : Ren Γ Δ)
+    (e : Expr pqxdhOps Γ a) (k : Var (a :: Γ) a → Comp pqxdhOps pqGapDhIface (a :: Γ) τ)
+    (ρ : Env Δ) :
+    (mapComp tlSigDdhKeyInd (renameComp ξ (liftGdhComp (letV e k)))).eval (embEnv ρ) =
+      (mapComp tlSigDdhKeyInd (renameComp (liftRen ξ) (liftGdhComp (k .zero)))).eval
+        (embEnv (.cons ((renameExpr ξ e).eval ρ) ρ)) := by
+  dsimp only [letV, liftGdhComp, renameComp, mapComp]
+  rw [bind_ret_mapExpr_emb]
+
+private theorem eval_mrl_caseSumV_inl {Γ Δ : List PT} {a b τ : PT} (ξ : Ren Γ Δ)
+    (e : Expr pqxdhOps Γ (.sum a b))
+    (l : Var (a :: Γ) a → Comp pqxdhOps pqGapDhIface (a :: Γ) τ)
+    (r : Var (b :: Γ) b → Comp pqxdhOps pqGapDhIface (b :: Γ) τ)
+    (ρ : Env Δ) {x : a.denote} (he : (renameExpr ξ e).eval ρ = .inl x) :
+    (mapComp tlSigDdhKeyInd (renameComp ξ (liftGdhComp (caseSumV e l r)))).eval (embEnv ρ) =
+      (mapComp tlSigDdhKeyInd (renameComp (liftRen ξ) (liftGdhComp (l .zero)))).eval
+        (embEnv (.cons x ρ)) := by
+  dsimp only [caseSumV, liftGdhComp, renameComp, mapComp]
+  rw [caseSum_mapExpr_emb, he]
+
+private theorem eval_mrl_caseSumV_inr {Γ Δ : List PT} {a b τ : PT} (ξ : Ren Γ Δ)
+    (e : Expr pqxdhOps Γ (.sum a b))
+    (l : Var (a :: Γ) a → Comp pqxdhOps pqGapDhIface (a :: Γ) τ)
+    (r : Var (b :: Γ) b → Comp pqxdhOps pqGapDhIface (b :: Γ) τ)
+    (ρ : Env Δ) {y : b.denote} (he : (renameExpr ξ e).eval ρ = .inr y) :
+    (mapComp tlSigDdhKeyInd (renameComp ξ (liftGdhComp (caseSumV e l r)))).eval (embEnv ρ) =
+      (mapComp tlSigDdhKeyInd (renameComp (liftRen ξ) (liftGdhComp (r .zero)))).eval
+        (embEnv (.cons y ρ)) := by
+  dsimp only [caseSumV, liftGdhComp, renameComp, mapComp]
+  rw [caseSum_mapExpr_emb, he]
+
+private theorem eval_mc_letV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {A : AtomicIface T}
+    (tl : Computational.Proofs.SignalPqxdh.AtomicLift.TagLift I A) {Γ : List PT} {a τ : PT}
+    (e : Expr pqxdhOps Γ a) (k : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) τ) (ρ : Env Γ) :
+    (mapComp tl (letV e k)).eval (embEnv ρ) =
+      (mapComp tl (k .zero)).eval (embEnv (.cons (e.eval ρ) ρ)) := by
+  dsimp only [letV, mapComp]; rw [bind_ret_mapExpr_emb]
+
+private theorem eval_mc_bindV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {A : AtomicIface T}
+    (tl : Computational.Proofs.SignalPqxdh.AtomicLift.TagLift I A) {Γ : List PT} {a τ : PT}
+    (c : Comp pqxdhOps I Γ a) (k : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) τ) (ρ : Env Γ) :
+    (mapComp tl (bindV c k)).eval (embEnv ρ) =
+      ((mapComp tl c).eval (embEnv ρ) >>= fun x => (mapComp tl (k .zero)).eval (.cons x (embEnv ρ))) := rfl
+
+private theorem eval_mc_caseSumV_inl {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {A : AtomicIface T}
+    (tl : Computational.Proofs.SignalPqxdh.AtomicLift.TagLift I A) {Γ : List PT} {a b τ : PT}
+    (e : Expr pqxdhOps Γ (.sum a b)) (l : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) τ)
+    (r : Var (b :: Γ) b → Comp pqxdhOps I (b :: Γ) τ) (ρ : Env Γ) {x : a.denote} (he : e.eval ρ = .inl x) :
+    (mapComp tl (caseSumV e l r)).eval (embEnv ρ) = (mapComp tl (l .zero)).eval (embEnv (.cons x ρ)) := by
+  dsimp only [caseSumV, mapComp]; rw [caseSum_mapExpr_emb, he]
+
+private theorem eval_mc_caseSumV_inr {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {A : AtomicIface T}
+    (tl : Computational.Proofs.SignalPqxdh.AtomicLift.TagLift I A) {Γ : List PT} {a b τ : PT}
+    (e : Expr pqxdhOps Γ (.sum a b)) (l : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) τ)
+    (r : Var (b :: Γ) b → Comp pqxdhOps I (b :: Γ) τ) (ρ : Env Γ) {y : b.denote} (he : e.eval ρ = .inr y) :
+    (mapComp tl (caseSumV e l r)).eval (embEnv ρ) = (mapComp tl (r .zero)).eval (embEnv (.cons y ρ)) := by
+  dsimp only [caseSumV, mapComp]; rw [caseSum_mapExpr_emb, he]
+
+private theorem eval_mc_ite {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {A : AtomicIface T}
+    (tl : Computational.Proofs.SignalPqxdh.AtomicLift.TagLift I A) {Γ : List PT} {τ : PT}
+    (b : Expr pqxdhOps Γ .bool) (c d : Comp pqxdhOps I Γ τ) (ρ : Env Γ) :
+    (mapComp tl (.ite b c d)).eval (embEnv ρ) =
+      if b.eval ρ then (mapComp tl c).eval (embEnv ρ) else (mapComp tl d).eval (embEnv ρ) :=
+  ite_mapExpr_emb b (mapComp tl c) (mapComp tl d) ρ
+
 private theorem mapComp_renameComp_gdhHandle2_roQuery (S : Setup) (K : ℕ) {Δ : List PT}
     (ξ : Ren [gdhState2Ty, keyIndQueryTy] Δ) (env : Env Δ)
     (pa : params2Ty.denote) (sm : simTy.denote) (sec : Bytes)
@@ -987,12 +1052,15 @@ private theorem mapComp_renameComp_gdhHandle2_roQuery (S : Setup) (K : ℕ) {Δ 
   have hQ' : (keyIndCodec S).qenc (.roQuery sec) =
       .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl sec))))))))) := rfl
   unfold gdhHandle2
-  dsimp only [letV, caseSumV, wrapSim2, bindV, liftGdhComp, renameComp, mapComp]
-  simp only [bind_ret_mapExpr_emb, caseSum_mapExpr_emb, renameExpr_eval, pullEnv_liftRen, pullEnv_get,
-    smBase, v, Expr.eval, Env.get, Ext.refl_wk', Ext.step_wk', hSt, hQ, hQ']
+  rw [eval_mrl_letV, eval_mrl_letV, eval_mrl_letV]
+  rw [eval_mrl_caseSumV_inr (he := by simp only [renameExpr_eval, pullEnv_liftRen, pullEnv_get, v, Expr.eval, Env.get, Ext.refl_wk', Ext.step_wk', hQ, hQ']; rfl)]
+  iterate 8 rw [eval_mrl_caseSumV_inr (he := by simp only [renameExpr_eval, pullEnv_liftRen, pullEnv_get, v, Expr.eval, Env.get, Ext.refl_wk', Ext.step_wk']; rfl)]
+  rw [eval_mrl_caseSumV_inl (he := by simp only [renameExpr_eval, pullEnv_liftRen, pullEnv_get, v, Expr.eval, Env.get, Ext.refl_wk', Ext.step_wk']; rfl)]
+  dsimp only [wrapSim2, bindV, liftGdhComp, renameComp, mapComp]
   rw [bind_mapComp_ret_mapExpr_emb tlSigDdhKeyInd _ (renameComp_roParsedC_unsup _ K _ _)]
   rw [renameComp_eval, liftGdhComp_eval, roParsedC_eval_congr]
-  simp only [pullEnv_liftRen, Env.get, Ext.refl_wk', Ext.step_wk', _root_.Functor.map_map]
+  simp only [renameExpr_eval, pullEnv_liftRen, pullEnv_get, smBase, v, Expr.eval, Env.get,
+    Ext.refl_wk', Ext.step_wk', hSt, _root_.Functor.map_map]
   congr 1
 
 private theorem sig1KeyActivePreDispatchC_roQuery_none (S : Setup) (K : ℕ)
@@ -1006,10 +1074,13 @@ private theorem sig1KeyActivePreDispatchC_roQuery_none (S : Setup) (K : ℕ)
     pure (embedVal (.sum (.prod keyIndRespTy sig1KeyActiveStTy) .unit) (.inr ())) := by
   have hQ : ((keyIndCodec S).qenc (.roQuery sec) : keyIndQueryTy.denote) =
       .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl sec))))))))) := rfl
-  unfold sig1KeyActivePreDispatchC; dsimp only [caseSumV, mapComp]
-  simp only [ite_mapExpr_emb, caseSum_mapExpr_emb, isSomeE, saInner, s1Forgery, v, Expr.eval, Env.get,
-    Ext.refl_wk', Ext.step_wk', hFg, hQ, Bool.false_eq_true, ↓reduceIte]
-  simp [Comp.eval, mapExpr_eval_emb, Expr.eval]
+  unfold sig1KeyActivePreDispatchC
+  rw [eval_mc_ite]
+  simp only [isSomeE, saInner, s1Forgery, v, Expr.eval, Env.get, Ext.refl_wk', hFg,
+    Bool.false_eq_true, ↓reduceIte]
+  rw [eval_mc_caseSumV_inr (he := by simp only [Expr.eval, Env.get, hQ]; rfl)]
+  iterate 5 rw [eval_mc_caseSumV_inr (he := by simp only [Expr.eval, Env.get]; rfl)]
+  simp [mapComp, Comp.eval, mapExpr_eval_emb, Expr.eval]
 
 /-- `.roQuery` step simulation for active 1-key `sigKeyInd1KeyKindAtomicProg`. -/
 theorem sigKeyInd1KeyKindAtomicProg_hStep_roQuery (S : Setup) (b : QueryBudget) :
@@ -1042,10 +1113,11 @@ theorem sigKeyInd1KeyKindAtomicProg_hStep_roQuery (S : Setup) (b : QueryBudget) 
         some (projVal (.prod (B 1569) (B 64)) fv) := rfl
     rw [hEnvS]
     unfold sig1KeyActiveHandleC sig1KeyActivePreDispatchC
-    dsimp only [bindV, caseSumV, mapComp]
-    rw [bind_ite_mapExpr_emb]
+    rw [eval_mc_bindV, eval_mc_ite]
     simp only [isSomeE, saInner, s1Forgery, v, Expr.eval, Env.get, Ext.refl_wk', hFgSome, ↓reduceIte]
-    simp only [Comp.eval, mapExpr_eval_emb, pure_bind, embEnv_push, Expr.eval, Env.get, Ext.step_wk']
+    simp only [mapComp, Comp.eval, mapExpr_eval_emb, pure_bind, embEnv_push, Expr.eval, Env.get, Ext.step_wk']
+    rw [eval_mc_caseSumV_inl (he := rfl)]
+    simp only [mapComp, Comp.eval, mapExpr_eval_emb, Expr.eval, Env.get]
     have hRNone : ∀ {Γ} (ρ : Env Γ), embedVal keyIndRespTy ((rNone : Expr _ Γ keyIndRespTy).eval ρ) = .inl () :=
       fun _ => rfl
     change pure (Sum.inl (), stFixS) =
@@ -1070,12 +1142,11 @@ theorem sigKeyInd1KeyKindAtomicProg_hStep_roQuery (S : Setup) (b : QueryBudget) 
       have hQ : ((keyIndCodec S).qenc (.roQuery sec) : keyIndQueryTy.denote) =
           .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl sec))))))))) := rfl
       unfold sig1KeyActiveHandleC
-      simp only [liftGdhToSigDdh_eq_liftGdhComp, comp_rename_eq_renameComp, liftGdhComp_renameComp]
-      dsimp only [letV, bindV, caseSumV, mapComp]
-      rw [Comp.eval, sig1KeyActivePreDispatchC_roQuery_none S b.q_total _ sec hFgNone, pure_bind, embEnv_push]
-      simp only [caseSum_mapExpr_emb, bind_ret_mapExpr_emb,
-        saInner, s1Pk, s1Fg, pa2Mk, litB_eval, v, Expr.eval, Env.get, Ext.refl_wk', Ext.step_wk', hQ]
-      simp only [Comp.eval]
+      rw [eval_mc_bindV, sig1KeyActivePreDispatchC_roQuery_none S b.q_total _ sec hFgNone, pure_bind, embEnv_push]
+      rw [eval_mc_caseSumV_inr (he := rfl)]
+      rw [eval_mc_letV, eval_mc_letV, eval_mc_bindV]
+      simp only [liftGdhToSigDdh_eq_liftGdhComp, comp_rename_eq_renameComp, liftGdhComp_renameComp,
+        s1Pk, pa2Mk, litB_eval, v, Expr.eval, Env.get, Ext.refl_wk', Ext.step_wk', hQ]
       set pa2Val : params2Ty.denote :=
         ([], (projVal (B 32) pk, ([], (none, (false, (none, (none, (false, (none, 1)))))))))
       rw [mapComp_renameComp_gdhHandle2_roQuery S b.q_total _ _ pa2Val (projVal simTy smA) sec
@@ -1095,7 +1166,9 @@ theorem sigKeyInd1KeyKindAtomicProg_hStep_roQuery (S : Setup) (b : QueryBudget) 
       have hPush : ((embedVal (.prod keyIndRespTy simTy) x).1,
           (embedVal params2Ty pa2Val, (embedVal (.prod keyIndRespTy simTy) x).2)) =
           embedVal (.prod keyIndRespTy gdhState2Ty) (x.1, (pa2Val, x.2)) := rfl
-      rw [hPush, embEnv_push, mapExpr_eval_emb]
+      rw [hPush, embEnv_push]
+      dsimp only [mapComp, Comp.eval]
+      rw [mapExpr_eval_emb]
       congr 1
       dsimp only [saTP, s1Upd, s1Mk, s1Target, s1Pk, s1Budget, s1Forgery, v, Expr.eval, Env.get,
         Ext.refl_wk', Ext.step_wk', stFix, forgetSig1KeyActiveK, fixSig1KeyActiveSent]
@@ -1127,10 +1200,10 @@ theorem fgKeyInd1KeyGapDhKindAtomicProg_hStep_roQuery (S : Setup) (b : QueryBudg
     have hQ : ((keyIndCodec S).qenc (.roQuery sec) : keyIndQueryTy.denote) =
         .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl sec))))))))) := rfl
     unfold gdh1KeyActiveHandle callGdhActiveHandle
-    dsimp only [letV, bindV, caseSumV, mapComp]
-    simp only [caseSum_mapExpr_emb, bind_ret_mapExpr_emb, paU, paV, paUp, paOpkMode, pa2Mk, v,
-      Expr.eval, Env.get, Ext.refl_wk', Ext.step_wk', hQ]
-    simp only [Comp.eval]
+    rw [eval_mc_caseSumV_inr (he := by simp only [v, Expr.eval, Env.get, Ext.refl_wk', hQ]; rfl)]
+    iterate 5 rw [eval_mc_caseSumV_inr (he := by simp only [v, Expr.eval, Env.get, Ext.refl_wk']; rfl)]
+    rw [eval_mc_letV, eval_mc_letV, eval_mc_letV, eval_mc_bindV]
+    simp only [paU, paV, paUp, paOpkMode, pa2Mk, v, Expr.eval, Env.get, Ext.refl_wk', Ext.step_wk', hQ]
     set pa2Val : params2Ty.denote :=
       ((projVal paramsTy paFix).1, ((projVal paramsTy paFix).2.1, ((projVal paramsTy paFix).2.2.1,
         (none, (false, (none, (none, ((projVal paramsTy paFix).2.2.2.2.2.2.2.2.1, (none, 1)))))))))
@@ -1152,7 +1225,9 @@ theorem fgKeyInd1KeyGapDhKindAtomicProg_hStep_roQuery (S : Setup) (b : QueryBudg
     have hPush : ((embedVal (.prod keyIndRespTy simTy) x).1,
         (embedVal params2Ty pa2Val, (embedVal (.prod keyIndRespTy simTy) x).2)) =
         embedVal (.prod keyIndRespTy gdhState2Ty) (x.1, (pa2Val, x.2)) := rfl
-    rw [hPush, embEnv_push, mapExpr_eval_emb]
+    rw [hPush, embEnv_push]
+    dsimp only [mapComp, Comp.eval]
+    rw [mapExpr_eval_emb]
     congr 1
     simp [Expr.eval, stFix, forgetGdh1KeyActiveK, fixGdh1KeyActiveSent, pa2Val, paFix,
       embedVal, projVal, embedVal_projVal]

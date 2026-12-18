@@ -13,6 +13,7 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.A
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSendH -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimBase
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBaseSim
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthPrfHmKHRefine
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthPrfMkHmArmsElim
 
 /-!
@@ -57,9 +58,11 @@ open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.Aut
   AuthKindFuels liftExpr2)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimBase (
   dispatchAuthQ_eval_qenc)
+open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthPrfHmKHRefine (
+  checkBundleProvenanceExactC_ce)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthPrfMkHmArmsElim (
-  findHonestC_ce koskBundleOkC_ce resolveSigPkC_ce checkBundleSpkHonIdealC_ce
-  koskSenderOkC_ce matchIdealAuthHandshakeC_ce hkdfRoC_ce rootRoC_ce
+  findHonestC_ce koskBundleOkC_ce resolveSigPkC_ce
+  checkBundleSpkHonIdealC_ce koskSenderOkC_ce matchIdealAuthHandshakeC_ce hkdfRoC_ce rootRoC_ce
   matchSentOPKC_ce matchSentNoOPKC_ce)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase (
   authM5StateTy RSM5 authM5AtomicTy authM5ShadowStTy
@@ -420,7 +423,13 @@ theorem prepareAuthM5RecvKC_idealS (checkAuth : Bool) (S : Setup) (K_on : ℕ) (
         apply supp_ret
         simp only [Expr.eval, v, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ, hfTag, recvTagIdealS, hDec]
 
-set_option maxHeartbeats 400000 in
+private theorem m5IdealS_ret_ahsUpd {Γ : List PT} {a : PT} (rE : Expr pqxdhOps Γ a)
+    (hstE : Expr pqxdhOps Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authHybridStateTy)
+    (bE : Expr pqxdhOps Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authStateTy)
+    (tailE : Expr pqxdhOps Γ (.prod idealRootCacheTy m5MkSaltCacheTy)) (ρ : Env Γ) :
+    m5IdealS ((Expr.pair rE (Expr.pair (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsUpd hstE (base := bE)) tailE)).eval ρ).2 =
+      (hstE.eval ρ).2.2.2 := rfl
+
 set_option linter.unusedSimpArgs false in
 theorem finishAuthM5RecvKC_idealS (checkAuth : Bool) (S : Setup) (K_on : ℕ)
     {Γ₁ Δ : List PT} (tag : Var Γ₁ recvFinishTagTy)
@@ -434,73 +443,51 @@ theorem finishAuthM5RecvKC_idealS (checkAuth : Bool) (S : Setup) (K_on : ℕ)
   · intro t ht
     have hT : env.get (Ext.wk tag) = .inl t := by
       simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using ht
+    have hR : recvTagIdealS ((v tag).eval env) = t.2.2.2.2.2.2.2.2.2 := by
+      simp only [v, Expr.eval, hT, recvTagIdealS]
+    rw [hR]
     iterate 6 (apply supp_letV_any; intro _)
     apply supp_letV_eq; intro hstDec hhstDec
-    have hh : hstDec = t.2.2.2.2.2.2 := by
-      simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ] using hhstDec
+    have hh : hstDec.2.2.2 = t.2.2.2.2.2.2.2.2.2 := by
+      have h1 : hstDec = t.2.2.2.2.2.2 := by
+        simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ] using hhstDec
+      rw [h1]
     apply supp_letV_any; intro _
     apply supp_caseOptV
-    · apply supp_ret; simp only [m5IdealS, recvTagIdealS, AuthM5KBase.m5Upd,
-        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsUpd,
-        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsMk,
-        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsIdealSessions,
-        v, Expr.eval, ext_step_wk, ext_refl_wk, hT, get_cons_zero, get_cons_succ, hh]
+    · apply supp_ret; rw [m5IdealS_ret_ahsUpd]; exact hh
     · intro _
       iterate 5 (apply supp_letV_any; intro _)
       apply supp_bind_any; intro _
       apply supp_caseOptV
-      · apply supp_ret; simp only [m5IdealS, recvTagIdealS, AuthM5KBase.m5Upd,
-          _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsUpd,
-          _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsMk,
-          _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsIdealSessions,
-          v, Expr.eval, ext_step_wk, ext_refl_wk, hT, get_cons_zero, get_cons_succ, hh]
+      · apply supp_ret; rw [m5IdealS_ret_ahsUpd]; exact hh
       · intro _; apply supp_ite
         · apply supp_letV_any; intro _; apply supp_bind_any; intro _; apply supp_letV_any; intro _
-          apply supp_ret; simp only [m5IdealS, recvTagIdealS, AuthM5KBase.m5Upd,
-            _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsUpd,
-            _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsMk,
-            _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsIdealSessions,
-            v, Expr.eval, ext_step_wk, ext_refl_wk, hT, get_cons_zero, get_cons_succ, hh]
-        · apply supp_ret; simp only [m5IdealS, recvTagIdealS, AuthM5KBase.m5Upd,
-            _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsUpd,
-            _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsMk,
-            _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsIdealSessions,
-            v, Expr.eval, ext_step_wk, ext_refl_wk, hT, get_cons_zero, get_cons_succ, hh]
+          apply supp_ret; rw [m5IdealS_ret_ahsUpd]; exact hh
+        · apply supp_ret; rw [m5IdealS_ret_ahsUpd]; exact hh
   · intro t ht
     have hT : env.get (Ext.wk tag) = .inr t := by
       simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using ht
+    have hR : recvTagIdealS ((v tag).eval env) = t.2.2.2.2.2.2.2.2 := by
+      simp only [v, Expr.eval, hT, recvTagIdealS]
+    rw [hR]
     iterate 5 (apply supp_letV_any; intro _)
     apply supp_letV_eq; intro hstDec hhstDec
-    have hh : hstDec = t.2.2.2.2.2 := by
-      simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ] using hhstDec
+    have hh : hstDec.2.2.2 = t.2.2.2.2.2.2.2.2 := by
+      have h1 : hstDec = t.2.2.2.2.2 := by
+        simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ] using hhstDec
+      rw [h1]
     apply supp_letV_any; intro _
     apply supp_caseOptV
-    · apply supp_ret; simp only [m5IdealS, recvTagIdealS, AuthM5KBase.m5Upd,
-        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsUpd,
-        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsMk,
-        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsIdealSessions,
-        v, Expr.eval, ext_step_wk, ext_refl_wk, hT, get_cons_zero, get_cons_succ, hh]
+    · apply supp_ret; rw [m5IdealS_ret_ahsUpd]; exact hh
     · intro _
       iterate 4 (apply supp_letV_any; intro _)
       apply supp_bind_any; intro _
       apply supp_caseOptV
-      · apply supp_ret; simp only [m5IdealS, recvTagIdealS, AuthM5KBase.m5Upd,
-          _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsUpd,
-          _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsMk,
-          _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsIdealSessions,
-          v, Expr.eval, ext_step_wk, ext_refl_wk, hT, get_cons_zero, get_cons_succ, hh]
+      · apply supp_ret; rw [m5IdealS_ret_ahsUpd]; exact hh
       · intro _; apply supp_ite
         · apply supp_letV_any; intro _; apply supp_bind_any; intro _; apply supp_letV_any; intro _
-          apply supp_ret; simp only [m5IdealS, recvTagIdealS, AuthM5KBase.m5Upd,
-            _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsUpd,
-            _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsMk,
-            _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsIdealSessions,
-            v, Expr.eval, ext_step_wk, ext_refl_wk, hT, get_cons_zero, get_cons_succ, hh]
-        · apply supp_ret; simp only [m5IdealS, recvTagIdealS, AuthM5KBase.m5Upd,
-            _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsUpd,
-            _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsMk,
-            _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsIdealSessions,
-            v, Expr.eval, ext_step_wk, ext_refl_wk, hT, get_cons_zero, get_cons_succ, hh]
+          apply supp_ret; rw [m5IdealS_ret_ahsUpd]; exact hh
+        · apply supp_ret; rw [m5IdealS_ret_ahsUpd]; exact hh
 
 theorem liftM5PrimChal1_eval {C : _root_.SignalPqxdh.LegacyCosted.ChallengerOracle}
     {A : AtomicIface (PrimBaseSpec + C.spec)}
@@ -558,6 +545,102 @@ theorem mem_support_embedPrim {ι : Type} {spec : OracleSpec.{0, 0} ι} {α : Ty
 
 /-! ### Shared Cross-Context Congruence Lemmas via `ceAuto` -/
 
+private theorem letV_eval_congr {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ' Γ : List PT} {a r : PT}
+    {e' : Expr pqxdhOps Γ' a} {e : Expr pqxdhOps Γ a}
+    {k' : Var (a :: Γ') a → Comp pqxdhOps I (a :: Γ') r}
+    {k : Var (a :: Γ) a → Comp pqxdhOps I (a :: Γ) r}
+    {ρ' : Env Γ'} {ρ : Env Γ}
+    (he : e'.eval ρ' = e.eval ρ)
+    (hk : ∀ x : a.denote, (k' .zero).eval (.cons x ρ') = (k .zero).eval (.cons x ρ)) :
+    (letV e' k').eval ρ' = (letV e k).eval ρ := by
+  simp only [letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, Comp.eval, pure_bind, he]
+  exact hk (e.eval ρ)
+
+private theorem if_checkAuth_ce {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    (checkAuth : Bool) {Γ' Γ : List PT} {r : PT}
+    {b' : Expr pqxdhOps Γ' .bool} {b : Expr pqxdhOps Γ .bool}
+    {t' f' : Comp pqxdhOps I Γ' r} {t f : Comp pqxdhOps I Γ r}
+    {ρ' : Env Γ'} {ρ : Env Γ}
+    (hb : b'.eval ρ' = b.eval ρ) (ht : t'.eval ρ' = t.eval ρ) (hf : f'.eval ρ' = f.eval ρ) :
+    ((if checkAuth then fun body => Comp.ite b' t' body else id) f').eval ρ' =
+      ((if checkAuth then fun body => Comp.ite b t body else id) f).eval ρ := by
+  cases checkAuth
+  · exact hf
+  · exact comp_ite_eval_congr hb ht hf
+
+private theorem if_bool_expr_ce (flag : Bool) {Γ' Γ : List PT} {a : PT}
+    {e1' e2' : Expr pqxdhOps Γ' a} {e1 e2 : Expr pqxdhOps Γ a} {ρ' : Env Γ'} {ρ : Env Γ}
+    (h1 : e1'.eval ρ' = e1.eval ρ) (h2 : e2'.eval ρ' = e2.eval ρ) :
+    (if flag then e1' else e2').eval ρ' = (if flag then e1 else e2).eval ρ := by
+  cases flag
+  · exact h2
+  · exact h1
+
+private theorem eval_ite_bool {Γ : List PT} {a : PT} (flag : Bool)
+    (e1 e2 : Expr pqxdhOps Γ a) (ρ : Env Γ) :
+    (if flag then e1 else e2).eval ρ = if flag then e1.eval ρ else e2.eval ρ := by
+  cases flag <;> rfl
+
+private theorem sim_ite_map {ι₁ ι₂ : Type} {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
+    (φ : QueryImpl T₁ (OracleComp T₂)) {α β : Type} (f : α → β) (c : Bool)
+    (t₁ e₁ : OracleComp T₁ β) (t₂ e₂ : OracleComp T₁ α)
+    (ht : simulateQ φ t₁ = f <$> simulateQ φ t₂)
+    (he : simulateQ φ e₁ = f <$> simulateQ φ e₂) :
+    simulateQ φ (if c = true then t₁ else e₁) = f <$> simulateQ φ (if c = true then t₂ else e₂) := by
+  cases c
+  · simpa only [Bool.false_eq_true, ↓reduceIte] using he
+  · simpa only [↓reduceIte] using ht
+
+private theorem firstMsgADE_eval_eq {Γ1 Γ2 : List PT} {ρ1 : Env Γ1} {ρ2 : Env Γ2}
+    {ikA1 ikB1 eph1 : Expr pqxdhOps Γ1 (B 32)} {pq1 : Expr pqxdhOps Γ1 (B authMaxWireLen)}
+    {ikA2 ikB2 eph2 : Expr pqxdhOps Γ2 (B 32)} {pq2 : Expr pqxdhOps Γ2 (B authMaxWireLen)}
+    (h1 : ikA1.eval ρ1 = ikA2.eval ρ2) (h2 : ikB1.eval ρ1 = ikB2.eval ρ2)
+    (h3 : eph1.eval ρ1 = eph2.eval ρ2) (h4 : pq1.eval ρ1 = pq2.eval ρ2) :
+    (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.firstMsgADE ikA1 ikB1 eph1 pq1).eval ρ1 =
+    (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.firstMsgADE ikA2 ikB2 eph2 pq2).eval ρ2 := by
+  let f : (B 32).denote → (B 32).denote → (B 32).denote → (B authMaxWireLen).denote → _ := fun a b e p =>
+    (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.firstMsgADE
+      (.var .zero) (.var (.succ .zero)) (.var (.succ (.succ .zero))) (.var (.succ (.succ (.succ .zero))))).eval
+      (.cons a (.cons b (.cons e (.cons p .nil))))
+  change f (ikA1.eval ρ1) (ikB1.eval ρ1) (eph1.eval ρ1) (pq1.eval ρ1) =
+    f (ikA2.eval ρ2) (ikB2.eval ρ2) (eph2.eval ρ2) (pq2.eval ρ2)
+  rw [h1, h2, h3, h4]
+
+private theorem buildSecretsE_eval_eq {Γ1 Γ2 : List PT} {ρ1 : Env Γ1} {ρ2 : Env Γ2}
+    {d11 d21 d31 ss1 : Expr pqxdhOps Γ1 (B 32)} {d41 : Expr pqxdhOps Γ1 (.opt (B 32))}
+    {d12 d22 d32 ss2 : Expr pqxdhOps Γ2 (B 32)} {d42 : Expr pqxdhOps Γ2 (.opt (B 32))}
+    (h1 : d11.eval ρ1 = d12.eval ρ2) (h2 : d21.eval ρ1 = d22.eval ρ2)
+    (h3 : d31.eval ρ1 = d32.eval ρ2) (h4 : d41.eval ρ1 = d42.eval ρ2)
+    (h5 : ss1.eval ρ1 = ss2.eval ρ2) :
+    (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.buildSecretsE d11 d21 d31 d41 ss1).eval ρ1 =
+    (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.buildSecretsE d12 d22 d32 d42 ss2).eval ρ2 := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.buildSecretsE,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eCaseOpt,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.catB,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.widenB,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.litB,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
+    Expr.eval, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ]
+  rw [h1, h2, h3, h4, h5]
+
+private theorem optU32Eq_eval_eq {Γ1 Γ2 : List PT} {ρ1 : Env Γ1} {ρ2 : Env Γ2}
+    {a1 b1 : Expr pqxdhOps Γ1 (.opt _root_.SignalPqxdh.LegacyCosted.U32)}
+    {a2 b2 : Expr pqxdhOps Γ2 (.opt _root_.SignalPqxdh.LegacyCosted.U32)}
+    (ha : a1.eval ρ1 = a2.eval ρ2) (hb : b1.eval ρ1 = b2.eval ρ2) :
+    (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.optU32Eq a1 b1).eval ρ1 =
+    (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.optU32Eq a2 b2).eval ρ2 := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.optU32Eq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eCaseOpt,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.u32Beq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.v,
+    Expr.eval, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ]
+  rw [ha, hb]
+
 section M5CrossCtx
 
 variable {S : Setup} {K K_on K_ro : ℕ} {checkAuth opk : Bool}
@@ -574,9 +657,21 @@ theorem prepareAuthM5SendKC_ce
     (hx : ρ'.get (Ext.wk x') = ρ.get (Ext.wk x)) :
     (prepareAuthM5SendKC checkAuth S K_on K_ro opk idAead' mst' x').eval ρ' =
       (prepareAuthM5SendKC checkAuth S K_on K_ro opk idAead mst x).eval ρ := by
-  cases checkAuth <;> cases opk <;>
-    ceAuto [findHonestC_ce, koskBundleOkC_ce, resolveSigPkC_ce, checkBundleSpkHonIdealC_ce,
-      hkdfRoC_ce, rootRoC_ce]
+  unfold prepareAuthM5SendKC
+  refine letV_eval_congr hid fun _ => ?_
+  refine letV_eval_congr (by simp only [AuthM5KBase.m5Base, AuthM5KBase.m5Hyb,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsBase, v, Expr.eval, ext_step_wk, get_cons_succ, hmst]) fun _ => ?_
+  refine if_checkAuth_ce checkAuth (by simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asHasWonAuth, v, Expr.eval, ext_refl_wk, get_cons_zero]) rfl ?_
+  refine letV_eval_congr (by simp only [v, Expr.eval, ext_step_wk, get_cons_succ, hx]) fun _ => ?_
+  refine letV_eval_congr (by simp only [v, Expr.eval, ext_step_wk, get_cons_succ, hx]) fun _ => ?_
+  refine letV_eval_congr (by simp only [v, Expr.eval, ext_step_wk, get_cons_succ, hx]) fun _ => ?_
+  refine letV_eval_congr (by simp only [v, Expr.eval, ext_step_wk, get_cons_succ, hx]) fun _ => ?_
+  refine letV_eval_congr (by simp only [v, Expr.eval, ext_step_wk, get_cons_succ, hx]) fun _ => ?_
+  refine letV_eval_congr (if_bool_expr_ce opk
+    (by simp only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ])
+    (by simp only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ])) fun _ => ?_
+  ceAuto [findHonestC_ce, koskBundleOkC_ce, resolveSigPkC_ce, checkBundleProvenanceExactC_ce,
+    checkBundleSpkHonIdealC_ce, hkdfRoC_ce, rootRoC_ce, buildSecretsE_eval_eq]
 
 set_option maxHeartbeats 800000 in
 theorem prepareAuthM5RecvKC_ce
@@ -587,8 +682,12 @@ theorem prepareAuthM5RecvKC_ce
     (hx : ρ'.get (Ext.wk x') = ρ.get (Ext.wk x)) :
     (prepareAuthM5RecvKC checkAuth S K_on opk mst' x').eval ρ' =
       (prepareAuthM5RecvKC checkAuth S K_on opk mst x).eval ρ := by
-  cases checkAuth <;> cases opk <;>
-    ceAuto [koskSenderOkC_ce, findHonestC_ce, matchIdealAuthHandshakeC_ce]
+  unfold prepareAuthM5RecvKC
+  refine letV_eval_congr (by simp only [v, Expr.eval, hmst]) fun _ => ?_
+  refine letV_eval_congr (by simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.ahsBase, v, Expr.eval, ext_refl_wk, get_cons_zero]) fun _ => ?_
+  refine if_checkAuth_ce checkAuth (by simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.asHasWonAuth, v, Expr.eval, ext_refl_wk, get_cons_zero]) rfl ?_
+  cases opk <;> ceAuto [koskSenderOkC_ce, findHonestC_ce, matchIdealAuthHandshakeC_ce,
+    buildSecretsE_eval_eq, firstMsgADE_eval_eq, optU32Eq_eval_eq]
 
 set_option maxHeartbeats 600000 in
 theorem finishAuthM5RecvKC_ce
@@ -598,7 +697,7 @@ theorem finishAuthM5RecvKC_ce
     (htag : ρ'.get (Ext.wk tag') = ρ.get (Ext.wk tag)) (hsr : sr'.eval ρ' = sr.eval ρ) :
     (finishAuthM5RecvKC checkAuth S K_on tag' sr').eval ρ' =
       (finishAuthM5RecvKC checkAuth S K_on tag sr).eval ρ := by
-  cases checkAuth <;> ceAuto [findHonestC_ce, matchSentOPKC_ce, matchSentNoOPKC_ce]
+  ceAuto [findHonestC_ce, matchSentOPKC_ce, matchSentNoOPKC_ce, if_bool_expr_ce]
 
 theorem evalIdealRootCacheKC_ce
     {irc' : Expr pqxdhOps Δ' idealRootCacheTy} {irc : Expr pqxdhOps Δ idealRootCacheTy}
@@ -819,6 +918,18 @@ private theorem evalRecvScheduleMkChalKC_ce
 
 end M5CrossCtx
 
+private theorem eLet_eval_congr {Γ' Γ : List PT} {a b : PT}
+    {e' : Expr pqxdhOps Γ' a} {e : Expr pqxdhOps Γ a}
+    {k' : Var (a :: Γ') a → Expr pqxdhOps (a :: Γ') b}
+    {k : Var (a :: Γ) a → Expr pqxdhOps (a :: Γ) b}
+    {ρ' : Env Γ'} {ρ : Env Γ}
+    (he : e'.eval ρ' = e.eval ρ)
+    (hk : ∀ x : a.denote, (k' .zero).eval (.cons x ρ') = (k .zero).eval (.cons x ρ)) :
+    (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet e' k').eval ρ' =
+      (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet e k).eval ρ := by
+  simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet, Expr.eval, he]
+  exact hk (e.eval ρ)
+
 private theorem finishAuthM5SendNoPE_eq {Δ' Δ : List PT}
     {p' : Expr pqxdhOps Δ' preparedM5SendTy} {p : Expr pqxdhOps Δ preparedM5SendTy}
     {ms' ck1' : Expr pqxdhOps Δ' (B 32)} {ms ck1 : Expr pqxdhOps Δ (B 32)}
@@ -836,7 +947,8 @@ private theorem finishAuthM5SendNoPE_eq {Δ' Δ : List PT}
     (h7 : ad'.eval ρ' = ad.eval ρ) (h8 : ct'.eval ρ' = ct.eval ρ)
     (h9 : mp'.eval ρ' = mp.eval ρ) (h10 : mst'.eval ρ' = mst.eval ρ) :
     (AuthM5KBase.finishAuthM5SendNoPE p' ms' ck1' salt' pq' mk' ad' ct' mp' mst').eval ρ' =
-      (AuthM5KBase.finishAuthM5SendNoPE p ms ck1 salt pq mk ad ct mp mst).eval ρ := by ceAuto []
+      (AuthM5KBase.finishAuthM5SendNoPE p ms ck1 salt pq mk ad ct mp mst).eval ρ := by
+  ceAuto []
 
 attribute [local irreducible] finishAuthM5RecvKC AuthM5KBase.finishAuthM5SendNoPE
 
@@ -845,22 +957,9 @@ private theorem m5PersistPreparedSendE_eq {Δ' Δ : List PT}
     {p' : Expr pqxdhOps Δ' preparedM5SendTy} {p : Expr pqxdhOps Δ preparedM5SendTy}
     {ρ' : Env Δ'} {ρ : Env Δ} (h1 : mst'.eval ρ' = mst.eval ρ) (h2 : p'.eval ρ' = p.eval ρ) :
     (AuthM5KBase.m5PersistPreparedSendE mst' p').eval ρ' = (AuthM5KBase.m5PersistPreparedSendE mst p).eval ρ := by
-  ceAuto []
-
-private theorem firstMsgADE_eval_eq {Γ1 Γ2 : List PT} {ρ1 : Env Γ1} {ρ2 : Env Γ2}
-    {ikA1 ikB1 eph1 : Expr pqxdhOps Γ1 (B 32)} {pq1 : Expr pqxdhOps Γ1 (B authMaxWireLen)}
-    {ikA2 ikB2 eph2 : Expr pqxdhOps Γ2 (B 32)} {pq2 : Expr pqxdhOps Γ2 (B authMaxWireLen)}
-    (h1 : ikA1.eval ρ1 = ikA2.eval ρ2) (h2 : ikB1.eval ρ1 = ikB2.eval ρ2)
-    (h3 : eph1.eval ρ1 = eph2.eval ρ2) (h4 : pq1.eval ρ1 = pq2.eval ρ2) :
-    (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.firstMsgADE ikA1 ikB1 eph1 pq1).eval ρ1 =
-    (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.firstMsgADE ikA2 ikB2 eph2 pq2).eval ρ2 := by
-  let f : (B 32).denote → (B 32).denote → (B 32).denote → (B authMaxWireLen).denote → _ := fun a b e p =>
-    (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.firstMsgADE
-      (.var .zero) (.var (.succ .zero)) (.var (.succ (.succ .zero))) (.var (.succ (.succ (.succ .zero))))).eval
-      (.cons a (.cons b (.cons e (.cons p .nil))))
-  change f (ikA1.eval ρ1) (ikB1.eval ρ1) (eph1.eval ρ1) (pq1.eval ρ1) =
-    f (ikA2.eval ρ2) (ikB2.eval ρ2) (eph2.eval ρ2) (pq2.eval ρ2)
-  rw [h1, h2, h3, h4]
+  unfold AuthM5KBase.m5PersistPreparedSendE
+  refine eLet_eval_congr (by simp only [Expr.eval, h1, h2]) fun _ => ?_
+  simp only [v, Expr.eval, ext_refl_wk, get_cons_zero]; rfl
 
 private theorem mkShadowForgetSim {ι₁ ι₂ : Type} {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
     {I : Iface pqAtomicSig T₁} {S : Setup} {σ inp aIn aOut out : Ty pqAtomicSig}
@@ -951,8 +1050,12 @@ private theorem finishPreparedSendCkHC_elim (P : Primitives)
         (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peIkAPk (AuthM5KBase.pmsUEntry (v p)))
         (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbIkB (AuthM5KBase.pmsBundle (v p)))
         (AuthM5KBase.pmsEphAPk (v p)) (.var (.succ .zero))).eval
-        (.cons mk (.cons sp.2.2 (.cons sp.2.1 (.cons sp (Env.cons (Option.some sp) env : Env ((_root_.SignalPqxdh.LegacyCosted.PTag.spqrInitSend 1024 authMaxWireLen).cod :: Δ)))))) := by
-      ceAuto []
+        (.cons mk (.cons sp.2.2 (.cons sp.2.1 (.cons sp (Env.cons (Option.some sp) env : Env ((_root_.SignalPqxdh.LegacyCosted.PTag.spqrInitSend 1024 authMaxWireLen).cod :: Δ)))))) :=
+      firstMsgADE_eval_eq
+        (by simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peIkAPk, AuthM5KBase.pmsUEntry, v, Expr.eval, ext_step_wk, get_cons_succ, hp])
+        (by simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbIkB, AuthM5KBase.pmsBundle, v, Expr.eval, ext_step_wk, get_cons_succ, hp])
+        (by simp only [v, Expr.eval, ext_step_wk, get_cons_succ, hp])
+        (by simp only [Expr.eval, get_cons_zero, get_cons_succ])
     refine bind_congr_eq (congrArg (simulateQ (primElim0 P)) (comp_query_eval_congr _ (by
         simp only [Expr.eval, get_cons_zero, get_cons_succ, hp]
         exact congrArg (fun a => (mk, a, (env.get (Ext.wk p)).2.2.2.2.2.2.2.2.2.1))
@@ -979,23 +1082,22 @@ private theorem ckSendLegSendHC_elim (P : Primitives) (S : Setup) (K_on K_ro : �
         (m5IdealS s.2.2.2.2)) .nil)) =
       (fun r => (r, shOf P (m5IdealS r.2.2.2.2.2))) <$>
         simulateQ (primElim0 P) ((ckSendLegSendC S K_on K_ro opk).eval (.cons (s, x) .nil)) := by
-  cases opk <;>
-    (unfold ckSendLegSendHC ckSendLegSendC; unfold_v
-     simp only [↓reduceIte, Bool.false_eq_true, Comp.eval, pure_bind, v, Expr.eval, isSomeE, pkbOpkB?, aNone,
-       ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ]
-     split_ifs
-     · simp only [simulateQ_pure, map_pure]
-     · simp only [simulateQ_bind, map_bind]
-       rw [prepareAuthM5SendHC_elim P true S K_on K_ro]
-       refine bind_congr_eq (congrArg (simulateQ (primElim0 P)) (prepareAuthM5SendKC_ce rfl rfl rfl)) fun p? _ => ?_
-       cases p? with
-       | none => simp only [simulateQ_pure, map_pure]
-       | some _ =>
-         simp only [simulateQ_bind, map_bind]
-         refine bind_congr_eq (congrArg (simulateQ (primElim0 P)) (sampleCkSendKC_ce rfl rfl rfl rfl)) fun _ _ => ?_
-         simp only [simulateQ_pure, map_pure]
-         exact bind_congr_map_eq (finishPreparedSendCkHC_elim P _ _ _ _ _ _ _ _ _ rfl rfl rfl
-           (by simp only [ShElimInv, shOf, v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ])) fun _ _ => rfl)
+  unfold ckSendLegSendHC ckSendLegSendC; unfold_v
+  simp only [Comp.eval, pure_bind, eval_ite_bool, v, Expr.eval, isSomeE, pkbOpkB?, aNone,
+    ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ]
+  refine sim_ite_map _ _ _ _ _ _ _ ?_ ?_
+  · simp only [simulateQ_pure, map_pure]
+  · simp only [simulateQ_bind, map_bind]
+    rw [prepareAuthM5SendHC_elim P true S K_on K_ro]
+    refine bind_congr_eq (congrArg (simulateQ (primElim0 P)) (prepareAuthM5SendKC_ce rfl rfl rfl)) fun p? _ => ?_
+    cases p? with
+    | none => simp only [simulateQ_pure, map_pure]
+    | some _ =>
+      simp only [simulateQ_bind, map_bind]
+      refine bind_congr_eq (congrArg (simulateQ (primElim0 P)) (sampleCkSendKC_ce rfl rfl rfl rfl)) fun _ _ => ?_
+      simp only [simulateQ_pure, map_pure]
+      exact bind_congr_map_eq (finishPreparedSendCkHC_elim P _ _ _ _ _ _ _ _ _ rfl rfl rfl
+        (by simp only [ShElimInv, shOf, v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ])) fun _ _ => rfl
 
 private theorem ckSendLegRecvHC_elim (P : Primitives) (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     (mst : authM5StateTy.denote) (x : recvQTy.denote) :
@@ -1234,13 +1336,33 @@ private theorem finishPreparedSendMkChalHC_elim (P : Primitives)
       (by simp only [hs, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ])
       (by simp only [hs, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ])
       (by simp only [hp, ext_refl_wk, get_cons_zero]) (by simp only [hms, ext_step_wk, get_cons_succ]) rfl)) fun mk _ => ?_
+    have hAdEq :
+        (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.firstMsgADE
+          (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peIkAPk (AuthM5KBase.pmsUEntry (v p')))
+          (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbIkB (AuthM5KBase.pmsBundle (v p')))
+          (AuthM5KBase.pmsEphAPk (v p')) (.var (.succ (.succ .zero)))).eval
+          (.cons mk (.cons (env.get (Ext.wk p)).2.2.2.1.2.1 (.cons sp.2.2 (.cons sp.2.1 (.cons sp (Env.cons (Option.some sp)
+            (.cons ((env'.get (Ext.wk s')).2.2.1 + 1) (.cons (env'.get (Ext.wk s')).2.2.2.2
+            (.cons (env'.get (Ext.wk s')).2.2.2.1 (.cons (env'.get (Ext.wk s')).2.2.1 (.cons (env'.get (Ext.wk s')).2.1 (.cons
+                (env'.get (Ext.wk s')).1 env')))))) : Env ((_root_.SignalPqxdh.LegacyCosted.PTag.spqrInitSend 1024 authMaxWireLen).cod :: _))))))) =
+        (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.firstMsgADE
+          (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peIkAPk (AuthM5KBase.pmsUEntry (v p)))
+          (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbIkB (AuthM5KBase.pmsBundle (v p)))
+          (AuthM5KBase.pmsEphAPk (v p)) (.var (.succ (.succ .zero)))).eval
+          (.cons mk (.cons (env.get (Ext.wk p)).2.2.2.1.2.1 (.cons sp.2.2 (.cons sp.2.1 (.cons sp (Env.cons (Option.some sp)
+            (.cons ((env.get (Ext.wk s)).2.2.1 + 1) (.cons (env.get (Ext.wk s)).2.2.2.2
+            (.cons (env.get (Ext.wk s)).2.2.2.1 (.cons (env.get (Ext.wk s)).2.2.1 (.cons (env.get (Ext.wk s)).2.1 (.cons
+                (env.get (Ext.wk s)).1 env)))))) : Env ((_root_.SignalPqxdh.LegacyCosted.PTag.spqrInitSend 1024 authMaxWireLen).cod :: _))))))) :=
+      firstMsgADE_eval_eq
+        (by simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peIkAPk, AuthM5KBase.pmsUEntry, v, Expr.eval, ext_step_wk, get_cons_succ, hp])
+        (by simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbIkB, AuthM5KBase.pmsBundle, v, Expr.eval, ext_step_wk, get_cons_succ, hp])
+        (by simp only [v, Expr.eval, ext_step_wk, get_cons_succ, hp])
+        (by simp only [Expr.eval, get_cons_zero, get_cons_succ])
     refine bind_congr_eq (congrArg (simulateQ (φMkL P)) (by
       rw [eval_liftPrimComp, eval_liftPrimComp]; exact congrArg _ (comp_query_eval_congr _ (by
         simp only [Expr.eval, get_cons_zero, get_cons_succ, hp]
         exact congrArg (fun a => (mk, a, (env.get (Ext.wk p)).2.2.2.2.2.2.2.2.2.1))
-          (firstMsgADE_eval_eq (by simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peIkAPk, AuthM5KBase.pmsUEntry, Expr.eval, get_cons_succ, hp])
-            (by simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbIkB, AuthM5KBase.pmsBundle, Expr.eval, get_cons_succ, hp])
-            (by simp only [Expr.eval, get_cons_succ, hp]) (by simp only [Expr.eval, get_cons_zero, get_cons_succ])))))) fun aeadCt _ => ?_
+          (by simpa only [v, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ] using hAdEq))))) fun aeadCt _ => ?_
     rw [simulateQ_primElimL_liftPrimComp, finishAuthM5SendNoPHC_elim P _ _ _ _ _ _ _ _ _ _ _ _
       (by simpa only [ShElimInv, shOf, hs, v, Expr.eval, ext_step_wk, get_cons_succ, get_cons_zero] using hSh)]
     simp only [simulateQ_pure, map_pure, _root_.SignalPqxdh.Security.FgGapDh.embedPrim, OracleComp.construct_pure,
@@ -1256,9 +1378,7 @@ private theorem finishPreparedSendMkChalHC_elim (P : Primitives)
       (by simp only [Expr.eval, get_cons_zero, get_cons_succ])
       (by simp only [Expr.eval, get_cons_zero, get_cons_succ])
       (by simp only [Expr.eval, get_cons_zero, get_cons_succ])
-      (firstMsgADE_eval_eq (by simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.peIkAPk, AuthM5KBase.pmsUEntry, Expr.eval, get_cons_succ, hp])
-        (by simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.pkbIkB, AuthM5KBase.pmsBundle, Expr.eval, get_cons_succ, hp])
-        (by simp only [Expr.eval, get_cons_succ, hp]) (by simp only [Expr.eval, get_cons_zero, get_cons_succ]))
+      (by simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ, hs] using hAdEq)
       (by simp only [Expr.eval, get_cons_zero])
       (by simp only [Expr.eval, get_cons_succ, hp])
       (by simp only [Expr.eval, get_cons_zero, get_cons_succ])
@@ -1268,27 +1388,26 @@ private theorem mkSendLegSendHC_elim (P : Primitives) (S : Setup) (K_on K_ro : �
     simulateQ (φMkL P) ((mkSendLegSendHC S K_on K_ro opk).eval (.cons ((s, x), shOf P (m5IdealS s.2.2.2.2)) .nil)) =
       (fun r => (r, shOf P (m5IdealS r.2.2.2.2.2))) <$>
         simulateQ (φMkL P) ((mkSendLegSendC S K_on K_ro opk).eval (.cons (s, x) .nil)) := by
-  cases opk <;>
-    (unfold mkSendLegSendHC mkSendLegSendC; unfold_v
-     simp only [↓reduceIte, Bool.false_eq_true, Comp.eval, pure_bind, v, Expr.eval, isSomeE, pkbOpkB?, aNone,
-       ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ]
-     split_ifs
-     · simp only [simulateQ_pure, map_pure]
-     · simp only [simulateQ_bind, map_bind]
-       rw [simulateQ_primElimL_liftPrimComp, simulateQ_primElimL_liftPrimComp,
-           prepareAuthM5SendHC_elim P true S K_on K_ro]
-       refine bind_congr_eq (congrArg (fun c => _root_.SignalPqxdh.Security.FgGapDh.embedPrim (spec := msgKeyPrfOracle.spec) (simulateQ (primElim0 P) c))
-         (prepareAuthM5SendKC_ce rfl rfl rfl)) fun p? _ => ?_
-       cases p? with
-       | none => simp only [simulateQ_pure, map_pure]
-       | some _ =>
-         simp only [simulateQ_bind, map_bind]
-         refine bind_congr_eq (by
-           rw [eval_liftPrimComp, eval_liftPrimComp]
-           exact congrArg (fun c => simulateQ (φMkL P) (_root_.SignalPqxdh.Security.FgGapDh.embedPrim (spec := msgKeyPrfOracle.spec) c))
-             (sampleCkG3_7KC_ce rfl rfl)) fun _ _ => ?_
-         exact finishPreparedSendMkChalHC_elim P _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl
-           (by simp only [ShElimInv, shOf, v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ]))
+  unfold mkSendLegSendHC mkSendLegSendC; unfold_v
+  simp only [Comp.eval, pure_bind, eval_ite_bool, v, Expr.eval, isSomeE, pkbOpkB?, aNone,
+    ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ]
+  refine sim_ite_map _ _ _ _ _ _ _ ?_ ?_
+  · simp only [simulateQ_pure, map_pure]
+  · simp only [simulateQ_bind, map_bind]
+    rw [simulateQ_primElimL_liftPrimComp, simulateQ_primElimL_liftPrimComp,
+        prepareAuthM5SendHC_elim P true S K_on K_ro]
+    refine bind_congr_eq (congrArg (fun c => _root_.SignalPqxdh.Security.FgGapDh.embedPrim (spec := msgKeyPrfOracle.spec) (simulateQ (primElim0 P) c))
+      (prepareAuthM5SendKC_ce rfl rfl rfl)) fun p? _ => ?_
+    cases p? with
+    | none => simp only [simulateQ_pure, map_pure]
+    | some _ =>
+      simp only [simulateQ_bind, map_bind]
+      refine bind_congr_eq (by
+        rw [eval_liftPrimComp, eval_liftPrimComp]
+        exact congrArg (fun c => simulateQ (φMkL P) (_root_.SignalPqxdh.Security.FgGapDh.embedPrim (spec := msgKeyPrfOracle.spec) c))
+          (sampleCkG3_7KC_ce rfl rfl)) fun _ _ => ?_
+      exact finishPreparedSendMkChalHC_elim P _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl
+        (by simp only [ShElimInv, shOf, v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ])
 
 set_option maxHeartbeats 400000 in
 private theorem mkSendLegRecvHC_elim (P : Primitives) (S : Setup) (K_on K_ro : ℕ) (opk : Bool)

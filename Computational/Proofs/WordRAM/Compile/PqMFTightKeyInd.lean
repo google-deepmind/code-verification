@@ -17,6 +17,13 @@ public import Computational.Proofs.WordRAM.Form1.Pqxdh.KernelSimCompile  -- proo
 public import Computational.Proofs.WordRAM.Native.PqPhaseCodec  -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Compile.AutoCompileMiscPqTight
 import Computational.Proofs.WordRAM.Compile.LenAIRfl
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKH
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhKH
+import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgs
+meta import Lean
 
 /-!
 # Tight Per-Phase Layout & `descBits` Bounds for Canonicalized `KeyInd` Reductions (`PqMFTightKeyInd`)
@@ -27,6 +34,129 @@ public section
 set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Compile.PqMFTightKeyInd
+
+private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
+
+private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
+  let ty := ty.cleanupAnnotations
+  let h := ty.getAppFn
+  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
+     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
+    let args := ty.getAppArgs
+    args.size >= 1 && isNatLikeType args[0]!
+  else if h.isConstOf ``Not then
+    let args := ty.getAppArgs
+    args.size == 1 && isArithProp args[0]!
+  else if h.isConstOf ``And || h.isConstOf ``Or then
+    let args := ty.getAppArgs
+    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
+  else false
+
+private meta def hasRamAccess (e : Lean.Expr) : Bool :=
+  (e.find? fun t => match t with
+    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
+    | _ => false).isSome
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withConfig (fun c => { c with zetaDelta := false }) <| Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  if (← Lean.Meta.withConfig (fun c => { c with zetaDelta := false }) <| Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.refl; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
+  let g ← if isFalseGoal then pure g else do
+    let some g' ← g.falseOrByContra | return
+    pure g'
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    let mut negFVar? : Option Lean.FVarId := none
+    if !isFalseGoal then
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        negFVar? := some decl.fvarId
+    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if some decl.fvarId == negFVar? then continue
+      let ty ← if decl.type.hasExprMVar then Lean.instantiateMVars decl.type else pure decl.type
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      let isRam := hasRamAccess ty
+      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
+    if let some negFVar := negFVar? then
+      let negExpr := Lean.mkFVar negFVar
+      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+      if (← tryFacts [negExpr]) then return
+      let goalRam := hasRamAccess negTy
+      let seed0 := (Lean.collectFVars {} negTy).fvarSet
+      let mut t1a : Array Lean.Expr := #[negExpr]
+      let mut t1b : Array Lean.Expr := #[negExpr]
+      let mut fvs1 := seed0
+      for (e, fvs, nonAnd, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
+          t1b := t1b.push e
+          if nonAnd then t1a := t1a.push e
+          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
+      if t1a.size > 1 && (← tryFacts t1a.toList) then return
+      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+      let mut t2 : Array Lean.Expr := #[negExpr]
+      for (e, fvs, _, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
+          t2 := t2.push e
+      if t2.size > t1b.size && (← tryFacts t2.toList) then return
+      let mut t3 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > t2.size && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if (← tryFacts t4.toList) then return
+    else
+      let mut t3 : Array Lean.Expr := #[]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > 0 && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if t4.size > 0 && (← tryFacts t4.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    let prf ← Lean.instantiateMVars g'
+    g.assign prf
+
+local syntax (name := pmOmegaTac) "pm_omega" : tactic
+
+@[local tactic pmOmegaTac]
+private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
+  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
 
 open OracleSpec
 open CodeSize (compLitW compNodes exprLitW exprNodes wideSum)
@@ -39,16 +169,26 @@ open CompileRed (PhaseCode RedCode compilePhase)
 open CompileRed2 (RedCode2)
 open CompileSim (compileRedB)
 open CompileSim2 (compileRed2B)
-open Computational.Proofs.SignalPqxdh.AtomicLift (compRename exprRename mapComp tlSigDdhKeyInd)
+open Computational.Proofs.SignalPqxdh.AtomicLift (compRename exprRename mapComp mapExpr mapOpExpr
+  tlPrimKeyInd tlSigDdhKeyInd)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgs (gdh1KeyKindBaseInit
-  gdh1KeyKindInitC initParams1KeyKindC shcr1KeyKindBaseInit shcr1KeyKindInitC sig1KeyKindBaseInit
-  sig1KeyKindInitC)
+  gdh1KeyKindInitC gdhKindRoArm initParams1KeyKindC liftSigDdhNoFgArm liftSigDdhSessArm
+  shcr1KeyKindBaseInit shcr1KeyKindInitC sig1KeyKindBaseInit sig1KeyKindInitC sigKindRoArm)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgsH (fgKeyInd1KeyGapDhKindAtomicProgH
-  gdh1KeyKindHandleCH shcrKeyInd1KeyKindAtomicProgH sig1KeyKindHandleCH
-  sigKeyInd1KeyKindAtomicProgH)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK (dispatchKeyIndQ)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKH (shcrKindHandlePostCH
-  shcrKindHandlePreCH)
+  gdh1KeyKindFinishCH gdh1KeyKindHandleCH gdhKindAcceptNoOpkSessLegH gdhKindAcceptOpkSessLegH
+  gdhKindInitiateSessLegH shcr1KeyKindHandlePostCH shcr1KeyKindHandlePreCH shcr1KeyKindResumeCH
+  shcrKeyInd1KeyKindAtomicProgH sig1KeyKindHandleCH sigKeyInd1KeyKindAtomicProgH
+  sigKindAcceptNoOpkSessLegH sigKindAcceptOpkSessLegH sigKindInitiateSessLegH)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK (dispatchKeyIndQ
+  roShadowQueryC runAt2 runAt3 runAt4 runAt5 runAt6 shcrLiftLegArmK shcrRoArmK shcrRoListAtomicE
+  wkTop3)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKH (shcrAccArmPostKH
+  shcrInitArmPostKH shcrInitArmPreKH shcrKindHandlePostCH shcrKindHandlePreCH shcrKindResumeCH)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK (KeyIndKFuels
+  gdhLift1Key liftGdhAtomic roParsedPostPosShadowAtomicC roParsedShadowAtomicC
+  roRawFallbackShadowAtomicC runAt1)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs (avlInsertAtPathC
+  avlSearchB192C avlTy)
 open ExprCompile (Gen)
 open Form1.KindFuel (withKindFuels withKindFuels2)
 open Form1.Pqxdh.CanonComp (CanonWidths PBT canonAuthPTagQuery canonAuthPrimC canonAuthPrimR2
@@ -84,8 +224,6 @@ open _root_.SignalPqxdh.Costed (pqAuthPrimIface pqAuthSigAndDdhIface)
 open _root_.SignalPqxdh.LegacyCosted (B pqGapDhIface pqxdhOps)
 open _root_.SignalPqxdh.Security.ReductionDsl.KeyInd (Ext PT bernoulliRatioGdhC chooseArm2C)
 open _root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh (liftGdhComp)
-
-local macro "k_rfl" : tactic => `(tactic| as_aux_lemma => kernel_rfl)
 
 @[expose] def canonKiShcrHR2 (S : Setup) (b : QueryBudget) (w : Nat) (hw : 0 < w) :=
   reSampR2 (pqBaseSampFn w hw)
@@ -124,18 +262,18 @@ theorem compLen_pqECNatReSamp_le {w cap : Nat} (hw : 64 ≤ w) (f : SampFn I)
         pqTightCompLen cm + 420 * compQueries cm := by
   intro Γ t cm; rw [pqTightCompLen_eq]
   have hSmp := atomicSampCodeR_L64 (I := reSampI I f) (C := 47) hw le_rfl hI
-  have hQry := (querySerReSamp Sr f).queryL (by omega) cap
+  have hQry := (querySerReSamp Sr f).queryL (by pm_omega) cap
   exact AutoCompileMiscPqTight.compLen_asmExtCodeC_gen (pqEMF w)
-    (atomicSampCodeR w (by omega) hI) ((querySerReSamp Sr f).nativeQueryCode (by omega) cap)
+    (atomicSampCodeR w (by pm_omega) hI) ((querySerReSamp Sr f).nativeQueryCode (by pm_omega) cap)
     pqTightExprLen 47 725 420 (fun e => exprLen_pqEMF_le hw e) (fun s => hSmp.1 s)
-    (fun g => by have := hQry.len_le g; omega) cm
+    (fun g => by have := hQry.len_le g; pm_omega) cm
 
 theorem compReq_pqECNatReSamp_le_nodes {w cap : Nat} (hw : 64 ≤ w) (f : SampFn I)
     (hI : (reSampI I f).smp = pqSampR w (by omega)) (Sr : PqIfaceQuerySer B w)
     {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (cm : Comp pqAtomicOps (reSampI I f) Γ t) :
     compReq (pqEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) cm ≤ 7 * compNodes cm :=
-  compReq_le_nodes (pqEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) (by decide)
-    (pqEMF_extR w hw) (pqECNatReSamp_extRC w (by omega) f hI Sr cap) cm
+  compReq_le_nodes (pqEMF w) (pqECNatReSamp w (by pm_omega) f hI Sr cap) (by decide)
+    (pqEMF_extR w hw) (pqECNatReSamp_extRC w (by pm_omega) f hI Sr cap) cm
 
 end NatCompBounds
 
@@ -178,13 +316,13 @@ theorem widenPBE_bounds (k M : ℕ+) {Γ : List (Ty pqAtomicSig)} (e : Expr pqAt
     exprLitW (widenPBE k M e) = exprLitW e ∧
     exprOpW (fun _ => 1954) (widenPBE k M e) ≤ exprOpW (fun _ => 1954) e + 1954 := by
   unfold widenPBE; split_ifs with h hlt
-  · obtain ⟨h1, h2, h3, h4⟩ := castPB_stats h e; exact ⟨by omega, by omega, h3, by omega⟩
+  · obtain ⟨h1, h2, h3, h4⟩ := castPB_stats h e; exact ⟨by pm_omega, by pm_omega, h3, by pm_omega⟩
   · obtain ⟨h1, h2, h3, h4⟩ := castPB_stats (k_add_pnatSub hlt)
       (.op (O := pqAtomicOps) (.pbytesWiden k (pnatSub M k hlt)) e)
     rw [h1, h2, h3, h4]; dsimp only [exprNodes, pqTightExprLen, exprLitW, exprOpW]
-    split <;> exact ⟨by omega, by omega, rfl, by omega⟩
+    split <;> exact ⟨by pm_omega, by pm_omega, rfl, by pm_omega⟩
   · dsimp only [exprNodes, pqTightExprLen, exprLitW, exprOpW]
-    split <;> exact ⟨by omega, by omega, rfl, by omega⟩
+    split <;> exact ⟨by pm_omega, by pm_omega, rfl, by pm_omega⟩
 
 theorem widenSigDom_bounds (m M : ℕ+) {Γ : List (Ty pqAtomicSig)}
     (e : Expr pqAtomicOps Γ (.prod (PBT 32) (.prod (PBT m) (PBT 64)))) :
@@ -199,7 +337,7 @@ theorem widenSigDom_bounds (m M : ℕ+) {Γ : List (Ty pqAtomicSig)}
     obtain ⟨h1, h2, h3, h4⟩ := widenPBE_bounds m M
       (.fst (.snd (.var .zero : Expr pqAtomicOps (.prod (PBT 32) (.prod (PBT m) (PBT 64)) :: Γ) _)))
     dsimp only [exprNodes, pqTightExprLen, exprLitW, exprOpW] at h1 h2 h3 h4 ⊢
-    exact ⟨by omega, by omega, by omega, by omega⟩
+    exact ⟨by pm_omega, by pm_omega, by pm_omega, by pm_omega⟩
 
 private theorem canonAuthPTagQuery_inl_bounds {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     (W : CanonWidths) {Γ : List (Ty pqAtomicSig)}
@@ -221,16 +359,34 @@ private theorem canonAuthPTagQuery_inl_bounds {ι : Type} {T : OracleSpec ι} {I
     obtain ⟨h1, h2, h3, h4⟩ := widenSigDom_bounds m W.sig e
     obtain ⟨j1, j2, j3, j4, j5, j6⟩ := hinj _ _
     dsimp only [canonAuthPTagQuery]
-    exact ⟨by rw [j1]; omega, by rw [j2]; omega, j3, j4, by rw [j5, h3], by rw [j6]; exact h4⟩
+    exact ⟨by rw [j1]; pm_omega, by rw [j2]; pm_omega, j3, j4, by rw [j5, h3], by rw [j6]; exact h4⟩
   | hkdfDerive96 m =>
     obtain ⟨h1, h2, h3, h4⟩ := widenPBE_bounds m W.hkdf e
     obtain ⟨j1, j2, j3, j4, j5, j6⟩ := hinj _ _
     dsimp only [canonAuthPTagQuery]
-    exact ⟨by rw [j1]; omega, by rw [j2]; omega, j3, j4, by rw [j5, h3], by rw [j6]; exact h4⟩
+    exact ⟨by rw [j1]; pm_omega, by rw [j2]; pm_omega, j3, j4, by rw [j5, h3], by rw [j6]; exact h4⟩
   | _ =>
     obtain ⟨j1, j2, j3, j4, j5, j6⟩ := hinj _ _
     dsimp only [canonAuthPTagQuery]
-    exact ⟨by rw [j1]; omega, by rw [j2]; omega, j3, j4, j5, by rw [j6]; exact Nat.le_add_right _ _⟩
+    exact ⟨by rw [j1]; pm_omega, by rw [j2]; pm_omega, j3, j4, j5, by rw [j6]; exact Nat.le_add_right _ _⟩
+
+private theorem mq_comb2 {a1 b1 c1 d1 e1 f1 a2 b2 c2 d2 e2 f2
+    n1 l1 s1 q1 w1 o1 n2 l2 s2 q2 w2 o2 kn kl ke kw ko : Nat}
+    (h1 : a1 ≤ n1 + 12 * q1 ∧ b1 ≤ l1 + 203 * q1 ∧ c1 = s1 ∧ d1 = q1 ∧ e1 = w1 ∧ f1 ≤ o1 + 1954 * q1)
+    (h2 : a2 ≤ n2 + 12 * q2 ∧ b2 ≤ l2 + 203 * q2 ∧ c2 = s2 ∧ d2 = q2 ∧ e2 = w2 ∧ f2 ≤ o2 + 1954 * q2) :
+    kn + a1 + a2 ≤ kn + n1 + n2 + 12 * (q1 + q2) ∧
+    ke + b1 + b2 + kl ≤ ke + l1 + l2 + kl + 203 * (q1 + q2) ∧
+    c1 + c2 = s1 + s2 ∧ d1 + d2 = q1 + q2 ∧
+    kw + e1 + e2 = kw + w1 + w2 ∧ ko + f1 + f2 ≤ ko + o1 + o2 + 1954 * (q1 + q2) := by
+  obtain ⟨_, _, _, _, _, _⟩ := h1; obtain ⟨_, _, _, _, _, _⟩ := h2
+  exact ⟨by pm_omega, by pm_omega, by pm_omega, by pm_omega, by pm_omega, by pm_omega⟩
+
+private theorem mq_comb1 {a1 b1 c1 d1 e1 f1 n1 l1 s1 q1 w1 o1 kn kl ke ko kw : Nat}
+    (h1 : a1 ≤ n1 + 12 * q1 ∧ b1 ≤ l1 + 203 * q1 ∧ c1 = s1 ∧ d1 = q1 ∧ e1 = w1 ∧ f1 ≤ o1 + 1954 * q1) :
+    kn + a1 ≤ kn + n1 + 12 * q1 ∧ ke + b1 + kl ≤ ke + l1 + kl + 203 * q1 ∧
+    c1 = s1 ∧ d1 = q1 ∧ kw + e1 = kw + w1 ∧ ko + f1 ≤ ko + o1 + 1954 * q1 := by
+  obtain ⟨_, _, _, _, _, _⟩ := h1
+  exact ⟨by pm_omega, by pm_omega, by assumption, by assumption, by pm_omega, by pm_omega⟩
 
 private theorem mapQueryComp_ki_bounds {ι₁ ι₂ : Type} {T₁ : OracleSpec ι₁} {T₂ : OracleSpec ι₂}
     {I₁ : Iface pqAtomicSig T₁} {I₂ : Iface pqAtomicSig T₂} {fOp : pqAtomicOps.Op → Nat}
@@ -280,16 +436,40 @@ private theorem mapQueryComp_ki_bounds {ι₁ ι₂ : Type} {T₁ : OracleSpec �
   | query g e =>
     obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hQry g e
     dsimp only [compNodes, pqTightCompLen, compSamps, compQueries, compLitW, compOpW]
-    exact ⟨by omega, by omega, h3, h4, h5, by rw [Nat.mul_one]; exact h6⟩
-  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
-    simp only [hBind, hIte, hOpt, hSum, compNodes, pqTightCompLen, compSamps, compQueries, compLitW, compOpW]
-    obtain ⟨_, _, _, _, _, _⟩ := ih1; obtain ⟨_, _, _, _, _, _⟩ := ih2
-    exact ⟨by omega, by omega, by omega, by omega, by omega, by omega⟩
-  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
-  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih =>
-    simp only [hIter, hFind, hAny, hMap, hCfm, hFold, compNodes, pqTightCompLen, compSamps, compQueries, compLitW, compOpW]
-    obtain ⟨_, _, s1, q1, _, _⟩ := ih
-    exact ⟨by omega, by omega, s1, q1, by omega, by omega⟩
+    exact ⟨by pm_omega, by pm_omega, h3, h4, h5, by rw [Nat.mul_one]; exact h6⟩
+  | bind _ _ ih1 ih2 =>
+    rw [hBind]; dsimp only [compNodes, pqTightCompLen, compSamps, compQueries, compLitW, compOpW]
+    simpa only [Nat.zero_add] using mq_comb2 (kn := 1) (kl := 6) (ke := 0) (kw := 0) (ko := 0) ih1 ih2
+  | ite b _ _ ih1 ih2 =>
+    rw [hIte]; dsimp only [compNodes, pqTightCompLen, compSamps, compQueries, compLitW, compOpW]
+    exact mq_comb2 (kn := 1 + exprNodes b) (kl := 6) (ke := pqTightExprLen b) (kw := exprLitW b) (ko := exprOpW fOp b) ih1 ih2
+  | caseOpt e _ _ ih1 ih2 =>
+    rw [hOpt]; dsimp only [compNodes, pqTightCompLen, compSamps, compQueries, compLitW, compOpW]
+    exact mq_comb2 (kn := 1 + exprNodes e) (kl := 21) (ke := pqTightExprLen e) (kw := exprLitW e) (ko := exprOpW fOp e) ih1 ih2
+  | caseSum e _ _ ih1 ih2 =>
+    rw [hSum]; dsimp only [compNodes, pqTightCompLen, compSamps, compQueries, compLitW, compOpW]
+    exact mq_comb2 (kn := 1 + exprNodes e) (kl := 39) (ke := pqTightExprLen e) (kw := exprLitW e) (ko := exprOpW fOp e) ih1 ih2
+  | iter K e _ ih =>
+    rw [hIter]; dsimp only [compNodes, pqTightCompLen, compSamps, compQueries, compLitW, compOpW]
+    exact mq_comb1 (kn := 1 + exprNodes e) (kl := 28) (ke := pqTightExprLen e) (ko := exprOpW fOp e) (kw := 2 * _root_.ReductionDsl.bits K + 2 + exprLitW e) ih
+  | findM K e _ ih =>
+    rw [hFind]; dsimp only [compNodes, pqTightCompLen, compSamps, compQueries, compLitW, compOpW]
+    exact mq_comb1 (kn := 1 + exprNodes e) (kl := 52) (ke := pqTightExprLen e) (ko := exprOpW fOp e) (kw := 2 * _root_.ReductionDsl.bits K + 2 + exprLitW e) ih
+  | anyM K e _ ih =>
+    rw [hAny]; dsimp only [compNodes, pqTightCompLen, compSamps, compQueries, compLitW, compOpW]
+    exact mq_comb1 (kn := 1 + exprNodes e) (kl := 52) (ke := pqTightExprLen e) (ko := exprOpW fOp e) (kw := 2 * _root_.ReductionDsl.bits K + 2 + exprLitW e) ih
+  | mapM K e _ ih =>
+    rw [hMap]; dsimp only [compNodes, pqTightCompLen, compSamps, compQueries, compLitW, compOpW]
+    exact mq_comb1 (kn := 1 + exprNodes e) (kl := 52) (ke := pqTightExprLen e) (ko := exprOpW fOp e) (kw := 2 * _root_.ReductionDsl.bits K + 2 + exprLitW e) ih
+  | consumeFirstM _ l _ mk ih =>
+    rw [hCfm]; dsimp only [compNodes, pqTightCompLen, compSamps, compQueries, compLitW, compOpW]
+    obtain ⟨h1, h2, h3, h4, h5, h6⟩ := ih
+    exact ⟨by pm_omega, by pm_omega, h3, h4, by rw [h5], by pm_omega⟩
+  | foldM K l z _ ih =>
+    rw [hFold]; dsimp only [compNodes, pqTightCompLen, compSamps, compQueries, compLitW, compOpW]
+    exact mq_comb1 (kn := 1 + exprNodes l + exprNodes z) (kl := 47)
+      (ke := pqTightExprLen l + pqTightExprLen z) (ko := exprOpW fOp l + exprOpW fOp z)
+      (kw := 2 * _root_.ReductionDsl.bits K + 2 + exprLitW l + exprLitW z) ih
 
 theorem canonKiPrim_bounds (W : CanonWidths) :
     ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps pqPrimIface Γ t),
@@ -306,7 +486,7 @@ theorem canonKiPrim_bounds (W : CanonWidths) :
     (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl)
     (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl)
     (fun g e => canonAuthPTagQuery_inl_bounds W (fun t' e' => Comp.query (I := pqAuthPrimIface) t' e')
-      (fun _ _ => ⟨by simp [compNodes]; omega, rfl, rfl, rfl, rfl, rfl⟩) g e) c
+      (fun _ _ => ⟨by simp [compNodes]; pm_omega, rfl, rfl, rfl, rfl, rfl⟩) g e) c
 
 theorem canonKiSigDdh_bounds (W : CanonWidths) :
     ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps pqSigAndDdhIface Γ t),
@@ -325,11 +505,11 @@ theorem canonKiSigDdh_bounds (W : CanonWidths) :
     (fun g e => by
       rcases g with t0 | (m | ⟨⟩)
       · exact canonAuthPTagQuery_inl_bounds W (fun t' e' => Comp.query (I := pqAuthSigAndDdhIface) (.inl t') e')
-          (fun _ _ => ⟨by simp [compNodes]; omega, rfl, rfl, rfl, rfl, rfl⟩) t0 e
+          (fun _ _ => ⟨by simp [compNodes]; pm_omega, rfl, rfl, rfl, rfl, rfl⟩) t0 e
       · obtain ⟨w1, w2, w3, w4⟩ := widenPBE_bounds m W.sig e
-        exact ⟨(Nat.add_le_add_left w1 1).trans (by omega), (Nat.add_le_add_right w2 725).trans (by omega),
+        exact ⟨(Nat.add_le_add_left w1 1).trans (by pm_omega), (Nat.add_le_add_right w2 725).trans (by pm_omega),
           rfl, rfl, w3, w4⟩
-      · exact ⟨by show 1 + exprNodes e ≤ _; omega, by show pqTightExprLen e + 725 ≤ _; omega,
+      · exact ⟨by show 1 + exprNodes e ≤ _; pm_omega, by show pqTightExprLen e + 725 ≤ _; pm_omega,
           rfl, rfl, rfl, Nat.le_add_right _ _⟩) c
 
 end CanonTransfer
@@ -476,7 +656,7 @@ theorem compKSB_mono {B B' : KStats} (h : B.Le B') {ι : Type} {T : OracleSpec �
     {c : Comp pqAtomicOps I Γ t} (hc : compKSB B c = true) : compKSB B' c = true := by
   obtain ⟨_, _, _, _, _⟩ := h
   simp only [compKSB, KStats.leB, Bool.and_eq_true, Nat.ble_eq] at hc ⊢
-  exact ⟨⟨⟨⟨by omega, by omega⟩, by omega⟩, by omega⟩, by omega⟩
+  exact ⟨⟨⟨⟨by pm_omega, by pm_omega⟩, by pm_omega⟩, by pm_omega⟩, by pm_omega⟩
 
 theorem exprKS_rename {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (e : Expr pqAtomicOps Γ t) :
     ∀ {Δ : List (Ty pqAtomicSig)} (ξ : ∀ {a}, Var Γ a → Var Δ a), exprKS (exprRename ξ e) = exprKS e := by
@@ -500,7 +680,7 @@ private theorem compKSB_clamp_aux {B : KStats} {ι : Type} {T : OracleSpec ι}
     compKSB (KStats.clamp cl B) c' = true := by
   obtain ⟨_, _, _, _, hO⟩ := compKS_bounds_of_ksb hc
   simp only [compKSB, compKS_eq, KStats.clamp, KStats.leB, Bool.and_eq_true, Nat.ble_eq]
-  exact ⟨⟨⟨⟨by omega, by omega⟩, by omega⟩, by omega⟩, le_trans cO (Nat.add_le_add_right hO _)⟩
+  exact ⟨⟨⟨⟨by pm_omega, by pm_omega⟩, by pm_omega⟩, by pm_omega⟩, le_trans cO (Nat.add_le_add_right hO _)⟩
 
 theorem compKSB_clampPhase1 {B : KStats} {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {rIn out : Ty pqAtomicSig} {c : Comp pqAtomicOps I [rIn] out} (hc : compKSB B c = true) :
@@ -509,8 +689,8 @@ theorem compKSB_clampPhase1 {B : KStats} {ι : Type} {T : OracleSpec ι} {I : If
     unfold clampPhase1; split_ifs
     · have hv := pqTightExprLen_clampFixedE_le (Γ := [rIn]) rIn (.var .zero)
       have hren := congrArg KStats.len (compKS_rename c renClamp1)
-      simp only [compKS_eq] at hren; dsimp only [pqTightCompLen, pqTightExprLen] at hv ⊢; omega
-    · omega) (compSamps_clampPhase1 c) (compQueries_clampPhase1 c) (compOpW_clampPhase1_le c)
+      simp only [compKS_eq] at hren; dsimp only [pqTightCompLen, pqTightExprLen] at hv ⊢; pm_omega
+    · pm_omega) (compSamps_clampPhase1 c) (compQueries_clampPhase1 c) (compOpW_clampPhase1_le c)
 
 theorem compKSB_clampPhase3 {B : KStats} {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {t₀ t₁ rIn2 out : Ty pqAtomicSig} {c : Comp pqAtomicOps I [t₀, t₁, rIn2] out}
@@ -520,8 +700,8 @@ theorem compKSB_clampPhase3 {B : KStats} {ι : Type} {T : OracleSpec ι} {I : If
     unfold clampPhase3; split_ifs
     · have hv := pqTightExprLen_clampFixedE_le (Γ := [t₀, t₁, rIn2]) rIn2 (.var (.succ (.succ .zero)))
       have hren := congrArg KStats.len (compKS_rename c renClamp3)
-      simp only [compKS_eq] at hren; dsimp only [pqTightCompLen, pqTightExprLen] at hv ⊢; omega
-    · omega) (compSamps_clampPhase3 c) (compQueries_clampPhase3 c) (compOpW_clampPhase3_le c)
+      simp only [compKS_eq] at hren; dsimp only [pqTightCompLen, pqTightExprLen] at hv ⊢; pm_omega
+    · pm_omega) (compSamps_clampPhase3 c) (compQueries_clampPhase3 c) (compOpW_clampPhase3_le c)
 
 @[expose] def KStats.bind (a b : KStats) : KStats :=
   ⟨1 + a.nodes + b.nodes, a.len + b.len + 6, a.samps + b.samps, a.qrys + b.qrys, a.opW + b.opW⟩
@@ -536,7 +716,7 @@ theorem compKSB_bind {B1 B2 : KStats} {ι : Type} {T : OracleSpec ι} {I : Iface
     compKSB (KStats.bind B1 B2) (.bind c k) = true := by
   simp only [compKSB, compKS_eq, compNodes, pqTightCompLen, compSamps, compQueries, compOpW,
     KStats.bind, KStats.leB, Bool.and_eq_true, Nat.ble_eq] at hc hk ⊢
-  exact ⟨⟨⟨⟨by omega, by omega⟩, by omega⟩, by omega⟩, by omega⟩
+  exact ⟨⟨⟨⟨by pm_omega, by pm_omega⟩, by pm_omega⟩, by pm_omega⟩, by pm_omega⟩
 
 theorem compKSB_ite_same {B0 B : KStats} {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
@@ -545,12 +725,109 @@ theorem compKSB_ite_same {B0 B : KStats} {ι : Type} {T : OracleSpec ι} {I : If
     compKSB (KStats.iteSame B0 B) (.ite b c d) = true := by
   simp only [compKSB, exprKSB, compKS_eq, exprKS_eq, compNodes, pqTightCompLen, compSamps,
     compQueries, compOpW, KStats.iteSame, KStats.leB, Bool.and_eq_true, Nat.ble_eq] at hb hc hd ⊢
-  exact ⟨⟨⟨⟨by omega, by omega⟩, by omega⟩, by omega⟩, by omega⟩
+  exact ⟨⟨⟨⟨by pm_omega, by pm_omega⟩, by pm_omega⟩, by pm_omega⟩, by pm_omega⟩
 
 @[expose] def KStats.dispatch14 (s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 : KStats) : KStats :=
   let a := [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14]
   ⟨(a.map KStats.nodes).sum + 35, (a.map KStats.len).sum + 650,
     (a.map KStats.samps).sum, (a.map KStats.qrys).sum, (a.map KStats.opW).sum⟩
+
+private def KStats.ret (e : KStats) : KStats := ⟨1 + e.nodes, e.len, 0, 0, e.opW⟩
+
+private def KStats.ite3 (b c d : KStats) : KStats :=
+  ⟨1 + b.nodes + c.nodes + d.nodes, b.len + c.len + d.len + 6,
+    c.samps + d.samps, c.qrys + d.qrys, b.opW + c.opW + d.opW⟩
+
+private def KStats.caseOpt3 (e n s : KStats) : KStats :=
+  ⟨1 + e.nodes + n.nodes + s.nodes, e.len + n.len + s.len + 21,
+    n.samps + s.samps, n.qrys + s.qrys, e.opW + n.opW + s.opW⟩
+
+private def KStats.caseSum3 (e l r : KStats) : KStats :=
+  ⟨1 + e.nodes + l.nodes + r.nodes, e.len + l.len + r.len + 39,
+    l.samps + r.samps, l.qrys + r.qrys, e.opW + l.opW + r.opW⟩
+
+private theorem add_le_add_14 {a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14
+    b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 : Nat}
+    (h1 : a1 ≤ b1) (h2 : a2 ≤ b2) (h3 : a3 ≤ b3) (h4 : a4 ≤ b4) (h5 : a5 ≤ b5)
+    (h6 : a6 ≤ b6) (h7 : a7 ≤ b7) (h8 : a8 ≤ b8) (h9 : a9 ≤ b9) (h10 : a10 ≤ b10)
+    (h11 : a11 ≤ b11) (h12 : a12 ≤ b12) (h13 : a13 ≤ b13) (h14 : a14 ≤ b14) :
+    a1 + (a2 + (a3 + (a4 + (a5 + (a6 + (a7 + (a8 + (a9 + (a10 + (a11 + (a12 + (a13 + (a14 + 0))))))))))))) ≤
+    b1 + (b2 + (b3 + (b4 + (b5 + (b6 + (b7 + (b8 + (b9 + (b10 + (b11 + (b12 + (b13 + (b14 + 0))))))))))))) :=
+  Nat.add_le_add h1 (Nat.add_le_add h2 (Nat.add_le_add h3 (Nat.add_le_add h4 (Nat.add_le_add h5
+    (Nat.add_le_add h6 (Nat.add_le_add h7 (Nat.add_le_add h8 (Nat.add_le_add h9 (Nat.add_le_add h10
+      (Nat.add_le_add h11 (Nat.add_le_add h12 (Nat.add_le_add h13 (Nat.add_le_add h14 le_rfl)))))))))))))
+
+private theorem kstats_dispatch14_le {xq x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14
+    s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 : KStats}
+    (hq : xq.Le ⟨10, 65, 0, 0, 0⟩)
+    (h1 : x1.Le s1) (h2 : x2.Le s2) (h3 : x3.Le s3) (h4 : x4.Le s4) (h5 : x5.Le s5)
+    (h6 : x6.Le s6) (h7 : x7.Le s7) (h8 : x8.Le s8) (h9 : x9.Le s9) (h10 : x10.Le s10)
+    (h11 : x11.Le s11) (h12 : x12.Le s12) (h13 : x13.Le s13) (h14 : x14.Le s14) :
+    (KStats.caseSum3 xq x1
+      (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ x2
+        (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ x3
+          (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ x4
+            (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ x5
+              (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ x6
+                (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ x7
+                  (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ x8
+                    (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ x9
+                      (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ x10
+                        (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ x11
+                          (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ x12
+                            (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ x13 x14))))))))))))).Le
+      (KStats.dispatch14 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14) := by
+  have hN := add_le_add_14 h1.1 h2.1 h3.1 h4.1 h5.1 h6.1 h7.1 h8.1 h9.1 h10.1 h11.1 h12.1 h13.1 h14.1
+  have hL := add_le_add_14 h1.2.1 h2.2.1 h3.2.1 h4.2.1 h5.2.1 h6.2.1 h7.2.1 h8.2.1 h9.2.1 h10.2.1 h11.2.1 h12.2.1 h13.2.1 h14.2.1
+  have hS := add_le_add_14 h1.2.2.1 h2.2.2.1 h3.2.2.1 h4.2.2.1 h5.2.2.1 h6.2.2.1 h7.2.2.1 h8.2.2.1 h9.2.2.1 h10.2.2.1 h11.2.2.1 h12.2.2.1 h13.2.2.1 h14.2.2.1
+  have hQ := add_le_add_14 h1.2.2.2.1 h2.2.2.2.1 h3.2.2.2.1 h4.2.2.2.1 h5.2.2.2.1 h6.2.2.2.1 h7.2.2.2.1 h8.2.2.2.1 h9.2.2.2.1 h10.2.2.2.1 h11.2.2.2.1 h12.2.2.2.1 h13.2.2.2.1 h14.2.2.2.1
+  have hO := add_le_add_14 h1.2.2.2.2 h2.2.2.2.2 h3.2.2.2.2 h4.2.2.2.2 h5.2.2.2.2 h6.2.2.2.2 h7.2.2.2.2 h8.2.2.2.2 h9.2.2.2.2 h10.2.2.2.2 h11.2.2.2.2 h12.2.2.2.2 h13.2.2.2.2 h14.2.2.2.2
+  have hqn := hq.1; have hql := hq.2.1; have hqo := hq.2.2.2.2
+  dsimp only [KStats.Le, KStats.caseSum3, KStats.dispatch14, List.map, List.sum_cons, List.sum_nil] at hqn hql hqo ⊢
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · have : 1 + xq.nodes + x1.nodes + (2 + x2.nodes + (2 + x3.nodes + (2 + x4.nodes +
+      (2 + x5.nodes + (2 + x6.nodes + (2 + x7.nodes + (2 + x8.nodes + (2 + x9.nodes +
+      (2 + x10.nodes + (2 + x11.nodes + (2 + x12.nodes + (2 + x13.nodes + x14.nodes)))))))))))) =
+      25 + xq.nodes + (x1.nodes + (x2.nodes + (x3.nodes + (x4.nodes + (x5.nodes + (x6.nodes +
+      (x7.nodes + (x8.nodes + (x9.nodes + (x10.nodes + (x11.nodes + (x12.nodes + (x13.nodes +
+      (x14.nodes + 0)))))))))))))) := by ring
+    rw [this]; clear * - hqn hN; omega
+  · have : xq.len + x1.len + (6 + x2.len + (6 + x3.len + (6 + x4.len + (6 + x5.len +
+      (6 + x6.len + (6 + x7.len + (6 + x8.len + (6 + x9.len + (6 + x10.len + (6 + x11.len +
+      (6 + x12.len + (6 + x13.len + x14.len + 39) + 39) + 39) + 39) + 39) + 39) + 39) + 39) + 39) + 39) + 39) + 39) + 39 =
+      579 + xq.len + (x1.len + (x2.len + (x3.len + (x4.len + (x5.len + (x6.len + (x7.len +
+      (x8.len + (x9.len + (x10.len + (x11.len + (x12.len + (x13.len + (x14.len + 0)))))))))))))) := by ring
+    rw [this]; clear * - hql hL; omega
+  · have : x1.samps + (x2.samps + (x3.samps + (x4.samps + (x5.samps + (x6.samps + (x7.samps +
+      (x8.samps + (x9.samps + (x10.samps + (x11.samps + (x12.samps + (x13.samps + x14.samps)))))))))))) =
+      x1.samps + (x2.samps + (x3.samps + (x4.samps + (x5.samps + (x6.samps + (x7.samps +
+      (x8.samps + (x9.samps + (x10.samps + (x11.samps + (x12.samps + (x13.samps + (x14.samps + 0))))))))))))) := by ring
+    rw [this]; exact hS
+  · have : x1.qrys + (x2.qrys + (x3.qrys + (x4.qrys + (x5.qrys + (x6.qrys + (x7.qrys +
+      (x8.qrys + (x9.qrys + (x10.qrys + (x11.qrys + (x12.qrys + (x13.qrys + x14.qrys)))))))))))) =
+      x1.qrys + (x2.qrys + (x3.qrys + (x4.qrys + (x5.qrys + (x6.qrys + (x7.qrys +
+      (x8.qrys + (x9.qrys + (x10.qrys + (x11.qrys + (x12.qrys + (x13.qrys + (x14.qrys + 0))))))))))))) := by ring
+    rw [this]; exact hQ
+  · have : xq.opW + x1.opW + (0 + x2.opW + (0 + x3.opW + (0 + x4.opW + (0 + x5.opW +
+      (0 + x6.opW + (0 + x7.opW + (0 + x8.opW + (0 + x9.opW + (0 + x10.opW + (0 + x11.opW +
+      (0 + x12.opW + (0 + x13.opW + x14.opW)))))))))))) =
+      xq.opW + (x1.opW + (x2.opW + (x3.opW + (x4.opW + (x5.opW + (x6.opW + (x7.opW +
+      (x8.opW + (x9.opW + (x10.opW + (x11.opW + (x12.opW + (x13.opW + (x14.opW + 0)))))))))))))) := by ring
+    rw [this]; clear * - hqo hO; omega
+
+private theorem KStats.leB_iff_Le (a b : KStats) : a.leB b = true ↔ a.Le b := by
+  simp only [KStats.leB, KStats.Le, Bool.and_eq_true, Nat.ble_eq]
+  exact ⟨fun ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ => ⟨h1, h2, h3, h4, h5⟩,
+         fun ⟨h1, h2, h3, h4, h5⟩ => ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩⟩
+
+private theorem compKS_caseSum_eq {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {a b t : Ty pqAtomicSig}
+    (e : Expr pqAtomicOps Γ (.sum a b)) (l : Comp pqAtomicOps I (a :: Γ) t)
+    (r : Comp pqAtomicOps I (b :: Γ) t) :
+    compKS (.caseSum e l r) = KStats.caseSum3 (exprKS e) (compKS l) (compKS r) := rfl
+
+private theorem exprKS_v0 {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} :
+    exprKS (Expr.v0 (Γ := Γ) (t := t)) = ⟨1, 6, 0, 0, 0⟩ := rfl
 
 theorem compKSB_dispatchKeyIndQ {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     (S : Setup) (s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 : KStats)
@@ -565,52 +842,743 @@ theorem compKSB_dispatchKeyIndQ {ι : Type} {T : OracleSpec ι} {I : Iface pqAto
     (h13 : compKSB s13 a13 = true) (h14 : compKSB s14 a14 = true) :
     compKSB (KStats.dispatch14 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14)
       (dispatchKeyIndQ S qE a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14) = true := by
-  simp only [compKSB, exprKSB, KStats.leB, Bool.and_eq_true, Nat.ble_eq] at *
-  simp only [dispatchKeyIndQ, compKS, compKS_rename, exprKS, Expr.v0, KStats.dispatch14,
-    List.map, List.sum_cons, List.sum_nil]
-  generalize exprKS qE = xq at hq ⊢; rcases xq with ⟨_, _, _, _, _⟩
-  generalize compKS a1 = x1 at h1 ⊢; rcases x1 with ⟨_, _, _, _, _⟩
-  generalize compKS a2 = x2 at h2 ⊢; rcases x2 with ⟨_, _, _, _, _⟩
-  generalize compKS a3 = x3 at h3 ⊢; rcases x3 with ⟨_, _, _, _, _⟩
-  generalize compKS a4 = x4 at h4 ⊢; rcases x4 with ⟨_, _, _, _, _⟩
-  generalize compKS a5 = x5 at h5 ⊢; rcases x5 with ⟨_, _, _, _, _⟩
-  generalize compKS a6 = x6 at h6 ⊢; rcases x6 with ⟨_, _, _, _, _⟩
-  generalize compKS a7 = x7 at h7 ⊢; rcases x7 with ⟨_, _, _, _, _⟩
-  generalize compKS a8 = x8 at h8 ⊢; rcases x8 with ⟨_, _, _, _, _⟩
-  generalize compKS a9 = x9 at h9 ⊢; rcases x9 with ⟨_, _, _, _, _⟩
-  generalize compKS a10 = x10 at h10 ⊢; rcases x10 with ⟨_, _, _, _, _⟩
-  generalize compKS a11 = x11 at h11 ⊢; rcases x11 with ⟨_, _, _, _, _⟩
-  generalize compKS a12 = x12 at h12 ⊢; rcases x12 with ⟨_, _, _, _, _⟩
-  generalize compKS a13 = x13 at h13 ⊢; rcases x13 with ⟨_, _, _, _, _⟩
-  generalize compKS a14 = x14 at h14 ⊢; rcases x14 with ⟨_, _, _, _, _⟩
-  dsimp only at *; exact ⟨⟨⟨⟨by omega, by omega⟩, by omega⟩, by omega⟩, by omega⟩
+  rw [compKSB, KStats.leB_iff_Le]
+  have hD : compKS (dispatchKeyIndQ S qE a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14) =
+      KStats.caseSum3 (exprKS qE) (compKS a1)
+        (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ (compKS a2)
+          (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ (compKS a3)
+            (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ (compKS a4)
+              (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ (compKS a5)
+                (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ (compKS a6)
+                  (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ (compKS a7)
+                    (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ (compKS a8)
+                      (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ (compKS a9)
+                        (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ (compKS a10)
+                          (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ (compKS a11)
+                            (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ (compKS a12)
+                              (KStats.caseSum3 ⟨1, 6, 0, 0, 0⟩ (compKS a13) (compKS a14))))))))))))) := by
+    unfold dispatchKeyIndQ
+    simp only [compKS_caseSum_eq, compKS_rename, exprKS_v0]
+  rw [hD]
+  exact kstats_dispatch14_le ((KStats.leB_iff_Le _ _).1 hq)
+    ((KStats.leB_iff_Le _ _).1 h1) ((KStats.leB_iff_Le _ _).1 h2) ((KStats.leB_iff_Le _ _).1 h3)
+    ((KStats.leB_iff_Le _ _).1 h4) ((KStats.leB_iff_Le _ _).1 h5) ((KStats.leB_iff_Le _ _).1 h6)
+    ((KStats.leB_iff_Le _ _).1 h7) ((KStats.leB_iff_Le _ _).1 h8) ((KStats.leB_iff_Le _ _).1 h9)
+    ((KStats.leB_iff_Le _ _).1 h10) ((KStats.leB_iff_Le _ _).1 h11) ((KStats.leB_iff_Le _ _).1 h12)
+    ((KStats.leB_iff_Le _ _).1 h13) ((KStats.leB_iff_Le _ _).1 h14)
 
-/-! ## 4. Uniform `compKSB` certificates for all 4 base `KeyInd` reductions -/
+/-! ## 4. Legacy `legacyCompKS` & factored `compKSB` certificates for all 4 base `KeyInd` reductions -/
 
-local macro "ksb_disp14" S:ident b:term : tactic => `(tactic| (
-  refine compKSB_mono (B := $b) ⟨by decide, by decide, by decide, by decide, by decide⟩ ?_
-  refine compKSB_dispatchKeyIndQ $S _ _ _ _ _ _ _ _ _ _ _ _ _ _ rfl
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-  all_goals k_rfl))
+private def legacyOpLen : pqxdhOps.Op → Nat
+  | .inl (.widen _ _) | .inl (.len _) | .inl (.eq _ _)
+  | .inr .ofNat | .inr .toNat | .inr .eq => 48
+  | _ => 98
+
+private theorem exprKS_mapOpExpr (o : pqxdhOps.Op) {Γ : List (Ty pqAtomicSig)}
+    (a : Expr pqAtomicOps Γ (Computational.Proofs.SignalPqxdh.AtomicLift.embedTy (pqxdhOps.dom o))) :
+    exprKS (mapOpExpr o a) =
+      let sa := exprKS a; ⟨1 + sa.nodes, sa.len + legacyOpLen o, 0, 0, 1954 + sa.opW⟩ := by
+  rcases o with o | o <;> cases o <;> rfl
+
+private noncomputable def eKSRec {S_sig : Sig} {O : Ops S_sig} (opLen : O.Op → Nat)
+    {Γ : List (Ty S_sig)} {t : Ty S_sig} (e : Expr O Γ t) : KStats :=
+  @Expr.rec S_sig O (fun _ _ _ => KStats)
+    (fun _ => ⟨1, 6, 0, 0, 0⟩) ⟨1, 4, 0, 0, 0⟩ (fun _ => ⟨1, 4, 0, 0, 0⟩) (fun _ => ⟨1, 4, 0, 0, 0⟩)
+    (fun _ _ a b => ⟨1 + a.nodes + b.nodes, a.len + b.len + 10, 0, 0, a.opW + b.opW⟩)
+    (fun _ _ a b => ⟨1 + a.nodes + b.nodes, a.len + b.len + 10, 0, 0, a.opW + b.opW⟩)
+    (fun _ _ a => ⟨1 + a.nodes, a.len + 8, 0, 0, a.opW⟩)
+    (fun _ _ a => ⟨1 + a.nodes, a.len + 8, 0, 0, a.opW⟩)
+    (fun _ _ a => ⟨1 + a.nodes, a.len + 8, 0, 0, a.opW⟩)
+    (fun _ _ a b => ⟨1 + a.nodes + b.nodes, a.len + b.len + 11, 0, 0, a.opW + b.opW⟩)
+    (fun _ _ a b => ⟨1 + a.nodes + b.nodes, a.len + b.len + 15, 0, 0, a.opW + b.opW⟩)
+    (fun _ a => ⟨1 + a.nodes, a.len + 8, 0, 0, a.opW⟩)
+    (fun _ _ a b => ⟨1 + a.nodes + b.nodes, a.len + b.len + 10, 0, 0, a.opW + b.opW⟩)
+    (fun _ _ _ c a b => ⟨1 + c.nodes + a.nodes + b.nodes, c.len + a.len + b.len + 6, 0, 0, c.opW + a.opW + b.opW⟩)
+    (fun _ _ a b => ⟨1 + a.nodes + b.nodes, a.len + b.len + 18, 0, 0, a.opW + b.opW⟩)
+    (fun _ a => ⟨1 + a.nodes, a.len + 9, 0, 0, a.opW⟩)
+    (fun _ a => ⟨1 + a.nodes, a.len + 9, 0, 0, a.opW⟩)
+    (fun _ a => ⟨1 + a.nodes, a.len + 16, 0, 0, a.opW⟩)
+    (fun _ a => ⟨1 + a.nodes, a.len + 16, 0, 0, a.opW⟩)
+    ⟨1, 4, 0, 0, 0⟩
+    (fun _ a => ⟨1 + a.nodes, a.len + 16, 0, 0, a.opW⟩)
+    (fun _ _ _ e n s => ⟨1 + e.nodes + n.nodes + s.nodes, e.len + n.len + s.len + 21, 0, 0, e.opW + n.opW + s.opW⟩)
+    (fun _ _ _ e l r => ⟨1 + e.nodes + l.nodes + r.nodes, e.len + l.len + r.len + 39, 0, 0, e.opW + l.opW + r.opW⟩)
+    (fun _ _ x b => ⟨1 + x.nodes + b.nodes, x.len + b.len + 6, 0, 0, x.opW + b.opW⟩)
+    (fun o _ a => ⟨1 + a.nodes, a.len + opLen o, 0, 0, 1954 + a.opW⟩)
+    ⟨1, 11, 0, 0, 0⟩
+    (fun _ _ x l => ⟨1 + x.nodes + l.nodes, x.len + l.len + 28, 0, 0, x.opW + l.opW⟩)
+    (fun _ l => ⟨1 + l.nodes, l.len + 5, 0, 0, l.opW⟩)
+    (fun _ _ n l => ⟨1 + n.nodes + l.nodes, n.len + l.len + 19, 0, 0, n.opW + l.opW⟩)
+    (fun _ _ _ a b => ⟨1 + a.nodes + b.nodes, a.len + b.len + 37, 0, 0, a.opW + b.opW⟩)
+    (fun _ _ _ l q => ⟨1 + l.nodes + q.nodes, l.len + q.len + 98, 0, 0, l.opW + q.opW⟩)
+    (fun _ _ _ l q => ⟨1 + l.nodes + q.nodes, l.len + q.len + 98, 0, 0, l.opW + q.opW⟩)
+    (fun _ _ _ l q => ⟨1 + l.nodes + q.nodes, l.len + q.len + 98, 0, 0, l.opW + q.opW⟩)
+    (fun _ _ _ _ l z f => ⟨1 + l.nodes + z.nodes + f.nodes, l.len + z.len + f.len + 98, 0, 0, l.opW + z.opW + f.opW⟩)
+    (fun _ a => ⟨1 + a.nodes, a.len + 13, 0, 0, a.opW⟩)
+    (fun _ _ m i => ⟨1 + m.nodes + i.nodes, m.len + i.len + 26, 0, 0, m.opW + i.opW⟩)
+    (fun _ _ _ m i a => ⟨1 + m.nodes + i.nodes + a.nodes, m.len + i.len + a.len + 52, 0, 0, m.opW + i.opW + a.opW⟩)
+    Γ t e
+
+private def atomicOpLen (o : pqAtomicOps.Op) : Nat := if isPqMFTbl0Op o then 48 else 98
+
+private noncomputable def exprKSRec {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (e : Expr pqAtomicOps Γ t) : KStats :=
+  eKSRec atomicOpLen e
+
+private noncomputable def compKSRec {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t) : KStats :=
+  @Comp.rec pqAtomicSig ι T pqAtomicOps I (fun _ _ _ => KStats)
+    (fun e => let se := eKSRec atomicOpLen e; ⟨1 + se.nodes, se.len, 0, 0, se.opW⟩)
+    (fun _ _ sc sk => ⟨1 + sc.nodes + sk.nodes, sc.len + sk.len + 6, sc.samps + sk.samps, sc.qrys + sk.qrys, sc.opW + sk.opW⟩)
+    (fun b _ _ sc sd => let sb := eKSRec atomicOpLen b; ⟨1 + sb.nodes + sc.nodes + sd.nodes, sb.len + sc.len + sd.len + 6, sc.samps + sd.samps, sc.qrys + sd.qrys, sb.opW + sc.opW + sd.opW⟩)
+    (fun e _ _ sn ss => let se := eKSRec atomicOpLen e; ⟨1 + se.nodes + sn.nodes + ss.nodes, se.len + sn.len + ss.len + 21, sn.samps + ss.samps, sn.qrys + ss.qrys, se.opW + sn.opW + ss.opW⟩)
+    (fun e _ _ sl sr => let se := eKSRec atomicOpLen e; ⟨1 + se.nodes + sl.nodes + sr.nodes, se.len + sl.len + sr.len + 39, sl.samps + sr.samps, sl.qrys + sr.qrys, se.opW + sl.opW + sr.opW⟩)
+    (fun _ e => let se := eKSRec atomicOpLen e; ⟨1 + se.nodes, se.len + 47, 1, 0, se.opW⟩)
+    (fun _ e => let se := eKSRec atomicOpLen e; ⟨1 + se.nodes, se.len + 725, 0, 1, se.opW⟩)
+    (fun _ e _ sb => let se := eKSRec atomicOpLen e; ⟨1 + se.nodes + sb.nodes, se.len + sb.len + 28, sb.samps, sb.qrys, se.opW + sb.opW⟩)
+    (fun _ e _ sb => let se := eKSRec atomicOpLen e; ⟨1 + se.nodes + sb.nodes, se.len + sb.len + 52, sb.samps, sb.qrys, se.opW + sb.opW⟩)
+    (fun _ e _ sb => let se := eKSRec atomicOpLen e; ⟨1 + se.nodes + sb.nodes, se.len + sb.len + 52, sb.samps, sb.qrys, se.opW + sb.opW⟩)
+    (fun _ e _ sb => let se := eKSRec atomicOpLen e; ⟨1 + se.nodes + sb.nodes, se.len + sb.len + 52, sb.samps, sb.qrys, se.opW + sb.opW⟩)
+    (fun _ l _ mk sp => let sl := eKSRec atomicOpLen l; let sm := eKSRec atomicOpLen mk; ⟨1 + sl.nodes + sp.nodes + sm.nodes, sl.len + sp.len + sm.len + 104, sp.samps, sp.qrys, sl.opW + sp.opW + sm.opW⟩)
+    (fun _ l z _ sf => let sl := eKSRec atomicOpLen l; let sz := eKSRec atomicOpLen z; ⟨1 + sl.nodes + sz.nodes + sf.nodes, sl.len + sz.len + sf.len + 47, sf.samps, sf.qrys, sl.opW + sz.opW + sf.opW⟩)
+    Γ t c
+
+private theorem exprKS_eq_rec {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (e : Expr pqAtomicOps Γ t) : exprKS e = exprKSRec e := by
+  induction e <;> simp only [exprKS, exprKSRec, eKSRec, atomicOpLen, *]
+
+private theorem compKS_eq_rec {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t) :
+    compKS c = compKSRec c := by
+  induction c <;> simp only [compKS, compKSRec, exprKS_eq_rec, exprKSRec, *]
+
+private def fastLe (a b : Nat) : Bool :=
+  Nat.beq (Nat.sub a b) 0
+
+private def fastEq (a b : Nat) : Bool :=
+  Nat.beq (Nat.sub a b) 0 && Nat.beq (Nat.sub b a) 0
+
+private theorem fastLe_eq_ble (a b : Nat) : fastLe a b = Nat.ble a b := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [fastLe, Nat.beq_eq, Nat.ble_eq]
+  exact Nat.sub_eq_zero_iff_le
+
+private theorem fastEq_eq_true_iff (a b : Nat) : fastEq a b = true ↔ a = b := by
+  simp only [fastEq, Bool.and_eq_true, Nat.beq_eq]
+  change (a - b = 0 ∧ b - a = 0) ↔ a = b
+  pm_omega
+
+private def KStats.fastLeB (a b : KStats) : Bool :=
+  fastLe a.nodes b.nodes && fastLe a.len b.len && fastLe a.samps b.samps &&
+  fastLe a.qrys b.qrys && fastLe a.opW b.opW
+
+private theorem KStats.leB_of_fast {a b : KStats} (h : a.fastLeB b = true) : a.leB b = true := by
+  simpa only [KStats.fastLeB, KStats.leB, fastLe_eq_ble] using h
+
+private theorem compKSB_of_rec {B : KStats} {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} {c : Comp pqAtomicOps I Γ t}
+    (h : (compKSRec c).fastLeB B = true) : compKSB B c = true := by
+  rw [compKSB, compKS_eq_rec]; exact KStats.leB_of_fast h
+
+local macro "k_rfl" : tactic => `(tactic| as_aux_lemma => kernel_rfl)
+local macro "kl_rfl" : tactic => `(tactic| exact KStats.leB_of_fast (by as_aux_lemma => kernel_rfl))
+local macro "kb_rfl" : tactic => `(tactic| exact compKSB_of_rec (by as_aux_lemma => kernel_rfl))
+
+section LegacyKS
+
+private noncomputable def legacyExprKS {Γ : List (Ty _root_.SignalPqxdh.LegacyCosted.pqSig)}
+    {t : Ty _root_.SignalPqxdh.LegacyCosted.pqSig} (e : Expr pqxdhOps Γ t) : KStats :=
+  eKSRec legacyOpLen e
+
+private theorem exprKS_mapExpr {Γ : List (Ty _root_.SignalPqxdh.LegacyCosted.pqSig)}
+    {t : Ty _root_.SignalPqxdh.LegacyCosted.pqSig} (e : Expr pqxdhOps Γ t) :
+    exprKS (mapExpr e) = legacyExprKS e := by
+  induction e <;> simp only [mapExpr, exprKS, legacyExprKS, eKSRec, exprKS_mapOpExpr, *]
+
+private def mapSampKS : _root_.SignalPqxdh.LegacyCosted.PSamp → KStats
+  | .bool | .index _ => ⟨2, 51, 1, 0, 0⟩
+  | .bytes32 => ⟨6, 161, 1, 0, 1954⟩
+  | .random64 => ⟨13, 438, 2, 0, 5862⟩
+  | .drKey96 => ⟨18, 519, 3, 0, 5862⟩
+  | .msgKeys80 => ⟨19, 567, 3, 0, 7816⟩
+
+private def kiPrimQryKS : _root_.SignalPqxdh.LegacyCosted.PTag → KStats → KStats
+  | .rootCreateChain, _ => ⟨6, 222, 0, 0, 3908⟩
+  | .chainKdfSeed, _ | .chainKdfNext, _ | .aeadEnc _ _ _, _ => ⟨3, 102, 0, 0, 1954⟩
+  | .spqrInitSend _ _, _ | .spqrInitRecv _ _, _ | .aeadDec _ _ _, _ => ⟨2, 4, 0, 0, 0⟩
+  | .deriveMsgKeys _, _ => ⟨9, 342, 0, 0, 5862⟩
+  | _, se => ⟨1 + se.nodes, se.len + 725, 0, 1, se.opW⟩
+
+private def kiSigDdhQryKS : _root_.SignalPqxdh.LegacyCosted.pqSigAndDdhIface.Tag → KStats → KStats
+  | .inl g, se => kiPrimQryKS g se
+  | .inr _, se => ⟨1 + se.nodes, se.len + 725, 0, 1, se.opW⟩
+
+private def kiGdhQryKS : pqGapDhIface.Tag → KStats → KStats
+  | .inl g, se => kiPrimQryKS g se
+  | .inr _, se => ⟨1 + se.nodes, se.len + 725, 0, 1, se.opW⟩
+
+private noncomputable def legacyCompKS {ι : Type} {T : OracleSpec ι}
+    {I : Iface _root_.SignalPqxdh.LegacyCosted.pqSig T}
+    (sKS : I.smp.Samp → KStats) (qKS : I.Tag → KStats → KStats)
+    {Γ : List (Ty _root_.SignalPqxdh.LegacyCosted.pqSig)}
+    {t : Ty _root_.SignalPqxdh.LegacyCosted.pqSig} (c : Comp pqxdhOps I Γ t) : KStats :=
+  @Comp.rec _root_.SignalPqxdh.LegacyCosted.pqSig ι T pqxdhOps I (fun _ _ _ => KStats)
+    (fun e => let se := eKSRec legacyOpLen e; ⟨1 + se.nodes, se.len, 0, 0, se.opW⟩)
+    (fun _ _ sc sk => ⟨1 + sc.nodes + sk.nodes, sc.len + sk.len + 6, sc.samps + sk.samps, sc.qrys + sk.qrys, sc.opW + sk.opW⟩)
+    (fun b _ _ sc sd => let sb := eKSRec legacyOpLen b; ⟨1 + sb.nodes + sc.nodes + sd.nodes, sb.len + sc.len + sd.len + 6, sc.samps + sd.samps, sc.qrys + sd.qrys, sb.opW + sc.opW + sd.opW⟩)
+    (fun e _ _ sn ss => let se := eKSRec legacyOpLen e; ⟨1 + se.nodes + sn.nodes + ss.nodes, se.len + sn.len + ss.len + 21, sn.samps + ss.samps, sn.qrys + ss.qrys, se.opW + sn.opW + ss.opW⟩)
+    (fun e _ _ sl sr => let se := eKSRec legacyOpLen e; ⟨1 + se.nodes + sl.nodes + sr.nodes, se.len + sl.len + sr.len + 39, sl.samps + sr.samps, sl.qrys + sr.qrys, se.opW + sl.opW + sr.opW⟩)
+    (fun s _ => sKS s)
+    (fun g e => qKS g (eKSRec legacyOpLen e))
+    (fun _ e _ sb => let se := eKSRec legacyOpLen e; ⟨1 + se.nodes + sb.nodes, se.len + sb.len + 28, sb.samps, sb.qrys, se.opW + sb.opW⟩)
+    (fun _ e _ sb => let se := eKSRec legacyOpLen e; ⟨1 + se.nodes + sb.nodes, se.len + sb.len + 52, sb.samps, sb.qrys, se.opW + sb.opW⟩)
+    (fun _ e _ sb => let se := eKSRec legacyOpLen e; ⟨1 + se.nodes + sb.nodes, se.len + sb.len + 52, sb.samps, sb.qrys, se.opW + sb.opW⟩)
+    (fun _ e _ sb => let se := eKSRec legacyOpLen e; ⟨1 + se.nodes + sb.nodes, se.len + sb.len + 52, sb.samps, sb.qrys, se.opW + sb.opW⟩)
+    (fun _ l _ mk sp => let sl := eKSRec legacyOpLen l; let sm := eKSRec legacyOpLen mk; ⟨1 + sl.nodes + sp.nodes + sm.nodes, sl.len + sp.len + sm.len + 104, sp.samps, sp.qrys, sl.opW + sp.opW + sm.opW⟩)
+    (fun _ l z _ sf => let sl := eKSRec legacyOpLen l; let sz := eKSRec legacyOpLen z; ⟨1 + sl.nodes + sz.nodes + sf.nodes, sl.len + sz.len + sf.len + 47, sf.samps, sf.qrys, sl.opW + sz.opW + sf.opW⟩)
+    Γ t c
+
+private def KStats.eqB (a b : KStats) : Bool :=
+  fastEq a.nodes b.nodes && fastEq a.len b.len && fastEq a.samps b.samps &&
+  fastEq a.qrys b.qrys && fastEq a.opW b.opW
+
+private theorem KStats.eq_of_eqB {a b : KStats} (h : a.eqB b = true) : a = b := by
+  cases a; cases b
+  simp only [KStats.eqB, Bool.and_eq_true, fastEq_eq_true_iff] at h
+  obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, rfl⟩ := h; rfl
+
+private theorem compKS_mapSamp {ι : Type} {T : OracleSpec ι}
+    (A : Computational.Proofs.SignalPqxdh.AtomicLift.AtomicIface T)
+    {Γ : List (Ty pqAtomicSig)} (s : _root_.SignalPqxdh.LegacyCosted.PSamp) :
+    compKS (Computational.Proofs.SignalPqxdh.AtomicLift.mapSamp A (Γ := Γ) s) = mapSampKS s := by
+  cases s <;> exact KStats.eq_of_eqB (by k_rfl)
+
+private theorem compKS_mapComp_tlPrimKeyInd {Γ : List (Ty _root_.SignalPqxdh.LegacyCosted.pqSig)}
+    {t : Ty _root_.SignalPqxdh.LegacyCosted.pqSig}
+    (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Γ t) :
+    compKS (mapComp tlPrimKeyInd c) = legacyCompKS mapSampKS kiPrimQryKS c := by
+  induction c with
+  | sample s _ => exact compKS_mapSamp _ s
+  | query g e =>
+      cases g with
+      | rootCreateChain | chainKdfSeed | chainKdfNext | spqrInitSend _ _ | spqrInitRecv _ _
+      | deriveMsgKeys _ | aeadEnc _ _ _ | aeadDec _ _ _ => exact KStats.eq_of_eqB (by rw [compKS_eq_rec]; k_rfl)
+      | _ => exact congrArg (fun s : KStats => KStats.mk (1 + s.nodes) (s.len + 725) 0 1 s.opW) (exprKS_mapExpr e)
+  | _ => simp only [mapComp, compKS, exprKS_mapExpr, legacyCompKS, legacyExprKS, *]
+
+private theorem compKS_mapComp_tlSigDdhKeyInd {Γ : List (Ty _root_.SignalPqxdh.LegacyCosted.pqSig)}
+    {t : Ty _root_.SignalPqxdh.LegacyCosted.pqSig}
+    (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqSigAndDdhIface Γ t) :
+    compKS (mapComp tlSigDdhKeyInd c) = legacyCompKS mapSampKS kiSigDdhQryKS c := by
+  induction c with
+  | sample s _ => exact compKS_mapSamp _ s
+  | query g e =>
+      rcases g with g | (m | ⟨⟩)
+      · cases g with
+        | rootCreateChain | chainKdfSeed | chainKdfNext | spqrInitSend _ _ | spqrInitRecv _ _
+        | deriveMsgKeys _ | aeadEnc _ _ _ | aeadDec _ _ _ => exact KStats.eq_of_eqB (by rw [compKS_eq_rec]; k_rfl)
+        | _ => exact congrArg (fun s : KStats => KStats.mk (1 + s.nodes) (s.len + 725) 0 1 s.opW) (exprKS_mapExpr e)
+      · exact congrArg (fun s : KStats => KStats.mk (1 + s.nodes) (s.len + 725) 0 1 s.opW) (exprKS_mapExpr e)
+      · exact congrArg (fun s : KStats => KStats.mk (1 + s.nodes) (s.len + 725) 0 1 s.opW) (exprKS_mapExpr e)
+  | _ => simp only [mapComp, compKS, exprKS_mapExpr, legacyCompKS, legacyExprKS, *]
+
+private theorem legacyCompKS_bind {Γ a t}
+    (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqSigAndDdhIface Γ a)
+    (k : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqSigAndDdhIface (a :: Γ) t) :
+    legacyCompKS mapSampKS kiSigDdhQryKS (.bind c k) =
+      KStats.bind (legacyCompKS mapSampKS kiSigDdhQryKS c) (legacyCompKS mapSampKS kiSigDdhQryKS k) := rfl
+
+private theorem legacyCompKS_ite {Γ t} (b : Expr pqxdhOps Γ .bool)
+    (c d : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqSigAndDdhIface Γ t) :
+    legacyCompKS mapSampKS kiSigDdhQryKS (.ite b c d) =
+      KStats.ite3 (legacyExprKS b) (legacyCompKS mapSampKS kiSigDdhQryKS c)
+        (legacyCompKS mapSampKS kiSigDdhQryKS d) := rfl
+
+private theorem legacyCompKS_liftGdhComp {Γ : List (Ty _root_.SignalPqxdh.LegacyCosted.pqSig)}
+    {t : Ty _root_.SignalPqxdh.LegacyCosted.pqSig} (c : Comp pqxdhOps pqGapDhIface Γ t) :
+    legacyCompKS mapSampKS kiSigDdhQryKS (liftGdhComp c) = legacyCompKS mapSampKS kiGdhQryKS c := by
+  induction c with
+  | ret _ | sample _ _ => rfl
+  | query g _ => rcases g with g | ⟨⟩ <;> rfl
+  | bind _ _ ih1 ih2 => exact congrArg₂ KStats.bind ih1 ih2
+  | ite b _ _ ih1 ih2 => exact congrArg₂ (KStats.ite3 (legacyExprKS b)) ih1 ih2
+  | caseOpt e _ _ ih1 ih2 => exact congrArg₂ (KStats.caseOpt3 (legacyExprKS e)) ih1 ih2
+  | caseSum e _ _ ih1 ih2 => exact congrArg₂ (KStats.caseSum3 (legacyExprKS e)) ih1 ih2
+  | iter _ e _ ih =>
+      exact congrArg (fun a : KStats =>
+        let se := legacyExprKS e
+        KStats.mk (1 + se.nodes + a.nodes) (se.len + a.len + 28) a.samps a.qrys (se.opW + a.opW)) ih
+  | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
+      exact congrArg (fun a : KStats =>
+        let se := legacyExprKS e
+        KStats.mk (1 + se.nodes + a.nodes) (se.len + a.len + 52) a.samps a.qrys (se.opW + a.opW)) ih
+  | consumeFirstM _ l _ mk ih =>
+      exact congrArg (fun a : KStats =>
+        let sl := legacyExprKS l; let sm := legacyExprKS mk
+        KStats.mk (1 + sl.nodes + a.nodes + sm.nodes) (sl.len + a.len + sm.len + 104) a.samps a.qrys (sl.opW + a.opW + sm.opW)) ih
+  | foldM _ l z _ ih =>
+      exact congrArg (fun a : KStats =>
+        let sl := legacyExprKS l; let sz := legacyExprKS z
+        KStats.mk (1 + sl.nodes + sz.nodes + a.nodes) (sl.len + sz.len + a.len + 47) a.samps a.qrys (sl.opW + sz.opW + a.opW)) ih
+
+private theorem legacyCompKS_liftGdhToSigDdh {Γ : List (Ty _root_.SignalPqxdh.LegacyCosted.pqSig)}
+    {t : Ty _root_.SignalPqxdh.LegacyCosted.pqSig} (c : Comp pqxdhOps pqGapDhIface Γ t) :
+    legacyCompKS mapSampKS kiSigDdhQryKS
+      (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.liftGdhToSigDdh c) =
+      legacyCompKS mapSampKS kiGdhQryKS c := by
+  induction c with
+  | ret _ | sample _ _ => rfl
+  | query g _ => rcases g with g | ⟨⟩ <;> rfl
+  | bind _ _ ih1 ih2 => exact congrArg₂ KStats.bind ih1 ih2
+  | ite b _ _ ih1 ih2 => exact congrArg₂ (KStats.ite3 (legacyExprKS b)) ih1 ih2
+  | caseOpt e _ _ ih1 ih2 => exact congrArg₂ (KStats.caseOpt3 (legacyExprKS e)) ih1 ih2
+  | caseSum e _ _ ih1 ih2 => exact congrArg₂ (KStats.caseSum3 (legacyExprKS e)) ih1 ih2
+  | iter _ e _ ih =>
+      exact congrArg (fun a : KStats =>
+        let se := legacyExprKS e
+        KStats.mk (1 + se.nodes + a.nodes) (se.len + a.len + 28) a.samps a.qrys (se.opW + a.opW)) ih
+  | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
+      exact congrArg (fun a : KStats =>
+        let se := legacyExprKS e
+        KStats.mk (1 + se.nodes + a.nodes) (se.len + a.len + 52) a.samps a.qrys (se.opW + a.opW)) ih
+  | consumeFirstM _ l _ mk ih =>
+      exact congrArg (fun a : KStats =>
+        let sl := legacyExprKS l; let sm := legacyExprKS mk
+        KStats.mk (1 + sl.nodes + a.nodes + sm.nodes) (sl.len + a.len + sm.len + 104) a.samps a.qrys (sl.opW + a.opW + sm.opW)) ih
+  | foldM _ l z _ ih =>
+      exact congrArg (fun a : KStats =>
+        let sl := legacyExprKS l; let sz := legacyExprKS z
+        KStats.mk (1 + sl.nodes + sz.nodes + a.nodes) (sl.len + sz.len + a.len + 47) a.samps a.qrys (sl.opW + sz.opW + a.opW)) ih
+
+private theorem compKS_runAt1 {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {A R : Ty pqAtomicSig}
+    (aE : Expr pqAtomicOps Γ A) (c : Comp pqAtomicOps I [A] R) :
+    compKS (runAt1 aE c) = KStats.bind (KStats.ret (exprKS aE)) (compKS c) := by
+  simp only [runAt1, compKS, compKS_rename, KStats.bind, KStats.ret]
+
+private theorem compKS_runAt2 {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {A B R : Ty pqAtomicSig}
+    (aE : Expr pqAtomicOps Γ A) (bE : Expr pqAtomicOps Γ B) (c : Comp pqAtomicOps I [A, B] R) :
+    compKS (runAt2 aE bE c) =
+      KStats.bind (KStats.ret (exprKS bE)) (KStats.bind (KStats.ret (exprKS aE)) (compKS c)) := by
+  simp only [runAt2, compKS, compKS_rename, exprKS_rename, KStats.bind, KStats.ret]
+
+private theorem compKS_runAt3 {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {A B C R : Ty pqAtomicSig}
+    (aE : Expr pqAtomicOps Γ A) (bE : Expr pqAtomicOps Γ B) (cE : Expr pqAtomicOps Γ C)
+    (m : Comp pqAtomicOps I [A, B, C] R) :
+    compKS (runAt3 aE bE cE m) =
+      KStats.bind (KStats.ret (exprKS cE))
+        (KStats.bind (KStats.ret (exprKS bE)) (KStats.bind (KStats.ret (exprKS aE)) (compKS m))) := by
+  simp only [runAt3, compKS, compKS_rename, exprKS_rename, KStats.bind, KStats.ret]
+
+private theorem compKS_runAt4 {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {A B C D R : Ty pqAtomicSig}
+    (aE : Expr pqAtomicOps Γ A) (bE : Expr pqAtomicOps Γ B)
+    (cE : Expr pqAtomicOps Γ C) (dE : Expr pqAtomicOps Γ D)
+    (m : Comp pqAtomicOps I [A, B, C, D] R) :
+    compKS (runAt4 aE bE cE dE m) =
+      KStats.bind (KStats.ret (exprKS dE))
+        (KStats.bind (KStats.ret (exprKS cE))
+          (KStats.bind (KStats.ret (exprKS bE)) (KStats.bind (KStats.ret (exprKS aE)) (compKS m)))) := by
+  simp only [runAt4, compKS, compKS_rename, exprKS_rename, KStats.bind, KStats.ret]
+
+private theorem compKS_runAt5 {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {A B C D E R : Ty pqAtomicSig}
+    (aE : Expr pqAtomicOps Γ A) (bE : Expr pqAtomicOps Γ B) (cE : Expr pqAtomicOps Γ C)
+    (dE : Expr pqAtomicOps Γ D) (eE : Expr pqAtomicOps Γ E)
+    (m : Comp pqAtomicOps I [A, B, C, D, E] R) :
+    compKS (runAt5 aE bE cE dE eE m) =
+      KStats.bind (KStats.ret (exprKS eE))
+        (KStats.bind (KStats.ret (exprKS dE))
+          (KStats.bind (KStats.ret (exprKS cE))
+            (KStats.bind (KStats.ret (exprKS bE)) (KStats.bind (KStats.ret (exprKS aE)) (compKS m))))) := by
+  simp only [runAt5, compKS, compKS_rename, exprKS_rename, KStats.bind, KStats.ret]
+
+private theorem compKS_runAt6 {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {A B C D E F R : Ty pqAtomicSig}
+    (aE : Expr pqAtomicOps Γ A) (bE : Expr pqAtomicOps Γ B) (cE : Expr pqAtomicOps Γ C)
+    (dE : Expr pqAtomicOps Γ D) (eE : Expr pqAtomicOps Γ E) (fE : Expr pqAtomicOps Γ F)
+    (m : Comp pqAtomicOps I [A, B, C, D, E, F] R) :
+    compKS (runAt6 aE bE cE dE eE fE m) =
+      KStats.bind (KStats.ret (exprKS fE))
+        (KStats.bind (KStats.ret (exprKS eE))
+          (KStats.bind (KStats.ret (exprKS dE))
+            (KStats.bind (KStats.ret (exprKS cE))
+              (KStats.bind (KStats.ret (exprKS bE)) (KStats.bind (KStats.ret (exprKS aE)) (compKS m)))))) := by
+  simp only [runAt6, compKS, compKS_rename, exprKS_rename, KStats.bind, KStats.ret]
+
+private theorem compKS_bind_eq {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {a t : Ty pqAtomicSig}
+    (c : Comp pqAtomicOps I Γ a) (k : Comp pqAtomicOps I (a :: Γ) t) :
+    compKS (.bind c k) = KStats.bind (compKS c) (compKS k) := rfl
+
+private theorem compKS_ret_eq {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (e : Expr pqAtomicOps Γ t) :
+    compKS (I := I) (.ret e) = KStats.ret (exprKS e) := rfl
+
+private theorem compKS_ite_eq {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (b : Expr pqAtomicOps Γ .bool) (c d : Comp pqAtomicOps I Γ t) :
+    compKS (.ite b c d) = KStats.ite3 (exprKS b) (compKS c) (compKS d) := rfl
+
+private theorem compKS_caseOpt_eq {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {a t : Ty pqAtomicSig}
+    (e : Expr pqAtomicOps Γ (.opt a)) (n : Comp pqAtomicOps I Γ t) (s : Comp pqAtomicOps I (a :: Γ) t) :
+    compKS (.caseOpt e n s) = KStats.caseOpt3 (exprKS e) (compKS n) (compKS s) := rfl
+
+private theorem compKS_avlSearchB192C {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    (cap : Nat) {Γ : List (Ty pqAtomicSig)} {V : Ty pqAtomicSig}
+    (tblE : Expr pqAtomicOps Γ (avlTy (_root_.ReductionDsl.B 192) V))
+    (keyE : Expr pqAtomicOps Γ (_root_.ReductionDsl.B 192)) :
+    compKS (avlSearchB192C (I := I) cap tblE keyE) =
+      KStats.bind (KStats.ret (exprKS (.pair tblE keyE))) ⟨111, 1215, 0, 0, 3908⟩ := by
+  unfold avlSearchB192C; rw [compKS_bind_eq, compKS_ret_eq]
+  exact congrArg (KStats.bind _) (KStats.eq_of_eqB (by rw [compKS_eq_rec]; k_rfl))
+
+private theorem compKS_avlInsertAtPathC {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    (cap : Nat) {Γ : List (Ty pqAtomicSig)} {K V : Ty pqAtomicSig}
+    (tblE : Expr pqAtomicOps Γ (avlTy K V)) (pathE : Expr pqAtomicOps Γ _)
+    (keyE : Expr pqAtomicOps Γ K) (valE : Expr pqAtomicOps Γ V) :
+    compKS (avlInsertAtPathC (I := I) cap tblE pathE keyE valE) =
+      KStats.bind (KStats.ret (exprKS (.pair (.pair tblE pathE) (.pair keyE valE)))) ⟨844, 8327, 0, 0, 0⟩ := by
+  unfold avlInsertAtPathC; rw [compKS_bind_eq, compKS_ret_eq]
+  exact congrArg (KStats.bind _) (KStats.eq_of_eqB (by rw [compKS_eq_rec]; k_rfl))
+
+private theorem legacyKS_acceptOpkGdh2ShadowBH (S : Setup) (f : KeyIndKFuels)
+    {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ]
+    (pa : Var Γ₁ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.params2Ty)
+    (sm : Var Γ₂ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.simTy)
+    (bSt : Var Γ₃ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndStateTy)
+    (fgSc : Var Γ₄ Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.fgSessCtrTy)
+    (x : Var Γ₅ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.accQTy) :
+    legacyCompKS mapSampKS kiGdhQryKS
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhKH.acceptOpkGdh2ShadowBH
+        (Δ := Δ) S f pa sm bSt fgSc x) = ⟨3624, 97815, 12, 79, 244250⟩ :=
+  KStats.eq_of_eqB (by k_rfl)
+
+private theorem legacyKS_acceptNoOpkGdhShadowBH (S : Setup) (f : KeyIndKFuels)
+    {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List PT}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
+    (sm : Var Γ₁ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.simTy)
+    (bSt : Var Γ₂ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndStateTy)
+    (fgSc : Var Γ₃ Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.fgSessCtrTy)
+    (x : Var Γ₄ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.accQTy) :
+    legacyCompKS mapSampKS kiGdhQryKS
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhKH.acceptNoOpkGdhShadowBH
+        (Δ := Δ) S f sm bSt fgSc x) = ⟨1826, 48152, 6, 38, 128964⟩ :=
+  KStats.eq_of_eqB (by k_rfl)
+
+private theorem exprKS_var {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (v : Var Γ t) :
+    exprKS (.var v) = ⟨1, 6, 0, 0, 0⟩ := rfl
+private theorem exprKS_v1 {Γ : List (Ty pqAtomicSig)} {a t : Ty pqAtomicSig} :
+    exprKS (Expr.v1 (Γ := Γ) (a := a) (t := t)) = ⟨1, 6, 0, 0, 0⟩ := rfl
+private theorem exprKS_v2 {Γ : List (Ty pqAtomicSig)} {a b t : Ty pqAtomicSig} :
+    exprKS (Expr.v2 (Γ := Γ) (a := a) (b := b) (t := t)) = ⟨1, 6, 0, 0, 0⟩ := rfl
+private theorem exprKS_v3 {Γ : List (Ty pqAtomicSig)} {a b c t : Ty pqAtomicSig} :
+    exprKS (Expr.v3 (Γ := Γ) (a := a) (b := b) (c := c) (t := t)) = ⟨1, 6, 0, 0, 0⟩ := rfl
+private theorem exprKS_v4 {Γ : List (Ty pqAtomicSig)} {a b c d t : Ty pqAtomicSig} :
+    exprKS (Expr.v4 (Γ := Γ) (a := a) (b := b) (c := c) (d := d) (t := t)) = ⟨1, 6, 0, 0, 0⟩ := rfl
+private theorem exprKS_unit {Γ : List (Ty pqAtomicSig)} :
+    exprKS (Γ := Γ) .unit = ⟨1, 4, 0, 0, 0⟩ := rfl
+private theorem exprKS_bool {Γ : List (Ty pqAtomicSig)} (b : Bool) :
+    exprKS (Γ := Γ) (.bool b) = ⟨1, 4, 0, 0, 0⟩ := rfl
+private theorem exprKS_nat {Γ : List (Ty pqAtomicSig)} (n : Nat) :
+    exprKS (Γ := Γ) (.nat n) = ⟨1, 4, 0, 0, 0⟩ := rfl
+private theorem exprKS_none {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} :
+    exprKS (Γ := Γ) (t := .opt t) .none = ⟨1, 4, 0, 0, 0⟩ := rfl
+private theorem exprKS_fst {Γ : List (Ty pqAtomicSig)} {a b : Ty pqAtomicSig}
+    (e : Expr pqAtomicOps Γ (.prod a b)) :
+    exprKS (.fst e) = let s := exprKS e; ⟨1 + s.nodes, s.len + 9, 0, 0, s.opW⟩ := rfl
+private theorem exprKS_snd {Γ : List (Ty pqAtomicSig)} {a b : Ty pqAtomicSig}
+    (e : Expr pqAtomicOps Γ (.prod a b)) :
+    exprKS (.snd e) = let s := exprKS e; ⟨1 + s.nodes, s.len + 9, 0, 0, s.opW⟩ := rfl
+private theorem exprKS_pair {Γ : List (Ty pqAtomicSig)} {a b : Ty pqAtomicSig}
+    (x : Expr pqAtomicOps Γ a) (y : Expr pqAtomicOps Γ b) :
+    exprKS (.pair x y) =
+      let sx := exprKS x; let sy := exprKS y
+      ⟨1 + sx.nodes + sy.nodes, sx.len + sy.len + 18, 0, 0, sx.opW + sy.opW⟩ := rfl
+private theorem exprKS_inl {Γ : List (Ty pqAtomicSig)} {a b : Ty pqAtomicSig}
+    (x : Expr pqAtomicOps Γ a) :
+    exprKS (.inl (u := b) x) = let s := exprKS x; ⟨1 + s.nodes, s.len + 16, 0, 0, s.opW⟩ := rfl
+private theorem exprKS_inr {Γ : List (Ty pqAtomicSig)} {a b : Ty pqAtomicSig}
+    (x : Expr pqAtomicOps Γ b) :
+    exprKS (.inr (t := a) x) = let s := exprKS x; ⟨1 + s.nodes, s.len + 16, 0, 0, s.opW⟩ := rfl
+private theorem exprKS_some {Γ : List (Ty pqAtomicSig)} {a : Ty pqAtomicSig}
+    (x : Expr pqAtomicOps Γ a) :
+    exprKS (.some x) = let s := exprKS x; ⟨1 + s.nodes, s.len + 16, 0, 0, s.opW⟩ := rfl
+private theorem exprKS_eqN {Γ : List (Ty pqAtomicSig)}
+    (x y : Expr pqAtomicOps Γ .nat) :
+    exprKS (.eqN x y) =
+      let sx := exprKS x; let sy := exprKS y
+      ⟨1 + sx.nodes + sy.nodes, sx.len + sy.len + 15, 0, 0, sx.opW + sy.opW⟩ := rfl
+private theorem exprKS_op {Γ : List (Ty pqAtomicSig)}
+    (o : pqAtomicOps.Op) (a : Expr pqAtomicOps Γ (pqAtomicOps.dom o)) :
+    exprKS (.op o a) =
+      let s := exprKS a
+      ⟨1 + s.nodes, s.len + (if isPqMFTbl0Op o then 48 else 98), 0, 0, 1954 + s.opW⟩ := rfl
+
+private theorem exprKS_aop_finVal {Γ : List (Ty pqAtomicSig)} (n : Nat)
+    (v : Var Γ (.base (.fin n))) :
+    exprKS (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs.aop
+      (.finVal n) (.var v)) = ⟨2, 104, 0, 0, 1954⟩ :=
+  KStats.eq_of_eqB (by k_rfl)
+
+private theorem exprKS_aop_finVal_v0 {Γ : List (Ty pqAtomicSig)} (n : Nat) :
+    exprKS (Γ := .base (.fin n) :: Γ)
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs.aop
+        (.finVal n) .v0) = ⟨2, 104, 0, 0, 1954⟩ :=
+  exprKS_aop_finVal n .zero
+
+private theorem exprKS_finPairToNatE {Γ : List (Ty pqAtomicSig)} (a b : Nat) :
+    exprKS (Γ := .prod (.base (.fin a)) (.base (.fin b)) :: Γ)
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.finPairToNatE
+        a b .v0) = ⟨7, 244, 0, 0, 3908⟩ :=
+  KStats.eq_of_eqB (by k_rfl)
+
+private theorem exprKS_finTripleToNatE {Γ : List (Ty pqAtomicSig)} (a b c : Nat) :
+    exprKS (Γ := .prod (.base (.fin a)) (.prod (.base (.fin b)) (.base (.fin c))) :: Γ)
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.finTripleToNatE
+        a b c .v0) = ⟨13, 393, 0, 0, 5862⟩ :=
+  KStats.eq_of_eqB (by k_rfl)
+
+private theorem exprKS_finSidToNatExpr {Γ : List (Ty pqAtomicSig)} (S : Setup) :
+    exprKS (Γ := _ :: Γ)
+      (Computational.Proofs.SignalPqxdh.AtomicLift.finSidToNatExpr S .v0) =
+      ⟨55, 1553, 0, 0, 19540⟩ :=
+  KStats.eq_of_eqB (by k_rfl)
+
+private theorem exprKS_initPayToNatE {Γ : List (Ty pqAtomicSig)} (N_s : Nat) (S : Setup) :
+    exprKS (Γ := _ :: Γ)
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.initPayToNatE
+        N_s S .v0) = ⟨12, 295, 0, 0, 3908⟩ :=
+  KStats.eq_of_eqB (by k_rfl)
+
+private theorem exprKS_accPayToNatE {Γ : List (Ty pqAtomicSig)} (N_o : Nat) (S : Setup)
+    (v : Var Γ _) :
+    exprKS (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.accPayToNatE
+      N_o S (.var v)) = ⟨19, 453, 0, 0, 5862⟩ :=
+  KStats.eq_of_eqB (by k_rfl)
+
+private theorem exprKS_accPayToNatE_v0 {Γ : List (Ty pqAtomicSig)} (N_o : Nat) (S : Setup) :
+    exprKS (Γ := _ :: Γ)
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.accPayToNatE
+        N_o S .v0) = ⟨19, 453, 0, 0, 5862⟩ :=
+  exprKS_accPayToNatE N_o S .zero
+
+private theorem exprKS_accPayToNatE_v3 {Γ : List (Ty pqAtomicSig)} {a b c : Ty pqAtomicSig}
+    (N_o : Nat) (S : Setup) :
+    exprKS (Γ := a :: b :: c :: _ :: Γ)
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.accPayToNatE
+        N_o S .v3) = ⟨19, 453, 0, 0, 5862⟩ :=
+  exprKS_accPayToNatE N_o S (.succ (.succ (.succ .zero)))
+
+private theorem exprKS_shcrRoListAtomicE {Γ : List (Ty pqAtomicSig)}
+    (sE : Expr pqAtomicOps Γ (Computational.Proofs.SignalPqxdh.AtomicLift.embedTy
+      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.shcrStTy)) :
+    exprKS (shcrRoListAtomicE sE) =
+      let sx := exprKS sE; ⟨13 + sx.nodes, sx.len + 111, 0, 0, sx.opW⟩ := by
+  unfold shcrRoListAtomicE; dsimp only [exprKS]; rw [exprKS_rename, exprKS_mapExpr]
+  have h : legacyExprKS (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.shcrGetRoE
+      (Γ := [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.shcrStTy]) (.var .zero)) =
+      ⟨12, 105, 0, 0, 0⟩ := KStats.eq_of_eqB (by k_rfl)
+  rw [h]; dsimp only; congr 1; pm_omega
+
+private theorem exprKS_atomicRNoneE {S : Setup} {Γ : List (Ty pqAtomicSig)} :
+    exprKS (Γ := Γ) (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.atomicRNoneE (S := S)) =
+      ⟨2, 20, 0, 0, 0⟩ := rfl
+
+private theorem exprKS_letE {Γ : List (Ty pqAtomicSig)} {a b : Ty pqAtomicSig}
+    (x : Expr pqAtomicOps Γ a) (y : Expr pqAtomicOps (a :: Γ) b) :
+    exprKS (.letE x y) =
+      let sx := exprKS x; let sy := exprKS y
+      ⟨1 + sx.nodes + sy.nodes, sx.len + sy.len + 6, 0, 0, sx.opW + sy.opW⟩ := rfl
+
+private theorem compKS_roShadowQueryC {ι : Type} {T : OracleSpec ι}
+    {I₁ : Iface _root_.SignalPqxdh.LegacyCosted.pqSig T}
+    {A : Computational.Proofs.SignalPqxdh.AtomicLift.AtomicIface T}
+    (tl : Computational.Proofs.SignalPqxdh.AtomicLift.TagLift I₁ A) (cap : Nat)
+    {Γ : List (Ty pqAtomicSig)} (rE : Expr pqAtomicOps Γ _) (tE : Expr pqAtomicOps Γ _)
+    (sE : Expr pqAtomicOps Γ _) :
+    compKS (roShadowQueryC tl cap rE tE sE) =
+      KStats.bind (KStats.ret (exprKS (.pair rE (.pair tE (.pair sE
+        (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs.aop
+          (.pbytesToBytes 192) sE)))))) ⟨1036, 10599, 3, 0, 9770⟩ := by
+  unfold roShadowQueryC
+  rw [compKS_bind_eq, compKS_ret_eq]
+  refine congrArg (KStats.bind _) ?_
+  simp only [compKS_bind_eq, compKS_avlSearchB192C, compKS_caseOpt_eq, compKS_avlInsertAtPathC]
+  exact KStats.eq_of_eqB (by k_rfl)
+
+private theorem compKS_roRawFallback_gdh (f : KeyIndKFuels) :
+    compKS (roRawFallbackShadowAtomicC gdhLift1Key f) = ⟨1136, 11738, 3, 0, 13678⟩ := by
+  unfold roRawFallbackShadowAtomicC
+  simp only [compKS_bind_eq, compKS_avlSearchB192C, compKS_caseOpt_eq, compKS_avlInsertAtPathC,
+    compKS_runAt3, compKS_ret_eq, exprKS_mapExpr]
+  exact KStats.eq_of_eqB (by k_rfl)
+
+private theorem compKS_liftGdhAtomic_1key {Γ : List (Ty _root_.SignalPqxdh.LegacyCosted.pqSig)}
+    {t : Ty _root_.SignalPqxdh.LegacyCosted.pqSig} (c : Comp pqxdhOps pqGapDhIface Γ t) :
+    compKS (liftGdhAtomic gdhLift1Key c) = legacyCompKS mapSampKS kiGdhQryKS c := by
+  unfold liftGdhAtomic gdhLift1Key; dsimp only
+  rw [compKS_mapComp_tlSigDdhKeyInd, legacyCompKS_liftGdhComp]
+
+private theorem compKS_roParsedPostPos_gdh (f : KeyIndKFuels) :
+    compKS (roParsedPostPosShadowAtomicC gdhLift1Key f) = ⟨1734, 23712, 3, 8, 54712⟩ := by
+  unfold roParsedPostPosShadowAtomicC
+  simp only [compKS_bind_eq, compKS_avlSearchB192C, compKS_caseOpt_eq, compKS_avlInsertAtPathC,
+    compKS_runAt3, compKS_runAt4, compKS_ret_eq, exprKS_rename, exprKS_mapExpr,
+    compKS_liftGdhAtomic_1key]
+  exact KStats.eq_of_eqB (by k_rfl)
+
+private theorem compKS_roParsedShadowAtomicC_gdh (f : KeyIndKFuels) :
+    compKS (roParsedShadowAtomicC gdhLift1Key f) = ⟨5934, 79275, 12, 23, 181722⟩ := by
+  unfold roParsedShadowAtomicC; dsimp only
+  simp only [compKS_ite_eq, compKS_bind_eq, compKS_runAt1, compKS_runAt3, exprKS_rename,
+    exprKS_mapExpr, compKS_roRawFallback_gdh, compKS_roParsedPostPos_gdh,
+    compKS_liftGdhAtomic_1key]
+  exact KStats.eq_of_eqB (by k_rfl)
+
+private theorem compKS_liftSigDdhNoFgArm (S : Setup) {stTy qPayTy : PT} {PayAtomic : Ty pqAtomicSig}
+    (payE : Expr pqAtomicOps
+      (PayAtomic :: [.prod (Computational.Proofs.SignalPqxdh.AtomicLift.embedTy stTy)
+        Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.fgShadowAtomicTy,
+        (pqKeyIndCodec S).Q])
+      (Computational.Proofs.SignalPqxdh.AtomicLift.embedTy qPayTy))
+    (arm : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqSigAndDdhIface [stTy, qPayTy]
+      (.prod _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndRespTy stTy)) :
+    compKS (liftSigDdhNoFgArm S payE arm) =
+      KStats.bind (KStats.bind (KStats.ret (exprKS payE))
+        (KStats.bind (KStats.ret ⟨2, 15, 0, 0, 0⟩) (legacyCompKS mapSampKS kiSigDdhQryKS arm)))
+        ⟨9, 81, 0, 0, 0⟩ := by
+  unfold liftSigDdhNoFgArm
+  rw [compKS_bind_eq, compKS_runAt2, compKS_mapComp_tlSigDdhKeyInd]; rfl
+
+private theorem compKS_liftSigDdhSessArm (S : Setup) {stTy qPayTy : PT} {PayAtomic : Ty pqAtomicSig}
+    (payE : Expr pqAtomicOps
+      (PayAtomic :: [.prod (Computational.Proofs.SignalPqxdh.AtomicLift.embedTy stTy)
+        Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.fgShadowAtomicTy,
+        (pqKeyIndCodec S).Q])
+      (Computational.Proofs.SignalPqxdh.AtomicLift.embedTy qPayTy))
+    (arm : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqSigAndDdhIface
+      [.prod stTy Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.fgSessCtrTy, qPayTy]
+      (.prod _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndRespTy
+        (.prod stTy Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK.fgSessCtrTy))) :
+    compKS (liftSigDdhSessArm S payE arm) =
+      KStats.bind (KStats.bind (KStats.ret (exprKS payE))
+        (KStats.bind (KStats.ret ⟨11, 108, 0, 0, 0⟩) (legacyCompKS mapSampKS kiSigDdhQryKS arm)))
+        ⟨22, 210, 0, 0, 0⟩ := by
+  unfold liftSigDdhSessArm
+  rw [compKS_bind_eq, compKS_runAt2, compKS_mapComp_tlSigDdhKeyInd]; rfl
+
+private theorem compKS_shcrLiftLegArmK (S : Setup) {A : Ty pqAtomicSig} {P : PT}
+    (payE : Expr pqAtomicOps [A, _, _] (Computational.Proofs.SignalPqxdh.AtomicLift.embedTy P))
+    (leg : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface [_, P] _) :
+    compKS (shcrLiftLegArmK S payE leg) =
+      KStats.bind (KStats.bind (KStats.ret (exprKS payE))
+        (KStats.bind (KStats.ret ⟨2, 15, 0, 0, 0⟩) (legacyCompKS mapSampKS kiPrimQryKS leg)))
+        ⟨9, 81, 0, 0, 0⟩ := by
+  unfold shcrLiftLegArmK
+  rw [compKS_bind_eq, compKS_runAt2, compKS_mapComp_tlPrimKeyInd]; rfl
+
+private theorem compKS_shcrRoArmK (S : Setup) (capRo : Nat) :
+    compKS (shcrRoArmK S capRo) = ⟨1243, 12612, 3, 0, 11724⟩ := by
+  unfold shcrRoArmK
+  rw [compKS_bind_eq, compKS_bind_eq, compKS_ret_eq, compKS_roShadowQueryC,
+    compKS_runAt3, compKS_mapComp_tlPrimKeyInd]
+  simp only [exprKS_shcrRoListAtomicE, exprKS_pair, exprKS_fst, exprKS_snd, exprKS_v0, exprKS_v1, exprKS_v2]
+  exact KStats.eq_of_eqB (by k_rfl)
+
+private theorem compKS_shcrInitArmPostKH (S : Setup) (K_on capRo N_s : Nat) (opk : Bool) :
+    compKS (shcrInitArmPostKH S K_on capRo N_s opk) =
+      if opk then ⟨2768, 50110, 8, 28, 95746⟩ else ⟨2768, 50118, 8, 28, 95746⟩ := by
+  unfold shcrInitArmPostKH
+  rw [compKS_bind_eq, compKS_caseSum_eq, exprKS_v0, compKS_ret_eq, compKS_bind_eq, compKS_bind_eq,
+    compKS_ret_eq, compKS_runAt2, compKS_mapComp_tlPrimKeyInd, exprKS_initPayToNatE,
+    compKS_roShadowQueryC, compKS_runAt4, compKS_mapComp_tlPrimKeyInd]
+  simp only [exprKS_shcrRoListAtomicE, exprKS_pair, exprKS_fst, exprKS_snd,
+    exprKS_v0, exprKS_v1, exprKS_v3, exprKS_v4]
+  cases opk <;> exact KStats.eq_of_eqB (by k_rfl)
+
+private theorem compKS_shcrInitArmPreKH (S : Setup) (K_on capRo N_s : Nat) (opk : Bool) :
+    compKS (shcrInitArmPreKH S K_on capRo N_s opk) =
+      if opk then ⟨3296, 62313, 8, 37, 117240⟩ else ⟨3296, 62329, 8, 37, 117240⟩ := by
+  unfold shcrInitArmPreKH
+  rw [compKS_bind_eq, compKS_caseOpt_eq, exprKS_v0, compKS_bind_eq, compKS_rename,
+    compKS_shcrInitArmPostKH, compKS_ret_eq, compKS_ret_eq,
+    compKS_runAt2, compKS_mapComp_tlPrimKeyInd, exprKS_initPayToNatE]
+  simp only [exprKS_inl, exprKS_inr, exprKS_pair, exprKS_fst, exprKS_snd, exprKS_v0, exprKS_v1, exprKS_v3]
+  cases opk <;> exact KStats.eq_of_eqB (by k_rfl)
+
+private theorem compKS_shcrAccArmPostKH (S : Setup) (K_on capRo N_o : Nat) (opk : Bool) :
+    compKS (shcrAccArmPostKH S K_on capRo N_o opk) =
+      if opk then ⟨3081, 51510, 6, 23, 144596⟩ else ⟨2917, 49007, 6, 22, 142642⟩ := by
+  unfold shcrAccArmPostKH
+  rw [compKS_bind_eq, compKS_caseOpt_eq, exprKS_v0, compKS_ret_eq, compKS_bind_eq, compKS_bind_eq,
+    compKS_ret_eq, compKS_runAt2, compKS_mapComp_tlPrimKeyInd, exprKS_accPayToNatE_v0,
+    compKS_roShadowQueryC, compKS_runAt5, compKS_mapComp_tlPrimKeyInd, exprKS_accPayToNatE_v3]
+  simp only [exprKS_shcrRoListAtomicE, exprKS_pair, exprKS_fst, exprKS_snd,
+    exprKS_v0, exprKS_v1, exprKS_v2, exprKS_v3, exprKS_v4]
+  cases opk <;> exact KStats.eq_of_eqB (by k_rfl)
+
+end LegacyKS
 
 theorem sigH_init_ksb (S : Setup) (b : QueryBudget) :
     compKSB ⟨200, 2500, 5, 0, 20000⟩ (sigKeyInd1KeyKindAtomicProgH S b).init = true := by
   show compKSB _ (sig1KeyKindInitC S b) = true
   simp only [sig1KeyKindInitC, sig1KeyKindBaseInit, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV]
-  split <;> k_rfl
+  split <;> kb_rfl
 
 theorem sigH_handle_ksb (S : Setup) (b : QueryBudget) :
     compKSB ⟨22500, 443000, 60, 268, 1120000⟩ (sigKeyInd1KeyKindAtomicProgH S b).handle = true := by
   show compKSB _ (sig1KeyKindHandleCH S b) = true
-  ksb_disp14 S (KStats.dispatch14
+  unfold sig1KeyKindHandleCH; dsimp only
+  refine compKSB_mono (B := KStats.dispatch14
     ⟨350, 4260, 1, 1, 8000⟩ ⟨300, 3070, 0, 0, 6000⟩ ⟨770, 16030, 10, 8, 61000⟩
     ⟨360, 4630, 1, 1, 14000⟩ ⟨2800, 73720, 8, 58, 198000⟩ ⟨2800, 73670, 8, 58, 196000⟩
     ⟨3800, 99630, 12, 79, 255000⟩ ⟨1970, 49530, 6, 38, 135000⟩ ⟨1470, 16800, 0, 0, 24000⟩
     ⟨6030, 80010, 12, 23, 182000⟩ ⟨10, 50, 0, 0, 0⟩ ⟨1140, 13190, 0, 0, 24000⟩
     ⟨260, 3970, 0, 2, 6000⟩ ⟨340, 3590, 0, 0, 8000⟩)
+    ⟨by decide, by decide, by decide, by decide, by decide⟩ ?_
+  refine compKSB_dispatchKeyIndQ S _ _ _ _ _ _ _ _ _ _ _ _ _ _ rfl
+    (by rw [compKSB, compKS_liftSigDdhNoFgArm, exprKS_aop_finVal_v0]; kl_rfl)
+    (by rw [compKSB, compKS_liftSigDdhNoFgArm, exprKS_aop_finVal_v0]; kl_rfl)
+    (by rw [compKSB, compKS_liftSigDdhNoFgArm, exprKS_finPairToNatE]; kl_rfl)
+    (by rw [compKSB, compKS_liftSigDdhNoFgArm, exprKS_finTripleToNatE]; kl_rfl)
+    ?_ ?_ ?_ ?_
+    (by rw [compKSB, compKS_liftSigDdhNoFgArm, exprKS_finSidToNatExpr]; kl_rfl)
+    ?_ (by rw [compKSB, compKS_ret_eq]; simp only [exprKS_pair, exprKS_atomicRNoneE, exprKS_v1]; decide)
+    (by rw [compKSB, compKS_liftSigDdhNoFgArm, exprKS_finSidToNatExpr]; kl_rfl)
+    (by rw [compKSB, compKS_liftSigDdhNoFgArm, exprKS_v0]; kl_rfl)
+    (by rw [compKSB, compKS_liftSigDdhNoFgArm, exprKS_finPairToNatE]; kl_rfl)
+  · rw [compKSB, compKS_liftSigDdhSessArm, exprKS_initPayToNatE]
+    unfold sigKindInitiateSessLegH _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.letV
+      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+    simp only [legacyCompKS_bind, legacyCompKS_ite]; rw [legacyCompKS_liftGdhToSigDdh]; kl_rfl
+  · rw [compKSB, compKS_liftSigDdhSessArm, exprKS_initPayToNatE]
+    unfold sigKindInitiateSessLegH _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.letV
+      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+    simp only [legacyCompKS_bind, legacyCompKS_ite]; rw [legacyCompKS_liftGdhToSigDdh]; kl_rfl
+  · rw [compKSB, compKS_liftSigDdhSessArm, exprKS_accPayToNatE_v0]
+    unfold sigKindAcceptOpkSessLegH _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.letV
+      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+    simp only [legacyCompKS_bind, legacyCompKS_ite]; rw [legacyCompKS_liftGdhToSigDdh, legacyKS_acceptOpkGdh2ShadowBH]; kl_rfl
+  · rw [compKSB, compKS_liftSigDdhSessArm, exprKS_accPayToNatE_v0]
+    unfold sigKindAcceptNoOpkSessLegH _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.letV
+      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+    simp only [legacyCompKS_bind, legacyCompKS_ite]; rw [legacyCompKS_liftGdhToSigDdh, legacyKS_acceptNoOpkGdhShadowBH]; kl_rfl
+  · unfold sigKindRoArm
+    rw [compKSB, compKS_ite_eq, compKS_bind_eq, compKS_runAt2, compKS_roParsedShadowAtomicC_gdh]
+    unfold Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgs.sigHasForgeryAtomicE
+      Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgs.sigGetFgAtomicE
+      Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgs.sigSetFgAtomicE
+    simp only [compKS_ret_eq, exprKS_atomicRNoneE, exprKS_letE, exprKS_rename, exprKS_mapExpr,
+      exprKS_pair, exprKS_fst, exprKS_snd, exprKS_v0, exprKS_v1, exprKS_v2]
+    kl_rfl
 
 theorem sigH_finish_ksb (S : Setup) (b : QueryBudget) :
-    compKSB ⟨50, 500, 0, 0, 5000⟩ (sigKeyInd1KeyKindAtomicProgH S b).finish = true := by k_rfl
+    compKSB ⟨50, 500, 0, 0, 5000⟩ (sigKeyInd1KeyKindAtomicProgH S b).finish = true := by kb_rfl
 
 section GdhInitKSB
 
@@ -632,12 +1600,12 @@ private theorem gdhKS_choose {K : KStats} {Γ₁ Δ : List PT} {α : PT} [Ext Γ
       (mapComp tlSigDdhKeyInd (liftGdhComp (chooseArm2C (Γ₁ := Γ₁) (Δ := Δ) w1 w2 c1 c2))) = true := by
   unfold chooseArm2C
   split
-  · exact compKSB_mono (by simp only [KStats.Le]; exact ⟨by omega, by omega, by omega, by omega, by omega⟩) h2
+  · exact compKSB_mono (by simp only [KStats.Le]; exact ⟨by pm_omega, by pm_omega, by pm_omega, by pm_omega, by pm_omega⟩) h2
   split
-  · exact compKSB_mono (by simp only [KStats.Le]; exact ⟨by omega, by omega, by omega, by omega, by omega⟩) h1
+  · exact compKSB_mono (by simp only [KStats.Le]; exact ⟨by pm_omega, by pm_omega, by pm_omega, by pm_omega, by pm_omega⟩) h1
   dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV, liftGdhComp, mapComp]
   refine compKSB_mono (B := KStats.bind ⟨40, 300, 3, 0, 4000⟩ (KStats.iteSame ⟨10, 60, 0, 0, 0⟩ K))
-    (by simp only [KStats.Le, KStats.bind, KStats.iteSame]; exact ⟨by omega, by omega, by omega, by omega, by omega⟩) ?_
+    (by simp only [KStats.Le, KStats.bind, KStats.iteSame]; exact ⟨by pm_omega, by pm_omega, by pm_omega, by pm_omega, by pm_omega⟩) ?_
   exact compKSB_bind (gdhKS_bern w1 w2) (compKSB_ite_same (B0 := ⟨10, 60, 0, 0, 0⟩) (B := K) (by k_rfl) h1 h2)
 
 private theorem gdhKS_params (S : Setup) (b : QueryBudget) {Γ₁ Δ : List PT} [Ext Γ₁ Δ]
@@ -668,48 +1636,174 @@ end GdhInitKSB
 theorem gdhH_handle_ksb (S : Setup) (b : QueryBudget) :
     compKSB ⟨22500, 440000, 60, 270, 1040000⟩ (fgKeyInd1KeyGapDhKindAtomicProgH S b).handle = true := by
   show compKSB _ (gdh1KeyKindHandleCH S b) = true
-  ksb_disp14 S (KStats.dispatch14
+  unfold gdh1KeyKindHandleCH; dsimp only
+  refine compKSB_mono (B := KStats.dispatch14
     ⟨250, 3300, 1, 1, 6000⟩ ⟨280, 2800, 0, 0, 2000⟩ ⟨680, 15100, 10, 8, 60000⟩
     ⟨280, 3800, 1, 1, 10000⟩ ⟨2450, 66100, 8, 54, 158000⟩ ⟨2450, 66100, 8, 54, 156000⟩
     ⟨3800, 99700, 12, 79, 255000⟩ ⟨1970, 49600, 6, 38, 135000⟩ ⟨1470, 16900, 0, 0, 24000⟩
     ⟨6030, 80100, 12, 23, 182000⟩ ⟨10, 60, 0, 0, 0⟩ ⟨1140, 13300, 0, 0, 24000⟩
     ⟨260, 4000, 0, 2, 6000⟩ ⟨340, 3700, 0, 0, 8000⟩)
+    ⟨by decide, by decide, by decide, by decide, by decide⟩ ?_
+  refine compKSB_dispatchKeyIndQ S _ _ _ _ _ _ _ _ _ _ _ _ _ _ rfl
+    (by rw [compKSB, compKS_liftSigDdhNoFgArm, exprKS_aop_finVal_v0]; kl_rfl)
+    (by rw [compKSB, compKS_liftSigDdhNoFgArm, exprKS_aop_finVal_v0]; kl_rfl)
+    (by rw [compKSB, compKS_liftSigDdhNoFgArm, exprKS_finPairToNatE]; kl_rfl)
+    (by rw [compKSB, compKS_liftSigDdhNoFgArm, exprKS_finTripleToNatE]; kl_rfl)
+    ?_ ?_ ?_ ?_
+    (by rw [compKSB, compKS_liftSigDdhNoFgArm, exprKS_finSidToNatExpr]; kl_rfl)
+    ?_ (by rw [compKSB, compKS_ret_eq]; simp only [exprKS_pair, exprKS_atomicRNoneE, exprKS_v1]; decide)
+    (by rw [compKSB, compKS_liftSigDdhNoFgArm, exprKS_finSidToNatExpr]; kl_rfl)
+    (by rw [compKSB, compKS_liftSigDdhNoFgArm, exprKS_v0]; kl_rfl)
+    (by rw [compKSB, compKS_liftSigDdhNoFgArm, exprKS_finPairToNatE]; kl_rfl)
+  · rw [compKSB, compKS_liftSigDdhSessArm, exprKS_initPayToNatE]
+    unfold gdhKindInitiateSessLegH _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.letV
+      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+    simp only [legacyCompKS_bind]; rw [legacyCompKS_liftGdhComp]; kl_rfl
+  · rw [compKSB, compKS_liftSigDdhSessArm, exprKS_initPayToNatE]
+    unfold gdhKindInitiateSessLegH _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.letV
+      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+    simp only [legacyCompKS_bind]; rw [legacyCompKS_liftGdhComp]; kl_rfl
+  · rw [compKSB, compKS_liftSigDdhSessArm, exprKS_accPayToNatE_v0]
+    unfold gdhKindAcceptOpkSessLegH _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.letV
+      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+    simp only [legacyCompKS_bind]; rw [legacyCompKS_liftGdhComp, legacyKS_acceptOpkGdh2ShadowBH]; kl_rfl
+  · rw [compKSB, compKS_liftSigDdhSessArm, exprKS_accPayToNatE_v0]
+    unfold gdhKindAcceptNoOpkSessLegH _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.letV
+      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+    simp only [legacyCompKS_bind]; rw [legacyCompKS_liftGdhComp, legacyKS_acceptNoOpkGdhShadowBH]; kl_rfl
+  · unfold gdhKindRoArm
+    rw [compKSB, compKS_bind_eq, compKS_runAt2, compKS_roParsedShadowAtomicC_gdh]
+    simp only [compKS_ret_eq, exprKS_pair, exprKS_fst, exprKS_snd, exprKS_v0, exprKS_v1, exprKS_v2]
+    decide
 
 theorem gdhH_finish_ksb (S : Setup) (b : QueryBudget) :
-    compKSB ⟨450, 13000, 0, 10, 35000⟩ (fgKeyInd1KeyGapDhKindAtomicProgH S b).finish = true := by k_rfl
+    compKSB ⟨450, 13000, 0, 10, 35000⟩ (fgKeyInd1KeyGapDhKindAtomicProgH S b).finish = true := by
+  show compKSB _ (gdh1KeyKindFinishCH S b) = true
+  unfold gdh1KeyKindFinishCH
+  rw [compKSB, compKS_runAt2, compKS_liftGdhAtomic_1key]
+  simp only [exprKS_fst, exprKS_v0, exprKS_v1]; kl_rfl
 
 theorem shcrK_init_ksb (S : Setup) (b : QueryBudget) :
     compKSB ⟨200, 2000, 5, 0, 12000⟩ (shcr1KeyKindInitC S b) = true := by
-  simp only [shcr1KeyKindInitC, shcr1KeyKindBaseInit]; split <;> k_rfl
+  simp only [shcr1KeyKindInitC, shcr1KeyKindBaseInit]; split <;> kb_rfl
+
+private theorem shcrKH_sharedArms_ksb (S : Setup) (K_on : Nat) :
+    compKSB ⟨226, 3072, 1, 1, 4000⟩ (shcrLiftLegArmK S (P := .nat)
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs.aop (.finVal S.N_id) .v0)
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.shcrInitPrin1KeyLeg K_on)) = true ∧
+    compKSB ⟨246, 2572, 0, 0, 2000⟩ (shcrLiftLegArmK S (P := .nat)
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs.aop (.finVal S.N_id) .v0)
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.shcrCorruptLeg K_on)) = true ∧
+    compKSB ⟨1016, 21972, 19, 11, 81000⟩ (shcrLiftLegArmK S (P := .prod .nat .nat)
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.finPairToNatE S.N_id S.N_recv .v0)
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.shcrActiveGenSpkLeg S K_on)) = true ∧
+    compKSB ⟨256, 3572, 1, 1, 8000⟩ (shcrLiftLegArmK S (P := .prod .nat (.prod .nat .nat))
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.finTripleToNatE S.N_id S.N_recv S.N_opk .v0)
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.shcrGenOpkLeg K_on)) = true ∧
+    compKSB ⟨1416, 16372, 0, 0, 20000⟩ (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT)
+      (Computational.Proofs.SignalPqxdh.AtomicLift.finSidToNatExpr S .v0)
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.shcrTestLeg K_on)) = true ∧
+    compKSB ⟨106, 872, 0, 0, 0⟩ (shcrLiftLegArmK S (A := .unit) (P := .unit) .unit
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.shcrRevDhLeg K_on)) = true ∧
+    compKSB ⟨1096, 12772, 0, 0, 20000⟩ (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT)
+      (Computational.Proofs.SignalPqxdh.AtomicLift.finSidToNatExpr S .v0)
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.shcrRevSessLeg K_on)) = true ∧
+    compKSB ⟨216, 3472, 0, 2, 2000⟩ (shcrLiftLegArmK S (P := B 32) .v0
+      Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.shcrRegKeyLeg) = true ∧
+    compKSB ⟨296, 3072, 0, 0, 4000⟩ (shcrLiftLegArmK S (P := .prod .nat .nat)
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.finPairToNatE S.N_id S.N_recv .v0)
+      (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.shcrRevSpkLeg K_on)) = true :=
+  ⟨by rw [compKSB, compKS_shcrLiftLegArmK, exprKS_aop_finVal_v0]; kl_rfl,
+   by rw [compKSB, compKS_shcrLiftLegArmK, exprKS_aop_finVal_v0]; kl_rfl,
+   by rw [compKSB, compKS_shcrLiftLegArmK, exprKS_finPairToNatE]; kl_rfl,
+   by rw [compKSB, compKS_shcrLiftLegArmK, exprKS_finTripleToNatE]; kl_rfl,
+   by rw [compKSB, compKS_shcrLiftLegArmK, exprKS_finSidToNatExpr]; kl_rfl,
+   by rw [compKSB, compKS_shcrLiftLegArmK, exprKS_unit]; kl_rfl,
+   by rw [compKSB, compKS_shcrLiftLegArmK, exprKS_finSidToNatExpr]; kl_rfl,
+   by rw [compKSB, compKS_shcrLiftLegArmK, exprKS_v0]; kl_rfl,
+   by rw [compKSB, compKS_shcrLiftLegArmK, exprKS_finPairToNatE]; kl_rfl⟩
+
+private theorem compKSB_wrapInl {Γ : List (Ty pqAtomicSig)} {a b : Ty pqAtomicSig}
+    {c : Comp pqAtomicOps pqPrimIface Γ a} {B B' : KStats}
+    (hc : compKSB B c = true) (hB : (KStats.bind B ⟨3, 22, 0, 0, 0⟩).Le B') :
+    compKSB B' (.bind c (.ret (@Expr.inl _ _ _ a b .v0))) = true :=
+  compKSB_mono hB (compKSB_bind hc rfl)
 
 theorem shcrKH_handlePre_ksb (S : Setup) (b : QueryBudget) :
     compKSB ⟨19000, 335000, 55, 172, 685000⟩ (shcrKeyInd1KeyKindAtomicProgH S b).handlePre = true := by
-  show compKSB _ (shcrKindHandlePreCH true S _ _) = true; unfold shcrKindHandlePreCH
-  ksb_disp14 S (KStats.dispatch14
+  show compKSB _ (shcrKindHandlePreCH true S _ _) = true
+  unfold shcrKindHandlePreCH; dsimp only [↓reduceIte]
+  have h := shcrKH_sharedArms_ksb S (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.keyIndCoreFuels S b).M_on
+  refine compKSB_mono (B := KStats.dispatch14
     ⟨230, 3100, 1, 1, 4000⟩ ⟨250, 2600, 0, 0, 2000⟩ ⟨1020, 22000, 19, 11, 81000⟩
     ⟨260, 3600, 1, 1, 8000⟩ ⟨3310, 71800, 8, 50, 120000⟩ ⟨3310, 71800, 8, 50, 120000⟩
     ⟨3140, 55600, 6, 28, 147000⟩ ⟨2980, 53100, 6, 27, 145000⟩ ⟨1420, 16400, 0, 0, 20000⟩
     ⟨1260, 12800, 3, 0, 12000⟩ ⟨110, 900, 0, 0, 0⟩ ⟨1100, 12800, 0, 0, 20000⟩
     ⟨220, 3500, 0, 2, 2000⟩ ⟨300, 3100, 0, 0, 4000⟩)
+    ⟨by decide, by decide, by decide, by decide, by decide⟩ ?_
+  exact compKSB_dispatchKeyIndQ S _ _ _ _ _ _ _ _ _ _ _ _ _ _ rfl
+    (compKSB_wrapInl h.1 ⟨by decide, by decide, by decide, by decide, by decide⟩)
+    (compKSB_wrapInl h.2.1 ⟨by decide, by decide, by decide, by decide, by decide⟩)
+    (compKSB_wrapInl h.2.2.1 ⟨by decide, by decide, by decide, by decide, by decide⟩)
+    (compKSB_wrapInl h.2.2.2.1 ⟨by decide, by decide, by decide, by decide, by decide⟩)
+    (by rw [compKSB, compKS_shcrInitArmPreKH]; decide)
+    (by rw [compKSB, compKS_shcrInitArmPreKH]; decide)
+    (compKSB_wrapInl (B := ⟨3081, 51510, 6, 23, 144596⟩) (by rw [compKSB, compKS_shcrAccArmPostKH]; decide)
+      ⟨by decide, by decide, by decide, by decide, by decide⟩)
+    (compKSB_wrapInl (B := ⟨2917, 49007, 6, 22, 142642⟩) (by rw [compKSB, compKS_shcrAccArmPostKH]; decide)
+      ⟨by decide, by decide, by decide, by decide, by decide⟩)
+    (compKSB_wrapInl h.2.2.2.2.1 ⟨by decide, by decide, by decide, by decide, by decide⟩)
+    (compKSB_wrapInl (B := ⟨1243, 12612, 3, 0, 11724⟩) (by rw [compKSB, compKS_shcrRoArmK]; decide)
+      ⟨by decide, by decide, by decide, by decide, by decide⟩)
+    (compKSB_wrapInl h.2.2.2.2.2.1 ⟨by decide, by decide, by decide, by decide, by decide⟩)
+    (compKSB_wrapInl h.2.2.2.2.2.2.1 ⟨by decide, by decide, by decide, by decide, by decide⟩)
+    (compKSB_wrapInl h.2.2.2.2.2.2.2.1 ⟨by decide, by decide, by decide, by decide, by decide⟩)
+    (compKSB_wrapInl h.2.2.2.2.2.2.2.2 ⟨by decide, by decide, by decide, by decide, by decide⟩)
 
 theorem shcrKH_chDone_ksb (S : Setup) (b : QueryBudget) :
-    compKSB ⟨25, 100, 0, 0, 0⟩ (shcrKeyInd1KeyKindAtomicProgH S b).chDone = true := by k_rfl
+    compKSB ⟨25, 100, 0, 0, 0⟩ (shcrKeyInd1KeyKindAtomicProgH S b).chDone = true := by kb_rfl
 
 theorem shcrKH_resume_ksb (S : Setup) (b : QueryBudget) :
-    compKSB ⟨2300, 37500, 10, 20, 75000⟩ (shcrKeyInd1KeyKindAtomicProgH S b).resume = true := by k_rfl
+    compKSB ⟨2300, 37500, 10, 20, 75000⟩ (shcrKeyInd1KeyKindAtomicProgH S b).resume = true := by
+  show compKSB _ (shcr1KeyKindResumeCH S b) = true
+  unfold shcr1KeyKindResumeCH shcrKindResumeCH; dsimp only
+  rw [compKSB, compKS_bind_eq, compKS_runAt3, compKS_mapComp_tlPrimKeyInd,
+    compKS_bind_eq, compKS_roShadowQueryC, compKS_bind_eq, compKS_runAt6, compKS_mapComp_tlPrimKeyInd]
+  simp only [compKS_ret_eq, exprKS_shcrRoListAtomicE, exprKS_pair, exprKS_fst, exprKS_snd,
+    Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs.aop, exprKS_op,
+    exprKS_v0, exprKS_v1, exprKS_v2, exprKS_v3, exprKS_v4]
+  kl_rfl
 
 theorem shcrKH_handlePost_ksb (S : Setup) (b : QueryBudget) :
     compKSB ⟨18000, 304000, 55, 146, 641000⟩ (shcrKeyInd1KeyKindAtomicProgH S b).handlePost = true := by
-  show compKSB _ (shcrKindHandlePostCH true S _ _) = true; unfold shcrKindHandlePostCH
-  ksb_disp14 S (KStats.dispatch14
+  show compKSB _ (shcrKindHandlePostCH true S _ _) = true
+  unfold shcrKindHandlePostCH; dsimp only [↓reduceIte]
+  have h := shcrKH_sharedArms_ksb S (Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.keyIndCoreFuels S b).M_on
+  refine compKSB_mono (B := KStats.dispatch14
     ⟨230, 3100, 1, 1, 4000⟩ ⟨250, 2600, 0, 0, 2000⟩ ⟨1020, 22000, 19, 11, 81000⟩
     ⟨260, 3600, 1, 1, 8000⟩ ⟨2800, 56800, 8, 37, 98000⟩ ⟨2800, 56800, 8, 37, 98000⟩
     ⟨3140, 55600, 6, 28, 147000⟩ ⟨2980, 53100, 6, 27, 145000⟩ ⟨1420, 16400, 0, 0, 20000⟩
     ⟨1260, 12800, 3, 0, 12000⟩ ⟨110, 900, 0, 0, 0⟩ ⟨1100, 12800, 0, 0, 20000⟩
     ⟨220, 3500, 0, 2, 2000⟩ ⟨300, 3100, 0, 0, 4000⟩)
+    ⟨by decide, by decide, by decide, by decide, by decide⟩ ?_
+  exact compKSB_dispatchKeyIndQ S _ _ _ _ _ _ _ _ _ _ _ _ _ _ rfl
+    (compKSB_mono ⟨by decide, by decide, by decide, by decide, by decide⟩ h.1)
+    (compKSB_mono ⟨by decide, by decide, by decide, by decide, by decide⟩ h.2.1)
+    (compKSB_mono ⟨by decide, by decide, by decide, by decide, by decide⟩ h.2.2.1)
+    (compKSB_mono ⟨by decide, by decide, by decide, by decide, by decide⟩ h.2.2.2.1)
+    (by rw [compKSB, compKS_shcrInitArmPostKH]; decide)
+    (by rw [compKSB, compKS_shcrInitArmPostKH]; decide)
+    (by rw [compKSB, compKS_shcrAccArmPostKH]; decide)
+    (by rw [compKSB, compKS_shcrAccArmPostKH]; decide)
+    (compKSB_mono ⟨by decide, by decide, by decide, by decide, by decide⟩ h.2.2.2.2.1)
+    (by rw [compKSB, compKS_shcrRoArmK]; decide)
+    (compKSB_mono ⟨by decide, by decide, by decide, by decide, by decide⟩ h.2.2.2.2.2.1)
+    (compKSB_mono ⟨by decide, by decide, by decide, by decide, by decide⟩ h.2.2.2.2.2.2.1)
+    (compKSB_mono ⟨by decide, by decide, by decide, by decide, by decide⟩ h.2.2.2.2.2.2.2.1)
+    (compKSB_mono ⟨by decide, by decide, by decide, by decide, by decide⟩ h.2.2.2.2.2.2.2.2)
 
 theorem shcrKH_finish_ksb (S : Setup) (b : QueryBudget) :
-    compKSB ⟨120, 2000, 0, 2, 8000⟩ (shcrKeyInd1KeyKindAtomicProgH S b).finish = true := by k_rfl
+    compKSB ⟨120, 2000, 0, 2, 8000⟩ (shcrKeyInd1KeyKindAtomicProgH S b).finish = true := by kb_rfl
 
 /-! ## 5. Concrete per-phase `compLen` & `compReq` bounds for `canonKi*` -/
 
@@ -726,39 +1820,39 @@ private theorem canon_phase_len_req {ι₀ ιT ιW : Type} {T₀ : OracleSpec ι
     (hCan : compNodes c' ≤ compNodes c + 12 * compQueries c ∧
       pqTightCompLen c' ≤ pqTightCompLen c + 203 * compQueries c ∧ compQueries c' = compQueries c)
     (hL : K.len + 623 * K.qrys ≤ L := by decide) (hR : 7 * (K.nodes + 12 * K.qrys) ≤ R := by decide) :
-    compLen (pqEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) (reSampC f c') ≤ L ∧
-      compReq (pqEMF w) (pqECNatReSamp w (by omega) f hI Sr cap) (reSampC f c') ≤ R := by
+    compLen (pqEMF w) (pqECNatReSamp w (by pm_omega) f hI Sr cap) (reSampC f c') ≤ L ∧
+      compReq (pqEMF w) (pqECNatReSamp w (by pm_omega) f hI Sr cap) (reSampC f c') ≤ R := by
   obtain ⟨_, _, _, _, _⟩ := compKS_bounds_of_ksb hc; obtain ⟨_, _, _⟩ := hCan
   have hl := compLen_pqECNatReSamp_le (cap := cap) hw f hI Sr (reSampC f c')
   have hr := compReq_pqECNatReSamp_le_nodes (cap := cap) hw f hI Sr (reSampC f c')
   rw [pqTightCompLen_reSampC, compQueries_reSampC] at hl; rw [compNodes_reSampC] at hr
-  exact ⟨by omega, by omega⟩
+  exact ⟨by pm_omega, by pm_omega⟩
 
 private theorem sigDdh_phase_le {w cap : Nat} (hw : 64 ≤ w) {Γ t}
     (c : Comp pqAtomicOps pqSigAndDdhIface Γ t) {K : KStats} {L R : Nat}
     (hc : compKSB K c = true) (hL : K.len + 623 * K.qrys ≤ L := by decide)
     (hR : 7 * (K.nodes + 12 * K.qrys) ≤ R := by decide) :
-    let EC := pqECNatAuthSigDdh w (by omega) cap
-    let c' := reSampC (pqBaseSampFn w (by omega)) (canonAuthSigDdhC tightWidths (pqSigDdhToAuthC c))
+    let EC := pqECNatAuthSigDdh w (by pm_omega) cap
+    let c' := reSampC (pqBaseSampFn w (by pm_omega)) (canonAuthSigDdhC tightWidths (pqSigDdhToAuthC c))
     compLen (pqEMF w) EC c' ≤ L ∧ compReq (pqEMF w) EC c' ≤ R := by
   intro EC c'; let b := canonKiSigDdh_bounds tightWidths c
-  exact canon_phase_len_req (cap := cap) hw (pqBaseSampFn w (by omega)) rfl
-    (pqAuthSigDdhQuerySer (by omega)) hc ⟨b.1, b.2.1, b.2.2.2.1⟩ hL hR
+  exact canon_phase_len_req (cap := cap) hw (pqBaseSampFn w (by pm_omega)) rfl
+    (pqAuthSigDdhQuerySer (by pm_omega)) hc ⟨b.1, b.2.1, b.2.2.2.1⟩ hL hR
 
 private theorem prim_phase_le {w cap : Nat} (hw : 64 ≤ w) {Γ t}
     (c : Comp pqAtomicOps pqPrimIface Γ t) {K : KStats} {L R : Nat}
     (hc : compKSB K c = true) (hL : K.len + 623 * K.qrys ≤ L := by decide)
     (hR : 7 * (K.nodes + 12 * K.qrys) ≤ R := by decide) :
-    let EC := pqECNatAuthPrim w (by omega) cap
-    let c' := reSampC (pqBaseSampFn w (by omega)) (canonAuthPrimC tightWidths (pqPrimToAuthC c))
+    let EC := pqECNatAuthPrim w (by pm_omega) cap
+    let c' := reSampC (pqBaseSampFn w (by pm_omega)) (canonAuthPrimC tightWidths (pqPrimToAuthC c))
     compLen (pqEMF w) EC c' ≤ L ∧ compReq (pqEMF w) EC c' ≤ R := by
   intro EC c'; let b := canonKiPrim_bounds tightWidths c
-  exact canon_phase_len_req (cap := cap) hw (pqBaseSampFn w (by omega)) rfl
-    (pqAuthPrimQuerySer (by omega)) hc ⟨b.1, b.2.1, b.2.2.2.1⟩ hL hR
+  exact canon_phase_len_req (cap := cap) hw (pqBaseSampFn w (by pm_omega)) rfl
+    (pqAuthPrimQuerySer (by pm_omega)) hc ⟨b.1, b.2.1, b.2.2.2.1⟩ hL hR
 
 theorem canonKiSig_phase_bounds (S : Setup) (b : QueryBudget) {w cap : Nat} (hw : 64 ≤ w) :
     let EC := pqECNatAuthSigDdh w (by omega) cap
-    let R := canonKiSigR S b w (by omega)
+    let R := canonKiSigR S b w (by pm_omega)
     compLen (pqEMF w) EC R.init ≤ 2800 ∧ compReq (pqEMF w) EC R.init ≤ 1500 ∧
       compLen (pqEMF w) EC R.handle ≤ 610000 ∧ compReq (pqEMF w) EC R.handle ≤ 181000 ∧
       compLen (pqEMF w) EC R.finish ≤ 500 ∧ compReq (pqEMF w) EC R.finish ≤ 350 :=
@@ -769,7 +1863,7 @@ theorem canonKiSig_phase_bounds (S : Setup) (b : QueryBudget) {w cap : Nat} (hw 
 
 theorem canonKiGdh_phase_bounds (S : Setup) (b : QueryBudget) {w cap : Nat} (hw : 64 ≤ w) :
     let EC := pqECNatAuthSigDdh w (by omega) cap
-    let R := canonKiGdhR S b w (by omega)
+    let R := canonKiGdhR S b w (by pm_omega)
     compLen (pqEMF w) EC R.init ≤ 10500 ∧ compReq (pqEMF w) EC R.init ≤ 14000 ∧
       compLen (pqEMF w) EC R.handle ≤ 610000 ∧ compReq (pqEMF w) EC R.handle ≤ 181000 ∧
       compLen (pqEMF w) EC R.finish ≤ 20000 ∧ compReq (pqEMF w) EC R.finish ≤ 4500 :=
@@ -780,7 +1874,7 @@ theorem canonKiGdh_phase_bounds (S : Setup) (b : QueryBudget) {w cap : Nat} (hw 
 
 theorem canonKiShcrH_phase_bounds (S : Setup) (b : QueryBudget) {w cap : Nat} (hw : 64 ≤ w) :
     let EC := pqECNatAuthPrim w (by omega) cap
-    let R := canonKiShcrHR2 S b w (by omega)
+    let R := canonKiShcrHR2 S b w (by pm_omega)
     compLen (pqEMF w) EC R.init ≤ 2500 ∧ compReq (pqEMF w) EC R.init ≤ 1500 ∧
       compLen (pqEMF w) EC R.handlePre ≤ 445000 ∧ compReq (pqEMF w) EC R.handlePre ≤ 150000 ∧
       compLen (pqEMF w) EC R.chDone ≤ 100 ∧ compReq (pqEMF w) EC R.chDone ≤ 200 ∧
@@ -801,24 +1895,61 @@ end CanonPhaseLayout
 
 section NatDescShift
 
+private theorem el_1 {w s n : Nat} (h : w ≤ 2 * s + 2 * n) : w ≤ 2 * (s + 1) + 2 * (1 + n) := by pm_omega
+private theorem el_2 {w1 s1 n1 w2 s2 n2 : Nat} (h1 : w1 ≤ 2 * s1 + 2 * n1) (h2 : w2 ≤ 2 * s2 + 2 * n2) :
+    w1 + w2 ≤ 2 * (s1 + s2 + 1) + 2 * (1 + n1 + n2) := by pm_omega
+private theorem el_3 {w1 s1 n1 w2 s2 n2 w3 s3 n3 : Nat}
+    (h1 : w1 ≤ 2 * s1 + 2 * n1) (h2 : w2 ≤ 2 * s2 + 2 * n2) (h3 : w3 ≤ 2 * s3 + 2 * n3) :
+    w1 + w2 + w3 ≤ 2 * (s1 + s2 + s3 + 1) + 2 * (1 + n1 + n2 + n3) := by pm_omega
+private theorem el_1k {k w s n : Nat} (h : w ≤ 2 * s + 2 * n) :
+    2 * k + 2 + w ≤ 2 * (s + k) + 2 * (1 + n) := by pm_omega
+private theorem el_1op {p w s n : Nat} (h : w ≤ 2 * s + 2 * n) :
+    w ≤ 2 * (s + p + 1) + 2 * (1 + n) := by pm_omega
+private theorem el_2k {k w1 s1 n1 w2 s2 n2 : Nat}
+    (h1 : w1 ≤ 2 * s1 + 2 * n1) (h2 : w2 ≤ 2 * s2 + 2 * n2) :
+    2 * k + 2 + w1 + w2 ≤ 2 * (s1 + s2 + k + 1) + 2 * (1 + n1 + n2) := by pm_omega
+private theorem el_3k {k w1 s1 n1 w2 s2 n2 w3 s3 n3 : Nat}
+    (h1 : w1 ≤ 2 * s1 + 2 * n1) (h2 : w2 ≤ 2 * s2 + 2 * n2) (h3 : w3 ≤ 2 * s3 + 2 * n3) :
+    2 * k + 2 + w1 + w2 + w3 ≤ 2 * (s1 + s2 + s3 + k + 1) + 2 * (1 + n1 + n2 + n3) := by pm_omega
+
 theorem exprLitW_le_two_size_nodes {S : Sig} {O : Ops S} {Γ : List (Ty S)} {t : Ty S}
     (e : Expr O Γ t) : exprLitW e ≤ 2 * e.size + 2 * exprNodes e := by
-  induction e <;> simp only [exprLitW, Expr.size, exprNodes] <;> omega
+  induction e with
+  | var _ | unit | bool _ | none | nil => exact Nat.zero_le _
+  | nat n => simp only [exprLitW, Expr.size, exprNodes]; pm_omega
+  | mulK k _ ih | divK k _ ih | modK k _ ih =>
+    dsimp only [exprLitW, Expr.size, exprNodes]; exact el_1k (k := _root_.ReductionDsl.bits k) ih
+  | op _ _ ih =>
+    dsimp only [exprLitW, Expr.size, exprNodes]; exact el_1op ih
+  | not _ ih | fst _ ih | snd _ ih | inl _ ih | inr _ ih | some _ ih
+  | len _ ih | tconst _ ih =>
+    dsimp only [exprLitW, Expr.size, exprNodes]; exact el_1 ih
+  | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2
+  | and _ _ ih1 ih2 | pair _ _ ih1 ih2 | letE _ _ ih1 ih2 | cons _ _ ih1 ih2
+  | take _ _ ih1 ih2 | tget _ _ ih1 ih2 =>
+    dsimp only [exprLitW, Expr.size, exprNodes]; exact el_2 ih1 ih2
+  | appendL k _ _ ih1 ih2 | findB k _ _ ih1 ih2 | anyB k _ _ ih1 ih2 | mapB k _ _ ih1 ih2 =>
+    dsimp only [exprLitW, Expr.size, exprNodes]; exact el_2k (k := _root_.ReductionDsl.bits k) ih1 ih2
+  | ite _ _ _ ih1 ih2 ih3 | caseOpt _ _ _ ih1 ih2 ih3 | caseSum _ _ _ ih1 ih2 ih3
+  | tset _ _ _ ih1 ih2 ih3 =>
+    dsimp only [exprLitW, Expr.size, exprNodes]; exact el_3 ih1 ih2 ih3
+  | foldrB k _ _ _ ih1 ih2 ih3 =>
+    dsimp only [exprLitW, Expr.size, exprNodes]; exact el_3k (k := _root_.ReductionDsl.bits k) ih1 ih2 ih3
 
 theorem compLitW_le_two_size_nodes {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {I : Iface S T} {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t) :
     compLitW c ≤ 2 * c.size + 2 * compNodes c := by
   induction c with
   | ret e | sample _ e | query _ e =>
-    have := exprLitW_le_two_size_nodes e; simp only [compLitW, Comp.size, compNodes]; omega
-  | bind _ _ ihc ihk => simp only [compLitW, Comp.size, compNodes]; omega
+    have := exprLitW_le_two_size_nodes e; simp only [compLitW, Comp.size, compNodes]; pm_omega
+  | bind _ _ ihc ihk => simp only [compLitW, Comp.size, compNodes]; pm_omega
   | ite b _ _ ihc ihd | caseOpt b _ _ ihc ihd | caseSum b _ _ ihc ihd =>
-    have := exprLitW_le_two_size_nodes b; simp only [compLitW, Comp.size, compNodes]; omega
+    have := exprLitW_le_two_size_nodes b; simp only [compLitW, Comp.size, compNodes]; pm_omega
   | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
-    have := exprLitW_le_two_size_nodes e; simp only [compLitW, Comp.size, compNodes]; omega
+    have := exprLitW_le_two_size_nodes e; simp only [compLitW, Comp.size, compNodes]; pm_omega
   | consumeFirstM _ l _ mk ih | foldM _ l mk _ ih =>
     have := exprLitW_le_two_size_nodes l; have := exprLitW_le_two_size_nodes mk
-    simp only [compLitW, Comp.size, compNodes]; omega
+    simp only [compLitW, Comp.size, compNodes]; pm_omega
 
 theorem genW_pqNatQuery_shift {ιT ιW : Type} {T : OracleSpec ιT} {I : Iface pqAtomicSig T}
     {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
@@ -839,7 +1970,7 @@ section NatDescCore
 variable {ιT ιW : Type} {T : OracleSpec ιT} {I : Iface pqAtomicSig T} {W : OracleSpec ιW}
   [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)] {B : PqIfaceAnsBridge I W}
 
-local notation "ECN(" w "," f "," hI "," Sr "," cap ")" => pqECNatReSamp w (by omega) f hI Sr cap
+local notation "ECN(" w "," f "," hI "," Sr "," cap ")" => pqECNatReSamp w (by pm_omega) f hI Sr cap
 
 theorem compileComp_pqECNat_genW_shift {N₀ N w cap : Nat} (hw : 64 ≤ w) (hw192 : w ≤ 192)
     (hN₀ : 512 ≤ N₀) (hwN₀ : w ≤ N₀) (hNN : N₀ ≤ N) (hwc : wordCap w ≤ N) (hcap : cap ≤ N)
@@ -850,10 +1981,10 @@ theorem compileComp_pqECNat_genW_shift {N₀ N w cap : Nat} (hw : 64 ≤ w) (hw1
         (compReq (pqEMF w) (ECN(w, f, hI, Sr, cap)) cm)
         (compLitW cm + compOpW pqOpW1954 cm +
           compSamps cm * (47 * natFieldBits N) + compQueries cm * (5 * natFieldBits N)) :=
-  AutoCompileMiscPqTight.compileComp_asmExtCodeC_atomicSmp_genW (pqEMF w) pqOpW1954 hw (by omega)
-    hN₀ hwN₀ hNN hwc (pqEMF_extWOp_1954 w hw hw192 (by omega) hwN₀) f hI
-    ((querySerReSamp Sr f).nativeQueryCode (by omega) cap)
-    (fun g _ _ _ _ hE => genW_pqNatQuery_shift (by omega) (by omega) hwN₀ hNN hcap
+  AutoCompileMiscPqTight.compileComp_asmExtCodeC_atomicSmp_genW (pqEMF w) pqOpW1954 hw (by pm_omega)
+    hN₀ hwN₀ hNN hwc (pqEMF_extWOp_1954 w hw hw192 (by pm_omega) hwN₀) f hI
+    ((querySerReSamp Sr f).nativeQueryCode (by pm_omega) cap)
+    (fun g _ _ _ _ hE => genW_pqNatQuery_shift (by pm_omega) (by pm_omega) hwN₀ hNN hcap
       (querySerReSamp Sr f) g hE)
 
 structure NatPhaseOK (N₀ cP Wpc dstMax : Nat) (pc : PhaseCode) : Prop where
@@ -876,18 +2007,18 @@ theorem compilePhase_pqECNat_bits_shift {N₀ N w cap cP Wpc dstMax : Nat}
         Wpc + compLitW cm + compOpW pqOpW1954 cm +
         compSamps cm * (47 * natFieldBits N) + compQueries cm * (5 * natFieldBits N) := by
   have := AutoCompileMiscPqTight.compilePhase_bits_of_genW (pqEMF w) (ECN(w, f, hI, Sr, cap)) pc cm
-    (by omega) hpc.len_le hpc.wide_le hpc.offs_le (by have := hpc.dst_le; omega)
-    (by have := hpc.len_le; omega) (compileComp_pqECNat_genW_shift hw hw192 hN₀ hwN₀ hNN hwc hcap f hI Sr cm)
-  omega
+    (by pm_omega) hpc.len_le hpc.wide_le hpc.offs_le (by have := hpc.dst_le; pm_omega)
+    (by have := hpc.len_le; pm_omega) (compileComp_pqECNat_genW_shift hw hw192 hN₀ hwN₀ hNN hwc hcap f hI Sr cm)
+  pm_omega
 
 theorem wordCap_bounds_of_w64 {w cap : Nat} (hw : 64 ≤ w) (hw192 : w ≤ 192) (hcap : Fits w cap) :
     512 ≤ (2 : Nat) ^ 20 ∧ w ≤ 2 ^ 20 ∧ 2 ^ 20 ≤ wordCap w ∧ cap ≤ wordCap w ∧
       natFieldBits (wordCap w) ≤ 386 := by
   have hpow : (2 : Nat) ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) hw
   have h20 : (2 : Nat) ^ 20 + 1 ≤ 2 ^ 64 := by norm_num
-  have hlt : wordCap w < 2 ^ w := by unfold wordCap; omega
-  have hc : cap ≤ wordCap w := by unfold Fits wordCap at *; omega
-  exact ⟨by decide, by omega, by unfold wordCap; omega, hc, natFieldBits_le_386_of_lt_w192 hlt hw192⟩
+  have hlt : wordCap w < 2 ^ w := by unfold wordCap; pm_omega
+  have hc : cap ≤ wordCap w := by unfold Fits wordCap at *; pm_omega
+  exact ⟨by decide, by pm_omega, by unfold wordCap; pm_omega, hc, natFieldBits_le_386_of_lt_w192 hlt hw192⟩
 
 private theorem mkPhaseBits20 {w cap cP Wpc dstMax : Nat} (hw : 64 ≤ w) (hw192 : w ≤ 192)
     (hcap : Fits w cap) (hcP : cP ≤ 12000) (f : SampFn I)
@@ -901,14 +2032,14 @@ private theorem mkPhaseBits20 {w cap cP Wpc dstMax : Nat} (hw : 64 ≤ w) (hw192
         compLitW cm + compOpW pqOpW1954 cm + compSamps cm * (47 * 386) + compQueries cm * (5 * 386) := by
   obtain ⟨hN₀, hwN₀, hNN, hcW, hnfbN⟩ := wordCap_bounds_of_w64 hw hw192 hcap
   have b := compilePhase_pqECNat_bits_shift hw hw192 hN₀ hwN₀ hNN le_rfl hcW f hI Sr hpc cm hd hl
-  have hn1 : natFieldBits (2 ^ 20 + cP + 1) ≤ 44 := natFieldBits_le_of_lt_two_pow (k := 21) (by omega)
-  have hn0 : 44 + natFieldBits (2 ^ 20) ≤ 88 := by have := natFieldBits_two_pow_20_le; omega
+  have hn1 : natFieldBits (2 ^ 20 + cP + 1) ≤ 44 := natFieldBits_le_of_lt_two_pow (k := 21) (by pm_omega)
+  have hn0 : 44 + natFieldBits (2 ^ 20) ≤ 88 := by have := natFieldBits_two_pow_20_le; pm_omega
   have := Nat.mul_le_mul_left (cP + compLen (pqEMF w) (ECN(w, f, hI, Sr, cap)) cm + 1) hn0
   have := Nat.mul_le_mul_left (compSamps cm) (Nat.mul_le_mul_left 47 hnfbN)
   have := Nat.mul_le_mul_left (compQueries cm) (Nat.mul_le_mul_left 5 hnfbN)
   have : (cP + compLen (pqEMF w) (ECN(w, f, hI, Sr, cap)) cm + 1) * 88 =
     (cP + 1) * 88 + compLen (pqEMF w) (ECN(w, f, hI, Sr, cap)) cm * 88 := by ring
-  omega
+  pm_omega
 
 private theorem add_phase_bound {pA pB H1 H2 WA WB LA LB LitA LitB OA OB SA SB QA QB : Nat}
     (hA : pA ≤ H1 + WA + LA * 88 + LitA + OA + SA * (47 * 386) + QA * (5 * 386))
@@ -917,7 +2048,7 @@ private theorem add_phase_bound {pA pB H1 H2 WA WB LA LB LitA LitB OA OB SA SB Q
       (SA + SB) * (47 * 386) + (QA + QB) * (5 * 386) := by
   have : LA * 88 + LB * 88 = (LA + LB) * 88 ∧ SA * (47 * 386) + SB * (47 * 386) = (SA + SB) * (47 * 386) ∧
       QA * (5 * 386) + QB * (5 * 386) = (QA + QB) * (5 * 386) := ⟨by ring, by ring, by ring⟩
-  omega
+  pm_omega
 
 theorem compileRedB_pqECNat_descBits_le {κ : Type} {G : OracleSpec κ} {Cd : GameCodec pqAtomicSig G}
     {rIn aIn aOut out : Ty pqAtomicSig} (B_mult : Nat) {w cap cP WpcI WpcS WpcF dstMax : Nat}
@@ -945,7 +2076,7 @@ theorem compileRedB_pqECNat_descBits_le {κ : Type} {G : OracleSpec κ} {Cd : Ga
       (mkPhaseBits20 hw hw192 hcap hcP f hI Sr hpcS R.handle hdS hlS))
     (mkPhaseBits20 hw hw192 hcap hcP f hI Sr hpcF R.finish hdF hlF)
   rw [show (12 + 44 + (cP + 1) * 88) + (12 + 44 + (cP + 1) * 88) + (12 + 44 + (cP + 1) * 88) =
-    3 * (12 + 44 + (cP + 1) * 88) by omega] at h13; exact h13
+    3 * (12 + 44 + (cP + 1) * 88) by pm_omega] at h13; exact h13
 
 theorem compileRed2B_pqECNat_descBits_le {κ : Type} {G : OracleSpec κ} {Cd : GameCodec pqAtomicSig G}
     {rIn aIn aOut ch rIn2 out : Ty pqAtomicSig} (B_mult : Nat)
@@ -989,7 +2120,7 @@ theorem compileRed2B_pqECNat_descBits_le {κ : Type} {G : OracleSpec κ} {Cd : G
     (mkPhaseBits20 hw hw192 hcap hcP f hI Sr hpcF R.finish hdF hlF)
   rw [show (12 + 44 + (cP + 1) * 88) + (12 + 44 + (cP + 1) * 88) + (12 + 44 + (cP + 1) * 88) +
     (12 + 44 + (cP + 1) * 88) + (12 + 44 + (cP + 1) * 88) + (12 + 44 + (cP + 1) * 88) =
-    6 * (12 + 44 + (cP + 1) * 88) by omega] at h16; exact h16
+    6 * (12 + 44 + (cP + 1) * 88) by pm_omega] at h16; exact h16
 
 end NatDescCore
 
@@ -1000,13 +2131,13 @@ end NatDescShift
 @[expose] def canonKiShcrHNatRC2 (S : Setup) (b : QueryBudget) {w : Nat} (hw : 64 ≤ w)
     (cap FB HB xI xP xC xR xO xF tDI tSI tDP tSP tDC tSC tDR tSR tDO tSO tDF tSF : Nat)
     (dst : Nat := 3) : RedCode2 :=
-  natRC2 (by omega) (pqEMF w) (pqECNatAuthPrim w (by omega) cap) (canonKiShcrHR2 S b w (by omega))
+  natRC2 (by pm_omega) (pqEMF w) (pqECNatAuthPrim w (by pm_omega) cap) (canonKiShcrHR2 S b w (by pm_omega))
     FB HB xI xP xC xR xO xF tDI tSI tDP tSP tDC tSC tDR tSR tDO tSO tDF tSF
-    (pbPairLay 1568 3168) (layW_pbPair (by omega) 1568 3168) (unitSer w [])
+    (pbPairLay 1568 3168) (layW_pbPair (by pm_omega) 1568 3168) (unitSer w [])
     (keyIndQLay S) (layW_keyIndQ S hw) (keyIndRSer w [true]) (pbSer w 1568 [true])
     boolLay (layW_bool w) (pbSer w 1568 [])
-    (pbPairLay 32 1568) (layW_pbPair (by omega) 32 1568) (keyIndRSer w [])
-    (fin2PairLay (pbPairLay 32 1568)) (layW_fin2Pair (layW_pbPair (by omega) 32 1568))
+    (pbPairLay 32 1568) (layW_pbPair (by pm_omega) 32 1568) (keyIndRSer w [])
+    (fin2PairLay (pbPairLay 32 1568)) (layW_fin2Pair (layW_pbPair (by pm_omega) 32 1568))
     (pbSer w 1568 []) dst
 
 end Computational.Proofs.WordRAM.Compile.PqMFTightKeyInd

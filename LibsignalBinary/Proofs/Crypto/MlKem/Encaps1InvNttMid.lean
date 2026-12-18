@@ -51,7 +51,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Defs (
   encapsulate1SerializedAtom zetaAtom Encaps1LoadedCtx dup_ctx_roData vecSlotsFrom polySlots128)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1DotProdBase (bind_regs2)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase (
-  subAtom shiftPl simdZip1_2d simdZip2_2d simdIns64)
+  subAtom shiftPl simdZip1_2d simdZip2_2d)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (Poly16 neonInvNttStage16)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith (zetaTableAt)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (
@@ -65,7 +65,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNttBase (
   reaches_of_entails p4L1PreBytes p4L1BodyBytes p4L2BodyBytes ctx_p4L1Pre ctx_p4L1Body ctx_p4L2Body
   cst1b0Val cst1c0Val step_ldr_cst1b0 step_ldr_cst1c0 zetaQuad64 zetaPair32 ctx_zeta_d64 ctx_zeta_s32
   simdAdd8h_comm simdTwistedMontVec_eq tbl_cst1b0_eq tbl_cst1c0_eq zip1_2d_eq_pack zip2_2d_eq_pack
-  ins64_1_0_eq_pack neonInvNttStage16_size invNttLayer2VecPair_eq_polyVec128 invNttLayer4VecPair_eq_polyVec128)
+  neonInvNttStage16_size invNttLayer2VecPair_eq_polyVec128 invNttLayer4VecPair_eq_polyVec128)
 local macro "frame_refl" : tactic => `(tactic| (sep_cancel; exact AtomSep.Entails.refl _))
 /-- Outer/loop-invariant registers preserved across `InvNTT` Layers 1 and 2 (`+0x6010 .. +0x60e8`). -/
 @[expose] def L1L2Preserved (rb rb' : MachineRegs) : Prop :=
@@ -108,13 +108,13 @@ private def hwL2Out (vLo vHi : BitVec 128) (m : Nat) : BitVec 128 × BitVec 128 
   let (sum, diff) := (simdAdd8h b a, simdSub8h b a)
   let bMont := simdSub8h (simdSshr8h (simdSqdmulh8h diff zTbl) 1)
     (simdSshr8h (simdSqdmulh8h (simdMul8h diff (simdMul8h zTbl (dup8x16 0xf301#16))) (dup8x16 0xd01#16)) 1)
-  (simdIns64 sum 1 (lane64 bMont 0), simdZip2_2d sum bMont)
+  (simdZip1_2d sum bMont, simdZip2_2d sum bMont)
 
 private theorem hwL2Out_eq (vLo vHi : BitVec 128) {m : Nat} (hm : m < 16) :
     hwL2Out vLo vHi m = invNttLayer4VecPair vLo vHi (63 - 2 * m) := by
   unfold hwL2Out zetaPair32 invNttLayer4VecPair; dsimp only
   rw [simdAdd8h_comm (simdZip2_2d vLo vHi) (simdZip1_2d vLo vHi),
-      simdTwistedMontVec_eq, tbl_cst1c0_eq, ins64_1_0_eq_pack,
+      simdTwistedMontVec_eq, tbl_cst1c0_eq, zip1_2d_eq_pack,
       zip1_2d_eq_pack, zip2_2d_eq_pack, zip2_2d_eq_pack, show 63 - 2 * m - 1 = 62 - 2 * m by omega]
 
 private theorem l1_x15_sub {m : Nat} (hm : m < 16) :

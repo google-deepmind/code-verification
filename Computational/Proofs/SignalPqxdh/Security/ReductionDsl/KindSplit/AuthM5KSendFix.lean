@@ -41,16 +41,23 @@ open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.Aut
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKRecvFix (
   dispatchAuthQ_allOpsE_iff)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBaseFix (
+  liftPrimComp_allOpsE_legFixOkE
   liftM5Comp1_allOpsE liftM5PrimChal1_allOpsE
   m5RoCacheE_allOpsE m5RootRoCacheE_allOpsE
   roM5ShadowArmC_allOpsE roRootM5ShadowArmC_allOpsE syncM5ShadowRespC_allOpsE syncRoBothC_allOpsE
+  m5PersistPreparedSendE_legFixOkE finishAuthM5SendNoPE_legFixOkE
+  prepareAuthM5SendKC_legFixOkE prepareAuthM5RecvKC_legFixOkE finishAuthM5RecvKC_legFixOkE
+  evalMkSaltCacheKC_legFixOkE evalRecvScheduleG3_7KC_legFixOkE
   m5InitPrin1KeyB_legFixOkE m5CorruptB_legFixOkE m5GenSpkB_legFixOkE m5GenOpkB_legFixOkE
   m5RegisterB_legFixOkE finalizeAuthM5ClosedKC_legFixOkE)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSend (
+  sampleCkSendKC finishPreparedSendCkKC
   ckSendLegSendC ckSendLegRecvC ckSendInitDslK
   ckSendKindInitC syncCkSendShadowRespC ckSendBaseArmC
   ckSendArm_send ckSendArm_recv ckSendArm_roQuery ckSendArm_roRootQuery
   ckSendKindHandleC ckSendKindFinishC prfCkSend1KeyKindProg
+  sampleCkG3_7KC sampleMkSendChalKC finishPreparedSendMkChalKC
+  evalTypeAMkChalKC evalTypeARecvMkChalKC evalRecvScheduleMkChalKC
   mkSendLegSendC mkSendLegRecvC mkSendInitDslK
   mkSendKindInitC syncMkSendShadowRespC mkSendBaseArmC
   mkSendArm_send mkSendArm_recv mkSendArm_roQuery mkSendArm_roRootQuery
@@ -61,14 +68,166 @@ local macro "close_sync_send" : tactic => `(tactic| (
   exact ⟨⟨trivial, trivial⟩, syncRoBothC_allOpsE _ _ _ _ (m5RoCacheE_allOpsE _ rfl) (m5RootRoCacheE_allOpsE _ rfl) rfl,
     ⟨trivial, trivial, trivial⟩⟩))
 
+private theorem finishPreparedSendCkKC_legFixOkE {Γ₁ Γ₂ Γ₃ Δ : List _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.PT}
+    (p : _root_.ReductionDsl.Var Γ₁ _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.preparedM5SendTy)
+    (ckPair : _root_.ReductionDsl.Var Γ₂ (.prod (_root_.SignalPqxdh.LegacyCosted.B 32) (_root_.SignalPqxdh.LegacyCosted.B 32)))
+    (mst : _root_.ReductionDsl.Var Γ₃ _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.authM5StateTy)
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₁ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₂ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₃ Δ] :
+    (finishPreparedSendCkKC p ckPair mst (Δ := Δ)).allOpsE legFixOkE = true := by
+  unfold finishPreparedSendCkKC
+  simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bindV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.letV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.caseOptV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.queryPrim,
+    Comp.allOpsE, Expr.allOpsE, Bool.and_eq_true]
+  and_intros
+  all_goals first
+    | exact m5PersistPreparedSendE_legFixOkE _ _ rfl rfl
+    | exact finishAuthM5SendNoPE_legFixOkE _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    | rfl
+
 private theorem ckSendLegSendC_legFixOkE (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
-    (ckSendLegSendC S K_on K_ro opk).allOpsE legFixOkE = true := by cases opk <;> (as_aux_lemma => kernel_rfl)
+    (ckSendLegSendC S K_on K_ro opk).allOpsE legFixOkE = true := by
+  unfold ckSendLegSendC
+  simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bindV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.letV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.caseOptV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    Comp.allOpsE, Bool.and_eq_true]
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_, rfl,
+    prepareAuthM5SendKC_legFixOkE true S K_on K_ro opk _ _ _ rfl,
+    rfl, rfl, rfl, finishPreparedSendCkKC_legFixOkE _ _ _, rfl⟩
+  cases opk <;> rfl
+
 private theorem ckSendLegRecvC_legFixOkE (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
-    (ckSendLegRecvC S K_on K_ro opk).allOpsE legFixOkE = true := by cases opk <;> (as_aux_lemma => kernel_rfl)
+    (ckSendLegRecvC S K_on K_ro opk).allOpsE legFixOkE = true := by
+  unfold ckSendLegRecvC
+  simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bindV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.letV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.caseOptV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    Comp.allOpsE, Bool.and_eq_true]
+  exact ⟨rfl, rfl, prepareAuthM5RecvKC_legFixOkE true S K_on opk _ _, rfl, rfl,
+    rfl, evalRecvScheduleG3_7KC_legFixOkE K_on K_ro _ _, rfl,
+    finishAuthM5RecvKC_legFixOkE true S K_on _ _ rfl⟩
+
+private theorem finishPreparedSendMkChalKC_legFixOkE {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.PT}
+    (s : _root_.ReductionDsl.Var Γ₁ _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSend.mkSendStTy)
+    (p : _root_.ReductionDsl.Var Γ₂ _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.preparedM5SendTy)
+    (mkSeed : _root_.ReductionDsl.Var Γ₃ (_root_.SignalPqxdh.LegacyCosted.B 32))
+    (ck1_1 : _root_.ReductionDsl.Var Γ₄ (_root_.SignalPqxdh.LegacyCosted.B 32))
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₁ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₂ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₃ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₄ Δ] :
+    (finishPreparedSendMkChalKC s p mkSeed ck1_1 (Δ := Δ)).allOpsE legFixOkE = true := by
+  unfold finishPreparedSendMkChalKC
+  simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bindV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.letV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.caseOptV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.queryPrim,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.liftPrimComp,
+    Comp.allOpsE, Expr.allOpsE, Bool.and_eq_true]
+  and_intros
+  all_goals first
+    | exact m5PersistPreparedSendE_legFixOkE _ _ rfl rfl
+    | exact finishAuthM5SendNoPE_legFixOkE _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    | trivial
+
+private theorem evalTypeAMkChalKC_legFixOkE (K_on : ℕ)
+    {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.PT}
+    (idx : _root_.ReductionDsl.Var Γ₁ .nat)
+    (slots : _root_.ReductionDsl.Var Γ₂ _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSend.slotOfSidTy)
+    (mst : _root_.ReductionDsl.Var Γ₃ _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.authM5StateTy)
+    (sess : _root_.ReductionDsl.Var Γ₄ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealAuthSessionTy)
+    (salt? : _root_.ReductionDsl.Var Γ₅ (.opt (_root_.SignalPqxdh.LegacyCosted.B 32)))
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₁ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₂ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₃ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₄ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₅ Δ] :
+    (evalTypeAMkChalKC K_on idx slots mst sess salt? (Δ := Δ)).allOpsE legFixOkE = true := by
+  unfold evalTypeAMkChalKC
+  simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bindV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.letV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.caseOptV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    Comp.allOpsE, Bool.and_eq_true]
+  exact ⟨rfl, ⟨rfl, rfl⟩, rfl, rfl, ⟨rfl, rfl,
+    liftPrimComp_allOpsE_legFixOkE _ (evalMkSaltCacheKC_legFixOkE K_on _ _ _ rfl rfl rfl)⟩,
+    rfl, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
+
+private theorem evalTypeARecvMkChalKC_legFixOkE (K_on : ℕ)
+    {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.PT}
+    (idx : _root_.ReductionDsl.Var Γ₁ .nat)
+    (slots : _root_.ReductionDsl.Var Γ₂ _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSend.slotOfSidTy)
+    (mst : _root_.ReductionDsl.Var Γ₃ _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.authM5StateTy)
+    (p : _root_.ReductionDsl.Var Γ₄ _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.preparedM5RecvTy)
+    (sess : _root_.ReductionDsl.Var Γ₅ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealAuthSessionTy)
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₁ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₂ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₃ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₄ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₅ Δ] :
+    (evalTypeARecvMkChalKC K_on idx slots mst p sess (Δ := Δ)).allOpsE legFixOkE = true := by
+  unfold evalTypeARecvMkChalKC
+  simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bindV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.letV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.caseOptV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    Comp.allOpsE, Bool.and_eq_true]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, evalTypeAMkChalKC_legFixOkE K_on _ _ _ _ _, rfl, rfl, rfl, rfl⟩
+
+private theorem evalRecvScheduleMkChalKC_legFixOkE (K_on K_ro : ℕ)
+    {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.PT}
+    (idx : _root_.ReductionDsl.Var Γ₁ .nat)
+    (slots : _root_.ReductionDsl.Var Γ₂ _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSend.slotOfSidTy)
+    (mst : _root_.ReductionDsl.Var Γ₃ _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.authM5StateTy)
+    (p : _root_.ReductionDsl.Var Γ₄ _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.preparedM5RecvTy)
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₁ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₂ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₃ Δ]
+    [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Ext Γ₄ Δ] :
+    (evalRecvScheduleMkChalKC K_on K_ro idx slots mst p (Δ := Δ)).allOpsE legFixOkE = true := by
+  unfold evalRecvScheduleMkChalKC
+  simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.letV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.caseOptV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    Comp.allOpsE, Bool.and_eq_true]
+  exact ⟨rfl, rfl, liftPrimComp_allOpsE_legFixOkE _ (evalRecvScheduleG3_7KC_legFixOkE K_on K_ro _ _),
+    rfl, evalTypeARecvMkChalKC_legFixOkE K_on _ _ _ _ _,
+    liftPrimComp_allOpsE_legFixOkE _ (evalRecvScheduleG3_7KC_legFixOkE K_on K_ro _ _)⟩
+
 private theorem mkSendLegSendC_legFixOkE (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
-    (mkSendLegSendC S K_on K_ro opk).allOpsE legFixOkE = true := by cases opk <;> (as_aux_lemma => kernel_rfl)
+    (mkSendLegSendC S K_on K_ro opk).allOpsE legFixOkE = true := by
+  unfold mkSendLegSendC
+  simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bindV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.letV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.caseOptV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    Comp.allOpsE, Bool.and_eq_true]
+  and_intros
+  all_goals first
+    | exact liftPrimComp_allOpsE_legFixOkE _ (prepareAuthM5SendKC_legFixOkE true S K_on K_ro opk _ _ _ rfl)
+    | exact finishPreparedSendMkChalKC_legFixOkE _ _ _ _
+    | (cases opk <;> rfl)
+
 private theorem mkSendLegRecvC_legFixOkE (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
-    (mkSendLegRecvC S K_on K_ro opk).allOpsE legFixOkE = true := by cases opk <;> (as_aux_lemma => kernel_rfl)
+    (mkSendLegRecvC S K_on K_ro opk).allOpsE legFixOkE = true := by
+  unfold mkSendLegRecvC
+  simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bindV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.letV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.caseOptV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    Comp.allOpsE, Bool.and_eq_true]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    liftPrimComp_allOpsE_legFixOkE _ (prepareAuthM5RecvKC_legFixOkE true S K_on opk _ _),
+    rfl, rfl, evalRecvScheduleMkChalKC_legFixOkE K_on K_ro _ _ _ _, rfl,
+    liftPrimComp_allOpsE_legFixOkE _ (finishAuthM5RecvKC_legFixOkE true S K_on _ _ rfl), rfl⟩
 
 private theorem ckSendBaseArmC_allOpsE (S : Setup)
     {arg : _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.PT}

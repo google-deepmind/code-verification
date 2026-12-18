@@ -45,6 +45,7 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KIntHCost
 
+open OracleSpec
 open _root_.SignalPqxdh (Setup QueryBudget AuthQuery AuthAdversary BoundedAdv
   authMaxMsgLen authMaxWireLen isPrimQuery)
 open _root_.SignalPqxdh.Costed (authCodec pqPrfHmacIface)
@@ -52,7 +53,7 @@ open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps pqPrimIface PTag PSamp B hm
 open _root_.SignalPqxdh.Security (stepCostBudget stepCostBudgetSplit primQueryBudget
   GRedBlockBounded authQueryKind authKindCounts authChalIfacePrimQueryWeight
   samplerZeroQueryWeight)
-open _root_.ReductionDsl (Ty Var Expr Comp Env CostedReduction pqAtomicSig pqAtomicOps PB bits
+open _root_.ReductionDsl (Ty Var Expr Comp Env Iface CostedReduction pqAtomicSig pqAtomicOps PB bits
   reductionSizeBudget pqAtomicSamplers_sizeHonest)
 open _root_.Computational.Proofs.ReductionDsl.KindedDispatch (costBoundedByKind_fin2_of_armCosts)
 open _root_.Computational.Proofs.SignalPqxdh.AtomicLift (
@@ -60,7 +61,7 @@ open _root_.Computational.Proofs.SignalPqxdh.AtomicLift (
   tlPrfHmac_primW tlPrfHmac_sizeLe
   gredBlockBounded_atomic_of_totalCost_le
   one_le_pqAtomicSamplers_sCost one_le_pqAuthChalIface_qCost one_le_hmacPrfOracle_qCost
-  sampR64W r64W)
+  sampR64W r64W samplerZeroQueryWeight_eq)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs (
   avlHeightCap)
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (
@@ -235,6 +236,90 @@ private theorem tlPrfHmac_chalPrimW {Γ : List (Ty pqAtomicSig)}
 private theorem add_max_eq (a b c : ℕ) : a + max b c = max (a + b) (a + c) := by omega
 private theorem max_add_eq (a b c : ℕ) : max a b + c = max (a + c) (b + c) := by omega
 
+private theorem opk_cond_cost_le (opk : Bool) {Γ : List PT} (e : Expr pqxdhOps Γ .bool) :
+    (if opk then Expr.not e else e).cost ≤ e.cost + 1 := by
+  cases opk <;> simp [Expr.cost]
+
+private theorem opk_cond_size_le (opk : Bool) {Γ : List PT} (e : Expr pqxdhOps Γ .bool) :
+    (if opk then Expr.not e else e).size ≤ e.size + 1 := by
+  cases opk <;> simp [Expr.size]
+
+private theorem opk_cond_litSize_eq (opk : Bool) {Γ : List PT} (e : Expr pqxdhOps Γ .bool) :
+    exprLitSize (if opk then Expr.not e else e) = exprLitSize e := by
+  cases opk <;> rfl
+
+private theorem comp_bind_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {a b : PT} {c : Comp pqxdhOps I Γ a} {k : Comp pqxdhOps I (a :: Γ) b}
+    {B1 B2 : ℕ} (hc : c.cost ≤ B1) (hk : k.cost ≤ B2) :
+    (Comp.bind c k).cost ≤ B1 + B2 + 1 := by
+  change c.cost + k.cost + 1 ≤ B1 + B2 + 1; omega
+
+private theorem comp_ite_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {a : PT} {e : Expr pqxdhOps Γ .bool} {t f : Comp pqxdhOps I Γ a}
+    {Be Bt Bf : ℕ} (he : e.cost ≤ Be) (ht : t.cost ≤ Bt) (hf : f.cost ≤ Bf) :
+    (Comp.ite e t f).cost ≤ Be + max Bt Bf + 1 := by
+  change e.cost + max t.cost f.cost + 1 ≤ Be + max Bt Bf + 1; omega
+
+private theorem comp_caseOpt_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {a b : PT} {e : Expr pqxdhOps Γ (.opt a)} {n : Comp pqxdhOps I Γ b}
+    {s : Comp pqxdhOps I (a :: Γ) b} {Be Bn Bs : ℕ}
+    (he : e.cost ≤ Be) (hn : n.cost ≤ Bn) (hs : s.cost ≤ Bs) :
+    (Comp.caseOpt e n s).cost ≤ Be + max Bn Bs + 1 := by
+  change e.cost + max n.cost s.cost + 1 ≤ Be + max Bn Bs + 1; omega
+
+private theorem comp_caseSum_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {a b r : PT} {e : Expr pqxdhOps Γ (.sum a b)}
+    {l : Comp pqxdhOps I (a :: Γ) r} {rr : Comp pqxdhOps I (b :: Γ) r} {Be Bl Br : ℕ}
+    (he : e.cost ≤ Be) (hl : l.cost ≤ Bl) (hr : rr.cost ≤ Br) :
+    (Comp.caseSum e l rr).cost ≤ Be + max Bl Br + 1 := by
+  change e.cost + max l.cost rr.cost + 1 ≤ Be + max Bl Br + 1; omega
+
+private theorem comp_bind_size_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {a b : PT} {c : Comp pqxdhOps I Γ a} {k : Comp pqxdhOps I (a :: Γ) b}
+    {B1 B2 L1 L2 : ℕ} (hc : c.size ≤ B1 ∧ compLitSize c ≤ L1) (hk : k.size ≤ B2 ∧ compLitSize k ≤ L2) :
+    (Comp.bind c k).size ≤ B1 + B2 + 1 ∧ compLitSize (Comp.bind c k) ≤ L1 + L2 := by
+  change c.size + k.size + 1 ≤ B1 + B2 + 1 ∧ compLitSize c + compLitSize k ≤ L1 + L2; omega
+
+private theorem comp_ite_size_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {a : PT} {e : Expr pqxdhOps Γ .bool} {t f : Comp pqxdhOps I Γ a}
+    {Be Bt Bf Le Lt Lf : ℕ} (he : e.size ≤ Be ∧ exprLitSize e ≤ Le)
+    (ht : t.size ≤ Bt ∧ compLitSize t ≤ Lt) (hf : f.size ≤ Bf ∧ compLitSize f ≤ Lf) :
+    (Comp.ite e t f).size ≤ Be + Bt + Bf + 1 ∧ compLitSize (Comp.ite e t f) ≤ Le + Lt + Lf := by
+  change e.size + t.size + f.size + 1 ≤ Be + Bt + Bf + 1 ∧
+    exprLitSize e + compLitSize t + compLitSize f ≤ Le + Lt + Lf; omega
+
+private theorem comp_caseOpt_size_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {a b : PT} {e : Expr pqxdhOps Γ (.opt a)} {n : Comp pqxdhOps I Γ b}
+    {s : Comp pqxdhOps I (a :: Γ) b} {Be Bn Bs Le Ln Ls : ℕ}
+    (he : e.size ≤ Be ∧ exprLitSize e ≤ Le)
+    (hn : n.size ≤ Bn ∧ compLitSize n ≤ Ln) (hs : s.size ≤ Bs ∧ compLitSize s ≤ Ls) :
+    (Comp.caseOpt e n s).size ≤ Be + Bn + Bs + 1 ∧ compLitSize (Comp.caseOpt e n s) ≤ Le + Ln + Ls := by
+  change e.size + n.size + s.size + 1 ≤ Be + Bn + Bs + 1 ∧
+    exprLitSize e + compLitSize n + compLitSize s ≤ Le + Ln + Ls; omega
+
+private theorem comp_caseSum_size_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {a b r : PT} {e : Expr pqxdhOps Γ (.sum a b)}
+    {l : Comp pqxdhOps I (a :: Γ) r} {rr : Comp pqxdhOps I (b :: Γ) r} {Be Bl Br Le Ll Lr : ℕ}
+    (he : e.size ≤ Be ∧ exprLitSize e ≤ Le)
+    (hl : l.size ≤ Bl ∧ compLitSize l ≤ Ll) (hr : rr.size ≤ Br ∧ compLitSize rr ≤ Lr) :
+    (Comp.caseSum e l rr).size ≤ Be + Bl + Br + 1 ∧ compLitSize (Comp.caseSum e l rr) ≤ Le + Ll + Lr := by
+  change e.size + l.size + rr.size + 1 ≤ Be + Bl + Br + 1 ∧
+    exprLitSize e + compLitSize l + compLitSize rr ≤ Le + Ll + Lr; omega
+
+private theorem liftPrimComp_hm_size_le {Γ : List PT} {t : PT}
+    {c : Comp pqxdhOps pqPrimIface Γ t} {B L : ℕ} (hc : c.size ≤ B ∧ compLitSize c ≤ L) :
+    (liftPrimComp (C := hmacPrfOracle) c :
+      Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface Γ t).size ≤ B ∧
+    compLitSize (liftPrimComp (C := hmacPrfOracle) c :
+      Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface Γ t) ≤ L := by
+  rw [liftPrimComp_hm_size, liftPrimComp_hm_litSize]; exact hc
+
+private theorem liftPrimComp_hm_cost_le {Γ : List PT} {t : PT}
+    {c : Comp pqxdhOps pqPrimIface Γ t} {B : ℕ} (hc : c.cost ≤ B) :
+    (liftPrimComp (C := hmacPrfOracle) c :
+      Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface Γ t).cost ≤ B := by
+  rw [liftPrimComp_hm_cost]; exact hc
+
 @[local simp] private theorem pqxdhOps_opSize_inl (o : _root_.SignalPqxdh.LegacyCosted.BOp) :
     pqxdhOps.opSize (@Sum.inl _root_.SignalPqxdh.LegacyCosted.BOp _root_.SignalPqxdh.LegacyCosted.UOp o) = 0 := rfl
 
@@ -273,6 +358,8 @@ private theorem m5IntASendTailHC_cost_le (K_on : ℕ) (p : Var Γ₁ preparedM5S
     cost_queryHmacEval, PSamp.cost, _root_.SignalPqxdh.LegacyCosted.Ty.wd,
     v, Ext.wk, Comp.cost, Expr.cost, PNat.val_ofNat, authMaxWireLen_val, hB1]
     at hPers1 hPers2 hFin hDum hNon ⊢
+  grw [hPers1, hPers2, hFin, hDum, hNon]
+  clear * -
   omega
 
 private theorem m5IntASendTailHC_r64_eq (K_on : ℕ) (p : Var Γ₁ preparedM5SendTy)
@@ -343,6 +430,8 @@ private theorem m5IntSSendTailHC_cost_le (p : Var Γ₁ preparedM5SendTy)
     PSamp.cost, _root_.SignalPqxdh.LegacyCosted.Ty.wd,
     v, Ext.wk, Comp.cost, Expr.cost, PNat.val_ofNat, authMaxMsgLen_val, authMaxWireLen_val,
     hB1] at hPers hFin1 hFin2 ⊢
+  grw [hPers, hFin1, hFin2]
+  clear * -
   omega
 
 private theorem m5IntSSendTailHC_r64_eq (p : Var Γ₁ preparedM5SendTy)
@@ -439,11 +528,25 @@ private theorem m5IntSendHC_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
   have hBump2 := bumpSendCountIfSE_cost (Γ := .opt preparedM5SendTy :: Γ5)
     (v (Δ := .opt preparedM5SendTy :: Γ5) (.zero : Var Γa intArmStateTy))
   unfold m5IntSendHC
-  cases opk <;>
-    (simp only [letV, bindV, caseOptV, caseSumV, isSomeE, pkbOpkB?, aNone,
-      cost_letC, liftPrimComp_hm_cost, v, Ext.wk, Comp.cost, Expr.cost,
-      ite_true, ite_false, Bool.false_eq_true, add_max_eq, max_add_eq] at hPrep hA hS hB hBump1 hBump2 ⊢;
-     repeat' (first | (refine Nat.max_le.mpr ⟨?_, ?_⟩) | omega))
+  dsimp only [letV, bindV, caseOptV, caseSumV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC]
+  refine le_trans (comp_bind_cost_le (B1 := 6) (by decide) <|
+    comp_bind_cost_le (B1 := 6) (by decide) <|
+    comp_bind_cost_le (B1 := 5) (by decide) <|
+    comp_bind_cost_le (B1 := 4) (by decide) <|
+    comp_bind_cost_le (B1 := 6) (by decide) <|
+    comp_ite_cost_le (Be := 12) (Bt := 60)
+      ((opk_cond_cost_le opk _).trans (by simp only [isSomeE, pkbOpkB?, Expr.cost, v_cost]; omega))
+      (by simp only [Comp.cost, Expr.cost, aNone, v_cost]; grw [hBump1]; simp only [v_cost]; clear * -; omega)
+      (comp_bind_cost_le (liftPrimComp_hm_cost_le hPrep) <|
+       comp_caseOpt_cost_le (Be := 1) (Bn := 60) (by decide)
+         (by simp only [Comp.cost, Expr.cost, aNone, v_cost]; grw [hBump2]; simp only [v_cost]; clear * -; omega)
+         (comp_caseSum_cost_le (Be := 1) (by decide)
+           (comp_bind_cost_le hA (B2 := 20) (by simp only [Comp.cost, Expr.cost, v_cost]; omega))
+           (comp_caseSum_cost_le (Be := 1) (by decide)
+             (comp_bind_cost_le hS (B2 := 20) (by simp only [Comp.cost, Expr.cost, v_cost]; omega))
+             (comp_bind_cost_le (liftPrimComp_hm_cost_le hB) (B2 := 20)
+               (by simp only [Comp.cost, Expr.cost, v_cost]; omega)))))) ?_
+  simp only [Expr.cost]; clear * -; omega
 
 private theorem m5IntSendHC_r64_eq (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     (m5IntSendHC S F opk).queries (fun _ => 0) (sampR64W tlPrfHmac.hsmp) = 0 := by
@@ -474,10 +577,9 @@ private theorem m5IntSendHC_r64_eq (S : Setup) (F : AuthKindFuels) (opk : Bool) 
     (.zero : Var (armBStTy :: .sum armSStTy armBStTy :: preparedM5SendTy :: .opt preparedM5SendTy :: Γ5) armBStTy)
     (.zero : Var Γsh idealShadowTy)
   unfold m5IntSendHC
-  cases opk <;>
-    simp only [letV, bindV, caseOptV, caseSumV,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-      Comp.queries, liftPrimComp_r64, hPrep, hA, hS, hB, Nat.max_self, Nat.add_zero]
+  simp only [letV, bindV, caseOptV, caseSumV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    Comp.queries, liftPrimComp_r64, hPrep, hA, hS, hB, Nat.max_self, Nat.add_zero]
 
 private theorem m5IntSendHC_prim_le (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     (m5IntSendHC S F opk).queries chalPrimW chalWS ≤ 9 * min F.K_on S.N_dh + 33 := by
@@ -508,12 +610,11 @@ private theorem m5IntSendHC_prim_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
     (.zero : Var (armBStTy :: .sum armSStTy armBStTy :: preparedM5SendTy :: .opt preparedM5SendTy :: Γ5) armBStTy)
     (.zero : Var Γsh idealShadowTy)
   unfold m5IntSendHC
-  cases opk <;>
-    (simp only [letV, bindV, caseOptV, caseSumV, queries_letC,
-      Comp.queries, liftPrimComp_chalPrim, v, Ext.wk, Nat.add_zero] at hPrep hA hS hB ⊢;
-     refine Nat.max_le.mpr ⟨Nat.zero_le _, ?_⟩;
-     exact le_trans (Nat.add_le_add hPrep (Nat.max_le.mpr ⟨Nat.zero_le _,
-       Nat.max_le.mpr ⟨hA, Nat.max_le.mpr ⟨hS, hB⟩⟩⟩)) (by omega))
+  simp only [letV, bindV, caseOptV, caseSumV, queries_letC,
+    Comp.queries, liftPrimComp_chalPrim, v, Ext.wk, Nat.add_zero] at hPrep hA hS hB ⊢
+  refine Nat.max_le.mpr ⟨Nat.zero_le _, ?_⟩
+  exact le_trans (Nat.add_le_add hPrep (Nat.max_le.mpr ⟨Nat.zero_le _,
+    Nat.max_le.mpr ⟨hA, Nat.max_le.mpr ⟨hS, hB⟩⟩⟩)) (by clear * -; omega)
 
 private theorem m5IntRecvHC_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     (m5IntRecvHC S F opk).cost ≤
@@ -681,7 +782,9 @@ private theorem m5IntASendTailHC_size_le (K_on : ℕ) (p : Var Γ₁ preparedM5S
   simp only [queryPrim,
     _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.pmsKeys7,
     Comp.size, Expr.size, compLitSize, exprLitSize]
-  omega
+  refine ⟨?_, ?_⟩
+  · grw [hP1.1, hP2.1, hF.1, hD.1, hEnc.1, hPost.1, hNon.1]; clear * -; omega
+  · grw [hP1.2, hP2.2, hF.2, hD.2, hEnc.2, hPost.2, hNon.2]; clear * -; omega
 
 private theorem m5IntSSendTailHC_size_le (p : Var Γ₁ preparedM5SendTy)
     (mst : Var Γ₂ authM5StateTy) (sSt : Var Γ₃ armSStTy) (sh : Var Γ₄ idealShadowTy)
@@ -728,7 +831,9 @@ private theorem m5IntSSendTailHC_size_le (p : Var Γ₁ preparedM5SendTy)
   simp only [queryPrim,
     _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.pmsKeys7,
     Comp.size, Expr.size, compLitSize, exprLitSize]
-  omega
+  refine ⟨?_, ?_⟩
+  · grw [hP.1, hF1.1, hF2.1]; clear * -; omega
+  · grw [hP.2, hF1.2, hF2.2]; clear * -; omega
 
 private theorem m5IntBSendTailHC_size_le (p : Var Γ₁ preparedM5SendTy)
     (mst : Var Γ₂ authM5StateTy) (bSt : Var Γ₃ armBStTy) (sh : Var Γ₄ idealShadowTy)
@@ -776,12 +881,31 @@ private theorem m5IntSendHC_size_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
   have hB2 := bumpSendCountIfSE_size_le (Γ := .opt preparedM5SendTy :: Γ5)
     (v (Δ := .opt preparedM5SendTy :: Γ5) (.zero : Var Γa intArmStateTy))
   unfold m5IntSendHC
-  cases opk <;>
-    (simp only [letV, bindV, caseOptV, caseSumV, isSomeE, pkbOpkB?, aNone,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-      liftPrimComp_hm_size, liftPrimComp_hm_litSize, Comp.size, Expr.size, compLitSize, exprLitSize,
-      v, Ext.wk, ite_true, ite_false, Bool.false_eq_true] at hPrep hA hS hB hB1 hB2 ⊢;
-     omega)
+  dsimp only [letV, bindV, caseOptV, caseSumV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC]
+  refine And.imp (fun h => h.trans (by simp only [Expr.size]; clear * -; omega))
+    (fun h => h.trans (by simp only [exprLitSize]; clear * -; omega))
+    (comp_bind_size_le (B1 := 6) (L1 := 0) (by decide) <|
+     comp_bind_size_le (B1 := 6) (L1 := 0) (by decide) <|
+     comp_bind_size_le (B1 := 5) (L1 := 0) (by decide) <|
+     comp_bind_size_le (B1 := 4) (L1 := 0) (by decide) <|
+     comp_bind_size_le (B1 := 6) (L1 := 0) (by decide) <|
+     comp_ite_size_le (Be := 12) (Le := 0) (Bt := 60) (Lt := 0)
+       ⟨(opk_cond_size_le opk _).trans (by simp only [isSomeE, pkbOpkB?, Expr.size, v]; omega),
+        (le_of_eq (opk_cond_litSize_eq opk _)).trans (by simp only [isSomeE, pkbOpkB?, exprLitSize, v]; omega)⟩
+       (by simp only [Comp.size, Expr.size, compLitSize, exprLitSize, aNone, v] at hB1 ⊢
+           exact ⟨by grw [hB1.1]; clear * -; omega, by rw [hB1.2]⟩)
+       (comp_bind_size_le (liftPrimComp_hm_size_le hPrep) <|
+        comp_caseOpt_size_le (Be := 1) (Le := 0) (Bn := 60) (Ln := 0) (by decide)
+          (by simp only [Comp.size, Expr.size, compLitSize, exprLitSize, aNone, v] at hB2 ⊢
+              exact ⟨by grw [hB2.1]; clear * -; omega, by rw [hB2.2]⟩)
+          (comp_caseSum_size_le (Be := 1) (Le := 0) (by decide)
+            (comp_bind_size_le hA (B2 := 20) (L2 := 0)
+              (by simp only [Comp.size, Expr.size, compLitSize, exprLitSize, v]; omega))
+            (comp_caseSum_size_le (Be := 1) (Le := 0) (by decide)
+              (comp_bind_size_le hS (B2 := 20) (L2 := 0)
+                (by simp only [Comp.size, Expr.size, compLitSize, exprLitSize, v]; omega))
+              (comp_bind_size_le (liftPrimComp_hm_size_le hB) (B2 := 20) (L2 := 0)
+                (by simp only [Comp.size, Expr.size, compLitSize, exprLitSize, v]; omega))))))
 
 private theorem m5IntRecvHC_size_le (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     (m5IntRecvHC S F opk).size ≤
@@ -972,33 +1096,65 @@ theorem prfHmacM5HandleHC_costAt_kind1_le (S : Setup) (F : AuthKindFuels)
     _ _ _ _ _ _ _ _ _ _ _ _ s q .nil (B₁ := 4420 * bits F.K_cap + 1590) hk
     (m5IntRoArmHC_cost_le S F) (m5IntRoRootArmHC_cost_le S F)) (by omega)
 
+private theorem liftM5Comp1_pqPrfHmac_prod_queries_le {a r1 r2 : PT}
+    (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface [a] (.prod r1 r2))
+    {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ (embedTy a)) :
+    (AuthM5KBase.liftM5Comp1 tlPrfHmac c e :
+      Comp pqAtomicOps pqPrfHmacIface Γ (.prod (embedTy r1) (embedTy r2))).queries
+        authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤
+      c.queries chalPrimW chalWS := by
+  rw [samplerZeroQueryWeight_eq]
+  exact liftM5Comp1_queries_le tlPrfHmac chalPrimW chalWS authChalIfacePrimQueryWeight
+    tlPrfHmac_chalPrimW c e
+
+private theorem liftM5Comp1_pqPrfHmac_queries_le {a r : PT}
+    (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface [a] r)
+    {Γ : List (Ty pqAtomicSig)} (e : Expr pqAtomicOps Γ (embedTy a)) :
+    (AuthM5KBase.liftM5Comp1 tlPrfHmac c e :
+      Comp pqAtomicOps pqPrfHmacIface Γ (embedTy r)).queries
+        authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤
+      c.queries chalPrimW chalWS := by
+  rw [samplerZeroQueryWeight_eq]
+  exact liftM5Comp1_queries_le tlPrfHmac chalPrimW chalWS authChalIfacePrimQueryWeight
+    tlPrfHmac_chalPrimW c e
+
+private theorem m5IntSendArmHC_queries_prim_le (S : Setup) (F : AuthKindFuels) (opk : Bool) :
+    (m5IntSendArmHC S F opk).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤
+      26 * S.N_dh + 35 := by
+  have hmin : min F.K_on S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
+  unfold m5IntSendArmHC
+  refine le_trans (le_of_eq (shadowBindC_queries (I := pqPrfHmacIface) _ _ _ _)) ?_
+  refine (Nat.add_le_add ((liftM5Comp1_pqPrfHmac_prod_queries_le (m5IntSendHC S F opk) _).trans
+      (m5IntSendHC_prim_le S F opk))
+    (le_of_eq (b := 0) (by simp only [Comp.queries, syncM5ShadowRespC_queries_zero, Nat.add_zero]))).trans ?_
+  clear * - hmin; omega
+
+private theorem comp_bind_ret_queries_le {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {a b : Ty pqAtomicSig}
+    {c : Comp pqAtomicOps I Γ a} (e : Expr pqAtomicOps (a :: Γ) b)
+    (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) {Q : ℕ} (hc : c.queries w ws ≤ Q) :
+    (Comp.bind c (.ret e)).queries w ws ≤ Q := by
+  change c.queries w ws + 0 ≤ Q; omega
+
+private theorem m5IntRecvArmHC_queries_prim_le (S : Setup) (F : AuthKindFuels) (opk : Bool) :
+    (m5IntRecvArmHC S F opk).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤
+      26 * S.N_dh + 35 := by
+  have hmin : min F.K_on S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
+  unfold m5IntRecvArmHC
+  refine le_trans (le_of_eq (shadowBindC_queries (I := pqPrfHmacIface) _ _ _ _)) ?_
+  refine (Nat.add_le_add
+    (comp_bind_ret_queries_le _ _ _
+      ((liftM5Comp1_pqPrfHmac_queries_le (m5IntRecvHC S F opk) _).trans (m5IntRecvHC_prim_le S F opk)))
+    (le_of_eq (b := 0) (by simp only [Comp.queries, syncM5ShadowRespC_queries_zero, Nat.add_zero]))).trans ?_
+  clear * - hmin; omega
+
 theorem prfHmacM5HandleHC_queries_prim_le (S : Setup) (F : AuthKindFuels) :
     (prfHmacM5HandleHC S F).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤
       26 * S.N_dh + 35 := by
-  have hmin : min F.K_on S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
-  have hSend : ∀ opk : Bool,
-      (m5IntSendArmHC S F opk).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤
-        26 * S.N_dh + 35 := by
-    intro opk
-    unfold m5IntSendArmHC
-    refine le_trans (le_of_eq (shadowBindC_queries (I := pqPrfHmacIface) _ _ _ _)) ?_
-    simp only [Comp.queries, syncM5ShadowRespC_queries_zero, Nat.add_zero]
-    exact (liftM5Comp1_queries_le tlPrfHmac chalPrimW chalWS authChalIfacePrimQueryWeight
-      tlPrfHmac_chalPrimW (m5IntSendHC S F opk) _).trans
-      ((m5IntSendHC_prim_le S F opk).trans (by omega))
-  have hRecv : ∀ opk : Bool,
-      (m5IntRecvArmHC S F opk).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤
-        26 * S.N_dh + 35 := by
-    intro opk
-    unfold m5IntRecvArmHC
-    refine le_trans (le_of_eq (shadowBindC_queries (I := pqPrfHmacIface) _ _ _ _)) ?_
-    simp only [Comp.queries, syncM5ShadowRespC_queries_zero, Nat.add_zero]
-    exact (liftM5Comp1_queries_le tlPrfHmac chalPrimW chalWS authChalIfacePrimQueryWeight
-      tlPrfHmac_chalPrimW (m5IntRecvHC S F opk) _).trans
-      ((m5IntRecvHC_prim_le S F opk).trans (by omega))
   unfold prfHmacM5HandleHC
   refine dispatchAuthQ_queries_le _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-    ?_ ?_ ?_ ?_ (hSend true) (hSend false) (hRecv true) (hRecv false) ?_ ?_ ?_ ?_
+    ?_ ?_ ?_ ?_ (m5IntSendArmHC_queries_prim_le S F true) (m5IntSendArmHC_queries_prim_le S F false)
+    (m5IntRecvArmHC_queries_prim_le S F true) (m5IntRecvArmHC_queries_prim_le S F false) ?_ ?_ ?_ ?_
   · rw [shadowArmC_queries]
     exact (m5IntBaseArmC_queries_le S _ (m5InitPrin1KeyB_prim_le false F.K_on _ _)).trans (by omega)
   · rw [shadowArmC_queries]

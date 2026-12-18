@@ -41,6 +41,7 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KCpaCost
 
+open OracleSpec
 open _root_.SignalPqxdh (Setup QueryBudget AuthQuery authMaxAdLen authMaxMsgLen authMaxWireLen)
 open _root_.SignalPqxdh.Costed (authCodec pqAuthPrimIface)
 open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps pqPrimIface PTag PSamp B)
@@ -57,7 +58,7 @@ open _root_.Computational.Proofs.SignalPqxdh.AtomicLift (
   bits_le_bits_stepCostBudget
   gred2BlockBounded_atomic_of_totalCost_le
   one_le_authPTag_qCost one_le_pqAtomicSamplers_sCost
-  sampR64W r64W)
+  sampR64W r64W samplerZeroQueryWeight_eq)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs (
   avlHeightCap)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK (
@@ -179,6 +180,201 @@ open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.Aut
 private theorem sampR64W_tlAuthPrim (s : PSamp) :
     sampR64W tlAuthPrim.hsmp s = r64W s := by
   cases s <;> rfl
+
+/-! ### Structural Zero-`simp` Combinators (Preventing Kernel AST Unfolding) -/
+
+private theorem opk_cond_cost_le (opk : Bool) {Γ : List PT} (e : Expr pqxdhOps Γ .bool) :
+    (if opk then Expr.not e else e).cost ≤ e.cost + 1 := by
+  cases opk <;> simp [Expr.cost]
+
+private theorem opk_cond_size_le (opk : Bool) {Γ : List PT} (e : Expr pqxdhOps Γ .bool) :
+    (if opk then Expr.not e else e).size ≤ e.size + 1 := by
+  cases opk <;> simp [Expr.size]
+
+private theorem opk_cond_litSize_eq (opk : Bool) {Γ : List PT} (e : Expr pqxdhOps Γ .bool) :
+    exprLitSize (if opk then Expr.not e else e) = exprLitSize e := by
+  cases opk <;> rfl
+
+private theorem and_le_trans {a b c d b' d' : ℕ} (h : a ≤ b ∧ c ≤ d) (h1 : b ≤ b') (h2 : d ≤ d') :
+    a ≤ b' ∧ c ≤ d' := ⟨h.1.trans h1, h.2.trans h2⟩
+
+private theorem comp_letV_cost_le {Γ : List PT} {a b : PT}
+    {e : Expr pqxdhOps Γ a} {k : Var (a :: Γ) a → Comp pqxdhOps pqPrimIface (a :: Γ) b}
+    {Be Bk : ℕ} (he : e.cost ≤ Be) (hk : (k .zero).cost ≤ Bk) :
+    (letV e k).cost ≤ Be + Bk + 2 := by
+  unfold letV _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC
+  simp only [Comp.cost]; omega
+
+private theorem comp_bind_cost_le {Γ : List PT} {a b : PT}
+    {c : Comp pqxdhOps pqPrimIface Γ a} {k : Var (a :: Γ) a → Comp pqxdhOps pqPrimIface (a :: Γ) b}
+    {Bc Bk : ℕ} (hc : c.cost ≤ Bc) (hk : (k .zero).cost ≤ Bk) :
+    (bindV c k).cost ≤ Bc + Bk + 1 := by
+  change c.cost + (k .zero).cost + 1 ≤ Bc + Bk + 1; omega
+
+private theorem comp_ite_cost_le {Γ : List PT} {a : PT}
+    {e : Expr pqxdhOps Γ .bool} {t f : Comp pqxdhOps pqPrimIface Γ a}
+    {Be Bt Bf : ℕ} (he : e.cost ≤ Be) (ht : t.cost ≤ Bt) (hf : f.cost ≤ Bf) :
+    (Comp.ite e t f).cost ≤ Be + max Bt Bf + 1 := by
+  change e.cost + max t.cost f.cost + 1 ≤ Be + max Bt Bf + 1; omega
+
+private theorem comp_caseOpt_cost_le {Γ : List PT} {a b : PT}
+    {e : Expr pqxdhOps Γ (.opt a)} {n : Comp pqxdhOps pqPrimIface Γ b}
+    {s : Var (a :: Γ) a → Comp pqxdhOps pqPrimIface (a :: Γ) b}
+    {Be Bn Bs : ℕ} (he : e.cost ≤ Be) (hn : n.cost ≤ Bn) (hs : (s .zero).cost ≤ Bs) :
+    (caseOptV e n s).cost ≤ Be + max Bn Bs + 1 := by
+  change e.cost + max n.cost (s .zero).cost + 1 ≤ Be + max Bn Bs + 1; omega
+
+private theorem comp_letV_size_le {Γ : List PT} {a b : PT}
+    {e : Expr pqxdhOps Γ a} {k : Var (a :: Γ) a → Comp pqxdhOps pqPrimIface (a :: Γ) b}
+    {Be Bk Le Lk : ℕ} (he : e.size ≤ Be ∧ exprLitSize e ≤ Le)
+    (hk : (k .zero).size ≤ Bk ∧ compLitSize (k .zero) ≤ Lk) :
+    (letV e k).size ≤ Be + Bk + 2 ∧ compLitSize (letV e k) ≤ Le + Lk := by
+  unfold letV _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC
+  simp only [Comp.size, compLitSize]; omega
+
+private theorem comp_bind_size_le {Γ : List PT} {a b : PT}
+    {c : Comp pqxdhOps pqPrimIface Γ a} {k : Var (a :: Γ) a → Comp pqxdhOps pqPrimIface (a :: Γ) b}
+    {Bc Bk Lc Lk : ℕ} (hc : c.size ≤ Bc ∧ compLitSize c ≤ Lc)
+    (hk : (k .zero).size ≤ Bk ∧ compLitSize (k .zero) ≤ Lk) :
+    (bindV c k).size ≤ Bc + Bk + 1 ∧ compLitSize (bindV c k) ≤ Lc + Lk := by
+  change c.size + (k .zero).size + 1 ≤ Bc + Bk + 1 ∧
+    compLitSize c + compLitSize (k .zero) ≤ Lc + Lk; omega
+
+private theorem comp_ite_size_le {Γ : List PT} {a : PT}
+    {e : Expr pqxdhOps Γ .bool} {t f : Comp pqxdhOps pqPrimIface Γ a}
+    {Be Bt Bf Le Lt Lf : ℕ} (he : e.size ≤ Be ∧ exprLitSize e ≤ Le)
+    (ht : t.size ≤ Bt ∧ compLitSize t ≤ Lt) (hf : f.size ≤ Bf ∧ compLitSize f ≤ Lf) :
+    (Comp.ite e t f).size ≤ Be + Bt + Bf + 1 ∧ compLitSize (Comp.ite e t f) ≤ Le + Lt + Lf := by
+  change e.size + t.size + f.size + 1 ≤ Be + Bt + Bf + 1 ∧
+    exprLitSize e + compLitSize t + compLitSize f ≤ Le + Lt + Lf; omega
+
+private theorem comp_caseOpt_size_le {Γ : List PT} {a b : PT}
+    {e : Expr pqxdhOps Γ (.opt a)} {n : Comp pqxdhOps pqPrimIface Γ b}
+    {s : Var (a :: Γ) a → Comp pqxdhOps pqPrimIface (a :: Γ) b}
+    {Be Bn Bs Le Ln Ls : ℕ} (he : e.size ≤ Be ∧ exprLitSize e ≤ Le)
+    (hn : n.size ≤ Bn ∧ compLitSize n ≤ Ln)
+    (hs : (s .zero).size ≤ Bs ∧ compLitSize (s .zero) ≤ Ls) :
+    (caseOptV e n s).size ≤ Be + Bn + Bs + 1 ∧ compLitSize (caseOptV e n s) ≤ Le + Ln + Ls := by
+  change e.size + n.size + (s .zero).size + 1 ≤ Be + Bn + Bs + 1 ∧
+    exprLitSize e + compLitSize n + compLitSize (s .zero) ≤ Le + Ln + Ls; omega
+
+private theorem comp_letV_queries_le {Γ : List PT} {a b : PT}
+    {wq : pqPrimIface.Tag → ℕ} {ws : PSamp → ℕ}
+    {e : Expr pqxdhOps Γ a} {k : Var (a :: Γ) a → Comp pqxdhOps pqPrimIface (a :: Γ) b} {Bk : ℕ}
+    (hk : (k .zero).queries wq ws ≤ Bk) :
+    (letV e k).queries wq ws ≤ Bk := by
+  unfold letV _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC
+  simp only [Comp.queries]; omega
+
+private theorem comp_bind_queries_le {Γ : List PT} {a b : PT}
+    {wq : pqPrimIface.Tag → ℕ} {ws : PSamp → ℕ}
+    {c : Comp pqxdhOps pqPrimIface Γ a} {k : Var (a :: Γ) a → Comp pqxdhOps pqPrimIface (a :: Γ) b}
+    {Bc Bk : ℕ} (hc : c.queries wq ws ≤ Bc) (hk : (k .zero).queries wq ws ≤ Bk) :
+    (bindV c k).queries wq ws ≤ Bc + Bk := by
+  change c.queries wq ws + (k .zero).queries wq ws ≤ Bc + Bk; omega
+
+private theorem comp_ite_queries_le {Γ : List PT} {a : PT}
+    {wq : pqPrimIface.Tag → ℕ} {ws : PSamp → ℕ}
+    {e : Expr pqxdhOps Γ .bool} {t f : Comp pqxdhOps pqPrimIface Γ a} {Bt Bf : ℕ}
+    (ht : t.queries wq ws ≤ Bt) (hf : f.queries wq ws ≤ Bf) :
+    (Comp.ite e t f).queries wq ws ≤ max Bt Bf := by
+  change max (t.queries wq ws) (f.queries wq ws) ≤ max Bt Bf; omega
+
+private theorem comp_caseOpt_queries_le {Γ : List PT} {a b : PT}
+    {wq : pqPrimIface.Tag → ℕ} {ws : PSamp → ℕ}
+    {e : Expr pqxdhOps Γ (.opt a)} {n : Comp pqxdhOps pqPrimIface Γ b}
+    {s : Var (a :: Γ) a → Comp pqxdhOps pqPrimIface (a :: Γ) b} {Bn Bs : ℕ}
+    (hn : n.queries wq ws ≤ Bn) (hs : (s .zero).queries wq ws ≤ Bs) :
+    (caseOptV e n s).queries wq ws ≤ max Bn Bs := by
+  change max (n.queries wq ws) ((s .zero).queries wq ws) ≤ max Bn Bs; omega
+
+private theorem acomp_bind_cost_le {Γ : List (Ty pqAtomicSig)} {a b : Ty pqAtomicSig}
+    {c : Comp pqAtomicOps pqAuthPrimIface Γ a}
+    {k : Comp pqAtomicOps pqAuthPrimIface (a :: Γ) b}
+    {Bc Bk : ℕ} (hc : c.cost ≤ Bc) (hk : k.cost ≤ Bk) :
+    (Comp.bind c k).cost ≤ Bc + Bk + 1 := by
+  change c.cost + k.cost + 1 ≤ Bc + Bk + 1; omega
+
+private theorem acomp_caseSum_cost_le {Γ : List (Ty pqAtomicSig)} {a b r : Ty pqAtomicSig}
+    {e : Expr pqAtomicOps Γ (.sum a b)}
+    {l : Comp pqAtomicOps pqAuthPrimIface (a :: Γ) r}
+    {rr : Comp pqAtomicOps pqAuthPrimIface (b :: Γ) r}
+    {Be Bl Br : ℕ} (he : e.cost ≤ Be) (hl : l.cost ≤ Bl) (hr : rr.cost ≤ Br) :
+    (Comp.caseSum e l rr).cost ≤ Be + max Bl Br + 1 := by
+  change e.cost + max l.cost rr.cost + 1 ≤ Be + max Bl Br + 1; omega
+
+private theorem acomp_bind_size_le {Γ : List (Ty pqAtomicSig)} {a b : Ty pqAtomicSig}
+    {c : Comp pqAtomicOps pqAuthPrimIface Γ a}
+    {k : Comp pqAtomicOps pqAuthPrimIface (a :: Γ) b}
+    {Bc Bk : ℕ} (hc : c.size ≤ Bc) (hk : k.size ≤ Bk) :
+    (Comp.bind c k).size ≤ Bc + Bk + 1 := by
+  change c.size + k.size + 1 ≤ Bc + Bk + 1; omega
+
+private theorem acomp_caseSum_size_le {Γ : List (Ty pqAtomicSig)} {a b r : Ty pqAtomicSig}
+    {e : Expr pqAtomicOps Γ (.sum a b)}
+    {l : Comp pqAtomicOps pqAuthPrimIface (a :: Γ) r}
+    {rr : Comp pqAtomicOps pqAuthPrimIface (b :: Γ) r}
+    {Be Bl Br : ℕ} (he : e.size ≤ Be) (hl : l.size ≤ Bl) (hr : rr.size ≤ Br) :
+    (Comp.caseSum e l rr).size ≤ Be + Bl + Br + 1 := by
+  change e.size + l.size + rr.size + 1 ≤ Be + Bl + Br + 1; omega
+
+private theorem acomp_bind_queries_le {Γ : List (Ty pqAtomicSig)} {a b : Ty pqAtomicSig}
+    {c : Comp pqAtomicOps pqAuthPrimIface Γ a}
+    {k : Comp pqAtomicOps pqAuthPrimIface (a :: Γ) b}
+    {Bc Bk : ℕ}
+    (hc : c.queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ Bc)
+    (hk : k.queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ Bk) :
+    (Comp.bind c k).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ Bc + Bk := by
+  change c.queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight +
+    k.queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ Bc + Bk; omega
+
+private theorem acomp_caseSum_queries_le {Γ : List (Ty pqAtomicSig)} {a b r : Ty pqAtomicSig}
+    {e : Expr pqAtomicOps Γ (.sum a b)}
+    {l : Comp pqAtomicOps pqAuthPrimIface (a :: Γ) r}
+    {rr : Comp pqAtomicOps pqAuthPrimIface (b :: Γ) r}
+    {Bl Br : ℕ}
+    (hl : l.queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ Bl)
+    (hr : rr.queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ Br) :
+    (Comp.caseSum e l rr).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ max Bl Br := by
+  change max (l.queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight)
+    (rr.queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight) ≤ max Bl Br; omega
+
+private theorem liftM5Comp1_authPrim_cost_le {a r : PT} {Γ : List (Ty pqAtomicSig)}
+    (c : Comp pqxdhOps pqPrimIface [a] r) (e : Expr pqAtomicOps Γ (embedTy a))
+    {C R E B : ℕ} (hc : c.cost ≤ C) (hr : c.queries (fun _ => 0) (sampR64W rfl) ≤ R)
+    (he : e.cost ≤ E) (hB : 2 * E + 3 * C + 78 * R + 6 ≤ 2 * B) :
+    (AuthM5KBase.liftM5Comp1 tlAuthPrim c e :
+      Comp pqAtomicOps pqAuthPrimIface Γ (embedTy r)).cost ≤ B := by
+  have hl := liftM5Comp1_cost_two_mul_le tlAuthPrim c e
+  have hSmp : sampR64W tlAuthPrim.hsmp = sampR64W rfl := funext sampR64W_tlAuthPrim
+  rw [hSmp] at hl
+  omega
+
+private theorem liftM5Comp1_authPrim_size_le {a r : PT} {Γ : List (Ty pqAtomicSig)}
+    (c : Comp pqxdhOps pqPrimIface [a] r) (e : Expr pqAtomicOps Γ (embedTy a))
+    {Z L E B : ℕ} (hz : c.size ≤ Z ∧ compLitSize c ≤ L) (he : e.size ≤ E)
+    (hB : E + 10 * Z + L + 20 ≤ B) :
+    (AuthM5KBase.liftM5Comp1 tlAuthPrim c e :
+      Comp pqAtomicOps pqAuthPrimIface Γ (embedTy r)).size ≤ B := by
+  have hl := liftM5Comp1_size_le tlAuthPrim tlAuthPrim_sizeLe c e
+  omega
+
+private theorem liftM5Comp1_authPrim_queries_le {a r : PT} {Γ : List (Ty pqAtomicSig)}
+    (c : Comp pqxdhOps pqPrimIface [a] r) (e : Expr pqAtomicOps Γ (embedTy a))
+    {Q : ℕ} (hq : c.queries primW primWS ≤ Q) :
+    (AuthM5KBase.liftM5Comp1 tlAuthPrim c e :
+      Comp pqAtomicOps pqAuthPrimIface Γ (embedTy r)).queries
+      authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ Q := by
+  rw [samplerZeroQueryWeight_eq]
+  exact le_trans (liftM5Comp1_queries_le tlAuthPrim primW primWS
+    authPrimIfacePrimQueryWeight tlAuthPrim_primW c e) hq
+
+private theorem syncM5ShadowRespC_authPrim_queries_le {Γ : List (Ty pqAtomicSig)} (cap : ℕ)
+    (rsmE : Expr pqAtomicOps Γ (embedTy RSM5))
+    (roAvlE : Expr pqAtomicOps Γ roBothAvlTy) :
+    (AuthM5KBase.syncM5ShadowRespC (I := pqAuthPrimIface) cap rsmE roAvlE).queries
+      authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤ 0 := by
+  rw [samplerZeroQueryWeight_eq, syncM5ShadowRespC_queries_zero]
 
 private theorem bits_1_eq : bits 1 = 1 := by decide
 
@@ -634,7 +830,9 @@ private theorem m5CpaFinishNormalSendKC_size_le {Γ₁ Γ₂ Γ₃ Δ : List PT}
     _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
     Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize, pqxdhOps_opSize_inl,
     List.length_cons, List.length_nil, v] at hCk hPers hFin hDum hEr ⊢
-  omega
+  refine ⟨?_, ?_⟩
+  · grw [hCk.1, hPers.1, hFin.1, hDum.1, hEr.1]; clear * -; omega
+  · grw [hCk.2, hPers.2, hFin.2, hDum.2, hEr.2]; clear * -; omega
 
 private theorem m5CpaFinishPreSendKC_cost_le {Γ₁ Γ₂ Γ₃ Δ : List PT}
     (p : Var Γ₁ preparedM5SendTy) (mst : Var Γ₂ authM5StateTy) (metaV : Var Γ₃ m5CpaMetaTy)
@@ -712,151 +910,131 @@ private theorem m5CpaFinishPreSendKC_size_le {Γ₁ Γ₂ Γ₃ Δ : List PT}
     _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
     Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize, pqxdhOps_opSize_inl,
     List.length_cons, List.length_nil, v] at hCk hPers hFin hDum hEr ⊢
-  omega
+  refine ⟨?_, ?_⟩
+  · grw [hCk.1, hPers.1, hFin.1, hDum.1, hEr.1]; clear * -; omega
+  · grw [hCk.2, hPers.2, hFin.2, hDum.2, hEr.2]; clear * -; omega
 
 private theorem m5CpaSendPreClosedKC_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     (m5CpaSendPreClosedKC S K_on K_ro opk).cost ≤
       114000 + K_on * 3600 + min K_on S.N_dh * 1900 + K_ro * 550 := by
-  let Δ0 := [sendQTy, m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy]
-  let Δ1 := _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy :: Δ0
-  let Δ2 := preparedM5SendTy :: .opt preparedM5SendTy :: Δ1
-  have hP := prepareAuthM5SendKC_cost_le false S K_on K_ro opk (Δ := Δ1)
-    (natLt (cmSendCount (v (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)))
-      (cmIdx (v (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _))))
-    (.zero : Var [authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
-    (.zero : Var Δ0 _)
-  have hF := m5CpaFinishPreSendKC_cost_le (Δ := Δ2)
-    (.zero : Var Δ2 _)
-    (.zero : Var [authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
-    (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
   unfold m5CpaSendPreClosedKC m5CpaSendPreKC
-  cases opk <;>
-    (simp only [Bool.false_eq_true, ↓reduceIte, letV, bindV, caseOptV, cost_letC, isSomeE,
-      pkbOpkB?, natLt, cmIncSend, cmIdx, cmSendCount, cmSecb, aNone, v_cost, Comp.cost, Expr.cost,
-      bits_1_eq] at hP hF ⊢;
-     omega)
+  refine le_trans (comp_letV_cost_le (by simp only [Expr.cost]; exact le_rfl)
+    (comp_letV_cost_le (by simp only [Expr.cost]; exact le_rfl)
+    (comp_letV_cost_le (by simp only [Expr.cost]; exact le_rfl)
+    (comp_letV_cost_le (by simp only [Expr.cost, v_cost]; exact le_rfl)
+      (comp_ite_cost_le
+        ((opk_cond_cost_le opk _).trans (by simp only [isSomeE, pkbOpkB?, Expr.cost, v_cost]; exact le_rfl))
+        (by simp only [aNone, Comp.cost, Expr.cost, v_cost, bits_1_eq]; exact le_rfl)
+        (comp_bind_cost_le
+          ((prepareAuthM5SendKC_cost_le false S K_on K_ro opk _ _ _).trans
+            (by simp only [natLt, Expr.cost, v_cost]; exact le_rfl))
+          (comp_caseOpt_cost_le (by simp only [v_cost]; exact le_rfl)
+            (by simp only [aNone, Comp.cost, Expr.cost, v_cost, bits_1_eq]; exact le_rfl)
+            (m5CpaFinishPreSendKC_cost_le _ _ _)))))))) ?_
+  omega
 
 private theorem m5CpaSendPreClosedKC_r64_eq (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     (m5CpaSendPreClosedKC S K_on K_ro opk).queries (fun _ => 0) (sampR64W rfl) = 0 := by
-  cases opk <;>
-    simp [m5CpaSendPreClosedKC, m5CpaSendPreKC, letV, bindV, caseOptV, queries_letC, Comp.queries,
-      prepareAuthM5SendKC_r64_eq, m5CpaFinishPreSendKC_r64_eq]
+  apply Nat.eq_zero_of_le_zero
+  unfold m5CpaSendPreClosedKC m5CpaSendPreKC
+  refine (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le
+    (comp_ite_queries_le (Nat.le_refl 0)
+      (comp_bind_queries_le (Nat.le_of_eq (prepareAuthM5SendKC_r64_eq false S K_on K_ro opk _ _ _))
+        (comp_caseOpt_queries_le (Nat.le_refl 0)
+          (Nat.le_of_eq (m5CpaFinishPreSendKC_r64_eq _ _ _))))))))).trans (by omega)
 
 private theorem m5CpaSendPreClosedKC_prim_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     (m5CpaSendPreClosedKC S K_on K_ro opk).queries primW primWS ≤
       min K_on S.N_dh * 20 + 18 := by
-  let Δ0 := [sendQTy, m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy]
-  let Δ1 := _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy :: Δ0
-  let Δ2 := preparedM5SendTy :: .opt preparedM5SendTy :: Δ1
-  have hP := prepareAuthM5SendKC_prim_le false S K_on K_ro opk (Δ := Δ1)
-    (natLt (cmSendCount (v (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)))
-      (cmIdx (v (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _))))
-    (.zero : Var [authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
-    (.zero : Var Δ0 _)
-  have hF := m5CpaFinishPreSendKC_prim_le (Δ := Δ2)
-    (.zero : Var Δ2 _)
-    (.zero : Var [authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
-    (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
-  cases opk <;>
-    (simp only [m5CpaSendPreClosedKC, m5CpaSendPreKC, letV, bindV, caseOptV, queries_letC,
-      Comp.queries] at hP hF ⊢;
-     omega)
+  unfold m5CpaSendPreClosedKC m5CpaSendPreKC
+  refine (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le
+    (comp_ite_queries_le (Nat.le_refl 0)
+      (comp_bind_queries_le (prepareAuthM5SendKC_prim_le false S K_on K_ro opk _ _ _)
+        (comp_caseOpt_queries_le (Nat.le_refl 0)
+          (m5CpaFinishPreSendKC_prim_le _ _ _)))))))) |>.trans (by omega)
 
 private theorem m5CpaSendPreClosedKC_size_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     (m5CpaSendPreClosedKC S K_on K_ro opk).size ≤
       3500 + 8 * bits K_on + 12 * bits (min K_on S.N_dh) + 2 * bits K_ro ∧
     compLitSize (m5CpaSendPreClosedKC S K_on K_ro opk) ≤ 200 := by
-  let Δ0 := [sendQTy, m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy]
-  let Δ1 := _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy :: Δ0
-  let Δ2 := preparedM5SendTy :: .opt preparedM5SendTy :: Δ1
-  have hP := prepareAuthM5SendKC_size_le false S K_on K_ro opk (Δ := Δ1)
-    (natLt (cmSendCount (v (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)))
-      (cmIdx (v (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _))))
-    (.zero : Var [authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
-    (.zero : Var Δ0 _)
-  have hF := m5CpaFinishPreSendKC_size_le (Δ := Δ2)
-    (.zero : Var Δ2 _)
-    (.zero : Var [authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
-    (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
   unfold m5CpaSendPreClosedKC m5CpaSendPreKC
-  cases opk <;>
-    (simp only [Bool.false_eq_true, ↓reduceIte, letV, bindV, caseOptV, isSomeE, pkbOpkB?,
-      natLt, cmIncSend, cmIdx, cmSendCount, cmSecb, aNone,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-      Comp.size, Expr.size, compLitSize, exprLitSize, bits_1_eq, v_size, v_litSize] at hP hF ⊢;
-     omega)
+  refine and_le_trans (comp_letV_size_le (by simp only [Expr.size, exprLitSize]; exact ⟨le_rfl, le_rfl⟩)
+    (comp_letV_size_le (by simp only [Expr.size, exprLitSize]; exact ⟨le_rfl, le_rfl⟩)
+    (comp_letV_size_le (by simp only [Expr.size, exprLitSize]; exact ⟨le_rfl, le_rfl⟩)
+    (comp_letV_size_le (by simp only [Expr.size, exprLitSize, v_size, v_litSize]; exact ⟨le_rfl, le_rfl⟩)
+      (comp_ite_size_le
+        ⟨(opk_cond_size_le opk _).trans (by simp only [isSomeE, pkbOpkB?, Expr.size, v_size]; exact le_rfl),
+          (Nat.le_of_eq (opk_cond_litSize_eq opk _)).trans
+            (by simp only [isSomeE, pkbOpkB?, exprLitSize, v_litSize]; exact le_rfl)⟩
+        (by simp only [aNone, Comp.size, Expr.size, compLitSize, exprLitSize, v_size, v_litSize, bits_1_eq]; exact ⟨le_rfl, le_rfl⟩)
+        (comp_bind_size_le
+          (and_le_trans (prepareAuthM5SendKC_size_le false S K_on K_ro opk _ _ _)
+            (by simp only [natLt, Expr.size, v_size]; exact le_rfl)
+            (by simp only [natLt, exprLitSize, v_litSize]; exact le_rfl))
+          (comp_caseOpt_size_le (by simp only [v_size, v_litSize]; exact ⟨le_rfl, le_rfl⟩)
+            (by simp only [aNone, Comp.size, Expr.size, compLitSize, exprLitSize, v_size, v_litSize, bits_1_eq]; exact ⟨le_rfl, le_rfl⟩)
+            (m5CpaFinishPreSendKC_size_le _ _ _)))))))) (by omega) (by omega)
 
 private theorem m5CpaSendPostClosedKC_cost_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     (m5CpaSendPostClosedKC S K_on K_ro opk).cost ≤
       114000 + K_on * 3600 + min K_on S.N_dh * 1900 + K_ro * 550 := by
-  let Δ0 := [sendQTy, m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy]
-  let Δ1 := _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy :: Δ0
-  let Δ2 := preparedM5SendTy :: .opt preparedM5SendTy :: Δ1
-  have hP := prepareAuthM5SendKC_cost_le false S K_on K_ro opk (Δ := Δ1)
-    (natLt (cmSendCount (v (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)))
-      (cmIdx (v (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _))))
-    (.zero : Var [authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
-    (.zero : Var Δ0 _)
-  have hF := m5CpaFinishNormalSendKC_cost_le (Δ := Δ2)
-    (.zero : Var Δ2 _)
-    (.zero : Var [authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
-    (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
   unfold m5CpaSendPostClosedKC m5CpaSendPostKC
-  cases opk <;>
-    (simp only [Bool.false_eq_true, ↓reduceIte, letV, bindV, caseOptV, cost_letC, isSomeE,
-      pkbOpkB?, natLt, cmIncSend, cmIdx, cmSendCount, cmSecb, aNone, v_cost, Comp.cost, Expr.cost,
-      bits_1_eq] at hP hF ⊢;
-     omega)
+  refine le_trans (comp_letV_cost_le (by simp only [Expr.cost]; exact le_rfl)
+    (comp_letV_cost_le (by simp only [Expr.cost]; exact le_rfl)
+    (comp_letV_cost_le (by simp only [Expr.cost]; exact le_rfl)
+    (comp_letV_cost_le (by simp only [Expr.cost, v_cost]; exact le_rfl)
+      (comp_ite_cost_le
+        ((opk_cond_cost_le opk _).trans (by simp only [isSomeE, pkbOpkB?, Expr.cost, v_cost]; exact le_rfl))
+        (by simp only [aNone, Comp.cost, Expr.cost, v_cost, bits_1_eq]; exact le_rfl)
+        (comp_bind_cost_le
+          ((prepareAuthM5SendKC_cost_le false S K_on K_ro opk _ _ _).trans
+            (by simp only [natLt, Expr.cost, v_cost]; exact le_rfl))
+          (comp_caseOpt_cost_le (by simp only [v_cost]; exact le_rfl)
+            (by simp only [aNone, Comp.cost, Expr.cost, v_cost, bits_1_eq]; exact le_rfl)
+            (m5CpaFinishNormalSendKC_cost_le _ _ _)))))))) ?_
+  omega
 
 private theorem m5CpaSendPostClosedKC_r64_eq (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     (m5CpaSendPostClosedKC S K_on K_ro opk).queries (fun _ => 0) (sampR64W rfl) = 0 := by
-  cases opk <;>
-    simp [m5CpaSendPostClosedKC, m5CpaSendPostKC, letV, bindV, caseOptV, queries_letC, Comp.queries,
-      prepareAuthM5SendKC_r64_eq, m5CpaFinishNormalSendKC_r64_eq]
+  apply Nat.eq_zero_of_le_zero
+  unfold m5CpaSendPostClosedKC m5CpaSendPostKC
+  refine (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le
+    (comp_ite_queries_le (Nat.le_refl 0)
+      (comp_bind_queries_le (Nat.le_of_eq (prepareAuthM5SendKC_r64_eq false S K_on K_ro opk _ _ _))
+        (comp_caseOpt_queries_le (Nat.le_refl 0)
+          (Nat.le_of_eq (m5CpaFinishNormalSendKC_r64_eq _ _ _))))))))).trans (by omega)
 
 private theorem m5CpaSendPostClosedKC_prim_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     (m5CpaSendPostClosedKC S K_on K_ro opk).queries primW primWS ≤
       min K_on S.N_dh * 20 + 18 := by
-  let Δ0 := [sendQTy, m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy]
-  let Δ1 := _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy :: Δ0
-  let Δ2 := preparedM5SendTy :: .opt preparedM5SendTy :: Δ1
-  have hP := prepareAuthM5SendKC_prim_le false S K_on K_ro opk (Δ := Δ1)
-    (natLt (cmSendCount (v (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)))
-      (cmIdx (v (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _))))
-    (.zero : Var [authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
-    (.zero : Var Δ0 _)
-  have hF := m5CpaFinishNormalSendKC_prim_le (Δ := Δ2)
-    (.zero : Var Δ2 _)
-    (.zero : Var [authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
-    (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
-  cases opk <;>
-    (simp only [m5CpaSendPostClosedKC, m5CpaSendPostKC, letV, bindV, caseOptV, queries_letC,
-      Comp.queries] at hP hF ⊢;
-     omega)
+  unfold m5CpaSendPostClosedKC m5CpaSendPostKC
+  refine (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le
+    (comp_ite_queries_le (Nat.le_refl 0)
+      (comp_bind_queries_le (prepareAuthM5SendKC_prim_le false S K_on K_ro opk _ _ _)
+        (comp_caseOpt_queries_le (Nat.le_refl 0)
+          (m5CpaFinishNormalSendKC_prim_le _ _ _)))))))) |>.trans (by omega)
 
 private theorem m5CpaSendPostClosedKC_size_le (S : Setup) (K_on K_ro : ℕ) (opk : Bool) :
     (m5CpaSendPostClosedKC S K_on K_ro opk).size ≤
       3500 + 8 * bits K_on + 12 * bits (min K_on S.N_dh) + 2 * bits K_ro ∧
     compLitSize (m5CpaSendPostClosedKC S K_on K_ro opk) ≤ 200 := by
-  let Δ0 := [sendQTy, m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy]
-  let Δ1 := _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy :: Δ0
-  let Δ2 := preparedM5SendTy :: .opt preparedM5SendTy :: Δ1
-  have hP := prepareAuthM5SendKC_size_le false S K_on K_ro opk (Δ := Δ1)
-    (natLt (cmSendCount (v (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)))
-      (cmIdx (v (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _))))
-    (.zero : Var [authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
-    (.zero : Var Δ0 _)
-  have hF := m5CpaFinishNormalSendKC_size_le (Δ := Δ2)
-    (.zero : Var Δ2 _)
-    (.zero : Var [authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
-    (.zero : Var [m5CpaMetaTy, authM5StateTy, .prod (.prod authM5StateTy m5CpaMetaTy) sendQTy] _)
   unfold m5CpaSendPostClosedKC m5CpaSendPostKC
-  cases opk <;>
-    (simp only [Bool.false_eq_true, ↓reduceIte, letV, bindV, caseOptV, isSomeE, pkbOpkB?,
-      natLt, cmIncSend, cmIdx, cmSendCount, cmSecb, aNone,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-      Comp.size, Expr.size, compLitSize, exprLitSize, bits_1_eq, v_size, v_litSize] at hP hF ⊢;
-     omega)
+  refine and_le_trans (comp_letV_size_le (by simp only [Expr.size, exprLitSize]; exact ⟨le_rfl, le_rfl⟩)
+    (comp_letV_size_le (by simp only [Expr.size, exprLitSize]; exact ⟨le_rfl, le_rfl⟩)
+    (comp_letV_size_le (by simp only [Expr.size, exprLitSize]; exact ⟨le_rfl, le_rfl⟩)
+    (comp_letV_size_le (by simp only [Expr.size, exprLitSize, v_size, v_litSize]; exact ⟨le_rfl, le_rfl⟩)
+      (comp_ite_size_le
+        ⟨(opk_cond_size_le opk _).trans (by simp only [isSomeE, pkbOpkB?, Expr.size, v_size]; exact le_rfl),
+          (Nat.le_of_eq (opk_cond_litSize_eq opk _)).trans
+            (by simp only [isSomeE, pkbOpkB?, exprLitSize, v_litSize]; exact le_rfl)⟩
+        (by simp only [aNone, Comp.size, Expr.size, compLitSize, exprLitSize, v_size, v_litSize, bits_1_eq]; exact ⟨le_rfl, le_rfl⟩)
+        (comp_bind_size_le
+          (and_le_trans (prepareAuthM5SendKC_size_le false S K_on K_ro opk _ _ _)
+            (by simp only [natLt, Expr.size, v_size]; exact le_rfl)
+            (by simp only [natLt, exprLitSize, v_litSize]; exact le_rfl))
+          (comp_caseOpt_size_le (by simp only [v_size, v_litSize]; exact ⟨le_rfl, le_rfl⟩)
+            (by simp only [aNone, Comp.size, Expr.size, compLitSize, exprLitSize, v_size, v_litSize, bits_1_eq]; exact ⟨le_rfl, le_rfl⟩)
+            (m5CpaFinishNormalSendKC_size_le _ _ _)))))))) (by omega) (by omega)
 
 private theorem m5CpaInitLegC_cost_le (S : Setup) (qTot : ℕ) :
     (m5CpaInitLegC S qTot).cost ≤ 120 + bits (min qTot S.N_send_tot) := by
@@ -898,68 +1076,98 @@ private theorem m5CpaChDoneLegC_size_le :
   omega
 
 private theorem m5CpaResumeLegC_cost_le : m5CpaResumeLegC.cost ≤ 24000 := by
-  let ΔBase : List PT := [.prod (.prod authM5StateTy m5CpaMetaTy) (.prod m5CpaPayloadTy (.opt (B authMaxWireLen)))]
-  let Δmst : List PT := authM5StateTy :: ΔBase
-  let Δmeta : List PT := m5CpaMetaTy :: Δmst
-  let Δpd : List PT := m5CpaPayloadTy :: Δmeta
-  let Δ0 : List PT := .opt (B authMaxWireLen) :: Δpd
-  let Δct : List PT := B authMaxWireLen :: Δ0
-  let Δp : List PT := preparedM5SendTy :: Δct
-  let Δms : List PT := B 32 :: Δp
-  let Δc1 : List PT := B 32 :: Δms
-  let Δsa : List PT := .opt (B 32) :: Δc1
-  let Δpq : List PT := B authMaxWireLen :: Δsa
-  let Δ1 : List PT := B 8318 :: Δpq
-  have hGd := m5GetDBytesE_cost (Γ := Δ0) (v (.zero : Var Δ0 _))
-  have hFin := finishAuthM5SendNoPE_cost (Γ := Δ1)
-    (v (.zero : Var Δp _)) (v (.zero : Var Δms _)) (v (.zero : Var Δc1 _))
-    (v (.zero : Var Δsa _)) (v (.zero : Var Δpq _))
-    dummyMsgKeysE (v (.zero : Var Δ1 _)) (v (.zero : Var Δct _))
-    (litB authMaxMsgLen []) (v (.zero : Var Δmst _))
-  have hDum := dummyMsgKeysE_cost (Γ := Δ1)
-  have hEr := m5CpaEraseEventsE_cost (Γ := RSM5 :: Δ1) (.snd (v (.zero : Var (RSM5 :: Δ1) _)))
   unfold m5CpaResumeLegC
-  simp only [letV, cost_letC, cost_litB, cmIncSend, cmIdx, cmSendCount, cmSecb,
-    v_cost, Comp.cost, Expr.cost, authMaxMsgLen_val, authMaxWireLen_val,
-    List.length_nil, bits_1_eq] at hGd hFin hDum hEr ⊢
+  have hRet : ∀ {Γ₁ Γ₂ : List PT} {rsm : Var Γ₁ RSM5} {metaV : Var Γ₂ m5CpaMetaTy}
+      {Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ],
+      (Comp.ret (I := pqPrimIface) (.pair (.pair (.fst (v rsm)) (m5CpaEraseEventsE (.snd (v rsm))))
+        (cmIncSend (v metaV))) : Comp pqxdhOps pqPrimIface Δ m5CpaResLegTy).cost ≤ 430 := by
+    intro _ _ rsm metaV Δ _ _
+    have hEr := m5CpaEraseEventsE_cost (Γ := Δ) (.snd (v rsm))
+    change (Expr.fst (v rsm)).cost + (m5CpaEraseEventsE (.snd (v rsm))).cost + 1 +
+      (cmIncSend (v metaV)).cost + 1 + 1 ≤ 430
+    have h1 : (Expr.fst (v (Δ := Δ) rsm)).cost = 2 := by simp [Expr.cost, v_cost]
+    have h2 : (cmIncSend (v (Δ := Δ) metaV)).cost ≤ 20 := by
+      simp [Expr.cost, v_cost]
+    have h3 : (Expr.snd (v (Δ := Δ) rsm)).cost = 2 := by simp [Expr.cost, v_cost]
+    omega
+  refine le_trans (comp_letV_cost_le (by simp only [Expr.cost]; exact le_rfl)
+    (comp_letV_cost_le (by simp only [Expr.cost]; exact le_rfl)
+    (comp_letV_cost_le (by simp only [Expr.cost]; exact le_rfl)
+    (comp_letV_cost_le (by simp only [Expr.cost]; exact le_rfl)
+    (comp_letV_cost_le ((m5GetDBytesE_cost _).trans (by simp only [v_cost, authMaxWireLen_val]; exact le_rfl))
+    (comp_letV_cost_le (by simp only [Expr.cost, v_cost]; exact le_rfl)
+    (comp_letV_cost_le (by simp only [Expr.cost, v_cost]; exact le_rfl)
+    (comp_letV_cost_le (by simp only [Expr.cost, v_cost]; exact le_rfl)
+    (comp_letV_cost_le (by simp only [Expr.cost, v_cost]; exact le_rfl)
+    (comp_letV_cost_le (by simp only [Expr.cost, v_cost]; exact le_rfl)
+    (comp_letV_cost_le (by simp only [Expr.cost, v_cost]; exact le_rfl)
+    (comp_letV_cost_le (Be := 14700)
+      ((finishAuthM5SendNoPE_cost _ _ _ _ _ _ _ _ _ _).trans (by
+        simp only [v_cost, cost_litB, List.length_nil, authMaxMsgLen_val]
+        grw [dummyMsgKeysE_cost]; omega))
+      hRet)))))))))))) ?_
   omega
 
 private theorem m5CpaResumeLegC_r64_eq :
     m5CpaResumeLegC.queries (fun _ => 0) (sampR64W rfl) = 0 := by
-  simp [m5CpaResumeLegC, letV, queries_letC, Comp.queries]
+  apply Nat.eq_zero_of_le_zero
+  unfold m5CpaResumeLegC
+  exact comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le
+    (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le
+    (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le
+      (Nat.le_refl 0))))))))))))
 
 private theorem m5CpaResumeLegC_prim_eq :
     m5CpaResumeLegC.queries primW primWS = 0 := by
-  simp [m5CpaResumeLegC, letV, queries_letC, Comp.queries]
+  apply Nat.eq_zero_of_le_zero
+  unfold m5CpaResumeLegC
+  exact comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le
+    (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le
+    (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le (comp_letV_queries_le
+      (Nat.le_refl 0))))))))))))
 
 private theorem m5CpaResumeLegC_size_le :
     m5CpaResumeLegC.size ≤ 1400 ∧ compLitSize m5CpaResumeLegC ≤ 50 := by
-  let ΔBase : List PT := [.prod (.prod authM5StateTy m5CpaMetaTy) (.prod m5CpaPayloadTy (.opt (B authMaxWireLen)))]
-  let Δmst : List PT := authM5StateTy :: ΔBase
-  let Δmeta : List PT := m5CpaMetaTy :: Δmst
-  let Δpd : List PT := m5CpaPayloadTy :: Δmeta
-  let Δ0 : List PT := .opt (B authMaxWireLen) :: Δpd
-  let Δct : List PT := B authMaxWireLen :: Δ0
-  let Δp : List PT := preparedM5SendTy :: Δct
-  let Δms : List PT := B 32 :: Δp
-  let Δc1 : List PT := B 32 :: Δms
-  let Δsa : List PT := .opt (B 32) :: Δc1
-  let Δpq : List PT := B authMaxWireLen :: Δsa
-  let Δ1 : List PT := B 8318 :: Δpq
-  have hGd := m5GetDBytesE_size_le (Γ := Δ0) (v (.zero : Var Δ0 _))
-  have hFin := finishAuthM5SendNoPE_size_le (Γ := Δ1)
-    (v (.zero : Var Δp _)) (v (.zero : Var Δms _)) (v (.zero : Var Δc1 _))
-    (v (.zero : Var Δsa _)) (v (.zero : Var Δpq _))
-    dummyMsgKeysE (v (.zero : Var Δ1 _)) (v (.zero : Var Δct _))
-    (litB authMaxMsgLen []) (v (.zero : Var Δmst _))
-  have hDum := dummyMsgKeysE_size_le (Γ := Δ1)
-  have hEr := m5CpaEraseEventsE_size_le (Γ := RSM5 :: Δ1) (.snd (v (.zero : Var (RSM5 :: Δ1) _)))
   unfold m5CpaResumeLegC
-  simp only [letV, litB, cmIncSend, cmIdx, cmSendCount, cmSecb,
-    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-    Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize, pqxdhOps_opSize_inl,
-    List.length_nil, bits_1_eq, v] at hGd hFin hDum hEr ⊢
-  omega
+  have hRet : ∀ {Γ₁ Γ₂ : List PT} {rsm : Var Γ₁ RSM5} {metaV : Var Γ₂ m5CpaMetaTy}
+      {Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ],
+      (Comp.ret (I := pqPrimIface) (.pair (.pair (.fst (v rsm)) (m5CpaEraseEventsE (.snd (v rsm))))
+        (cmIncSend (v metaV))) : Comp pqxdhOps pqPrimIface Δ m5CpaResLegTy).size ≤ 347 ∧
+      compLitSize (Comp.ret (I := pqPrimIface) (.pair (.pair (.fst (v rsm)) (m5CpaEraseEventsE (.snd (v rsm))))
+        (cmIncSend (v metaV))) : Comp pqxdhOps pqPrimIface Δ m5CpaResLegTy) ≤ 0 := by
+    intro _ _ rsm metaV Δ _ _
+    have hEr := m5CpaEraseEventsE_size_le (Γ := Δ) (.snd (v (Δ := Δ) rsm))
+    change (Expr.fst (v (Δ := Δ) rsm)).size + (m5CpaEraseEventsE (.snd (v (Δ := Δ) rsm))).size + 1 +
+      (cmIncSend (v (Δ := Δ) metaV)).size + 1 + 1 ≤ 347 ∧
+      exprLitSize (Expr.fst (v (Δ := Δ) rsm)) + exprLitSize (m5CpaEraseEventsE (.snd (v (Δ := Δ) rsm))) +
+      exprLitSize (cmIncSend (v (Δ := Δ) metaV)) ≤ 0
+    have h1 : (Expr.fst (v (Δ := Δ) rsm)).size = 2 ∧ exprLitSize (Expr.fst (v (Δ := Δ) rsm)) = 0 := by
+      simp [Expr.size, exprLitSize, v_size, v_litSize]
+    have h2 : (Expr.snd (v (Δ := Δ) rsm)).size = 2 ∧ exprLitSize (Expr.snd (v (Δ := Δ) rsm)) = 0 := by
+      simp [Expr.size, exprLitSize, v_size, v_litSize]
+    have h3 : (cmIncSend (v (Δ := Δ) metaV)).size ≤ 19 ∧ exprLitSize (cmIncSend (v (Δ := Δ) metaV)) = 0 := by
+      simp [Expr.size, exprLitSize, v_size, v_litSize]
+    omega
+  refine and_le_trans (comp_letV_size_le (by simp only [Expr.size, exprLitSize]; exact ⟨le_rfl, le_rfl⟩)
+    (comp_letV_size_le (by simp only [Expr.size, exprLitSize]; exact ⟨le_rfl, le_rfl⟩)
+    (comp_letV_size_le (by simp only [Expr.size, exprLitSize]; exact ⟨le_rfl, le_rfl⟩)
+    (comp_letV_size_le (by simp only [Expr.size, exprLitSize]; exact ⟨le_rfl, le_rfl⟩)
+    (comp_letV_size_le (and_le_trans (m5GetDBytesE_size_le _)
+      (by simp only [v_size]; exact le_rfl) (by simp only [v_litSize]; exact le_rfl))
+    (comp_letV_size_le (by simp only [Expr.size, exprLitSize, v_size, v_litSize]; exact ⟨le_rfl, le_rfl⟩)
+    (comp_letV_size_le (by simp only [Expr.size, exprLitSize, v_size, v_litSize]; exact ⟨le_rfl, le_rfl⟩)
+    (comp_letV_size_le (by simp only [Expr.size, exprLitSize, v_size, v_litSize]; exact ⟨le_rfl, le_rfl⟩)
+    (comp_letV_size_le (by simp only [Expr.size, exprLitSize, v_size, v_litSize]; exact ⟨le_rfl, le_rfl⟩)
+    (comp_letV_size_le (by simp only [Expr.size, exprLitSize, v_size, v_litSize]; exact ⟨le_rfl, le_rfl⟩)
+    (comp_letV_size_le (by simp only [Expr.size, exprLitSize, v_size, v_litSize]; exact ⟨le_rfl, le_rfl⟩)
+    (comp_letV_size_le (Be := 980) (Le := 10)
+      ⟨(finishAuthM5SendNoPE_size_le _ _ _ _ _ _ _ _ _ _).1.trans (by
+          simp only [v_size, litB, Expr.size, pqxdhOps_opSize_inl]
+          grw [(dummyMsgKeysE_size_le).1]),
+        (Nat.le_of_eq (finishAuthM5SendNoPE_size_le _ _ _ _ _ _ _ _ _ _).2).trans (by
+          simp only [v_litSize, litB, exprLitSize, pqOpLitSize, List.length_nil]
+          grw [(dummyMsgKeysE_size_le).2])⟩
+      hRet)))))))))))) (by omega) (by omega)
 
 /-! ## Section 3: Atomic Arm & Stage Component Bounds -/
 
@@ -1120,29 +1328,27 @@ theorem cpaM5RoRootArmC_size_le (cap : ℕ) {Γ : List (Ty pqAtomicSig)} :
 private theorem cpaM5RecvArmC_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
     {Γ : List (Ty pqAtomicSig)} :
     (cpaM5RecvArmC S F opk (Γ := Γ)).cost ≤ cpaM5ArmB0 S F := by
-  have hl := liftM5Comp1_cost_two_mul_le tlAuthPrim (m5CpaRecvClosedKC S F.K_on F.K_ro opk)
-    (.pair (.fst (.fst .v1)) .v0 : Expr pqAtomicOps (authRecvQAtomicTy :: m5CpaShadowStTy :: Γ) _)
-  have hSmp : sampR64W tlAuthPrim.hsmp = sampR64W rfl := funext sampR64W_tlAuthPrim
-  rw [hSmp] at hl
-  have hc := m5CpaRecvClosedKC_cost_le S F.K_on F.K_ro opk
-  have hr := m5CpaRecvClosedKC_r64_eq S F.K_on F.K_ro opk
-  have hs := syncM5ShadowRespC_cost_le (I := pqAuthPrimIface) F.K_cap
-    (.v0 : Expr pqAtomicOps (embedTy RSM5 :: authRecvQAtomicTy :: m5CpaShadowStTy :: Γ) _)
-    (.snd (.fst .v2))
   unfold cpaM5RecvArmC cpaM5ArmB0
-  simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hl hs ⊢
+  refine le_trans (acomp_bind_cost_le
+    (liftM5Comp1_authPrim_cost_le _ _ (m5CpaRecvClosedKC_cost_le S F.K_on F.K_ro opk)
+      (Nat.le_of_eq (m5CpaRecvClosedKC_r64_eq S F.K_on F.K_ro opk))
+      (by simp only [Expr.cost, Expr.v0, Expr.v1]; exact le_rfl)
+      (B := 133000 + 720 * F.K_on + 42300 * min F.K_on S.N_dh + 825 * F.K_ro)
+      (by omega))
+    (acomp_bind_cost_le
+      ((syncM5ShadowRespC_cost_le (I := pqAuthPrimIface) F.K_cap _ _).trans
+        (by simp only [Expr.cost, Expr.v0, Expr.v2]; exact le_rfl))
+      (by simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v3]; exact le_rfl))) ?_
   omega
 
 private theorem cpaM5RecvArmC_queries_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
     {Γ : List (Ty pqAtomicSig)} :
     (cpaM5RecvArmC S F opk (Γ := Γ)).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤
       cpaM5ArmQ0 S F := by
-  have hl := liftM5Comp1_queries_le tlAuthPrim primW primWS authPrimIfacePrimQueryWeight
-    tlAuthPrim_primW (m5CpaRecvClosedKC S F.K_on F.K_ro opk)
-    (.pair (.fst (.fst .v1)) .v0 : Expr pqAtomicOps (authRecvQAtomicTy :: m5CpaShadowStTy :: Γ) _)
-  have hq := m5CpaRecvClosedKC_prim_le S F.K_on F.K_ro opk
-  unfold cpaM5RecvArmC cpaM5ArmQ0 samplerZeroQueryWeight
-  simp only [Comp.queries, syncM5ShadowRespC_queries_zero, Nat.add_zero] at hl ⊢
+  unfold cpaM5RecvArmC cpaM5ArmQ0
+  refine le_trans (acomp_bind_queries_le
+    (liftM5Comp1_authPrim_queries_le _ _ (m5CpaRecvClosedKC_prim_le S F.K_on F.K_ro opk))
+    (acomp_bind_queries_le (syncM5ShadowRespC_authPrim_queries_le F.K_cap _ _) (Nat.le_refl 0))) ?_
   omega
 
 private theorem cpaM5RecvArmC_size_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
@@ -1150,45 +1356,45 @@ private theorem cpaM5RecvArmC_size_le (S : Setup) (F : AuthKindFuels) (opk : Boo
     (cpaM5RecvArmC S F opk (Γ := Γ)).size ≤
       59000 + 110 * bits F.K_on + 100 * bits (min F.K_on S.N_dh) + 20 * bits F.K_ro +
         4 * bits (avlHeightCap F.K_cap) := by
-  have hl := liftM5Comp1_size_le tlAuthPrim tlAuthPrim_sizeLe (m5CpaRecvClosedKC S F.K_on F.K_ro opk)
-    (.pair (.fst (.fst .v1)) .v0 : Expr pqAtomicOps (authRecvQAtomicTy :: m5CpaShadowStTy :: Γ) _)
-  have hz := m5CpaRecvClosedKC_size_le S F.K_on F.K_ro opk
-  have hs := syncM5ShadowRespC_size_le (I := pqAuthPrimIface) F.K_cap
-    (.v0 : Expr pqAtomicOps (embedTy RSM5 :: authRecvQAtomicTy :: m5CpaShadowStTy :: Γ) _)
-    (.snd (.fst .v2))
   unfold cpaM5RecvArmC
-  simp only [Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hl hs ⊢
+  refine le_trans (acomp_bind_size_le
+    (liftM5Comp1_authPrim_size_le _ _ (m5CpaRecvClosedKC_size_le S F.K_on F.K_ro opk)
+      (by simp only [Expr.size, Expr.v0, Expr.v1]; exact le_rfl)
+      (B := 54400 + 110 * bits F.K_on + 100 * bits (min F.K_on S.N_dh) + 20 * bits F.K_ro)
+      (by omega))
+    (acomp_bind_size_le
+      ((syncM5ShadowRespC_size_le (I := pqAuthPrimIface) F.K_cap _ _).trans
+        (by simp only [Expr.size, Expr.v0, Expr.v2]; exact le_rfl))
+      (by simp only [Comp.size, Expr.size, Expr.v0, Expr.v3]; exact le_rfl))) ?_
   omega
 
 private theorem cpaM5SendPreArmC_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
     {Γ : List (Ty pqAtomicSig)} :
     (cpaM5SendPreArmC S F opk (Γ := Γ)).cost ≤ cpaM5ArmB0 S F + 4 := by
-  have hl := liftM5Comp1_cost_two_mul_le tlAuthPrim (m5CpaSendPreClosedKC S F.K_on F.K_ro opk)
-    (.pair (.pair (.fst (.fst .v1)) (.snd .v1)) .v0 :
-      Expr pqAtomicOps (authSendQAtomicTy :: m5CpaShadowStTy :: Γ) _)
-  have hSmp : sampR64W tlAuthPrim.hsmp = sampR64W rfl := funext sampR64W_tlAuthPrim
-  rw [hSmp] at hl
-  have hc := m5CpaSendPreClosedKC_cost_le S F.K_on F.K_ro opk
-  have hr := m5CpaSendPreClosedKC_r64_eq S F.K_on F.K_ro opk
-  have hs := syncM5ShadowRespC_cost_le (I := pqAuthPrimIface) F.K_cap
-    (.fst .v0 : Expr pqAtomicOps (embedTy m5CpaResLegTy :: embedTy m5CpaPreLegTy ::
-      authSendQAtomicTy :: m5CpaShadowStTy :: Γ) _)
-    (.snd (.fst .v3))
   unfold cpaM5SendPreArmC cpaM5ArmB0
-  simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v3] at hl hs ⊢
+  refine le_trans (acomp_bind_cost_le
+    (liftM5Comp1_authPrim_cost_le _ _ (m5CpaSendPreClosedKC_cost_le S F.K_on F.K_ro opk)
+      (Nat.le_of_eq (m5CpaSendPreClosedKC_r64_eq S F.K_on F.K_ro opk))
+      (by simp only [Expr.cost, Expr.v0, Expr.v1]; exact le_rfl)
+      (B := 171100 + 5400 * F.K_on + 2850 * min F.K_on S.N_dh + 825 * F.K_ro) (by omega))
+    (acomp_caseSum_cost_le (by simp only [Expr.cost, Expr.v0]; exact le_rfl)
+      (acomp_bind_cost_le
+        ((syncM5ShadowRespC_cost_le (I := pqAuthPrimIface) F.K_cap _ _).trans
+          (by simp only [Expr.cost, Expr.v0, Expr.v3]; exact le_rfl))
+        (by simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1]; exact le_rfl))
+      (by simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v3]; exact le_rfl))) ?_
   omega
 
 private theorem cpaM5SendPreArmC_queries_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
     {Γ : List (Ty pqAtomicSig)} :
     (cpaM5SendPreArmC S F opk (Γ := Γ)).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤
       cpaM5ArmQ0 S F := by
-  have hl := liftM5Comp1_queries_le tlAuthPrim primW primWS authPrimIfacePrimQueryWeight
-    tlAuthPrim_primW (m5CpaSendPreClosedKC S F.K_on F.K_ro opk)
-    (.pair (.pair (.fst (.fst .v1)) (.snd .v1)) .v0 :
-      Expr pqAtomicOps (authSendQAtomicTy :: m5CpaShadowStTy :: Γ) _)
-  have hq := m5CpaSendPreClosedKC_prim_le S F.K_on F.K_ro opk
-  unfold cpaM5SendPreArmC cpaM5ArmQ0 samplerZeroQueryWeight
-  simp only [Comp.queries, syncM5ShadowRespC_queries_zero, Nat.add_zero, Nat.max_self] at hl ⊢
+  unfold cpaM5SendPreArmC cpaM5ArmQ0
+  refine le_trans (acomp_bind_queries_le
+    (liftM5Comp1_authPrim_queries_le _ _ (m5CpaSendPreClosedKC_prim_le S F.K_on F.K_ro opk))
+    (acomp_caseSum_queries_le
+      (acomp_bind_queries_le (syncM5ShadowRespC_authPrim_queries_le F.K_cap _ _) (Nat.le_refl 0))
+      (Nat.le_refl 0))) ?_
   omega
 
 private theorem cpaM5SendPreArmC_size_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
@@ -1196,47 +1402,43 @@ private theorem cpaM5SendPreArmC_size_le (S : Setup) (F : AuthKindFuels) (opk : 
     (cpaM5SendPreArmC S F opk (Γ := Γ)).size ≤
       40000 + 80 * bits F.K_on + 120 * bits (min F.K_on S.N_dh) + 20 * bits F.K_ro +
         4 * bits (avlHeightCap F.K_cap) := by
-  have hl := liftM5Comp1_size_le tlAuthPrim tlAuthPrim_sizeLe (m5CpaSendPreClosedKC S F.K_on F.K_ro opk)
-    (.pair (.pair (.fst (.fst .v1)) (.snd .v1)) .v0 :
-      Expr pqAtomicOps (authSendQAtomicTy :: m5CpaShadowStTy :: Γ) _)
-  have hz := m5CpaSendPreClosedKC_size_le S F.K_on F.K_ro opk
-  have hs := syncM5ShadowRespC_size_le (I := pqAuthPrimIface) F.K_cap
-    (.fst .v0 : Expr pqAtomicOps (embedTy m5CpaResLegTy :: embedTy m5CpaPreLegTy ::
-      authSendQAtomicTy :: m5CpaShadowStTy :: Γ) _)
-    (.snd (.fst .v3))
   unfold cpaM5SendPreArmC
-  simp only [Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v3] at hl hs ⊢
+  refine le_trans (acomp_bind_size_le
+    (liftM5Comp1_authPrim_size_le _ _ (m5CpaSendPreClosedKC_size_le S F.K_on F.K_ro opk)
+      (by simp only [Expr.size, Expr.v0, Expr.v1]; exact le_rfl)
+      (B := 35300 + 80 * bits F.K_on + 120 * bits (min F.K_on S.N_dh) + 20 * bits F.K_ro)
+      (by omega))
+    (acomp_caseSum_size_le (by simp only [Expr.size, Expr.v0]; exact le_rfl)
+      (acomp_bind_size_le
+        ((syncM5ShadowRespC_size_le (I := pqAuthPrimIface) F.K_cap _ _).trans
+          (by simp only [Expr.size, Expr.v0, Expr.v3]; exact le_rfl))
+        (by simp only [Comp.size, Expr.size, Expr.v0, Expr.v1]; exact le_rfl))
+      (by simp only [Comp.size, Expr.size, Expr.v0, Expr.v3]; exact le_rfl))) ?_
   omega
 
 private theorem cpaM5SendPostArmC_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
     {Γ : List (Ty pqAtomicSig)} :
     (cpaM5SendPostArmC S F opk (Γ := Γ)).cost ≤ cpaM5ArmB0 S F := by
-  have hl := liftM5Comp1_cost_two_mul_le tlAuthPrim (m5CpaSendPostClosedKC S F.K_on F.K_ro opk)
-    (.pair (.pair (.fst (.fst .v1)) (.snd .v1)) .v0 :
-      Expr pqAtomicOps (authSendQAtomicTy :: m5CpaShadowStTy :: Γ) _)
-  have hSmp : sampR64W tlAuthPrim.hsmp = sampR64W rfl := funext sampR64W_tlAuthPrim
-  rw [hSmp] at hl
-  have hc := m5CpaSendPostClosedKC_cost_le S F.K_on F.K_ro opk
-  have hr := m5CpaSendPostClosedKC_r64_eq S F.K_on F.K_ro opk
-  have hs := syncM5ShadowRespC_cost_le (I := pqAuthPrimIface) F.K_cap
-    (.fst .v0 : Expr pqAtomicOps (embedTy m5CpaResLegTy ::
-      authSendQAtomicTy :: m5CpaShadowStTy :: Γ) _)
-    (.snd (.fst .v2))
   unfold cpaM5SendPostArmC cpaM5ArmB0
-  simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2] at hl hs ⊢
+  refine le_trans (acomp_bind_cost_le
+    (liftM5Comp1_authPrim_cost_le _ _ (m5CpaSendPostClosedKC_cost_le S F.K_on F.K_ro opk)
+      (Nat.le_of_eq (m5CpaSendPostClosedKC_r64_eq S F.K_on F.K_ro opk))
+      (by simp only [Expr.cost, Expr.v0, Expr.v1]; exact le_rfl)
+      (B := 171100 + 5400 * F.K_on + 2850 * min F.K_on S.N_dh + 825 * F.K_ro) (by omega))
+    (acomp_bind_cost_le
+      ((syncM5ShadowRespC_cost_le (I := pqAuthPrimIface) F.K_cap _ _).trans
+        (by simp only [Expr.cost, Expr.v0, Expr.v2]; exact le_rfl))
+      (by simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1]; exact le_rfl))) ?_
   omega
 
 private theorem cpaM5SendPostArmC_queries_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
     {Γ : List (Ty pqAtomicSig)} :
     (cpaM5SendPostArmC S F opk (Γ := Γ)).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤
       cpaM5ArmQ0 S F := by
-  have hl := liftM5Comp1_queries_le tlAuthPrim primW primWS authPrimIfacePrimQueryWeight
-    tlAuthPrim_primW (m5CpaSendPostClosedKC S F.K_on F.K_ro opk)
-    (.pair (.pair (.fst (.fst .v1)) (.snd .v1)) .v0 :
-      Expr pqAtomicOps (authSendQAtomicTy :: m5CpaShadowStTy :: Γ) _)
-  have hq := m5CpaSendPostClosedKC_prim_le S F.K_on F.K_ro opk
-  unfold cpaM5SendPostArmC cpaM5ArmQ0 samplerZeroQueryWeight
-  simp only [Comp.queries, syncM5ShadowRespC_queries_zero, Nat.add_zero] at hl ⊢
+  unfold cpaM5SendPostArmC cpaM5ArmQ0
+  refine le_trans (acomp_bind_queries_le
+    (liftM5Comp1_authPrim_queries_le _ _ (m5CpaSendPostClosedKC_prim_le S F.K_on F.K_ro opk))
+    (acomp_bind_queries_le (syncM5ShadowRespC_authPrim_queries_le F.K_cap _ _) (Nat.le_refl 0))) ?_
   omega
 
 private theorem cpaM5SendPostArmC_size_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
@@ -1244,124 +1446,101 @@ private theorem cpaM5SendPostArmC_size_le (S : Setup) (F : AuthKindFuels) (opk :
     (cpaM5SendPostArmC S F opk (Γ := Γ)).size ≤
       40000 + 80 * bits F.K_on + 120 * bits (min F.K_on S.N_dh) + 20 * bits F.K_ro +
         4 * bits (avlHeightCap F.K_cap) := by
-  have hl := liftM5Comp1_size_le tlAuthPrim tlAuthPrim_sizeLe (m5CpaSendPostClosedKC S F.K_on F.K_ro opk)
-    (.pair (.pair (.fst (.fst .v1)) (.snd .v1)) .v0 :
-      Expr pqAtomicOps (authSendQAtomicTy :: m5CpaShadowStTy :: Γ) _)
-  have hz := m5CpaSendPostClosedKC_size_le S F.K_on F.K_ro opk
-  have hs := syncM5ShadowRespC_size_le (I := pqAuthPrimIface) F.K_cap
-    (.fst .v0 : Expr pqAtomicOps (embedTy m5CpaResLegTy ::
-      authSendQAtomicTy :: m5CpaShadowStTy :: Γ) _)
-    (.snd (.fst .v2))
   unfold cpaM5SendPostArmC
-  simp only [Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2] at hl hs ⊢
+  refine le_trans (acomp_bind_size_le
+    (liftM5Comp1_authPrim_size_le _ _ (m5CpaSendPostClosedKC_size_le S F.K_on F.K_ro opk)
+      (by simp only [Expr.size, Expr.v0, Expr.v1]; exact le_rfl)
+      (B := 35300 + 80 * bits F.K_on + 120 * bits (min F.K_on S.N_dh) + 20 * bits F.K_ro)
+      (by omega))
+    (acomp_bind_size_le
+      ((syncM5ShadowRespC_size_le (I := pqAuthPrimIface) F.K_cap _ _).trans
+        (by simp only [Expr.size, Expr.v0, Expr.v2]; exact le_rfl))
+      (by simp only [Comp.size, Expr.size, Expr.v0, Expr.v1]; exact le_rfl))) ?_
   omega
 
 /-! ### Stage-Level Cost, Query, and Size Bounds -/
 
 theorem cpaM5KindInitC_cost_le (S : Setup) (b : QueryBudget) :
     (cpaM5KindInitC S b).cost ≤ 800 + 2 * Nat.log 2 S.N_sess_tot := by
-  have hl := liftM5Comp1_cost_two_mul_le tlAuthPrim (m5CpaInitLegC S b.q_total)
-    (.v0 : Expr pqAtomicOps [.unit] .unit)
-  have hSmp : sampR64W tlAuthPrim.hsmp = sampR64W rfl := funext sampR64W_tlAuthPrim
-  rw [hSmp] at hl
-  have hc := m5CpaInitLegC_cost_le S b.q_total
-  have hr := m5CpaInitLegC_r64_eq S b.q_total
-  have he := emptyRoBothAvlE_cost_le
-    (Γ := [embedTy (.prod .unit (.prod authM5StateTy m5CpaMetaTy)), .unit])
   have hMin : min b.q_total S.N_send_tot ≤ S.N_sess_tot := by
     have h1 := Nat.min_le_right b.q_total S.N_send_tot
     unfold Setup.N_sess_tot; omega
   have hLog : Nat.log 2 (min b.q_total S.N_send_tot) ≤ Nat.log 2 S.N_sess_tot :=
     Nat.log_mono_right hMin
-  unfold cpaM5KindInitC
+  have hc := m5CpaInitLegC_cost_le S b.q_total
   unfold bits at hc
-  simp only [Comp.cost, Expr.cost, Expr.v0] at hl ⊢
+  unfold cpaM5KindInitC
+  refine le_trans (acomp_bind_cost_le (Bk := 540)
+    (liftM5Comp1_authPrim_cost_le _ _ hc (Nat.le_of_eq (m5CpaInitLegC_r64_eq S b.q_total))
+      (by simp only [Expr.cost, Expr.v0]; exact le_rfl) (B := 250 + 2 * Nat.log 2 S.N_sess_tot) (by omega))
+    (by
+      have he := emptyRoBothAvlE_cost_le
+        (Γ := [embedTy (.prod .unit (.prod authM5StateTy m5CpaMetaTy)), .unit])
+      simp only [Comp.cost, Expr.cost, Expr.v0]
+      omega)) ?_
   omega
 
 theorem cpaM5KindInitC_queries_eq (S : Setup) (b : QueryBudget) :
     (cpaM5KindInitC S b).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight = 0 := by
-  have hl := liftM5Comp1_queries_le tlAuthPrim primW primWS authPrimIfacePrimQueryWeight
-    tlAuthPrim_primW (m5CpaInitLegC S b.q_total) (.v0 : Expr pqAtomicOps [.unit] .unit)
-  have hq := m5CpaInitLegC_prim_eq S b.q_total
-  unfold cpaM5KindInitC samplerZeroQueryWeight
-  simp only [Comp.queries, Nat.add_zero] at hl ⊢
-  omega
+  apply Nat.eq_zero_of_le_zero
+  unfold cpaM5KindInitC
+  exact (acomp_bind_queries_le
+    (liftM5Comp1_authPrim_queries_le _ _ (Nat.le_of_eq (m5CpaInitLegC_prim_eq S b.q_total)))
+    (Nat.le_refl 0)).trans (by omega)
 
 theorem cpaM5KindInitC_size_le (S : Setup) (b : QueryBudget) :
     (cpaM5KindInitC S b).size ≤ 1800 + 10 * bits (min b.q_total S.N_send_tot) := by
-  have hl := liftM5Comp1_size_le tlAuthPrim tlAuthPrim_sizeLe (m5CpaInitLegC S b.q_total)
-    (.v0 : Expr pqAtomicOps [.unit] .unit)
-  have hz := m5CpaInitLegC_size_le S b.q_total
-  have he := emptyRoBothAvlE_size_le
-    (Γ := [embedTy (.prod .unit (.prod authM5StateTy m5CpaMetaTy)), .unit])
   unfold cpaM5KindInitC
-  simp only [Comp.size, Expr.size, Expr.v0] at hl ⊢
+  refine le_trans (acomp_bind_size_le (Bk := 540)
+    (liftM5Comp1_authPrim_size_le _ _ (m5CpaInitLegC_size_le S b.q_total)
+      (by simp only [Expr.size, Expr.v0]; exact le_rfl)
+      (B := 1250 + 10 * bits (min b.q_total S.N_send_tot)) (by omega))
+    (by
+      have he := emptyRoBothAvlE_size_le
+        (Γ := [embedTy (.prod .unit (.prod authM5StateTy m5CpaMetaTy)), .unit])
+      simp only [Comp.size, Expr.size, Expr.v0]
+      omega)) ?_
   omega
 
 theorem cpaM5KindChDoneC_cost_le : cpaM5KindChDoneC.cost ≤ 25000 := by
   unfold cpaM5KindChDoneC
-  have hl := liftM5Comp1_cost_two_mul_le tlAuthPrim m5CpaChDoneLegC
-    (.unit : Expr pqAtomicOps [m5CpaShadowStTy, .bool] .unit)
-  have hSmp : sampR64W tlAuthPrim.hsmp = sampR64W rfl := funext sampR64W_tlAuthPrim
-  rw [hSmp] at hl
-  have hc := m5CpaChDoneLegC_cost_le
-  have hr := m5CpaChDoneLegC_r64_eq
-  change (AuthM5KBase.liftM5Comp1 tlAuthPrim m5CpaChDoneLegC
-    (.unit : Expr pqAtomicOps [m5CpaShadowStTy, .bool] .unit)).cost ≤ 25000
-  simp only [Expr.cost] at hl
-  omega
+  exact liftM5Comp1_authPrim_cost_le _ _ m5CpaChDoneLegC_cost_le
+    (Nat.le_of_eq m5CpaChDoneLegC_r64_eq) (by simp only [Expr.cost]; exact le_rfl) (by omega)
 
 theorem cpaM5KindChDoneC_queries_eq :
     cpaM5KindChDoneC.queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight = 0 := by
-  unfold cpaM5KindChDoneC samplerZeroQueryWeight
-  have hl := liftM5Comp1_queries_le tlAuthPrim primW primWS authPrimIfacePrimQueryWeight
-    tlAuthPrim_primW m5CpaChDoneLegC (.unit : Expr pqAtomicOps [m5CpaShadowStTy, .bool] .unit)
-  have hq := m5CpaChDoneLegC_prim_eq
-  change (AuthM5KBase.liftM5Comp1 tlAuthPrim m5CpaChDoneLegC
-    (.unit : Expr pqAtomicOps [m5CpaShadowStTy, .bool] .unit)).queries
-    authPrimIfacePrimQueryWeight (fun _ => 0) = 0
-  omega
+  apply Nat.eq_zero_of_le_zero
+  unfold cpaM5KindChDoneC
+  exact liftM5Comp1_authPrim_queries_le _ _ (Nat.le_of_eq m5CpaChDoneLegC_prim_eq)
 
 theorem cpaM5KindChDoneC_size_le : cpaM5KindChDoneC.size ≤ 400 := by
   unfold cpaM5KindChDoneC
-  have hl := liftM5Comp1_size_le tlAuthPrim tlAuthPrim_sizeLe m5CpaChDoneLegC
-    (.unit : Expr pqAtomicOps [m5CpaShadowStTy, .bool] .unit)
-  have hz := m5CpaChDoneLegC_size_le
-  change (AuthM5KBase.liftM5Comp1 tlAuthPrim m5CpaChDoneLegC
-    (.unit : Expr pqAtomicOps [m5CpaShadowStTy, .bool] .unit)).size ≤ 400
-  simp only [Expr.size] at hl
-  omega
+  exact liftM5Comp1_authPrim_size_le _ _ m5CpaChDoneLegC_size_le
+    (by simp only [Expr.size]; exact le_rfl) (by omega)
 
 theorem cpaM5KindResumeC_cost_le (S : Setup) : (cpaM5KindResumeC S).cost ≤ 37000 := by
-  have hl := liftM5Comp1_cost_two_mul_le tlAuthPrim m5CpaResumeLegC
-    (.pair (.pair (.fst (.fst .v0)) (.snd .v0)) (.pair .v1 .v2) :
-      Expr pqAtomicOps [m5CpaShadowStTy, m5CpaPayloadAtomTy, .opt (PB authMaxWireLen)] _)
-  have hSmp : sampR64W tlAuthPrim.hsmp = sampR64W rfl := funext sampR64W_tlAuthPrim
-  rw [hSmp] at hl
-  have hc := m5CpaResumeLegC_cost_le
-  have hr := m5CpaResumeLegC_r64_eq
   unfold cpaM5KindResumeC
-  simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2] at hl ⊢
+  refine le_trans (acomp_bind_cost_le
+    (liftM5Comp1_authPrim_cost_le _ _ m5CpaResumeLegC_cost_le
+      (Nat.le_of_eq m5CpaResumeLegC_r64_eq)
+      (by simp only [Expr.cost, Expr.v0, Expr.v1, Expr.v2]; exact le_rfl) (B := 36020) (by omega))
+    (by simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1]; exact le_rfl)) ?_
   omega
 
 theorem cpaM5KindResumeC_queries_eq (S : Setup) :
     (cpaM5KindResumeC S).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight = 0 := by
-  have hl := liftM5Comp1_queries_le tlAuthPrim primW primWS authPrimIfacePrimQueryWeight
-    tlAuthPrim_primW m5CpaResumeLegC
-    (.pair (.pair (.fst (.fst .v0)) (.snd .v0)) (.pair .v1 .v2) :
-      Expr pqAtomicOps [m5CpaShadowStTy, m5CpaPayloadAtomTy, .opt (PB authMaxWireLen)] _)
-  have hq := m5CpaResumeLegC_prim_eq
-  unfold cpaM5KindResumeC samplerZeroQueryWeight
-  simp only [Comp.queries, Nat.add_zero] at hl ⊢
-  omega
+  apply Nat.eq_zero_of_le_zero
+  unfold cpaM5KindResumeC
+  exact (acomp_bind_queries_le
+    (liftM5Comp1_authPrim_queries_le _ _ (Nat.le_of_eq m5CpaResumeLegC_prim_eq))
+    (Nat.le_refl 0)).trans (by omega)
 
 theorem cpaM5KindResumeC_size_le (S : Setup) : (cpaM5KindResumeC S).size ≤ 15000 := by
-  have hl := liftM5Comp1_size_le tlAuthPrim tlAuthPrim_sizeLe m5CpaResumeLegC
-    (.pair (.pair (.fst (.fst .v0)) (.snd .v0)) (.pair .v1 .v2) :
-      Expr pqAtomicOps [m5CpaShadowStTy, m5CpaPayloadAtomTy, .opt (PB authMaxWireLen)] _)
-  have hz := m5CpaResumeLegC_size_le
   unfold cpaM5KindResumeC
-  simp only [Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2] at hl ⊢
+  refine le_trans (acomp_bind_size_le
+    (liftM5Comp1_authPrim_size_le _ _ m5CpaResumeLegC_size_le
+      (by simp only [Expr.size, Expr.v0, Expr.v1, Expr.v2]; exact le_rfl) (B := 14100) (by omega))
+    (by simp only [Comp.size, Expr.size, Expr.v0, Expr.v1]; exact le_rfl)) ?_
   omega
 
 theorem cpaM5KindFinishC_cost_le (S : Setup) (F : AuthKindFuels) :
@@ -1369,47 +1548,22 @@ theorem cpaM5KindFinishC_cost_le (S : Setup) (F : AuthKindFuels) :
       300 + 630 * min F.K_on S.N_dh + 1632 * (min F.K_on S.N_dh) ^ 2 +
         150 * F.K_on + 14267 * F.K_on ^ 2 := by
   unfold cpaM5KindFinishC
-  have hl := liftM5Comp1_cost_two_mul_le tlAuthPrim (finalizeAuthM5ClosedKC false S F.K_on)
-    (.pair (.fst (.fst .v0)) (.pair .v1 (.snd (.snd (.snd .v0)))) :
-      Expr pqAtomicOps [m5CpaShadowStTy, .bool, .opt (PB authMaxWireLen)] _)
-  have hSmp : sampR64W tlAuthPrim.hsmp = sampR64W rfl := funext sampR64W_tlAuthPrim
-  rw [hSmp] at hl
-  have hc := finalizeAuthM5ClosedKC_cost_le false S F.K_on
-  have hr := finalizeAuthM5ClosedKC_r64_eq false S F.K_on
-  change (AuthM5KBase.liftM5Comp1 tlAuthPrim (finalizeAuthM5ClosedKC false S F.K_on)
-    (.pair (.fst (.fst .v0)) (.pair .v1 (.snd (.snd (.snd .v0)))) :
-      Expr pqAtomicOps [m5CpaShadowStTy, .bool, .opt (PB authMaxWireLen)] _)).cost ≤ _
-  simp only [Expr.cost, Expr.v0, Expr.v1] at hl ⊢
-  omega
+  exact liftM5Comp1_authPrim_cost_le _ _ (finalizeAuthM5ClosedKC_cost_le false S F.K_on)
+    (Nat.le_of_eq (finalizeAuthM5ClosedKC_r64_eq false S F.K_on))
+    (by simp only [Expr.cost, Expr.v0, Expr.v1]; exact le_rfl) (by omega)
 
 theorem cpaM5KindFinishC_queries_le (S : Setup) (F : AuthKindFuels) :
     (cpaM5KindFinishC S F).queries authPrimIfacePrimQueryWeight samplerZeroQueryWeight ≤
       min F.K_on S.N_dh * 5 := by
-  unfold cpaM5KindFinishC samplerZeroQueryWeight
-  have hl := liftM5Comp1_queries_le tlAuthPrim primW primWS authPrimIfacePrimQueryWeight
-    tlAuthPrim_primW (finalizeAuthM5ClosedKC false S F.K_on)
-    (.pair (.fst (.fst .v0)) (.pair .v1 (.snd (.snd (.snd .v0)))) :
-      Expr pqAtomicOps [m5CpaShadowStTy, .bool, .opt (PB authMaxWireLen)] _)
-  have hq := finalizeAuthM5ClosedKC_prim_le false S F.K_on
-  change (AuthM5KBase.liftM5Comp1 tlAuthPrim (finalizeAuthM5ClosedKC false S F.K_on)
-    (.pair (.fst (.fst .v0)) (.pair .v1 (.snd (.snd (.snd .v0)))) :
-      Expr pqAtomicOps [m5CpaShadowStTy, .bool, .opt (PB authMaxWireLen)] _)).queries
-    authPrimIfacePrimQueryWeight (fun _ => 0) ≤ _
-  omega
+  unfold cpaM5KindFinishC
+  exact liftM5Comp1_authPrim_queries_le _ _ (finalizeAuthM5ClosedKC_prim_le false S F.K_on)
 
 theorem cpaM5KindFinishC_size_le (S : Setup) (F : AuthKindFuels) :
     (cpaM5KindFinishC S F).size ≤
       6600 + 80 * bits F.K_on + 100 * bits (min F.K_on S.N_dh) := by
   unfold cpaM5KindFinishC
-  have hl := liftM5Comp1_size_le tlAuthPrim tlAuthPrim_sizeLe (finalizeAuthM5ClosedKC false S F.K_on)
-    (.pair (.fst (.fst .v0)) (.pair .v1 (.snd (.snd (.snd .v0)))) :
-      Expr pqAtomicOps [m5CpaShadowStTy, .bool, .opt (PB authMaxWireLen)] _)
-  have hz := finalizeAuthM5ClosedKC_size_le false S F.K_on
-  change (AuthM5KBase.liftM5Comp1 tlAuthPrim (finalizeAuthM5ClosedKC false S F.K_on)
-    (.pair (.fst (.fst .v0)) (.pair .v1 (.snd (.snd (.snd .v0)))) :
-      Expr pqAtomicOps [m5CpaShadowStTy, .bool, .opt (PB authMaxWireLen)] _)).size ≤ _
-  simp only [Expr.size, Expr.v0, Expr.v1] at hl ⊢
-  omega
+  exact liftM5Comp1_authPrim_size_le _ _ (finalizeAuthM5ClosedKC_size_le false S F.K_on)
+    (by simp only [Expr.size, Expr.v0, Expr.v1]; exact le_rfl) (by omega)
 
 theorem cpaM5KindHandlePreC_costAt_kind1_le (S : Setup) (F : AuthKindFuels)
     (s : m5CpaShadowStTy.denote) (q : AuthQuery S) (hk : authQueryKind q = 1) :
@@ -1790,7 +1944,8 @@ theorem aeadCpaM5_1KeyKindProg_costByKind (S : Setup) (b : QueryBudget) :
   have hOff : F.M_off * (4420 * bits F.K_cap + 1650 + 32) ≤
       F.M_off * (4420 * bits F.K_cap + 1750) :=
     Nat.mul_le_mul_left F.M_off (by omega)
-  have hMaxDR : max cpaM5KindChDoneC.cost (cpaM5KindResumeC S).cost ≤ 37000 := by omega
+  have hMaxDR : max cpaM5KindChDoneC.cost (cpaM5KindResumeC S).cost ≤ 37000 :=
+    Nat.max_le.mpr ⟨hDone.trans (by omega), hRes⟩
   refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudgetSplit_of_lead_le
     _root_.SignalPqxdh.Security.stepCostLead_floor_le _ _ _)
   change (cpaM5KindInitC S b).cost + _ + _ + max cpaM5KindChDoneC.cost (cpaM5KindResumeC S).cost +
@@ -1804,6 +1959,8 @@ theorem aeadCpaM5_1KeyKindProg_costByKind (S : Setup) (b : QueryBudget) :
   have hLog : 2 * Nat.log 2 S.N_sess_tot ≤
       2 ^ 10 * (F.M_on + F.M_off + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) := by nlinarith
   have hSessNonneg : 0 ≤ 2 ^ 8 * F.M_dh * F.M_sess := Nat.zero_le _
+  grw [hInit, hMaxDR, hFin]
+  clear * - hAvl hOn hOff hLog hSessNonneg
   nlinarith
 
 end Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KCpaCost

@@ -25,6 +25,10 @@ import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleEncaps1
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleEncaps2
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleDecaps1
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleDecaps2
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
+meta import Lean
+meta import ProofLib
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 meta import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleStep
 meta import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge
 meta import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleEncaps2a
@@ -187,13 +191,368 @@ theorem encLoopInv_intro {pl : LinkPlacement} {ctx P : SepProp} {sp fp : BitVec 
   refine Entails.trans ?_ (sepExists_intro _ h3)
   exact pure_sepConj_intro_left ⟨hsp16, hspBnd, hps, hv, hinv⟩ hmem
 
+private theorem bupd_uninit16_cons {a : BitVec 64} {v : BitVec 128} {P Q : SepProp}
+    (h : P ⊢ AtomSep.bupd Q) :
+    (ptsTo a .full (Arm64.leBytes128 v) ∗ P) ⊢ AtomSep.bupd (ptsToUninit a 16 ∗ Q) := by
+  have h1 : ptsTo a .full (Arm64.leBytes128 v) ⊢ AtomSep.bupd (ptsToUninit a 16) := by
+    refine Entails.trans (AtomSep.ptsTo_uninit_of_full _ _) ?_
+    rw [show (Arm64.leBytes128 v).length = 16 from rfl]; exact Entails.rfl
+  sep_rw [h1, h]; rw [AtomSep.sepConj_comm]; exact AtomSep.bupd_intro _
+
+private theorem bupd_uninit16_list :
+    ∀ (xs : List (BitVec 64 × BitVec 128)) (R : SepProp),
+      (xs.foldr (fun p acc => ptsTo p.1 .full (Arm64.leBytes128 p.2) ∗ acc) R) ⊢
+      AtomSep.bupd (xs.foldr (fun p acc => ptsToUninit p.1 16 ∗ acc) R)
+  | [], R => AtomSep.bupd_intro R
+  | (_, _) :: rest, R => bupd_uninit16_cons (bupd_uninit16_list rest R)
+
+private theorem aux_fast_word32_eq {xs : List (BitVec 8)} {off : Nat} {w : BitVec 32}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off xs) = w) :
+    AsmCore.word32OfBytesLE xs off = w := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]; exact h
+
+private theorem aux_fast_len_eq {xs : List (BitVec 8)} {n : Nat}
+    (h : AtomSep.Process.fastLenBytes xs = n) :
+    xs.length = n := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; exact h
+
+private theorem reaches_bupd_tail {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx reg r1 r2 : SepProp} {post : BitVec 64 → SepProp}
+    (h : r1 ⊢ AtomSep.bupd r2)
+    (hcont : Reaches onExit pc (ctx ∗ (reg ∗ r2)) post) :
+    Reaches onExit pc (ctx ∗ (reg ∗ r1)) post :=
+  Reaches.bupd_left
+    (Entails.trans
+      (AtomSep.sepConj_mono_right ctx
+        (Entails.trans (AtomSep.sepConj_mono_right reg h) (AtomSep.bupd_frame_l reg r2)))
+      (AtomSep.bupd_frame_l ctx (reg ∗ r2)))
+    hcont
+
+section FastSpTree
+open Lean Meta Elab Tactic
+
+private meta def extractAtomOff? (baseExpr atom : Expr) : Option Nat :=
+  let hc := atom.cleanupAnnotations
+  let baseC := baseExpr.cleanupAnnotations
+  let getOff? (sa0 : Expr) : Option Nat :=
+    let sa := sa0.cleanupAnnotations
+    if sa == baseC then some 0
+    else if sa.isAppOfArity ``HAdd.hAdd 6 && (sa.getArg! 4).cleanupAnnotations == baseC then
+      match LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak0.evalGroundBvAny? (sa.getArg! 5) with
+      | some (64, off) => some off
+      | _ => none
+    else none
+  if hc.isAppOfArity ``AtomSep.ptsTo 3 then getOff? (hc.getArg! 0)
+  else if hc.isAppOfArity ``AtomSep.ptsToUninit 2 then getOff? (hc.getArg! 0)
+  else none
+
+private meta def normSpAtom (baseExpr : Expr) (offNat : Nat) (atom : Expr) : MetaM Expr := do
+  let hc := atom.cleanupAnnotations
+  let normAddr (sa0 : Expr) : Expr :=
+    let sa := sa0.cleanupAnnotations
+    if offNat == 0 && sa == baseExpr.cleanupAnnotations then baseExpr
+    else if sa.isAppOfArity ``HAdd.hAdd 6 then
+      mkApp2 sa.appFn!.appFn! baseExpr (AtomSep.SymExecImpl.mkBv64OfNat offNat)
+    else sa0
+  if hc.isAppOfArity ``AtomSep.ptsTo 3 then
+    return mkApp3 (mkConst ``AtomSep.ptsTo) (normAddr (hc.getArg! 0)) (hc.getArg! 1) (hc.getArg! 2)
+  else if hc.isAppOfArity ``AtomSep.ptsToUninit 2 then
+    let szRaw := hc.getArg! 1
+    let szNorm ←
+      if let some szNat := LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak0.evalGroundNatLit? szRaw then
+        mkAppOptM ``OfNat.ofNat #[mkConst ``Nat, mkNatLit szNat, none]
+      else pure szRaw
+    return mkApp2 (mkConst ``AtomSep.ptsToUninit) (normAddr (hc.getArg! 0)) szNorm
+  else return atom
+
+private meta def mkSepChain (xs : Array Expr) : Expr :=
+  if xs.isEmpty then mkConst ``AtomSep.emp
+  else Id.run do
+    let mut acc := xs[xs.size - 1]!
+    for i in [1 : xs.size] do
+      acc := mkApp2 (mkConst ``AtomSep.sepConj) xs[xs.size - 1 - i]! acc
+    return acc
+
+private meta def evalAuxNat? (e : Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  match ec with
+  | .lit (.natVal n) => some n
+  | _ =>
+    if ec.isAppOfArity ``OfNat.ofNat 3 then
+      match (ec.getArg! 1).cleanupAnnotations with
+      | .lit (.natVal n) => some n
+      | _ => none
+    else none
+
+private meta def evalAuxBv32? (e : Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  if ec.isAppOfArity ``BitVec.ofNat 2 then
+    if evalAuxNat? (ec.getArg! 0) == some 32 then evalAuxNat? (ec.getArg! 1) else none
+  else if ec.isAppOfArity ``OfNat.ofNat 3 then evalAuxNat? (ec.getArg! 1)
+  else none
+
+private meta partial def rewriteAuxStepProof (e : Expr) :
+    MonadCacheT ExprStructEq Expr MetaM Expr :=
+  checkCache (⟨e⟩ : ExprStructEq) fun _ => do
+    if e.isAppOfArity ``of_decide_eq_true 3 then
+      let p := (e.getArg! 0).cleanupAnnotations
+      if p.isAppOfArity ``LE.le 4 && (p.getArg! 0).cleanupAnnotations.isConstOf ``Nat then
+        let a := p.getArg! 2; let b := p.getArg! 3
+        if !a.hasLooseBVars && !b.hasLooseBVars then
+          return mkApp3 (mkConst ``Nat.le_of_ble_eq_true) a b
+            (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true))
+    if e.isAppOfArity ``id 2 then
+      let ty := (e.getArg! 0).cleanupAnnotations
+      if let some (eqTy, lhs, rhs) := ty.eq? then
+        let lhsC := lhs.cleanupAnnotations
+        if lhsC.isAppOfArity ``Arm64.decode 1 then
+          let wArg := lhsC.getArg! 0
+          if let some wNat := evalAuxBv32? wArg then
+            let rhsC := rhs.cleanupAnnotations
+            if rhsC.isAppOfArity ``Option.some 2 then
+              let instExpr := rhsC.getArg! 1
+              let nLit := mkRawNatLit wNat
+              let optNat := mkApp (mkConst ``Option [Level.zero]) (mkConst ``Nat)
+              let someN := mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Nat) nLit
+              let encCall := mkApp (mkConst ``AtomSep.FastDecode.encodeFastNat) instExpr
+              if ← isDefEq encCall someN then
+                let hEnc ← mkExpectedTypeHint
+                  (mkApp2 (mkConst ``Eq.refl [Level.one]) optNat someN) (← mkEq encCall someN)
+                return mkApp3 (mkConst ``AtomSep.FastDecode.decode_of_encodeFastNat) instExpr nLit hEnc
+              if let some prf ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.mkFastDecodeProof
+                  wNat.toUInt32 wArg instExpr then
+                return prf
+        else if lhsC.isAppOfArity ``AsmCore.word32OfBytesLE 2 then
+          let bsExpr := lhsC.getArg! 0; let offExpr := lhsC.getArg! 1
+          if !bsExpr.hasLooseBVars && !bsExpr.hasFVar && !offExpr.hasLooseBVars && !rhs.hasLooseBVars &&
+             (evalAuxNat? offExpr).isSome then
+            let bv32Ty := mkApp (mkConst ``BitVec) (mkNatLit 32)
+            let hFast ← mkExpectedTypeHint
+              (mkApp2 (mkConst ``Eq.refl [Level.one]) bv32Ty rhs)
+              (← mkEq (mkApp (mkConst ``AtomSep.ObjLink.headWord4)
+                (mkApp2 (mkConst ``AtomSep.Process.fastDropBytes) offExpr bsExpr)) rhs)
+            return mkAppN (mkConst ``aux_fast_word32_eq) #[bsExpr, offExpr, rhs, hFast]
+        else if eqTy.cleanupAnnotations.isConstOf ``Nat && lhsC.isAppOfArity ``List.length 2 then
+          let elemTy := (lhsC.getArg! 0).cleanupAnnotations
+          let bsExpr := lhsC.getArg! 1
+          if elemTy.isAppOfArity ``BitVec 1 && evalAuxNat? (elemTy.getArg! 0) == some 8 &&
+             !bsExpr.hasLooseBVars && !bsExpr.hasFVar && !rhs.hasLooseBVars then
+            if let some nVal := evalAuxNat? rhs then
+              if nVal > 16 then
+                let hFast ← mkExpectedTypeHint
+                  (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) rhs)
+                  (← mkEq (mkApp (mkConst ``AtomSep.Process.fastLenBytes) bsExpr) rhs)
+                return mkAppN (mkConst ``aux_fast_len_eq) #[bsExpr, rhs, hFast]
+        else if eqTy.cleanupAnnotations.isConstOf ``AtomSep.MachineRegs then
+          if !lhs.hasLooseBVars && !rhs.hasLooseBVars then
+            if let some prf ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.mkFastWriteRbEq? lhs rhs then
+              return prf
+    match e with
+    | .app f a => return e.updateApp! (← rewriteAuxStepProof f) (← rewriteAuxStepProof a)
+    | .lam _ t b _ => return e.updateLambdaE! t (← rewriteAuxStepProof b)
+    | .letE _ t v b _ => return e.updateLetE! t (← rewriteAuxStepProof v) (← rewriteAuxStepProof b)
+    | .mdata _ b => return e.updateMData! (← rewriteAuxStepProof b)
+    | _ => return e
+
+private meta def findLeafIdxAux? (acc : Array Expr) (ec : Expr) : MetaM (Option Nat) := do
+  if let some idx := acc.idxOf? ec then return some idx
+  for i in [:acc.size] do
+    if ec.getAppFn == acc[i]!.getAppFn && (← withReducible (isDefEq ec acc[i]!)) then
+      return some i
+  return none
+
+private meta partial def collectDistinctLeavesAux (e : Expr) (acc : Array Expr) : MetaM (Array Expr) := do
+  let ec := e.cleanupAnnotations
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
+    let acc1 ← collectDistinctLeavesAux (ec.getArg! 0) acc
+    collectDistinctLeavesAux (ec.getArg! 1) acc1
+  else if ec.isConstOf ``AtomSep.emp then return acc
+  else if (← findLeafIdxAux? acc ec).isSome then return acc
+  else return acc.push ec
+
+private meta partial def substLeavesAux (e : Expr) (leaves fvars : Array Expr) : MetaM Expr := do
+  let ec := e.cleanupAnnotations
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
+    return mkApp2 (mkConst ``AtomSep.sepConj)
+      (← substLeavesAux (ec.getArg! 0) leaves fvars)
+      (← substLeavesAux (ec.getArg! 1) leaves fvars)
+  else if ec.isConstOf ``AtomSep.emp then return ec
+  else match ← findLeafIdxAux? leaves ec with
+    | some idx => return fvars[idx]!
+    | none => return e
+
+private meta def provePermEqAbstract (lhs rhs : Expr) : MetaM Expr := do
+  let leaves1 ← collectDistinctLeavesAux lhs #[]
+  let leaves ← collectDistinctLeavesAux rhs leaves1
+  let sepTy := mkConst ``AtomSep.SepProp
+  let declInfos := (List.range leaves.size).toArray.map fun k =>
+    (Name.mkSimple s!"_sp{k}", fun (_ : Array Expr) => Pure.pure sepTy)
+  withLocalDeclsD declInfos fun fvars => do
+    let lhsAbs ← substLeavesAux lhs leaves fvars
+    let rhsAbs ← substLeavesAux rhs leaves fvars
+    let some hEqAbs ← AtomSep.SepTacImpl.proveSepPermEq lhsAbs rhsAbs
+      | throwError "provePermEqAbstract: proveSepPermEq failed"
+    let lam ← mkLambdaFVars fvars hEqAbs
+    return mkAppN lam leaves
+
+private meta def fastPullSpCore (mvarId : MVarId) (baseExpr : Expr) (offs : List Nat) (grouped : Bool) :
+    MetaM MVarId :=
+  mvarId.withContext <| AtomSep.SepTacImpl.withSepRecDepth do
+    let (onExit, pc, ctxExpr, regsAtom, rTail, post) ←
+      LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge.parseReachesTailGoal mvarId
+    let flat ← AtomSep.flattenSepConj rTail
+    let atoms := flat.atoms
+    let mut byOff : Std.HashMap Nat (Array Nat) := {}
+    for i in [:atoms.size] do
+      if let some off := extractAtomOff? baseExpr atoms[i]! then
+        byOff := byOff.insert off ((byOff.getD off #[]).push i)
+    let mut used : Array Bool := Array.replicate atoms.size false
+    let mut pulledOrig : Array Expr := #[]
+    let mut pulledNorm : Array Expr := #[]
+    for off in offs do
+      let cands := byOff.getD off #[]
+      let mut picked? : Option Nat := none
+      for idx in cands do
+        if !used[idx]! then
+          picked? := some idx
+          break
+      let some idx := picked?
+        | throwError "fast_pull_sp: missing slot at offset 0x{String.ofList (Nat.toDigits 16 off)}"
+      used := used.set! idx true
+      pulledOrig := pulledOrig.push atoms[idx]!
+      pulledNorm := pulledNorm.push (← normSpAtom baseExpr off atoms[idx]!)
+    let mut rest : Array Expr := #[]
+    for i in [:atoms.size] do
+      if !used[i]! then rest := rest.push atoms[i]!
+    let restE := mkSepChain rest
+    let origTarget :=
+      if grouped then mkApp2 (mkConst ``AtomSep.sepConj) (mkSepChain pulledOrig) restE
+      else if rest.isEmpty then mkSepChain pulledOrig
+      else mkSepChain (pulledOrig ++ rest)
+    let normTarget :=
+      if grouped then mkApp2 (mkConst ``AtomSep.sepConj) (mkSepChain pulledNorm) restE
+      else if rest.isEmpty then mkSepChain pulledNorm
+      else mkSepChain (pulledNorm ++ rest)
+    let hPerm ← provePermEqAbstract rTail origTarget
+    let hNorm ← mkExpectedTypeHint (← mkEqRefl normTarget) (← mkEq origTarget normTarget)
+    let hEq ← mkEqTrans hPerm hNorm
+    LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge.applyTailEq
+      mvarId onExit pc ctxExpr regsAtom rTail normTarget post hEq
+
+private meta def fastPrepSp16Core (mvarId0 : MVarId) (spExpr : Expr) (keepOffs uninitOffs : List Nat)
+    (grouped : Bool) : MetaM MVarId := do
+  let mvarId1 ← mvarId0.withContext <| AtomSep.SepTacImpl.withSepRecDepth do
+    let (onExit, pc, ctxExpr, regsAtom, rTail, post) ←
+      LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge.parseReachesTailGoal mvarId0
+    let flat ← AtomSep.flattenSepConj rTail
+    let atoms := flat.atoms
+    let uninitSet : Std.HashSet Nat := uninitOffs.foldl (fun s o => s.insert o) {}
+    let mut forgetIdxs : Array (Nat × Expr × Expr) := #[]
+    let mut isForget : Array Bool := Array.replicate atoms.size false
+    for i in [:atoms.size] do
+      let hc := atoms[i]!.cleanupAnnotations
+      if hc.isAppOfArity ``AtomSep.ptsTo 3 &&
+         (hc.getArg! 1).cleanupAnnotations.isConstOf ``AtomSep.Dfrac.full then
+        let bs := (hc.getArg! 2).cleanupAnnotations
+        if bs.isAppOfArity ``AsmCore.leBytes128 1 || bs.isAppOfArity ``Arm64.leBytes128 1 then
+          if let some off := extractAtomOff? spExpr atoms[i]! then
+            if uninitSet.contains off then
+              forgetIdxs := forgetIdxs.push (i, hc.getArg! 0, bs.getArg! 0)
+              isForget := isForget.set! i true
+    if forgetIdxs.isEmpty then return mvarId0
+    let mut restAtoms : Array Expr := #[]
+    for i in [:atoms.size] do
+      if !isForget[i]! then restAtoms := restAtoms.push atoms[i]!
+    let restE := mkSepChain restAtoms
+    let bv64Ty := mkApp (mkConst ``BitVec) (mkNatLit 64)
+    let bv128Ty := mkApp (mkConst ``BitVec) (mkNatLit 128)
+    let pairTy := mkApp2 (mkConst ``Prod [Level.zero, Level.zero]) bv64Ty bv128Ty
+    let nat16 ← mkAppOptM ``OfNat.ofNat #[mkConst ``Nat, mkNatLit 16, none]
+    let mut curPre := restE
+    let mut curPost := restE
+    let mut pairList := mkApp (mkConst ``List.nil [Level.zero]) pairTy
+    for idx in [0 : forgetIdxs.size] do
+      let (i, addrE, vE) := forgetIdxs[forgetIdxs.size - 1 - idx]!
+      let origAtom := atoms[i]!
+      let uAtom := mkApp2 (mkConst ``AtomSep.ptsToUninit) addrE nat16
+      let pr := mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero]) bv64Ty bv128Ty addrE vE
+      pairList := mkApp3 (mkConst ``List.cons [Level.zero]) pairTy pr pairList
+      curPre := mkApp2 (mkConst ``AtomSep.sepConj) origAtom curPre
+      curPost := mkApp2 (mkConst ``AtomSep.sepConj) uAtom curPost
+    let curBupd := mkApp2 (mkConst ``bupd_uninit16_list) pairList restE
+    let hPerm ← provePermEqAbstract rTail curPre
+    let gMid ← LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge.applyTailEq
+      mvarId0 onExit pc ctxExpr regsAtom rTail curPre post hPerm
+    let newPre := mkApp2 (mkConst ``AtomSep.sepConj) ctxExpr
+      (mkApp2 (mkConst ``AtomSep.sepConj) regsAtom curPost)
+    let nextMVar ← mkFreshExprSyntheticOpaqueMVar
+      (mkApp4 (mkConst ``Reaches) onExit pc newPre post) (← gMid.getTag)
+    gMid.assign (mkAppN (mkConst ``reaches_bupd_tail)
+      #[onExit, pc, ctxExpr, regsAtom, curPre, curPost, post, curBupd, nextMVar])
+    return nextMVar.mvarId!
+  fastPullSpCore mvarId1 spExpr (keepOffs ++ uninitOffs) grouped
+
+end FastSpTree
+
+local syntax (name := fastWrapTac) "fast_wrap " tactic : tactic
+
+@[local tactic fastWrapTac]
+private meta def elabFastWrap : Lean.Elab.Tactic.Tactic
+  | `(tactic| fast_wrap $t:tactic) => do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let mSeg ← g.withContext do Lean.Meta.mkFreshExprSyntheticOpaqueMVar (← g.getType) (← g.getTag)
+    Lean.Elab.Tactic.setGoals [mSeg.mvarId!]
+    Lean.Elab.Tactic.evalTactic t
+    let remaining ← Lean.Elab.Tactic.getGoals
+    g.withContext do
+      g.assign (← (rewriteAuxStepProof (← Lean.instantiateMVars mSeg)).run)
+    Lean.Elab.Tactic.setGoals remaining
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+local syntax (name := fastPullSpGroupTac) "fast_pull_sp_group " term:max ppSpace "[" num,* "]" : tactic
+local syntax (name := fastPullSp8GroupTac) "fast_pull_sp8_group " term:max ppSpace colGt num ppSpace colGt num : tactic
+local syntax (name := fastPrepSp16Tac) "fast_prep_sp16 " term:max ppSpace "[" num,* "]" ppSpace "[" num,* "]" : tactic
+local syntax (name := fastPrepSp16FlatTac) "fast_prep_sp16_flat " term:max ppSpace "[" num,* "]" ppSpace "[" num,* "]" : tactic
+
+@[local tactic fastPullSpGroupTac]
+private meta def elabFastPullSpGroup : Lean.Elab.Tactic.Tactic
+  | `(tactic| fast_pull_sp_group $base:term [$offs,*]) => Lean.Elab.Tactic.withMainContext do
+    let baseExpr ← Lean.Elab.Tactic.elabTerm base none
+    Lean.Elab.Tactic.replaceMainGoal [← fastPullSpCore (← Lean.Elab.Tactic.getMainGoal) baseExpr (offs.getElems.toList.map (·.getNat)) true]
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+@[local tactic fastPullSp8GroupTac]
+private meta def elabFastPullSp8Group : Lean.Elab.Tactic.Tactic
+  | `(tactic| fast_pull_sp8_group $base:term $startOff:num $cnt:num) => Lean.Elab.Tactic.withMainContext do
+    let baseExpr ← Lean.Elab.Tactic.elabTerm base none
+    let s := startOff.getNat
+    let offs := (List.range cnt.getNat).map (fun i => s + 8 * i)
+    Lean.Elab.Tactic.replaceMainGoal [← fastPullSpCore (← Lean.Elab.Tactic.getMainGoal) baseExpr offs true]
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+@[local tactic fastPrepSp16Tac]
+private meta def elabFastPrepSp16 : Lean.Elab.Tactic.Tactic
+  | `(tactic| fast_prep_sp16 $sp:term [$keep,*] [$uninit,*]) => Lean.Elab.Tactic.withMainContext do
+    let spExpr ← Lean.Elab.Tactic.elabTerm sp none
+    Lean.Elab.Tactic.replaceMainGoal [← fastPrepSp16Core (← Lean.Elab.Tactic.getMainGoal) spExpr
+      (keep.getElems.toList.map (·.getNat)) (uninit.getElems.toList.map (·.getNat)) true]
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+@[local tactic fastPrepSp16FlatTac]
+private meta def elabFastPrepSp16Flat : Lean.Elab.Tactic.Tactic
+  | `(tactic| fast_prep_sp16_flat $sp:term [$keep,*] [$uninit,*]) => Lean.Elab.Tactic.withMainContext do
+    let spExpr ← Lean.Elab.Tactic.elabTerm sp none
+    Lean.Elab.Tactic.replaceMainGoal [← fastPrepSp16Core (← Lean.Elab.Tactic.getMainGoal) spExpr
+      (keep.getElems.toList.map (·.getNat)) (uninit.getElems.toList.map (·.getNat)) false]
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
 private theorem bupd_hdrSpills_to_loopSpills {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx rAfter : SepProp} {rb : MachineRegs} {sp : BitVec 64} {p01_0 p01_1 p23_0 p23_1 : KeccakState}
     {post : BitVec 64 → SepProp}
     (hcont : Reaches onExit pc (ctx ∗ (regsOwn rb ∗ (encExtraLoopSpills sp p01_0 p01_1 p23_0 p23_1 ∗ rAfter))) post) :
     Reaches onExit pc (ctx ∗ (regsOwn rb ∗ (encExtraHdrSpills sp p01_0 p01_1 p23_0 p23_1 ∗ rAfter))) post := by
-  unfold encExtraHdrSpills spDual spU16; flat_sp
-  prep_sp16 sp [0x470, 0x480, 0x490, 0x4a0, 0x4b0, 0x4c0, 0x4d0, 0x4f0, 0x6d0, 0x6e0, 0x6f0, 0x710, 0x720, 0x730, 0x740, 0x750, 0x760, 0x790, 0x7a0, 0x7b0, 0x7c0, 0x7f0, 0x810, 0x820, 0x840, 0x850, 0x860, 0x870, 0x880, 0x890, 0x8a0, 0x8b0, 0x8c0, 0x8d0, 0x8e0, 0x930, 0x940, 0x950, 0x960, 0x970, 0x980, 0x990, 0x9a0] [0x0f0, 0x100, 0x160, 0x170, 0x180, 0x190, 0x1a0, 0x1b0, 0x1c0, 0x1d0, 0x1e0, 0x1f0, 0x200, 0x210, 0x220, 0x230, 0x240, 0x250, 0x260, 0x270, 0x280, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x300, 0x310, 0x320, 0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x3e0, 0x3f0, 0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x460, 0x4e0, 0x500, 0x510, 0x520, 0x530, 0x540, 0x550, 0x560, 0x570, 0x580, 0x590, 0x5a0, 0x5b0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x600, 0x610, 0x620, 0x630, 0x640, 0x650, 0x660, 0x670, 0x680, 0x690, 0x6a0, 0x6b0, 0x6c0, 0x700, 0x770, 0x780, 0x7d0, 0x830, 0x8f0, 0x900, 0x910, 0x920]
+  unfold encExtraHdrSpills spDual spU16
+  fast_prep_sp16 sp [0x470, 0x480, 0x490, 0x4a0, 0x4b0, 0x4c0, 0x4d0, 0x4f0, 0x6d0, 0x6e0, 0x6f0, 0x710, 0x720, 0x730, 0x740, 0x750, 0x760, 0x790, 0x7a0, 0x7b0, 0x7c0, 0x7f0, 0x810, 0x820, 0x840, 0x850, 0x860, 0x870, 0x880, 0x890, 0x8a0, 0x8b0, 0x8c0, 0x8d0, 0x8e0, 0x930, 0x940, 0x950, 0x960, 0x970, 0x980, 0x990, 0x9a0] [0x0f0, 0x100, 0x160, 0x170, 0x180, 0x190, 0x1a0, 0x1b0, 0x1c0, 0x1d0, 0x1e0, 0x1f0, 0x200, 0x210, 0x220, 0x230, 0x240, 0x250, 0x260, 0x270, 0x280, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x300, 0x310, 0x320, 0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x3e0, 0x3f0, 0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x460, 0x4e0, 0x500, 0x510, 0x520, 0x530, 0x540, 0x550, 0x560, 0x570, 0x580, 0x590, 0x5a0, 0x5b0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x600, 0x610, 0x620, 0x630, 0x640, 0x650, 0x660, 0x670, 0x680, 0x690, 0x6a0, 0x6b0, 0x6c0, 0x700, 0x770, 0x780, 0x7d0, 0x830, 0x8f0, 0x900, 0x910, 0x920]
   change Reaches onExit pc (ctx ∗ (regsOwn rb ∗ (encExtraLoopSpills sp p01_0 p01_1 p23_0 p23_1 ∗ rAfter))) post
   exact hcont
 
@@ -347,10 +706,10 @@ theorem enc_loop_mid {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
   cases hsp.symm; subst hv0 hv1 hv2 hv3 hv4 hv5 hv6 hv7 hv8 hv9 hv11 hv13 hv14 hv15 hv16 hv17 hv18 hv20 hv21 hv22 hv23 hv25 hv26 hv28 hv29 hv30 hv31
   unfold encExtraLoopSpills spDual spU16; flat_sp
   refine enter_seg_block 0x29bc hctx.code (encPreK6Atom_sub pl) ?_
-  sym_sample_seg encPreK6Atom encPreK6Atom_len encPreK6Atom_norel encPreK6Atom_align hsp16 to 0x4c
+  fast_wrap (sym_sample_seg encPreK6Atom encPreK6Atom_len encPreK6Atom_norel encPreK6Atom_align hsp16 to 0x4c)
   refine bind_regs_code fun rbK6 hrbK6 => ?_
-  exit_seg 0x29bc 0x4c; refine reaches_cut_loopMid ?_; flat_sp
-  prep_sp16 sp [0x850] [0x830, 0x860, 0x890, 0x8a0, 0x8b0, 0x8c0, 0x930, 0x950, 0x960, 0x990, 0x9a0]
+  exit_seg 0x29bc 0x4c; refine reaches_cut_loopMid ?_
+  fast_prep_sp16 sp [0x850] [0x830, 0x860, 0x890, 0x8a0, 0x8b0, 0x8c0, 0x930, 0x950, 0x960, 0x990, 0x9a0]
   refine step_keccak_block 0x2a08 hctx.code hctx.keccakRc (encK6Atom_sub pl) rfl (by decide) fun plSub6 hplSub6 hrcSub6 => ?_
   refine encK6_ok hsp16 hsp9b0 p0 p1 (by rw [hrbK6]) (by rw [hrbK6, hrcSub6]; exact hx21) (by rw [hrbK6])
     (by rw [hrbK6]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
@@ -365,10 +724,10 @@ theorem enc_loop_mid {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
   cases hspA6.symm; subst w6_0 w6_1 w6_2 w6_3 w6_4 w6_5 w6_6 w6_7 w6_8 w6_9 w6_10 w6_11 w6_12 w6_13 w6_14 w6_15 w6_16 w6_17 w6_18 w6_19 w6_20 w6_21 w6_22 w6_23
   unfold encK6ExitMem; flat_sp
   refine enter_seg_block 0x2d40 hctx.code (encK6ToK7Atom_sub pl) ?_
-  sym_sample_seg encK6ToK7Atom encK6ToK7Atom_len encK6ToK7Atom_norel encK6ToK7Atom_align hsp16 to 0x14c
+  fast_wrap (sym_sample_seg encK6ToK7Atom encK6ToK7Atom_len encK6ToK7Atom_norel encK6ToK7Atom_align hsp16 to 0x14c)
   refine bind_regs_code fun rbK7 hrbK7 => ?_
-  exit_seg 0x2d40 0x14c; flat_sp
-  prep_sp16 sp [0x840, 0x870, 0x880, 0x8d0, 0x8e0, 0x970, 0x980] [0x830, 0x8f0, 0x900, 0x910, 0x920, 0x940]
+  exit_seg 0x2d40 0x14c
+  fast_prep_sp16 sp [0x840, 0x870, 0x880, 0x8d0, 0x8e0, 0x970, 0x980] [0x830, 0x8f0, 0x900, 0x910, 0x920, 0x940]
   refine step_keccak_block 0x2e8c hctx.code hctx.keccakRc (encK7Atom_sub pl) rfl (by decide) fun plSub7 hplSub7 hrcSub7 => ?_
   refine encK7_ok hsp16 hsp990 p2 p3 (by rw [hrbK7]) (by rw [hrbK7, hrcSub7]; exact hx21A6) (by rw [hrbK7])
     (by rw [hrbK7]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
@@ -383,25 +742,25 @@ theorem enc_loop_mid {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
   cases hspA7.symm; subst hx8A7 hx9A7 hx22A7 hx23A7 hx24A7 w7_0 w7_1 w7_2 w7_3 w7_4 w7_5 w7_6 w7_7 w7_8 w7_9 w7_10 w7_11 w7_12 w7_13 w7_14 w7_15 w7_16 w7_17
   unfold encK7ExitMem KyberSampleKeccakEnc.encK7Mem; flat_sp
   refine enter_seg_block 0x31c8 hctx.code (encExtraSqzAtom_sub pl) ?_
-  sym_sqz_seg encExtraSqzAtom encExtraSqzAtom_len encExtraSqzAtom_norel encExtraSqzAtom_align hsp16 to 0x1a8
+  fast_wrap (sym_sqz_seg encExtraSqzAtom encExtraSqzAtom_len encExtraSqzAtom_norel encExtraSqzAtom_align hsp16 to 0x1a8)
   refine bind_regs_code fun rbSqz hrbSqz => ?_
-  exit_seg 0x31c8 0x1a8; flat_sp; try dsimp +zetaDelta only
+  exit_seg 0x31c8 0x1a8; flat_sp; dsimp +zetaDelta only
   simp only [lane64_simdZip1_2d, lane64_simdZip2_2d, lane64_dualLane,
     KyberSampleEncaps2a.lane64_zext64_fin0, Fin.val_zero, Fin.val_one, Nat.reduceEqDiff, ↓reduceIte]
-  pull_sp8_group sp 0x68c0 21; change Reaches _ _ (ctx ∗ (regsOwn rbSqz ∗ (rate21LanesAt sp 0x68c0 (keccakF1600 p0) ∗ _))) _
-  rw [fold_rate21LanesAt, hblk0]; pull_sp8_group sp 0x6968 21
+  fast_pull_sp8_group sp 0x68c0 21; change Reaches _ _ (ctx ∗ (regsOwn rbSqz ∗ (rate21LanesAt sp 0x68c0 (keccakF1600 p0) ∗ _))) _
+  rw [fold_rate21LanesAt, hblk0]; fast_pull_sp8_group sp 0x6968 21
   change Reaches _ _ (ctx ∗ (regsOwn rbSqz ∗ (rate21LanesAt sp 0x6968 (keccakF1600 p1) ∗ _))) _
-  rw [fold_rate21LanesAt, hblk1]; pull_sp8_group sp 0x6a10 21
+  rw [fold_rate21LanesAt, hblk1]; fast_pull_sp8_group sp 0x6a10 21
   change Reaches _ _ (ctx ∗ (regsOwn rbSqz ∗ (rate21LanesAt sp 0x6a10 (keccakF1600 p2) ∗ _))) _
-  rw [fold_rate21LanesAt, hblk2]; pull_sp8_group sp 0x6ab8 21
+  rw [fold_rate21LanesAt, hblk2]; fast_pull_sp8_group sp 0x6ab8 21
   change Reaches _ _ (ctx ∗ (regsOwn rbSqz ∗ (rate21LanesAt sp 0x6ab8 (keccakF1600 p3) ∗ _))) _
   rw [fold_rate21LanesAt, hblk3]
   have hps_sqz : EncPostSqueezeRegsLocal pl sp fp i rbSqz := by
     rw [hrbSqz]; exact ⟨rfl, hx1A7, hx19A7, hx20A7, hx21A7, rfl, by dsimp only; bv_omega, rfl, hx25A7, hx26A7, hx27A7, hx29A7⟩
-  rw [cnts4_60c0_eq sp d0 d1 d2 d3, slots4_0a30_eq sp h0 h1 h2 h3]; flat_sp
-  pull_sp_group sp [0x0a30, 0x0c50, 0x0e70, 0x1090]; rw [← slots4_0a30_eq sp h0 h1 h2 h3]
-  pull_sp_group sp [0x68c0, 0x6968, 0x6a10, 0x6ab8]; rw [KyberSampleEncaps2a.fold_sqz4_168]
-  pull_sp_group sp [0x60c0, 0x60c8, 0x60d0, 0x60d8]; rw [← cnts4_60c0_eq sp d0 d1 d2 d3]
+  rw [cnts4_60c0_eq sp d0 d1 d2 d3, slots4_0a30_eq sp h0 h1 h2 h3]
+  fast_pull_sp_group sp [0x0a30, 0x0c50, 0x0e70, 0x1090]; rw [← slots4_0a30_eq sp h0 h1 h2 h3]
+  fast_pull_sp_group sp [0x68c0, 0x6968, 0x6a10, 0x6ab8]; rw [KyberSampleEncaps2a.fold_sqz4_168]
+  fast_pull_sp_group sp [0x60c0, 0x60c8, 0x60d0, 0x60d8]; rw [← cnts4_60c0_eq sp d0 d1 d2 d3]
   refine enter_sub3_block 0x3370 hctx.code (rejWrapEnc2Atom_sub pl) ?_
   refine rejWrap_enc2_ok (sp_off_no_wrap hspBnd (by decide)) (sp_off_no_wrap hspBnd (by decide))
     (shake128BlockAt_length _ _) (shake128BlockAt_length _ _) (shake128BlockAt_length _ _) (shake128BlockAt_length _ _)
@@ -413,12 +772,12 @@ theorem enc_loop_mid {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (shake128BlockAt_length _ _) (shake128BlockAt_length _ _) (shake128BlockAt_length _ _) (shake128BlockAt_length _ _) ?_
   have hpsW : EncPostSqueezeRegsLocal pl sp fp i rbW := ps_of_wrapKeep hps_sqz hkW
   have hsimdW : rbW.simd = rbSqz.simd := hkW.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-  rw [cnts4_60c0_eq sp]; flat_sp
-  pull_sp_group sp [0x470, 0x480, 0x490, 0x4b0, 0x4c0, 0x4d0, 0x4f0, 0x6d0, 0x720, 0x740, 0x750, 0x820, 0x860, 0x8a0, 0x8b0, 0x8c0, 0x930, 0x960, 0x990, 0x9a0]
+  rw [cnts4_60c0_eq sp]
+  fast_pull_sp_group sp [0x470, 0x480, 0x490, 0x4b0, 0x4c0, 0x4d0, 0x4f0, 0x6d0, 0x720, 0x740, 0x750, 0x820, 0x860, 0x8a0, 0x8b0, 0x8c0, 0x930, 0x960, 0x990, 0x9a0]
   change Reaches _ _ (ctx ∗ (regsOwn rbW ∗ (clamp2ReadEnc sp _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ∗ _))) _
-  prep_sp16 sp [] [0x4a0, 0x710, 0x790, 0x7a0, 0x7c0, 0x7f0, 0x810, 0x940]
+  fast_prep_sp16 sp [] [0x4a0, 0x710, 0x790, 0x7a0, 0x7c0, 0x7f0, 0x810, 0x940]
   change Reaches _ _ (ctx ∗ (regsOwn rbW ∗ (clamp2WriteUninitEnc sp ∗ _))) _
-  pull_sp_group sp [0x60c0, 0x60c8, 0x60d0, 0x60d8]; rw [← cnts4_60c0_eq sp]
+  fast_pull_sp_group sp [0x60c0, 0x60c8, 0x60d0, 0x60d8]; rw [← cnts4_60c0_eq sp]
   refine enter_sub3_block 0x36a4 hctx.code (rejClampEnc2Atom_sub pl) ?_
   refine rejClampEnc2_ok hsp16 hr0 hr1 hr2 hr3 hpsW.1 hpsW.2.2.2.2.2.2.2.2.1
     (fun _ _ _ hc0 hc1 hc2 hc3 => ?_) (fun rbM hkM hsimdM _ _ _ _ _ => ?_)
@@ -431,8 +790,8 @@ theorem enc_loop_mid {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
       unfold encExtraHdrVStateLocal; rw [hsimdM, hsimdW, hrbSqz]; dsimp +zetaDelta only [KyberSampleClamp.clamp2Simd]
       exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     unfold clamp2WrittenEnc clamp2ReadEnc
-    rw [hsimdW, hrbSqz]; dsimp +zetaDelta only; rw [hp0_succ, hp1_succ, hp2_succ, hp3_succ]; flat_sp
-    prep_sp16 sp [0x470, 0x480, 0x490, 0x4a0, 0x4b0, 0x4c0, 0x4d0, 0x4f0, 0x6d0, 0x6e0, 0x6f0, 0x710, 0x720, 0x730, 0x740, 0x750, 0x760, 0x790, 0x7a0, 0x7b0, 0x7c0, 0x7f0, 0x810, 0x820, 0x840, 0x850, 0x860, 0x870, 0x880, 0x890, 0x8a0, 0x8b0, 0x8c0, 0x8d0, 0x8e0, 0x930, 0x940, 0x950, 0x960, 0x970, 0x980, 0x990, 0x9a0] [0x0f0, 0x100, 0x160, 0x170, 0x180, 0x190, 0x1a0, 0x1b0, 0x1c0, 0x1d0, 0x1e0, 0x1f0, 0x200, 0x210, 0x220, 0x230, 0x240, 0x250, 0x260, 0x270, 0x280, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x300, 0x310, 0x320, 0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x3e0, 0x3f0, 0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x460, 0x4e0, 0x500, 0x510, 0x520, 0x530, 0x540, 0x550, 0x560, 0x570, 0x580, 0x590, 0x5a0, 0x5b0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x600, 0x610, 0x620, 0x630, 0x640, 0x650, 0x660, 0x670, 0x680, 0x690, 0x6a0, 0x6b0, 0x6c0, 0x700, 0x770, 0x780, 0x7d0, 0x830, 0x8f0, 0x900, 0x910, 0x920]
+    rw [hsimdW, hrbSqz]; dsimp +zetaDelta only; rw [hp0_succ, hp1_succ, hp2_succ, hp3_succ]
+    fast_prep_sp16 sp [0x470, 0x480, 0x490, 0x4a0, 0x4b0, 0x4c0, 0x4d0, 0x4f0, 0x6d0, 0x6e0, 0x6f0, 0x710, 0x720, 0x730, 0x740, 0x750, 0x760, 0x790, 0x7a0, 0x7b0, 0x7c0, 0x7f0, 0x810, 0x820, 0x840, 0x850, 0x860, 0x870, 0x880, 0x890, 0x8a0, 0x8b0, 0x8c0, 0x8d0, 0x8e0, 0x930, 0x940, 0x950, 0x960, 0x970, 0x980, 0x990, 0x9a0] [0x0f0, 0x100, 0x160, 0x170, 0x180, 0x190, 0x1a0, 0x1b0, 0x1c0, 0x1d0, 0x1e0, 0x1f0, 0x200, 0x210, 0x220, 0x230, 0x240, 0x250, 0x260, 0x270, 0x280, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x300, 0x310, 0x320, 0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x3e0, 0x3f0, 0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x460, 0x4e0, 0x500, 0x510, 0x520, 0x530, 0x540, 0x550, 0x560, 0x570, 0x580, 0x590, 0x5a0, 0x5b0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x600, 0x610, 0x620, 0x630, 0x640, 0x650, 0x660, 0x670, 0x680, 0x690, 0x6a0, 0x6b0, 0x6c0, 0x700, 0x770, 0x780, 0x7d0, 0x830, 0x8f0, 0x900, 0x910, 0x920]
     change Reaches (fun _ => False) (pl.atomAddr kyberEncapsNeonAtom.id + 0x29bc#64) (ctx ∗ (regsOwn rbM ∗
       (encExtraLoopSpills sp (keccakPermuteN (b + 3) s0_0) (keccakPermuteN (b + 3) s1_0)
         (keccakPermuteN (b + 3) s2_0) (keccakPermuteN (b + 3) s3_0) ∗ _))) _
@@ -624,10 +983,10 @@ theorem dec_loop_mid {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
   cases hsp.symm; subst w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w11 w13 w14 w15 w16 w17 w18 w20 w21 w22 w23 w25 w26 w28 w29 w30 w31
   unfold decExtraHdrSpills spDual spU16; flat_sp
   refine enter_seg_block 0x632c hctx.code (decExtraPreK6Atom_sub pl) ?_
-  sym_sample_seg decExtraPreK6Atom decExtraPreK6Atom_len decExtraPreK6Atom_norel decExtraPreK6Atom_align hsp16 to 0x4c
+  fast_wrap (sym_sample_seg decExtraPreK6Atom decExtraPreK6Atom_len decExtraPreK6Atom_norel decExtraPreK6Atom_align hsp16 to 0x4c)
   refine bind_regs_code fun rbK6 hrbK6 => ?_
-  exit_seg 0x632c 0x4c; refine reaches_cut_loopMid ?_; flat_sp
-  prep_sp16 sp [0x8a0] [0x880, 0x8b0, 0x8e0, 0x8f0, 0x900, 0x910, 0x980, 0x9a0, 0x9b0, 0x9e0, 0x9f0]
+  exit_seg 0x632c 0x4c; refine reaches_cut_loopMid ?_
+  fast_prep_sp16 sp [0x8a0] [0x880, 0x8b0, 0x8e0, 0x8f0, 0x900, 0x910, 0x980, 0x9a0, 0x9b0, 0x9e0, 0x9f0]
   refine step_keccak_block 0x6378 hctx.code hctx.keccakRc (decK6Atom_sub pl) rfl (by decide) fun plSub6 hplSub6 hrcSub6 => ?_
   refine decK6_ok hsp16 hspA00 p01_0 p01_1 (by rw [hrbK6]) (by rw [hrbK6, hrcSub6]; exact hx19) (by rw [hrbK6])
     (by rw [hrbK6]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
@@ -644,10 +1003,10 @@ theorem dec_loop_mid {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
   cases hspA6.symm; subst u6_0 u6_1 u6_2 u6_3 u6_4 u6_5 u6_6 u6_7 u6_8 u6_9 u6_10 u6_11 u6_12 u6_13 u6_14 u6_15 u6_16 u6_17 u6_18 u6_19 u6_20 u6_21 u6_22 u6_23
   unfold decK6ExitMem; flat_sp
   refine enter_seg_block 0x66b0 hctx.code (decExtraK6ToK7Atom_sub pl) ?_
-  sym_sample_seg decExtraK6ToK7Atom decExtraK6ToK7Atom_len decExtraK6ToK7Atom_norel decExtraK6ToK7Atom_align hsp16 to 0x14c
+  fast_wrap (sym_sample_seg decExtraK6ToK7Atom decExtraK6ToK7Atom_len decExtraK6ToK7Atom_norel decExtraK6ToK7Atom_align hsp16 to 0x14c)
   refine bind_regs_code fun rbK7 hrbK7 => ?_
-  exit_seg 0x66b0 0x14c; flat_sp
-  prep_sp16 sp [0x890, 0x8c0, 0x8d0, 0x920, 0x930, 0x9c0, 0x9d0] [0x880, 0x940, 0x950, 0x960, 0x970, 0x990]
+  exit_seg 0x66b0 0x14c
+  fast_prep_sp16 sp [0x890, 0x8c0, 0x8d0, 0x920, 0x930, 0x9c0, 0x9d0] [0x880, 0x940, 0x950, 0x960, 0x970, 0x990]
   refine step_keccak_block 0x67fc hctx.code hctx.keccakRc (decK7Atom_sub pl) rfl (by decide) fun plSub7 hplSub7 hrcSub7 => ?_
   refine decK7_ok hsp16 hsp9e0 p23_0 p23_1 (by rw [hrbK7]) (by rw [hrbK7, hrcSub7]; exact hx19A6) (by rw [hrbK7])
     (by rw [hrbK7]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
@@ -667,25 +1026,25 @@ theorem dec_loop_mid {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
   simp only [KyberSampleStep0.uninit8Range, Nat.reduceAdd] at hu84
   unfold decK7ExitMem KyberSampleKeccakDec.decK7Mem; flat_sp; pull_sp sp [0x6f50]; rw [hu84]; clear hu84; flat_sp
   refine enter_seg_block 0x6b38 hctx.code (decExtraSqueeze1Atom_sub pl) ?_
-  sym_sample_seg_safe decExtraSqueeze1Atom decExtraSqueeze1Atom_len decExtraSqueeze1Atom_norel decExtraSqueeze1Atom_align hsp16 to 0x1a8
+  fast_wrap (sym_sample_seg_safe decExtraSqueeze1Atom decExtraSqueeze1Atom_len decExtraSqueeze1Atom_norel decExtraSqueeze1Atom_align hsp16 to 0x1a8)
   refine bind_regs_code fun rbSqz hrbSqz => ?_
   exit_seg 0x6b38 0x1a8; flat_sp
   simp only [lane64_simdZip1_2d, lane64_simdZip2_2d, lane64_dualLane,
     KyberSampleDecaps1a.lane64_zext64_fin0, Fin.val_zero, Fin.val_one, Nat.reduceEqDiff, ↓reduceIte]
-  pull_sp8_group sp 0x6f50 21; change Reaches _ _ (ctx ∗ (regsOwn rbSqz ∗ (rate21LanesAt sp 0x6f50 (keccakF1600 p01_0) ∗ _))) _
-  rw [fold_rate21LanesAt, hb0_succ.2]; pull_sp8_group sp 0x6ff8 21
+  fast_pull_sp8_group sp 0x6f50 21; change Reaches _ _ (ctx ∗ (regsOwn rbSqz ∗ (rate21LanesAt sp 0x6f50 (keccakF1600 p01_0) ∗ _))) _
+  rw [fold_rate21LanesAt, hb0_succ.2]; fast_pull_sp8_group sp 0x6ff8 21
   change Reaches _ _ (ctx ∗ (regsOwn rbSqz ∗ (rate21LanesAt sp 0x6ff8 (keccakF1600 p01_1) ∗ _))) _
-  rw [fold_rate21LanesAt, hb1_succ.2]; pull_sp8_group sp 0x70a0 21
+  rw [fold_rate21LanesAt, hb1_succ.2]; fast_pull_sp8_group sp 0x70a0 21
   change Reaches _ _ (ctx ∗ (regsOwn rbSqz ∗ (rate21LanesAt sp 0x70a0 (keccakF1600 p23_0) ∗ _))) _
-  rw [fold_rate21LanesAt, hb2_succ.2]; pull_sp8_group sp 0x7148 21
+  rw [fold_rate21LanesAt, hb2_succ.2]; fast_pull_sp8_group sp 0x7148 21
   change Reaches _ _ (ctx ∗ (regsOwn rbSqz ∗ (rate21LanesAt sp 0x7148 (keccakF1600 p23_1) ∗ _))) _
   rw [fold_rate21LanesAt, hb3_succ.2]
   have hpsSqz : DecPostSqueezeRegs pl sp fp i rbSqz := by
     rw [hrbSqz]; exact ⟨rfl, hx1A7, hx19A7, rfl, hx21A7, hx22A7, hx23A7, hx24A7, hx25A7, rfl, hx27A7, hx29A7⟩
-  rw [cnts4_6750_eq sp d0 d1 d2 d3, slots4_10c0_eq sp h0 h1 h2 h3]; flat_sp
-  pull_sp_group sp [0x10c0, 0x12e0, 0x1500, 0x1720]; rw [← slots4_10c0_eq sp h0 h1 h2 h3]
-  pull_sp_group sp [0x6f50, 0x6ff8, 0x70a0, 0x7148]; rw [KyberSampleDecaps2a.fold_sqz4_168]
-  pull_sp_group sp [0x6750, 0x6758, 0x6760, 0x6768]; rw [← cnts4_6750_eq sp d0 d1 d2 d3]
+  rw [cnts4_6750_eq sp d0 d1 d2 d3, slots4_10c0_eq sp h0 h1 h2 h3]
+  fast_pull_sp_group sp [0x10c0, 0x12e0, 0x1500, 0x1720]; rw [← slots4_10c0_eq sp h0 h1 h2 h3]
+  fast_pull_sp_group sp [0x6f50, 0x6ff8, 0x70a0, 0x7148]; rw [KyberSampleDecaps2a.fold_sqz4_168]
+  fast_pull_sp_group sp [0x6750, 0x6758, 0x6760, 0x6768]; rw [← cnts4_6750_eq sp d0 d1 d2 d3]
   refine enter_wrap_block 0x6ce0 hctx.code (rejWrapDec2Atom_sub pl) ?_
   refine rejWrap_dec2_ok (sp_off_no_wrap hspBnd (by decide)) (sp_off_no_wrap hspBnd (by decide))
     (shake128BlockAt_length _ _) (shake128BlockAt_length _ _) (shake128BlockAt_length _ _) (shake128BlockAt_length _ _)
@@ -697,13 +1056,13 @@ theorem dec_loop_mid {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (shake128BlockAt_length _ _) (shake128BlockAt_length _ _) (shake128BlockAt_length _ _) (shake128BlockAt_length _ _) ?_
   have hpsW : DecPostSqueezeRegs pl sp fp i rbW := hpsSqz.of_wrapKeep hkW
   have hsimdW : rbW.simd = rbSqz.simd := hkW.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-  rw [cnts4_6750_eq sp]; flat_sp
-  prep_sp16_flat sp [] [0x4e0, 0x750, 0x7d0, 0x7e0, 0x800, 0x830, 0x850, 0x990]
-  pull_sp_group sp [0x4b0, 0x4c0, 0x4d0, 0x4f0, 0x500, 0x510, 0x530, 0x710, 0x760, 0x780, 0x790, 0x870, 0x8b0, 0x8f0, 0x900, 0x910, 0x980, 0x9b0, 0x9e0, 0x9f0]
+  rw [cnts4_6750_eq sp]
+  fast_prep_sp16_flat sp [] [0x4e0, 0x750, 0x7d0, 0x7e0, 0x800, 0x830, 0x850, 0x990]
+  fast_pull_sp_group sp [0x4b0, 0x4c0, 0x4d0, 0x4f0, 0x500, 0x510, 0x530, 0x710, 0x760, 0x780, 0x790, 0x870, 0x8b0, 0x8f0, 0x900, 0x910, 0x980, 0x9b0, 0x9e0, 0x9f0]
   change Reaches _ _ (ctx ∗ (regsOwn rbW ∗ (clamp2ReadDec sp _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ∗ _))) _
-  pull_sp_group sp [0x4e0, 0x750, 0x7d0, 0x7e0, 0x800, 0x830, 0x850, 0x990]
+  fast_pull_sp_group sp [0x4e0, 0x750, 0x7d0, 0x7e0, 0x800, 0x830, 0x850, 0x990]
   change Reaches _ _ (ctx ∗ (regsOwn rbW ∗ (clamp2WriteUninitDec sp ∗ _))) _
-  pull_sp_group sp [0x6750, 0x6758, 0x6760, 0x6768]; rw [← cnts4_6750_eq sp]
+  fast_pull_sp_group sp [0x6750, 0x6758, 0x6760, 0x6768]; rw [← cnts4_6750_eq sp]
   refine enter_clamp2_block 0x7014 hctx.code (rejClampDec2Atom_sub pl) ?_
   refine rejClampDec2_ok hsp16 hr0 hr1 hr2 hr3 hpsW.1 hpsW.2.2.2.2.2.2.2.2.1
     (fun _ _ _ hc0 hc1 hc2 hc3 => ?_) (fun rbM hkM hsimdM _ _ _ _ _ => ?_)
@@ -725,8 +1084,8 @@ theorem dec_loop_mid {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
       rw [hsimdM, hsimdW, hrbSqz]; dsimp +zetaDelta only [KyberSampleClamp.clamp2Simd]
       exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     unfold clamp2WrittenDec clamp2ReadDec; rw [hsimdW, hrbSqz]; dsimp only
-    rw [hp0_eq, hp1_eq, hp2_eq, hp3_eq]; flat_sp
-    prep_sp16 sp [0x4b0, 0x4c0, 0x4d0, 0x4e0, 0x4f0, 0x500, 0x510, 0x530, 0x710, 0x720, 0x730, 0x750, 0x760, 0x770, 0x780, 0x790, 0x7a0, 0x7d0, 0x7e0, 0x7f0, 0x800, 0x830, 0x850, 0x870, 0x890, 0x8a0, 0x8b0, 0x8c0, 0x8d0, 0x8e0, 0x8f0, 0x900, 0x910, 0x920, 0x930, 0x980, 0x990, 0x9a0, 0x9b0, 0x9c0, 0x9d0, 0x9e0, 0x9f0] [0x110, 0x120, 0x1a0, 0x1b0, 0x1c0, 0x1d0, 0x1e0, 0x1f0, 0x200, 0x210, 0x220, 0x230, 0x240, 0x250, 0x260, 0x270, 0x280, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x300, 0x310, 0x320, 0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x3e0, 0x3f0, 0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x460, 0x470, 0x480, 0x490, 0x4a0, 0x520, 0x540, 0x550, 0x560, 0x570, 0x580, 0x590, 0x5a0, 0x5b0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x600, 0x610, 0x620, 0x630, 0x640, 0x650, 0x660, 0x670, 0x680, 0x690, 0x6a0, 0x6b0, 0x6c0, 0x6d0, 0x6e0, 0x6f0, 0x700, 0x740, 0x7b0, 0x7c0, 0x810, 0x880, 0x940, 0x950, 0x960, 0x970]
+    rw [hp0_eq, hp1_eq, hp2_eq, hp3_eq]
+    fast_prep_sp16 sp [0x4b0, 0x4c0, 0x4d0, 0x4e0, 0x4f0, 0x500, 0x510, 0x530, 0x710, 0x720, 0x730, 0x750, 0x760, 0x770, 0x780, 0x790, 0x7a0, 0x7d0, 0x7e0, 0x7f0, 0x800, 0x830, 0x850, 0x870, 0x890, 0x8a0, 0x8b0, 0x8c0, 0x8d0, 0x8e0, 0x8f0, 0x900, 0x910, 0x920, 0x930, 0x980, 0x990, 0x9a0, 0x9b0, 0x9c0, 0x9d0, 0x9e0, 0x9f0] [0x110, 0x120, 0x1a0, 0x1b0, 0x1c0, 0x1d0, 0x1e0, 0x1f0, 0x200, 0x210, 0x220, 0x230, 0x240, 0x250, 0x260, 0x270, 0x280, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x300, 0x310, 0x320, 0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x3e0, 0x3f0, 0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x460, 0x470, 0x480, 0x490, 0x4a0, 0x520, 0x540, 0x550, 0x560, 0x570, 0x580, 0x590, 0x5a0, 0x5b0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x600, 0x610, 0x620, 0x630, 0x640, 0x650, 0x660, 0x670, 0x680, 0x690, 0x6a0, 0x6b0, 0x6c0, 0x6d0, 0x6e0, 0x6f0, 0x700, 0x740, 0x7b0, 0x7c0, 0x810, 0x880, 0x940, 0x950, 0x960, 0x970]
     change Reaches (fun _ => False) (pl.atomAddr kyberDecapsNeonAtom.id + 0x632c#64) (ctx ∗ (regsOwn rbM ∗
       (decExtraHdrSpills sp (keccakPermuteN ((extra + 1) + 2) s0_0) (keccakPermuteN ((extra + 1) + 2) s1_0)
         (keccakPermuteN ((extra + 1) + 2) s2_0) (keccakPermuteN ((extra + 1) + 2) s3_0) ∗ _))) _

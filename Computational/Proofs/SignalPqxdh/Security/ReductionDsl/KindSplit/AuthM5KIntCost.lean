@@ -457,6 +457,8 @@ private theorem m5IntASendTailC_cost_le (K_on : ℕ) (p : Var Γ₁ preparedM5Se
     cost_queryHmacEval, PSamp.cost, _root_.SignalPqxdh.LegacyCosted.Ty.wd,
     v, Ext.wk, Comp.cost, Expr.cost, PNat.val_ofNat, authMaxWireLen_val, hB1]
     at hPers1 hPers2 hFin hDum hNon ⊢
+  grw [hPers1, hPers2, hFin, hDum, hNon]
+  clear * -
   omega
 
 private theorem m5IntASendTailC_r64_eq (K_on : ℕ) (p : Var Γ₁ preparedM5SendTy)
@@ -513,6 +515,8 @@ theorem m5IntARecvSchedC_cost_le (K_on K_ro : ℕ) (mst : Var Γ₁ authM5StateT
     armAJt, armASendKeys, armASaltKeys, armANextKey, armAMuSt, armAMk,
     cost_letC, cost_queryPrim, cost_bytesBeq, _root_.SignalPqxdh.LegacyCosted.Ty.wd,
     v, Ext.wk, Comp.cost, Expr.cost, PNat.val_ofNat, authMaxWireLen_val, hB1] at hC hI hS1 hS2 hW ⊢
+  grw [hC, hI, hS1, hS2, hW]
+  clear * -
   omega
 
 theorem m5IntARecvSchedC_r64_eq (K_on K_ro : ℕ) (mst : Var Γ₁ authM5StateTy)
@@ -595,6 +599,8 @@ private theorem m5IntSSendTailC_cost_le (p : Var Γ₁ preparedM5SendTy)
     PSamp.cost, _root_.SignalPqxdh.LegacyCosted.Ty.wd,
     v, Ext.wk, Comp.cost, Expr.cost, PNat.val_ofNat, authMaxMsgLen_val, authMaxWireLen_val,
     hB1] at hPers hFin1 hFin2 ⊢
+  grw [hPers, hFin1, hFin2]
+  clear * -
   omega
 
 private theorem m5IntSSendTailC_r64_eq (p : Var Γ₁ preparedM5SendTy)
@@ -669,8 +675,9 @@ theorem m5IntSRecvSchedC_cost_le (K_on K_ro : ℕ) (mst : Var Γ₁ authM5StateT
     armSSIdx, armSSendCount, armSNonB2, armSForged, armSMk,
     cost_letC, cost_queryPrim, cost_bytesBeq, cost_boolOr, _root_.SignalPqxdh.LegacyCosted.Ty.wd,
     v, Ext.wk, Comp.cost, Expr.cost, PNat.val_ofNat, authMaxWireLen_val] at hD1 hC hI hD2 hS hW ⊢
-  simp only [add_max_eq, max_add_eq]
-  repeat' (first | (refine Nat.max_le.mpr ⟨?_, ?_⟩) | omega)
+  grw [hD1, hC, hI, hD2, hS, hW]
+  clear * -
+  omega
 
 theorem m5IntSRecvSchedC_r64_eq (K_on K_ro : ℕ) (mst : Var Γ₁ authM5StateTy)
     (p : Var Γ₂ preparedM5RecvTy) (sSt : Var Γ₃ armSStTy)
@@ -795,8 +802,9 @@ private theorem m5IntBRecvPreC_cost_le (K_on K_ro : ℕ) (mst : Var Γ₁ authM5
     asRoCache, asRootRoCache, m5Irc, m5Mkc, armBNonB2,
     cost_letC, cost_queryPrim, cost_bytesBeq, _root_.SignalPqxdh.LegacyCosted.Ty.wd,
     v, Ext.wk, Comp.cost, Expr.cost, PNat.val_ofNat, authMaxWireLen_val] at hC hI hS1 hS2 hS3 hW ⊢
-  simp only [add_max_eq, max_add_eq]
-  repeat' (first | (refine Nat.max_le.mpr ⟨?_, ?_⟩) | omega)
+  grw [hC, hI, hS1, hS2, hS3, hW]
+  clear * -
+  omega
 
 private theorem m5IntBRecvPreC_r64_eq (K_on K_ro : ℕ) (mst : Var Γ₁ authM5StateTy)
     (p : Var Γ₂ preparedM5RecvTy) (bSt : Var Γ₃ armBStTy)
@@ -866,6 +874,59 @@ theorem m5IntBRecvSchedC_prim_le_w (K_on K_ro : ℕ) (mst : Var Γ₁ authM5Stat
   rw [hweq]
   exact m5IntBRecvSchedC_prim_le K_on K_ro mst p bSt
 
+private theorem m5IntSendKC_wrap_cost_le {Γ0 : List PT}
+    (eMst : Expr pqxdhOps Γ0 authM5StateTy)
+    (eArm : Expr pqxdhOps (authM5StateTy :: Γ0) intArmStateTy)
+    (eX : Expr pqxdhOps (intArmStateTy :: authM5StateTy :: Γ0) sendQTy)
+    (eBu : Expr pqxdhOps (sendQTy :: intArmStateTy :: authM5StateTy :: Γ0)
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy)
+    (eCond : Expr pqxdhOps (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy ::
+      sendQTy :: intArmStateTy :: authM5StateTy :: Γ0) .bool)
+    (eNone1 : Expr pqxdhOps (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy ::
+      sendQTy :: intArmStateTy :: authM5StateTy :: Γ0)
+      _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KInt.RSIntArm)
+    (cPrep : Comp pqxdhOps pqPrimIface (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy ::
+      sendQTy :: intArmStateTy :: authM5StateTy :: Γ0) (.opt preparedM5SendTy))
+    (eNone2 : Expr pqxdhOps (.opt preparedM5SendTy ::
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy ::
+      sendQTy :: intArmStateTy :: authM5StateTy :: Γ0)
+      _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KInt.RSIntArm)
+    (cA : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface
+      (armAStTy :: preparedM5SendTy :: .opt preparedM5SendTy ::
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy ::
+        sendQTy :: intArmStateTy :: authM5StateTy :: Γ0)
+      (.prod _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.RSM5 armAStTy))
+    (cS : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface
+      (armSStTy :: .sum armSStTy armBStTy :: preparedM5SendTy :: .opt preparedM5SendTy ::
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy ::
+        sendQTy :: intArmStateTy :: authM5StateTy :: Γ0)
+      (.prod _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.RSM5 armSStTy))
+    (cB : Comp pqxdhOps pqPrimIface
+      (armBStTy :: .sum armSStTy armBStTy :: preparedM5SendTy :: .opt preparedM5SendTy ::
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy ::
+        sendQTy :: intArmStateTy :: authM5StateTy :: Γ0)
+      (.prod _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.RSM5 armBStTy))
+    {cP cAv cSv cBv cB1 cB2 cC B : ℕ}
+    (hP : cPrep.cost ≤ cP) (hA : cA.cost ≤ cAv) (hS : cS.cost ≤ cSv) (hB : cB.cost ≤ cBv)
+    (hN1 : eNone1.cost ≤ cB1) (hN2 : eNone2.cost ≤ cB2) (hCond : eCond.cost ≤ cC)
+    (hE : eMst.cost + eArm.cost + eX.cost + eBu.cost ≤ 20)
+    (hTot : 50 + cC + max cB1 (cP + max cB2 (max cAv (max cSv cBv))) ≤ B) :
+    (letV eMst fun _ =>
+      letV eArm fun arm =>
+      letV eX fun _ =>
+      letV eBu fun _ =>
+      Comp.ite eCond (.ret eNone1) <|
+        bindV (liftPrimComp cPrep) fun p? =>
+        caseOptV (v p?) (.ret eNone2) fun _ =>
+        caseSumV (v arm)
+          (fun _ => bindV cA fun r => .ret (.pair (.fst (v r)) (.inl (.snd (v r)))))
+          (fun sb => caseSumV (v sb)
+            (fun _ => bindV cS fun r => .ret (.pair (.fst (v r)) (.inr (.inl (.snd (v r))))))
+            (fun _ => bindV (liftPrimComp cB) fun r => .ret (.pair (.fst (v r)) (.inr (.inr (.snd (v r)))))))).cost ≤ B := by
+  simp only [letV, bindV, caseOptV, caseSumV, cost_letC, liftPrimComp_hm_cost, v, Ext.wk,
+    Comp.cost, Expr.cost]
+  omega
+
 private theorem m5IntSendKC_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     (m5IntSendKC S F opk).cost ≤
       415000 + 103400 * F.K_on + 1900 * min F.K_on S.N_dh + 550 * F.K_ro := by
@@ -894,12 +955,23 @@ private theorem m5IntSendKC_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
     (v (Δ := Γ4) (.zero : Var (intArmStateTy :: authM5StateTy :: Γ0) intArmStateTy))
   have hBump2 := bumpSendCountIfSE_cost (Γ := .opt preparedM5SendTy :: Γ4)
     (v (Δ := .opt preparedM5SendTy :: Γ4) (.zero : Var (intArmStateTy :: authM5StateTy :: Γ0) intArmStateTy))
-  unfold m5IntSendKC
-  cases opk <;>
-    (simp only [letV, bindV, caseOptV, caseSumV, isSomeE, pkbOpkB?, aNone,
-      cost_letC, liftPrimComp_hm_cost, v, Ext.wk, Comp.cost, Expr.cost,
-      ite_true, ite_false, Bool.false_eq_true, add_max_eq, max_add_eq] at hPrep hA hS hB hBump1 hBump2 ⊢;
-     repeat' (first | (refine Nat.max_le.mpr ⟨?_, ?_⟩) | omega))
+  have hN1 : (Expr.pair (.pair aNone (v (Δ := Γ4) (.zero : Var (authM5StateTy :: Γ0) _)))
+      (bumpSendCountIfSE (v (Δ := Γ4) (.zero : Var (intArmStateTy :: authM5StateTy :: Γ0) _)))).cost ≤ 60 := by
+    simp only [aNone, Expr.cost, v, Ext.wk] at hBump1 ⊢; omega
+  have hN2 : (Expr.pair (.pair aNone (v (Δ := .opt preparedM5SendTy :: Γ4) (.zero : Var (authM5StateTy :: Γ0) _)))
+      (bumpSendCountIfSE (v (Δ := .opt preparedM5SendTy :: Γ4) (.zero : Var (intArmStateTy :: authM5StateTy :: Γ0) _)))).cost ≤ 60 := by
+    simp only [aNone, Expr.cost, v, Ext.wk] at hBump2 ⊢; omega
+  have hCond : (if opk then Expr.not (isSomeE (pkbOpkB? (v (Δ := Γ4) (.zero : Var Γ4 _))))
+      else isSomeE (pkbOpkB? (v (Δ := Γ4) (.zero : Var Γ4 _)))).cost ≤ 30 := by
+    cases opk <;> (simp only [isSomeE, pkbOpkB?, Expr.cost, v, Ext.wk, ite_true, ite_false, Bool.false_eq_true]; omega)
+  have hPrep' : (AuthM5KBase.prepareAuthM5SendKC false S F.K_on F.K_ro opk (Δ := Γ4) (.bool false)
+      (.zero : Var (authM5StateTy :: Γ0) authM5StateTy)
+      (.zero : Var (sendQTy :: intArmStateTy :: authM5StateTy :: Γ0) sendQTy)).cost ≤
+      36000 + 3600 * F.K_on + 1900 * min F.K_on S.N_dh + 550 * F.K_ro := by
+    simp only [Expr.cost] at hPrep; omega
+  exact m5IntSendKC_wrap_cost_le _ _ _ _ _ _ _ _ _ _ _ hPrep' hA hS hB hN1 hN2 hCond
+    (by simp only [Expr.cost, v, Ext.wk]; omega)
+    (by clear * -; omega)
 
 private theorem m5IntSendKC_r64_eq (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     (m5IntSendKC S F opk).queries (fun _ => 0) (sampR64W tlPrfHmac.hsmp) = 0 := by
@@ -994,9 +1066,10 @@ private theorem m5IntRecvKC_cost_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
     (.zero : Var Γfin _) (.fst (.var (.succ .zero)))
   unfold m5IntRecvKC
   simp only [letV, bindV, caseOptV, caseSumV, pmrTag, aNone,
-    cost_letC, liftPrimComp_hm_cost, v, Ext.wk, Comp.cost, Expr.cost,
-    add_max_eq, max_add_eq] at hPrep hA hS hB hFin ⊢
-  repeat' (first | (refine Nat.max_le.mpr ⟨?_, ?_⟩) | omega)
+    cost_letC, liftPrimComp_hm_cost, v, Ext.wk, Comp.cost, Expr.cost] at hPrep hA hS hB hFin ⊢
+  grw [hPrep, hA, hS, hB, hFin]
+  clear * -
+  omega
 
 private theorem m5IntRecvKC_r64_eq (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     (m5IntRecvKC S F opk).queries (fun _ => 0) (sampR64W tlPrfHmac.hsmp) = 0 := by
@@ -1253,7 +1326,9 @@ private theorem m5IntASendTailC_size_le (K_on : ℕ) (p : Var Γ₁ preparedM5Se
     at hP1 hP2 hF hD hEnc hPost hNon ⊢
   simp only [queryPrim, _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.pmsKeys7,
     Comp.size, Expr.size, compLitSize, exprLitSize]
-  omega
+  constructor
+  · grw [hP1.1, hP2.1, hF.1, hD.1, hEnc.1, hPost.1, hNon.1]; clear * -; omega
+  · grw [hP1.2, hP2.2, hF.2, hD.2, hEnc.2, hPost.2, hNon.2]; clear * -; omega
 
 theorem m5IntARecvSchedC_size_le (K_on K_ro : ℕ) (mst : Var Γ₁ authM5StateTy)
     (p : Var Γ₂ preparedM5RecvTy) (aSt : Var Γ₃ armAStTy)
@@ -1298,7 +1373,9 @@ theorem m5IntARecvSchedC_size_le (K_on K_ro : ℕ) (mst : Var Γ₁ authM5StateT
     _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
     Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize, pqxdhOps_opSize_inl,
     hB1, v, Ext.wk] at hC hI hF hS1 hS2 hW ⊢
-  omega
+  constructor
+  · grw [hC.1, hI.1, hF.1, hS1.1, hS2.1, hW.1]; clear * -; omega
+  · grw [hC.2, hI.2, hF.2, hS1.2, hS2.2, hW.2]
 
 private theorem m5IntAFinishC_size_le (K_on : ℕ) (aSt : Expr pqxdhOps Δ armAStTy) :
     (m5IntAFinishC K_on aSt).size ≤ aSt.size + 400 + 6 * bits K_on ∧
@@ -1351,7 +1428,9 @@ private theorem m5IntSSendTailC_size_le (p : Var Γ₁ preparedM5SendTy)
     liftPrimComp_query_size, liftPrimComp_query_litSize, Comp.size, Expr.size, compLitSize, exprLitSize,
     pqOpLitSize, pqxdhOps_opSize_inl, List.length_cons, List.length_nil,
     bits_0, bits_8, bits_firstMsgHdrLen, hB1, v, Ext.wk] at hP hF1 hF2 ⊢
-  omega
+  constructor
+  · grw [hP.1, hF1.1, hF2.1]; clear * -; omega
+  · grw [hP.2, hF1.2, hF2.2]; clear * -; omega
 
 private theorem m5IntSCheckDecC_size_le (pqrKey ck0 : Expr pqxdhOps Δ (B 32))
     (ad : Expr pqxdhOps Δ (B 8318)) (pqMsg aeadCt : Expr pqxdhOps Δ (B authMaxWireLen)) :
@@ -1402,7 +1481,9 @@ theorem m5IntSRecvSchedC_size_le (K_on K_ro : ℕ) (mst : Var Γ₁ authM5StateT
     _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
     Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize, pqxdhOps_opSize_inl,
     v, Ext.wk] at hD1 hC hI hD2 hS hW ⊢
-  omega
+  constructor
+  · grw [hD1.1, hC.1, hI.1, hD2.1, hS.1, hW.1]; clear * -; omega
+  · grw [hD1.2, hC.2, hI.2, hD2.2, hS.2, hW.2]; clear * -; omega
 
 private theorem m5IntBSendTailC_size_le (p : Var Γ₁ preparedM5SendTy)
     (mst : Var Γ₂ authM5StateTy) (bSt : Var Γ₃ armBStTy)
@@ -1472,7 +1553,9 @@ private theorem m5IntBRecvPreC_size_le (K_on K_ro : ℕ) (mst : Var Γ₁ authM5
     _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
     Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize, pqxdhOps_opSize_inl,
     v, Ext.wk] at hC hI hS1 hS2 hS3 hW ⊢
-  omega
+  constructor
+  · grw [hC.1, hI.1, hS1.1, hS2.1, hS3.1, hW.1]; clear * -; omega
+  · grw [hC.2, hI.2, hS1.2, hS2.2, hS3.2, hW.2]; clear * -; omega
 
 theorem m5IntBRecvSchedC_size_le (K_on K_ro : ℕ) (mst : Var Γ₁ authM5StateTy)
     (p : Var Γ₂ preparedM5RecvTy) (bSt : Var Γ₃ armBStTy)
@@ -1487,6 +1570,80 @@ theorem m5IntBRecvSchedC_size_le (K_on K_ro : ℕ) (mst : Var Γ₁ authM5StateT
   simp only [m5IntBRecvSchedC, bindV, caseOptV, liftPrimComp_hm_size, liftPrimComp_hm_litSize,
     pmrAd, pmrMsg, pkmAeadCt, armBJmk, armBBornMk, armBTargetMk?, armBForged, armBMk,
     Comp.size, Expr.size, compLitSize, exprLitSize, v, Ext.wk] at hPre hTag ⊢
+  omega
+
+private theorem m5IntSendKC_wrap_size_le {Γ0 : List PT}
+    (eMst : Expr pqxdhOps Γ0 authM5StateTy)
+    (eArm : Expr pqxdhOps (authM5StateTy :: Γ0) intArmStateTy)
+    (eX : Expr pqxdhOps (intArmStateTy :: authM5StateTy :: Γ0) sendQTy)
+    (eBu : Expr pqxdhOps (sendQTy :: intArmStateTy :: authM5StateTy :: Γ0)
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy)
+    (eCond : Expr pqxdhOps (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy ::
+      sendQTy :: intArmStateTy :: authM5StateTy :: Γ0) .bool)
+    (eNone1 : Expr pqxdhOps (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy ::
+      sendQTy :: intArmStateTy :: authM5StateTy :: Γ0)
+      _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KInt.RSIntArm)
+    (cPrep : Comp pqxdhOps pqPrimIface (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy ::
+      sendQTy :: intArmStateTy :: authM5StateTy :: Γ0) (.opt preparedM5SendTy))
+    (eNone2 : Expr pqxdhOps (.opt preparedM5SendTy ::
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy ::
+      sendQTy :: intArmStateTy :: authM5StateTy :: Γ0)
+      _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KInt.RSIntArm)
+    (cA : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface
+      (armAStTy :: preparedM5SendTy :: .opt preparedM5SendTy ::
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy ::
+        sendQTy :: intArmStateTy :: authM5StateTy :: Γ0)
+      (.prod _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.RSM5 armAStTy))
+    (cS : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrfHmacIface
+      (armSStTy :: .sum armSStTy armBStTy :: preparedM5SendTy :: .opt preparedM5SendTy ::
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy ::
+        sendQTy :: intArmStateTy :: authM5StateTy :: Γ0)
+      (.prod _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.RSM5 armSStTy))
+    (cB : Comp pqxdhOps pqPrimIface
+      (armBStTy :: .sum armSStTy armBStTy :: preparedM5SendTy :: .opt preparedM5SendTy ::
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy ::
+        sendQTy :: intArmStateTy :: authM5StateTy :: Γ0)
+      (.prod _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.RSM5 armBStTy))
+    {sP lP sA lA sS lS sB lB sN1 lN1 sN2 lN2 sC lC S_B L_B : ℕ}
+    (hP : cPrep.size ≤ sP ∧ compLitSize cPrep ≤ lP)
+    (hA : cA.size ≤ sA ∧ compLitSize cA ≤ lA)
+    (hS : cS.size ≤ sS ∧ compLitSize cS ≤ lS)
+    (hB : cB.size ≤ sB ∧ compLitSize cB ≤ lB)
+    (hN1 : eNone1.size ≤ sN1 ∧ exprLitSize eNone1 ≤ lN1)
+    (hN2 : eNone2.size ≤ sN2 ∧ exprLitSize eNone2 ≤ lN2)
+    (hCond : eCond.size ≤ sC ∧ exprLitSize eCond ≤ lC)
+    (hE : eMst.size + eArm.size + eX.size + eBu.size ≤ 15 ∧
+      exprLitSize eMst + exprLitSize eArm + exprLitSize eX + exprLitSize eBu = 0)
+    (hTotS : 65 + sC + sN1 + sP + sN2 + sA + sS + sB ≤ S_B)
+    (hTotL : lC + lN1 + lP + lN2 + lA + lS + lB ≤ L_B) :
+    (letV eMst fun _ =>
+      letV eArm fun arm =>
+      letV eX fun _ =>
+      letV eBu fun _ =>
+      Comp.ite eCond (.ret eNone1) <|
+        bindV (liftPrimComp cPrep) fun p? =>
+        caseOptV (v p?) (.ret eNone2) fun _ =>
+        caseSumV (v arm)
+          (fun _ => bindV cA fun r => .ret (.pair (.fst (v r)) (.inl (.snd (v r)))))
+          (fun sb => caseSumV (v sb)
+            (fun _ => bindV cS fun r => .ret (.pair (.fst (v r)) (.inr (.inl (.snd (v r))))))
+            (fun _ => bindV (liftPrimComp cB) fun r => .ret (.pair (.fst (v r)) (.inr (.inr (.snd (v r)))))))).size ≤ S_B ∧
+    compLitSize (letV eMst fun _ =>
+      letV eArm fun arm =>
+      letV eX fun _ =>
+      letV eBu fun _ =>
+      Comp.ite eCond (.ret eNone1) <|
+        bindV (liftPrimComp cPrep) fun p? =>
+        caseOptV (v p?) (.ret eNone2) fun _ =>
+        caseSumV (v arm)
+          (fun _ => bindV cA fun r => .ret (.pair (.fst (v r)) (.inl (.snd (v r)))))
+          (fun sb => caseSumV (v sb)
+            (fun _ => bindV cS fun r => .ret (.pair (.fst (v r)) (.inr (.inl (.snd (v r))))))
+            (fun _ => bindV (liftPrimComp cB) fun r => .ret (.pair (.fst (v r)) (.inr (.inr (.snd (v r)))))))) ≤ L_B := by
+  simp only [letV, bindV, caseOptV, caseSumV,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    liftPrimComp_hm_size, liftPrimComp_hm_litSize, Comp.size, Expr.size, compLitSize, exprLitSize,
+    v, Ext.wk]
   omega
 
 private theorem m5IntSendKC_size_le (S : Setup) (F : AuthKindFuels) (opk : Bool) :
@@ -1518,13 +1675,34 @@ private theorem m5IntSendKC_size_le (S : Setup) (F : AuthKindFuels) (opk : Bool)
     (v (Δ := Γ4) (.zero : Var (intArmStateTy :: authM5StateTy :: Γ0) intArmStateTy))
   have hB2 := bumpSendCountIfSE_size_le (Γ := .opt preparedM5SendTy :: Γ4)
     (v (Δ := .opt preparedM5SendTy :: Γ4) (.zero : Var (intArmStateTy :: authM5StateTy :: Γ0) intArmStateTy))
-  unfold m5IntSendKC
-  cases opk <;>
-    (simp only [letV, bindV, caseOptV, caseSumV, isSomeE, pkbOpkB?, aNone,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-      liftPrimComp_hm_size, liftPrimComp_hm_litSize, Comp.size, Expr.size, compLitSize, exprLitSize,
-      v, Ext.wk, ite_true, ite_false, Bool.false_eq_true] at hPrep hA hS hB hB1 hB2 ⊢;
-     omega)
+  have hN1 : (Expr.pair (.pair aNone (v (Δ := Γ4) (.zero : Var (authM5StateTy :: Γ0) _)))
+      (bumpSendCountIfSE (v (Δ := Γ4) (.zero : Var (intArmStateTy :: authM5StateTy :: Γ0) _)))).size ≤ 50 ∧
+      exprLitSize (Expr.pair (.pair aNone (v (Δ := Γ4) (.zero : Var (authM5StateTy :: Γ0) _)))
+      (bumpSendCountIfSE (v (Δ := Γ4) (.zero : Var (intArmStateTy :: authM5StateTy :: Γ0) _)))) ≤ 0 := by
+    simp only [aNone, Expr.size, exprLitSize, v, Ext.wk] at hB1 ⊢; omega
+  have hN2 : (Expr.pair (.pair aNone (v (Δ := .opt preparedM5SendTy :: Γ4) (.zero : Var (authM5StateTy :: Γ0) _)))
+      (bumpSendCountIfSE (v (Δ := .opt preparedM5SendTy :: Γ4) (.zero : Var (intArmStateTy :: authM5StateTy :: Γ0) _)))).size ≤ 50 ∧
+      exprLitSize (Expr.pair (.pair aNone (v (Δ := .opt preparedM5SendTy :: Γ4) (.zero : Var (authM5StateTy :: Γ0) _)))
+      (bumpSendCountIfSE (v (Δ := .opt preparedM5SendTy :: Γ4) (.zero : Var (intArmStateTy :: authM5StateTy :: Γ0) _)))) ≤ 0 := by
+    simp only [aNone, Expr.size, exprLitSize, v, Ext.wk] at hB2 ⊢; omega
+  have hCond : (if opk then Expr.not (isSomeE (pkbOpkB? (v (Δ := Γ4) (.zero : Var Γ4 _))))
+      else isSomeE (pkbOpkB? (v (Δ := Γ4) (.zero : Var Γ4 _)))).size ≤ 15 ∧
+      exprLitSize (if opk then Expr.not (isSomeE (pkbOpkB? (v (Δ := Γ4) (.zero : Var Γ4 _))))
+      else isSomeE (pkbOpkB? (v (Δ := Γ4) (.zero : Var Γ4 _)))) ≤ 0 := by
+    cases opk <;> (
+      simp only [isSomeE, pkbOpkB?, v, Ext.wk, ite_true, ite_false, Bool.false_eq_true]
+      simp only [Expr.size, exprLitSize]; omega)
+  have hPrep' : (AuthM5KBase.prepareAuthM5SendKC false S F.K_on F.K_ro opk (Δ := Γ4) (.bool false)
+      (.zero : Var (authM5StateTy :: Γ0) authM5StateTy)
+      (.zero : Var (sendQTy :: intArmStateTy :: authM5StateTy :: Γ0) sendQTy)).size ≤
+      1355 + 8 * bits F.K_on + 12 * bits (min F.K_on S.N_dh) + 2 * bits F.K_ro ∧
+      compLitSize (AuthM5KBase.prepareAuthM5SendKC false S F.K_on F.K_ro opk (Δ := Γ4) (.bool false)
+        (.zero : Var (authM5StateTy :: Γ0) authM5StateTy)
+        (.zero : Var (sendQTy :: intArmStateTy :: authM5StateTy :: Γ0) sendQTy)) ≤ 100 := by
+    simp only [Expr.size, exprLitSize] at hPrep; omega
+  exact m5IntSendKC_wrap_size_le _ _ _ _ _ _ _ _ _ _ _ hPrep' hA hS hB hN1 hN2 hCond
+    ⟨by simp only [Expr.size, v, Ext.wk]; omega, by simp only [exprLitSize, v, Ext.wk]⟩
+    (by clear * -; omega) (by clear * -; omega)
 
 private theorem m5IntRecvKC_size_le (S : Setup) (F : AuthKindFuels) (opk : Bool) :
     (m5IntRecvKC S F opk).size ≤
@@ -1846,28 +2024,34 @@ theorem prfHmacM5HandleC_costAt_kind1_le (S : Setup) (F : AuthKindFuels)
     _ _ _ _ _ _ _ _ _ _ _ _ s q .nil (B₁ := 4420 * bits F.K_cap + 1570) hk
     (m5IntRoArm_cost_le S F) (m5IntRoRootArm_cost_le S F)) (by omega)
 
+private theorem m5IntWrapSync_queries_le {a : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
+    (cap : ℕ)
+    (c : Comp pqAtomicOps pqPrfHmacIface (a :: intShadowStTy :: Γ)
+      (embedTy _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KInt.RSIntArm))
+    {B : ℕ} (hc : c.queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ B) :
+    (Comp.bind c (.bind (AuthM5KBase.syncM5ShadowRespC (I := pqPrfHmacIface) cap (.fst .v0) (.snd (.fst .v2)))
+      (.ret (.pair (.fst .v0) (.pair (.snd .v0) (.snd .v1)))))).queries
+      authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ B := by
+  simp only [Comp.queries, syncM5ShadowRespC_queries_zero, Nat.add_zero]; exact hc
+
 theorem prfHmacM5HandleC_queries_prim_le (S : Setup) (F : AuthKindFuels) :
     (prfHmacM5HandleC S F).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤
       26 * S.N_dh + 20 := by
   have hmin : min F.K_on S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
   have hSend : ∀ opk : Bool,
       (m5IntSendArmC S F opk).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤
-        26 * S.N_dh + 20 := by
-    intro opk
-    unfold m5IntSendArmC
-    simp only [Comp.queries, syncM5ShadowRespC_queries_zero, Nat.add_zero]
-    exact (liftM5Comp1_queries_le tlPrfHmac chalPrimW chalWS authChalIfacePrimQueryWeight
-      tlPrfHmac_chalPrimW (m5IntSendKC S F opk) _).trans
-      ((m5IntSendKC_prim_le S F opk).trans (by omega))
+        26 * S.N_dh + 20 := fun opk =>
+    m5IntWrapSync_queries_le F.K_cap _
+      ((liftM5Comp1_queries_le tlPrfHmac chalPrimW chalWS authChalIfacePrimQueryWeight
+        tlPrfHmac_chalPrimW (m5IntSendKC S F opk) _).trans
+        ((m5IntSendKC_prim_le S F opk).trans (by omega)))
   have hRecv : ∀ opk : Bool,
       (m5IntRecvArmC S F opk).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤
-        26 * S.N_dh + 20 := by
-    intro opk
-    unfold m5IntRecvArmC
-    simp only [Comp.queries, syncM5ShadowRespC_queries_zero, Nat.add_zero]
-    exact (liftM5Comp1_queries_le tlPrfHmac chalPrimW chalWS authChalIfacePrimQueryWeight
-      tlPrfHmac_chalPrimW (m5IntRecvKC S F opk) _).trans
-      ((m5IntRecvKC_prim_le S F opk).trans (by omega))
+        26 * S.N_dh + 20 := fun opk =>
+    m5IntWrapSync_queries_le F.K_cap _
+      ((liftM5Comp1_queries_le tlPrfHmac chalPrimW chalWS authChalIfacePrimQueryWeight
+        tlPrfHmac_chalPrimW (m5IntRecvKC S F opk) _).trans
+        ((m5IntRecvKC_prim_le S F opk).trans (by omega)))
   unfold prfHmacM5HandleC
   refine dispatchAuthQ_queries_le _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
     ?_ ?_ ?_ ?_ (hSend true) (hSend false) (hRecv true) (hRecv false) ?_ ?_ ?_ ?_

@@ -275,8 +275,33 @@ private theorem fsMultiBucketAuthFsSendC_costW_le (B0 qep qR : ℕ) (la : Bool) 
     ((.fst (.snd .v1)) : Expr OO_cka (.nat :: tupT :: Γ') _) (.fst (.snd (.snd .v1)))
   simp only [rdsl_costW, Nat.reduceAdd] at hsc1
   rcases box_le hsc1 with ⟨_, hsc_eq, hsc1⟩
-  rdsl_costW_le [fsMultiBucketAuthFsSendC, mbHsGetBookAt_costW, mbHsSetBookAt_costW,
-    fsMultiQueryC_cs, fsMultiQueryC_tr, fsMultiQueryC_ch, ckaOpC, hsc_eq.eq]
+  dsimp only [fsMultiBucketAuthFsSendC]
+  refine le_trans (compCostW_bind_le _ _
+    (exprCostW (ckaOpC B0) hE + exprCostW (ckaOpC B0) ctxE + exprCostW (ckaOpC B0) pE +
+      exprCostW (ckaOpC B0) ssvE + exprCostW (ckaOpC B0) hdrE +
+      exprCostW (ckaOpC B0) mE + exprCostW (ckaOpC B0) pairE + 15)
+    (20 * B0 + 12 * bits qep + 3000 * qR + 2059980) (by rdsl_costW_le)
+    (le_trans (compCostW_caseSum_le _ _ _ 10
+      (20 * B0 + 12 * bits qep + 3000 * qR + 2059960) (by rdsl_costW_le)
+      (by
+        simp only [ckaOpC, rdsl_costW]
+        exact Nat.le_trans (by decide) (Nat.le_add_left _ _))
+      (le_trans (compCostW_bind_le _ _
+        (10 * B0 + 6 * bits qep + 1500 * qR + 55000)
+        (10 * B0 + 6 * bits qep + 1500 * qR + 2004900)
+        (le_trans (compCostW_ite_le _ _ _ 300
+          (10 * B0 + 6 * bits qep + 1500 * qR + 54600)
+          (by rdsl_costW_le [mbHsGetBookAt_costW, hsc_eq.eq])
+          (by rdsl_costW_le [mbHsGetBookAt_costW, mbHsSetBookAt_costW, fsMultiQueryC_cs])
+          (by rdsl_costW_le)) (by omega))
+        (le_trans (compCostW_ite_le _ _ _ 10
+          (10 * B0 + 6 * bits qep + 1500 * qR + 2004880)
+          (by rdsl_costW_le) (by rdsl_costW_le)
+          (le_trans (compCostW_bind_le _ _
+            (10 * B0 + 6 * bits qep + 1500 * qR + 2003000) 1800
+            (by rdsl_costW_le [fsMultiQueryC_tr, fsMultiQueryC_ch])
+            (by rdsl_costW_le [mbHsGetBookAt_costW, mbHsSetBookAt_costW])) (by omega)))
+          (by omega))) (by omega))) (by omega))) (by omega)
 
 private theorem fsTransFindBucketE_costW_le (B0 L : ℕ) {Γ'}
     (trE : Expr OO_cka Γ' (.list trEntryT)) (hcE : Expr OO_cka Γ' hdrCtT) :
@@ -781,7 +806,7 @@ public theorem redFSAuthMultiBucketProg_generic_sizeW_le
     simp only [esG, optNatLit_sizeW, rdsl_sizeW, Nat.reduceAdd] at hinit haok
     simp only [R, redFSAuthMultiBucketProg, mbHsLfWin, esAbort, esG, esH, cGsWin, senderOfE,
       rdsl_sizeW, Nat.reduceAdd]
-    (try split_ifs at haok) <;> omega
+    split_ifs at haok <;> omega
   have hH :
       compSizeW (ckaOpS B0) ckaSampS (fsMultiQueryS qep qR B0) R.handle ≤
         190 * bits (qep + qR + B0 + 1) + 10 * bits B0 + 210 * bits L + 25 * bits qep +

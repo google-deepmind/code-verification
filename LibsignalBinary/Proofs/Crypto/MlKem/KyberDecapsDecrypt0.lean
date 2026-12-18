@@ -100,6 +100,61 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsDecrypt0c (
   step_w_pre step_w_copy0 step_w_copy1 step_ser1_setup
 )
 
+private def checkBlAt : List (BitVec 8) → Bool
+  | b0 :: b1 :: b2 :: b3 :: _ =>
+    (Arm64.word32OfBytesLE [b0, b1, b2, b3] 0 &&& 0xfc000000#32) == 0x94000000#32
+  | _ => false
+
+private theorem checkBlAt_sound {xs : List (BitVec 8)} (h : checkBlAt xs = true) :
+    (Arm64.word32OfBytesLE xs 0) &&& 0xfc000000#32 = 0x94000000#32 := by
+  cases xs with
+  | nil => cases h
+  | cons b0 xs1 => cases xs1 with
+    | nil => cases h
+    | cons b1 xs2 => cases xs2 with
+      | nil => cases h
+      | cons b2 xs3 => cases xs3 with
+        | nil => cases h
+        | cons b3 rest =>
+          have heq : (Arm64.word32OfBytesLE [b0, b1, b2, b3] 0 &&& 0xfc000000#32) = 0x94000000#32 :=
+            beq_iff_eq.mp h
+          exact heq
+
+private noncomputable def checkBlOffsets (xs : List (BitVec 8)) (pos : Nat) : List Nat → Bool
+  | [] => true
+  | off :: rest =>
+    let xs' := AtomSep.Process.fastDropBytes (off - pos) xs
+    checkBlAt xs' && checkBlOffsets xs' off rest
+
+private def BlOffsetsOk (orig : List (BitVec 8)) : List Nat → Prop
+  | [] => True
+  | off :: rest =>
+    ((Arm64.word32OfBytesLE orig off) &&& 0xfc000000#32 = 0x94000000#32) ∧ BlOffsetsOk orig rest
+
+private def offsetsSorted (pos : Nat) : List Nat → Bool
+  | [] => true
+  | off :: rest => decide (pos ≤ off) && offsetsSorted off rest
+
+private theorem checkBlOffsets_sound :
+    ∀ (orig : List (BitVec 8)) (pos : Nat) (offs : List Nat),
+      offsetsSorted pos offs = true →
+      checkBlOffsets (orig.drop pos) pos offs = true →
+      BlOffsetsOk orig offs
+  | _, _, [], _, _ => trivial
+  | orig, pos, off :: rest, hsort, hchk => by
+    simp only [offsetsSorted, Bool.and_eq_true, decide_eq_true_eq] at hsort
+    simp only [checkBlOffsets, Bool.and_eq_true] at hchk
+    have hdrop : AtomSep.Process.fastDropBytes (off - pos) (orig.drop pos) = orig.drop off := by
+      rw [AtomSep.Process.fastDropBytes_eq_drop, List.drop_drop, Nat.add_sub_cancel' hsort.1]
+    refine ⟨?_, ?_⟩
+    · rw [AtomSep.ObjLink.word32OfBytesLE_eq_drop_zero]
+      exact checkBlAt_sound (hdrop ▸ hchk.1)
+    · exact checkBlOffsets_sound orig off rest hsort.2 (hdrop ▸ hchk.2)
+
+private theorem bl_words_ok :
+    BlOffsetsOk kyberDecapsNeonAtom.bytes [0x37fc, 0x38c8, 0x38e0] :=
+  checkBlOffsets_sound kyberDecapsNeonAtom.bytes 0 _ (by decide) rfl
+
 /-- Executes `kyberDecapsNeonAtom` `+0x183c .. +0x3990`, computing
     `m' = compressAndEncode 1 (polySub (decodeAndDecompress 5 ((ct.toList.drop 1408).take 160)) (polyInvNtt (vecDotNtt 4 sHat uHat)))`
     (`32` B at `spF + 0x6f50..0x6f70`), spilling hoisted SIMD constants `0x90` and `0xa0`,
@@ -362,7 +417,7 @@ theorem step_decaps_decrypt_msg {onExit : ProcessOutcome → Prop}
       refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
       sep_rw [hinv_slots]; sep_rw [hs38]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memcpy_demote hpl hcode 0x37fc 512 (by decide +kernel) (hpl.veneer_decaps 0x37fc)
-    (by decide +kernel) hsp8 hspF_al hx0_8 hx1_8 (by rw [hx2_8]; rfl)
+    bl_words_ok.1 hsp8 hspF_al hx0_8 hx1_8 (by rw [hx2_8]; rfl)
     (poly16Bytes_length _)
     (sp_off_va hspF_va 0x38e0 512 (by decide)) (sp_off_va hspF_va 0x6f50 512 (by decide))
     fun rb9 hcs9 => ?_
@@ -430,7 +485,7 @@ theorem step_decaps_decrypt_msg {onExit : ProcessOutcome → Prop}
         ptsTo (spF + 0x38e0#64) .full (poly16Bytes wOut) ∗ _))
     (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memcpy_demote hpl hcode 0x38c8 512 (by decide +kernel) (hpl.veneer_decaps 0x38c8)
-    (by decide +kernel) hsp12 hspF_al hx0_12 hx1_12 (by rw [hx2_12]; rfl)
+    bl_words_ok.2.1 hsp12 hspF_al hx0_12 hx1_12 (by rw [hx2_12]; rfl)
     (poly16Bytes_length wOut)
     (sp_off_va hspF_va 0x6f50 512 (by decide)) (sp_off_va hspF_va 0x38e0 512 (by decide))
     fun rb13 hcs13 => ?_
@@ -444,7 +499,7 @@ theorem step_decaps_decrypt_msg {onExit : ProcessOutcome → Prop}
         ptsTo (spF + 0x6f50#64) .full (poly16Bytes wOut) ∗ _))
     (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memcpy_demote hpl hcode 0x38e0 512 (by decide +kernel) (hpl.veneer_decaps 0x38e0)
-    (by decide +kernel) hsp14 hspF_al hx0_14 hx1_14 (by rw [hx2_14]; rfl)
+    bl_words_ok.2.2.1 hsp14 hspF_al hx0_14 hx1_14 (by rw [hx2_14]; rfl)
     (poly16Bytes_length wOut)
     (sp_off_va hspF_va 0x38e0 512 (by decide)) (sp_off_va hspF_va 0x6f50 512 (by decide))
     fun rb15 hcs15 => ?_

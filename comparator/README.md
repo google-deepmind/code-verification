@@ -89,6 +89,7 @@ Greedy largest-first containment (`--overlap 0.80`) eliminates intra-config dupl
 | `bench/` | Slice configs (`s1_sym_model.json`, `s4_arm64_sha256.json`, `s3_arm64_mlkem.json`) and `run_slices.sh`. |
 | `install-tools.sh` | Verifies `lean-toolchain` (`v4.35.0`), `lake comparator`, `leanexport`, `leanchecker`, and strict `bwrap`; builds pinned `con-ron`, `olean-export`, and optional `nl-fast`; writes `<out>/env`. |
 | `run.sh` | Builds and exports challenges first, builds solutions, shards via `ShardConfigs.lean`, exports solution NDJSONs, runs optional `con-ron` pre-screen and mandatory `lake comparator` (`leanchecker`), writes `timing_summary.json`, and audits 100% theorem coverage. |
+| `run_helpers.py` | Standalone Python helpers invoked by `run.sh` (plan/config queries, split `.olean` root merging, RAM-aware scheduling, RSS monitoring, PTY-timestamped `lake comparator` execution, parallel NDJSON scanning / summary rendering, and post-run coverage verification). |
 
 ## Running comparator and slice checks
 

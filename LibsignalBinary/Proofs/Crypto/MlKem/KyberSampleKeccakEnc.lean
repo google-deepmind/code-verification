@@ -15,6 +15,9 @@ public import LibsignalBinary.Proofs.Crypto.MlKem.AutoKeccakEngine -- proof-setu
 import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Step
 import LibsignalBinary.Proofs.Crypto.MlKem.AutoKyberKeccakEngine
+meta import Lean
+meta import ProofLib
+meta import GeneratedLean.CryptoAtoms
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base
 meta import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak0
 meta import LibsignalBinary.Proofs.Crypto.MlKem.AutoMlKemEngine
@@ -52,20 +55,290 @@ open LibsignalBinary.Proofs.Crypto.MlKem.AutoKeccakEngine (
 
 attribute [local irreducible] keccakF1600 keccakF1600Round
 
+private inductive VerifyBsKE where
+  | err
+  | ok (bs : List (BitVec 8))
+
+private noncomputable def fastVerifyNoRelKE :
+    AtomSep.ObjLink.CodeWordTree → Nat → List (BitVec 8) → VerifyBsKE :=
+  @AtomSep.ObjLink.CodeWordTree.rec (fun _ => Nat → List (BitVec 8) → VerifyBsKE)
+    (fun span bs => @Bool.rec (fun _ => VerifyBsKE) .err (.ok bs) (Nat.beq span 0))
+    (fun w? span bs =>
+      @Bool.rec (fun _ => VerifyBsKE) .err
+        (@List.rec (BitVec 8) (fun _ => VerifyBsKE) .err
+          (fun b0 bs1 _ => @List.rec (BitVec 8) (fun _ => VerifyBsKE) .err
+            (fun b1 bs2 _ => @List.rec (BitVec 8) (fun _ => VerifyBsKE) .err
+              (fun b2 bs3 _ => @List.rec (BitVec 8) (fun _ => VerifyBsKE) .err
+                (fun b3 bs' _ =>
+                  @Option.rec (BitVec 32) (fun _ => VerifyBsKE) .err
+                    (fun w =>
+                      @Bool.rec (fun _ => VerifyBsKE) .err (.ok bs')
+                        (Nat.beq
+                          (Nat.add b0.toFin.val
+                            (Nat.mul 256 (Nat.add b1.toFin.val
+                              (Nat.mul 256 (Nat.add b2.toFin.val (Nat.mul 256 b3.toFin.val))))))
+                          w.toFin.val))
+                    w?) bs3) bs2) bs1) bs)
+        (Nat.beq span 1))
+    (fun w span bs =>
+      @Bool.rec (fun _ => VerifyBsKE) .err
+        (@List.rec (BitVec 8) (fun _ => VerifyBsKE) .err
+          (fun b0 bs1 _ => @List.rec (BitVec 8) (fun _ => VerifyBsKE) .err
+            (fun b1 bs2 _ => @List.rec (BitVec 8) (fun _ => VerifyBsKE) .err
+              (fun b2 bs3 _ => @List.rec (BitVec 8) (fun _ => VerifyBsKE) .err
+                (fun b3 bs' _ =>
+                  @Bool.rec (fun _ => VerifyBsKE) .err (.ok bs')
+                    (Nat.beq
+                      (Nat.add b0.toFin.val
+                        (Nat.mul 256 (Nat.add b1.toFin.val
+                          (Nat.mul 256 (Nat.add b2.toFin.val (Nat.mul 256 b3.toFin.val))))))
+                      w.toFin.val)) bs3) bs2) bs1) bs)
+        (Nat.beq span 1))
+    (fun half _ _ ihl ihr span bs =>
+      @Bool.rec (fun _ => VerifyBsKE) .err
+        (@VerifyBsKE.rec (fun _ => VerifyBsKE) .err (fun bs1 => ihr (Nat.sub span half) bs1) (ihl half bs))
+        (Nat.ble half span))
+
+private theorem shift8_or_eq_add_ke (a b : Nat) (hb : b < 256) :
+    a <<< 8 ||| b = a * 256 + b := by
+  apply Nat.eq_of_testBit_eq; intro i
+  rw [Nat.testBit_or, Nat.testBit_shiftLeft, show a * 256 + b = 2 ^ 8 * a + b by omega,
+      Nat.testBit_two_pow_mul_add a (show b < 2 ^ 8 by omega) i]
+  by_cases hi : i < 8
+  · simp [hi, show ¬(i ≥ 8) by omega]
+  · have hb0 : b.testBit i = false := Nat.testBit_lt_two_pow (by
+      have hpow : 2 ^ 8 ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) (by omega)
+      omega)
+    simp [hi, show i ≥ 8 by omega, hb0]
+
+private theorem fastWordEq_ke (b0 b1 b2 b3 : BitVec 8) (w : BitVec 32) :
+    Nat.beq
+      (Nat.add b0.toFin.val (Nat.mul 256 (Nat.add b1.toFin.val
+        (Nat.mul 256 (Nat.add b2.toFin.val (Nat.mul 256 b3.toFin.val))))))
+      w.toFin.val = ((b3 ++ b2 ++ b1 ++ b0) == w) := by
+  have hval : (b3 ++ b2 ++ b1 ++ b0).toNat =
+      b0.toFin.val + 256 * (b1.toFin.val + 256 * (b2.toFin.val + 256 * b3.toFin.val)) := by
+    simp only [BitVec.toNat_append]
+    rw [shift8_or_eq_add_ke _ _ b2.isLt, shift8_or_eq_add_ke _ _ b1.isLt, shift8_or_eq_add_ke _ _ b0.isLt]
+    change _ = b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)); omega
+  change Nat.beq _ w.toNat = ((b3 ++ b2 ++ b1 ++ b0) == w)
+  have hbeq : ((b3 ++ b2 ++ b1 ++ b0) == w) = Nat.beq (b3 ++ b2 ++ b1 ++ b0).toNat w.toNat := by
+    cases h : ((b3 ++ b2 ++ b1 ++ b0) == w)
+    · symm; cases hb : Nat.beq (b3 ++ b2 ++ b1 ++ b0).toNat w.toNat
+      · rfl
+      · have heq := BitVec.eq_of_toNat_eq (Nat.eq_of_beq_eq_true hb); subst heq; simp at h
+    · symm; rw [beq_iff_eq] at h; subst h; exact Nat.beq_refl _
+  rw [hbeq, hval]; rfl
+
+private theorem fastVerifyNoRelKE_sound :
+    ∀ (t : AtomSep.ObjLink.CodeWordTree) (span off : Nat) (bs bs' : List (BitVec 8)),
+      fastVerifyNoRelKE t span bs = .ok bs' →
+      AtomSep.ObjLink.verifyCodeWordTreeFor AtomSep.ObjLink.arm64RelocArch t span off bs [] = some (bs', [])
+  | .empty, 0, _, _, _, h => by cases h; rfl
+  | .empty, _ + 1, _, _, _, h => by cases h
+  | .leaf _, 0, _, _, _, h => by cases h
+  | .leaf _, _ + 2, _, _, _, h => by cases h
+  | .leaf w?, 1, off, bs, bs', h => by
+    rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, rest⟩⟩⟩⟩ <;> try (cases h)
+    cases w? with
+    | none => cases h
+    | some w =>
+      change @Bool.rec (fun _ => VerifyBsKE) .err (.ok rest) (Nat.beq _ w.toFin.val) = .ok bs' at h
+      rw [fastWordEq_ke] at h
+      cases hq : ((b3 ++ b2 ++ b1 ++ b0) == w) <;> simp [hq] at h
+      subst h
+      unfold AtomSep.ObjLink.verifyCodeWordTreeFor AtomSep.ObjLink.dropRelocsLtFor AtomSep.ObjLink.noRelocAtHeadFor
+      simp [hq]
+  | .relocLeaf _, 0, _, _, _, h => by cases h
+  | .relocLeaf _, _ + 2, _, _, _, h => by cases h
+  | .relocLeaf w, 1, _, bs, bs', h => by
+    rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, rest⟩⟩⟩⟩ <;> try (cases h)
+    change @Bool.rec (fun _ => VerifyBsKE) .err (.ok rest) (Nat.beq _ w.toFin.val) = .ok bs' at h
+    rw [fastWordEq_ke] at h
+    cases hq : ((b3 ++ b2 ++ b1 ++ b0) == w) <;> simp [hq] at h
+    subst h
+    unfold AtomSep.ObjLink.verifyCodeWordTreeFor
+    simp [hq]
+  | .branch half l r, span, off, bs, bs', h => by
+    change @Bool.rec (fun _ => VerifyBsKE) .err
+      (@VerifyBsKE.rec (fun _ => VerifyBsKE) .err (fun bs1 => fastVerifyNoRelKE r (Nat.sub span half) bs1)
+        (fastVerifyNoRelKE l half bs)) (Nat.ble half span) = .ok bs' at h
+    cases hle : Nat.ble half span
+    · rw [hle] at h; cases h
+    · rw [hle] at h
+      have hle' : half ≤ span := Nat.ble_eq.mp hle
+      cases hl : fastVerifyNoRelKE l half bs with
+      | err => rw [hl] at h; cases h
+      | ok bs1 =>
+        rw [hl] at h
+        unfold AtomSep.ObjLink.verifyCodeWordTreeFor
+        simp only [hle', ↓reduceIte, fastVerifyNoRelKE_sound l half off bs bs1 hl]
+        exact fastVerifyNoRelKE_sound r (span - half) (off + 4 * half) bs1 bs' h
+
+private theorem fastVerifyNoRelKEValid_sound
+    (tree : AtomSep.ObjLink.CodeWordTree) (atom : AtomSep.ObjLink.CodeAtom) (nWords : Nat)
+    (halign : (Nat.max atom.align 4 % 4 == 0) = true)
+    (hnorel : atom.relocs = [])
+    (h : (@VerifyBsKE.rec (fun _ => Bool) false (fun _ => true)
+           (fastVerifyNoRelKE tree nWords atom.bytes)) = true) :
+    tree.Valid atom nWords = true := by
+  unfold AtomSep.ObjLink.CodeWordTree.Valid AtomSep.ObjLink.CodeWordTree.ValidFor
+  change ((Nat.max atom.align 4 % 4 == 0 &&
+      AtomSep.ObjLink.relocsSortedFromFor AtomSep.ObjLink.arm64RelocArch 0 atom.relocs &&
+      (AtomSep.ObjLink.verifyCodeWordTreeFor AtomSep.ObjLink.arm64RelocArch tree nWords 0
+        atom.bytes atom.relocs).isSome) = true)
+  cases hv : fastVerifyNoRelKE tree nWords atom.bytes with
+  | err => rw [hv] at h; cases h
+  | ok bs' =>
+    rw [hnorel, fastVerifyNoRelKE_sound tree nWords 0 atom.bytes bs' hv]
+    simp_all [AtomSep.ObjLink.relocsSortedFromFor]
+
+local elab "#derive_wtree_norel_ke" id:ident : command => do
+  let atomDeclName ← Lean.Elab.Command.liftCoreM (Lean.Elab.realizeGlobalConstNoOverloadWithInfo id)
+  let atomExpr := Lean.mkConst atomDeclName
+  let (words, rawWords, tExpr, nWords) ← Lean.Elab.Command.liftCoreM do
+    Lean.withoutExporting do
+      Lean.Meta.MetaM.run' do
+        let some res ← AtomSep.SymExecImpl.computeAtomWordTreeFromAtom? atomExpr (minWords := 1)
+          | throwError "failed to compute CodeWordTree for `{atomDeclName}`"
+        return res
+  let env ← Lean.getEnv
+  let curNs ← Lean.getCurrNamespace
+  let userDeclName := (Lean.privateToUserName? atomDeclName).getD atomDeclName
+  let baseFull := curNs ++ Lean.Name.mkSimple userDeclName.getString!
+  let defName := Lean.mkPrivateName env (baseFull.appendAfter "_wtree")
+  let okName := Lean.mkPrivateName env (baseFull.appendAfter "_wtree_ok")
+  let validCall := Lean.mkApp3 (Lean.mkConst ``AtomSep.ObjLink.CodeWordTree.Valid)
+    (Lean.mkConst defName) atomExpr (Lean.mkNatLit nWords)
+  let okTy := Lean.mkApp3 (Lean.mkConst ``Eq [Lean.Level.one])
+    (Lean.mkConst ``Bool) validCall (Lean.mkConst ``Bool.true)
+  let okPrf := Lean.mkAppN (Lean.mkConst ``fastVerifyNoRelKEValid_sound)
+    #[Lean.mkConst defName, atomExpr, Lean.mkNatLit nWords,
+      Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Bool) (Lean.mkConst ``Bool.true),
+      Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one])
+        (Lean.mkApp (Lean.mkConst ``List [Lean.Level.zero]) (Lean.mkConst ``AtomSep.ObjLink.RelocSite))
+        (Lean.mkApp (Lean.mkConst ``List.nil [Lean.Level.zero]) (Lean.mkConst ``AtomSep.ObjLink.RelocSite)),
+      Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Bool) (Lean.mkConst ``Bool.true)]
+  Lean.Elab.Command.liftCoreM do
+    Lean.withExporting (isExporting := false) do
+      Lean.addDecl (.defnDecl (Lean.mkDefinitionValEx defName []
+        (Lean.mkConst ``AtomSep.ObjLink.CodeWordTree) tExpr (.regular 0) .safe [defName]))
+      Lean.enableRealizationsForConst defName
+      Lean.Meta.MetaM.run' (Lean.Meta.check okTy)
+      Lean.addDecl (.thmDecl { name := okName, levelParams := [], type := okTy, value := okPrf })
+      Lean.enableRealizationsForConst okName
+      AtomSep.registerCodeWordTreeDecl {
+        atomName := atomDeclName
+        treeDef := defName
+        treeOk := okName
+        nWords := nWords
+        isPublic := false
+      }
+    AtomSep.atomWordTreeDataCache.modify fun m => m.insert atomDeclName (some (words, tExpr, nWords))
+    AtomSep.SymExecImpl.atomRawWordsCache.modify fun m => m.insert atomDeclName (some rawWords)
+
+private noncomputable def checkSlicesKE (xs : List (BitVec 8)) (pos : Nat) :
+    List (Nat × List (BitVec 8)) → Bool
+  | [] => true
+  | (off, sub) :: rest =>
+    if off < pos then false
+    else
+      let xs' := AtomSep.Process.fastDropBytes (off - pos) xs
+      match AtomSep.Process.fastMatchBytes sub xs' with
+      | none => false
+      | some rem => checkSlicesKE rem (off + AtomSep.Process.fastLenBytes sub) rest
+
+private theorem checkSlicesKE_sound :
+    ∀ (specs : List (Nat × List (BitVec 8))) (full xs : List (BitVec 8)) (pos : Nat),
+      xs = full.drop pos →
+      checkSlicesKE xs pos specs = true →
+      ∀ p ∈ specs, p.2 = (full.drop p.1).take p.2.length
+  | [], _, _, _, _, _, _, hmem => by cases hmem
+  | (off, sub) :: rest, full, xs, pos, hxs, hchk, p, hmem => by
+    unfold checkSlicesKE at hchk
+    by_cases hlt : off < pos
+    · simp [hlt] at hchk
+    · simp only [hlt, ↓reduceIte] at hchk
+      cases hm : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes (off - pos) xs) with
+      | none => rw [hm] at hchk; cases hchk
+      | some rem =>
+        rw [hm] at hchk
+        have hdrop : full.drop off = sub ++ rem := by
+          have h1 := AtomSep.Process.fastMatchBytes_sound sub hm
+          rw [AtomSep.Process.fastDropBytes_eq_drop, hxs, List.drop_drop] at h1
+          have hadd : pos + (off - pos) = off := by omega
+          rw [hadd] at h1
+          exact h1
+        have hrem : rem = full.drop (off + AtomSep.Process.fastLenBytes sub) := by
+          rw [AtomSep.Process.fastLenBytes_eq_length, ← List.drop_drop, hdrop, List.drop_left]
+        rcases List.mem_cons.mp hmem with rfl | hmem'
+        · rw [hdrop, List.take_left]
+        · exact checkSlicesKE_sound rest full rem (off + AtomSep.Process.fastLenBytes sub) hrem hchk p hmem'
+
+@[expose] def encK0Atom : CodeAtom := subAtom 1010 (slice_atom_bytes% kyberEncapsNeonAtom 0x88c 0x318)
+@[expose] def encK1Atom : CodeAtom := subAtom 1011 (slice_atom_bytes% kyberEncapsNeonAtom 0xc68 0x2fc)
+@[expose] def encK2Atom : CodeAtom := subAtom 1012 (slice_atom_bytes% kyberEncapsNeonAtom 0x1018 0x318)
+@[expose] def encK3Atom : CodeAtom := subAtom 1013 (slice_atom_bytes% kyberEncapsNeonAtom 0x13a4 0x344)
+@[expose] def encK4Atom : CodeAtom := subAtom 1014 (slice_atom_bytes% kyberEncapsNeonAtom 0x1798 0x32c)
+@[expose] def encK5Atom : CodeAtom := subAtom 1015 (slice_atom_bytes% kyberEncapsNeonAtom 0x1b5c 0x334)
+@[expose] def encK6Atom : CodeAtom := subAtom 1016 (slice_atom_bytes% kyberEncapsNeonAtom 0x2a08 0x338)
+@[expose] def encK7Atom : CodeAtom := subAtom 1017 (slice_atom_bytes% kyberEncapsNeonAtom 0x2e8c 0x33c)
+
+#derive_wtree_norel_ke encK0Atom
+#derive_wtree_norel_ke encK1Atom
+#derive_wtree_norel_ke encK2Atom
+#derive_wtree_norel_ke encK3Atom
+#derive_wtree_norel_ke encK4Atom
+#derive_wtree_norel_ke encK5Atom
+#derive_wtree_norel_ke encK6Atom
+#derive_wtree_norel_ke encK7Atom
+
+private theorem encK_all_slices :
+    ∀ p ∈ [(0x88c, encK0Atom.bytes), (0xc68, encK1Atom.bytes), (0x1018, encK2Atom.bytes),
+           (0x13a4, encK3Atom.bytes), (0x1798, encK4Atom.bytes), (0x1b5c, encK5Atom.bytes),
+           (0x2a08, encK6Atom.bytes), (0x2e8c, encK7Atom.bytes)],
+      p.2 = (kyberEncapsNeonAtom.bytes.drop p.1).take p.2.length :=
+  checkSlicesKE_sound _ kyberEncapsNeonAtom.bytes kyberEncapsNeonAtom.bytes 0 (List.drop_zero.symm) rfl
+
+private theorem encK_norel_all :
+    kyberEncapsNeonAtom.relocs.all (fun r =>
+      decide ((r.offset < 0x88c ∨ 0x88c + 0x318 ≤ r.offset) ∧
+              (r.offset < 0xc68 ∨ 0xc68 + 0x2fc ≤ r.offset) ∧
+              (r.offset < 0x1018 ∨ 0x1018 + 0x318 ≤ r.offset) ∧
+              (r.offset < 0x13a4 ∨ 0x13a4 + 0x344 ≤ r.offset) ∧
+              (r.offset < 0x1798 ∨ 0x1798 + 0x32c ≤ r.offset) ∧
+              (r.offset < 0x1b5c ∨ 0x1b5c + 0x334 ≤ r.offset) ∧
+              (r.offset < 0x2a08 ∨ 0x2a08 + 0x338 ≤ r.offset) ∧
+              (r.offset < 0x2e8c ∨ 0x2e8c + 0x33c ≤ r.offset))) = true := by
+  decide
+
+private theorem encK_norel_of_all {start len : Nat}
+    (himp : ∀ o : Nat,
+      ((o < 0x88c ∨ 0x88c + 0x318 ≤ o) ∧ (o < 0xc68 ∨ 0xc68 + 0x2fc ≤ o) ∧
+       (o < 0x1018 ∨ 0x1018 + 0x318 ≤ o) ∧ (o < 0x13a4 ∨ 0x13a4 + 0x344 ≤ o) ∧
+       (o < 0x1798 ∨ 0x1798 + 0x32c ≤ o) ∧ (o < 0x1b5c ∨ 0x1b5c + 0x334 ≤ o) ∧
+       (o < 0x2a08 ∨ 0x2a08 + 0x338 ≤ o) ∧ (o < 0x2e8c ∨ 0x2e8c + 0x33c ≤ o)) →
+      o < start ∨ start + len ≤ o) :
+    kyberEncapsNeonAtom.relocs.all (fun r => decide (r.offset < start ∨ start + len ≤ r.offset)) = true := by
+  have hall := List.all_eq_true.mp encK_norel_all
+  rw [List.all_eq_true]
+  intro r hr
+  exact decide_eq_true (himp r.offset (of_decide_eq_true (hall r hr)))
+
 local macro "def_encK_atom " nm:ident nmLen:ident nmNorel:ident nmAlign:ident nmSub:ident
     idx:num off:num len:num keep:ident kRefl:ident kTrans:ident kBase:ident kBaseR:ident kBaseT:ident : command => `(
-  @[expose] def $nm : CodeAtom := subAtom $idx (slice_atom_bytes% kyberEncapsNeonAtom $off $len)
-  theorem $nmLen : ($nm).bytes.length = $len := by decide +kernel
+  theorem $nmLen : ($nm).bytes.length = $len := by rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
   theorem $nmNorel : ($nm).relocs = [] := rfl
   theorem $nmAlign : Nat.max ($nm).align 4 % 4 = 0 := rfl
-  set_option maxRecDepth 2000 in
   theorem $nmSub (pl : LinkPlacement) :
       CodeAtomLoaded kyberEncapsNeonAtom pl ⊢
         CodeAtomLoaded $nm (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + BitVec.ofNat 64 $off)) := by
     rw [show $nm = subAtom $idx ($nm).bytes from rfl]
     exact codeAtomLoaded_subslice_noRelocs (start := $off) (len := $len)
-      kyberEncapsNeonAtom_bytes_len (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
-      (by decide +kernel) rfl
+      kyberEncapsNeonAtom_bytes_len
+      (by rw [← $nmLen]; exact encK_all_slices ($off, ($nm).bytes) (by simp))
+      (by decide) (by decide) rfl (by decide)
+      (encK_norel_of_all (fun _ h => by omega))
   abbrev $keep := $kBase
   abbrev $kRefl := @$kBaseR
   abbrev $kTrans := @$kBaseT)

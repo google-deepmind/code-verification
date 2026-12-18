@@ -162,6 +162,24 @@ private def decVL4PrepAtom : CodeAtom :=
 private theorem decVL4PrepAtom_ok :
     checkSubCodeAtom kyberDecapsNeonAtom decVL4PrepAtom 0xc9f4 = true := by decide +kernel
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true := by rfl) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private theorem fast_call26_word {off : Nat}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off kyberDecapsNeonAtom.bytes) &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    Arm64.word32OfBytesLE kyberDecapsNeonAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
 private def decVPostPrepBytes : List (BitVec 8) := kyber_slice_bytes% kyberDecapsNeonAtom 0xe2d8 0x38
 
 private def decSer5PrepAtom : CodeAtom :=
@@ -301,7 +319,7 @@ private theorem step_dec_v_post_prep {onExit : ProcessOutcome → Prop} {pl : Li
   have hadd_norm : ∀ a b : BitVec 64, Add.add a b = a + b := fun _ _ => rfl
   rw [show rb = { rb with sp := spF, x19 := spF + 0x7f70#64 }
       by cases rb; dsimp only at hrsp hx19; subst hrsp hx19; rfl]
-  refine enter_dec_subAtom 5672 0xe2d8 0x38 decVPostPrepBytes ?_
+  refine enter_dec_subAtom 5672 0xe2d8 0x38 decVPostPrepBytes (hbs := fast_slice_eq) ?_
   ntt768_chunk_steps to 0x38
   refine exit_dec_subAtom 5672 0xe2d8 0x38 0xe310 decVPostPrepBytes rfl ?_
   simp only [hadd_norm, BitVec.add_assoc, BitVec.reduceAdd]
@@ -648,7 +666,7 @@ theorem step_decaps_v_and_c2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     (memcpyUninitSpec_frameX30 .full invBs)
     (ctx_decNeon pl) (by decide +kernel) (hpl.veneer_decaps 0xe2d4) rfl
     (kyberCtx_memcpy_uninit_ok hpl .full invBs)
-    (hndef := rfl) (hw0 := by decide +kernel) (hsp := by rw [hspU]; exact hsp_al)
+    (hndef := rfl) (hw0 := fast_call26_word) (hsp := by rw [hspU]; exact hsp_al)
     (hcap := by dsimp [memcpyUninitSpec]; decide)
     (hpre := by
       dsimp -zeta only [memcpyUninitSpec]

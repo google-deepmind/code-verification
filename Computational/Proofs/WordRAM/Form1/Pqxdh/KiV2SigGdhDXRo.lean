@@ -11,9 +11,12 @@ module
 
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2SigGdhDXBase -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Compile.GsuppFits
+import Computational.Proofs.WordRAM.Compile.NatRangeCut
 import Computational.Proofs.WordRAM.Compile.QueryG
 import Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiTrunc
 import Computational.Proofs.WordRAM.Form1.Pqxdh.CanonSigDdhLeafOK
+import Computational.Proofs.WordRAM.Form1.Pqxdh.KiSigDdhDW
+import Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2SigGdhDXCore
 import Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2SigGdhErase
 import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonSimHoles
 
@@ -26,8 +29,8 @@ public section
 set_option autoImplicit false
 
 open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork)
-open Computational.Proofs.SignalPqxdh.AtomicLift (embedTy exprRename mapExpr)
-open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK (runAt3)
+open Computational.Proofs.SignalPqxdh.AtomicLift (compRename embedTy exprRename exprRename_eval mapExpr)
+open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK (ren3 runAt3)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhK (KeyIndKFuels
   gdhLift1Key liftGdhAtomic roLenEqE roNotPrefixE roParsedPostPosShadowAtomicC
   roParsedPrePos160C roParsedPrePos192C roParsedShadowAtomicC roPosPackTy
@@ -37,14 +40,18 @@ open Computational.Proofs.WordRAM.Compile.DynSites (dynX)
 open Computational.Proofs.WordRAM.Compile.GsuppFits (mem_gsupp_bind mem_gsupp_pure)
 open Computational.Proofs.WordRAM.Compile.Interface (gsupp wireEval)
 open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc)
+open Computational.Proofs.WordRAM.Compile.NatRangeCut (wireEval_rename)
 open Computational.Proofs.WordRAM.Compile.QueryG (mem_gsupp_query)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.KiSigDdhDW (compQFit_rename)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2SigGdhDXCore (KiComp dx_bind_le dx_rename)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthMkSimDynXEval (BLin BShp EnvBShp EnvBShpOK
   FuelPoly compLoopCaps)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp (mapQueryComp tightWidths)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiTrunc (canonKiTruncC)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiTruncFitsW (authDeclAns)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonSigDdhLeafOK (AuthSigDdhArgLen)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2SigGdhCerts (kiAF kiRawAns kiRawSiteD)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2SigGdhCerts (kiAF kiRawAns kiRawSiteD
+  kiTruncX_compRename)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.KiV2SigGdhDXBase (KiArmCert compLoopCapsP_eq
   compLoopCapsP_rename compLoopCapsP_toAuth declShp eraseLoopsC_rename eraseLoopsC_toAuth
   kiArmCert_mk kiCertOK kiCertOK_of_erase kiF0 polyRo respShp shAuxShp simShp)
@@ -97,15 +104,66 @@ private theorem arm_roRaw (f : KeyIndKFuels) :
   rw [compLoopCapsP_eq, compLoopCapsP_toAuth, caps_roRaw]
   exact ⟨le_rfl, le_rfl, trivial⟩
 
+private theorem pqSigDdhToAuthC_compRename {Γ Δ t}
+    (ξ : ∀ {a}, ReductionDsl.Var Γ a → ReductionDsl.Var Δ a)
+    (c : KiComp Γ t) :
+    pqSigDdhToAuthC (compRename ξ c) = compRename ξ (pqSigDdhToAuthC c) := by
+  induction c generalizing Δ with
+  | query g _ => rcases g with _ | (_ | _) <;> rfl
+  | _ => simp only [pqSigDdhToAuthC, compRename, *]
+
+private theorem kiArm_runAt3_v012 {a b d t : ReductionDsl.Ty ReductionDsl.pqAtomicSig}
+    {sa : BShp a} {sb : BShp b} {sd : BShp d} {out : BShp t} {fp : FuelPoly} {F M}
+    (c : KiComp [a, b, d] t)
+    (hc : KiArmCert (.cons sa (.cons sb (.cons sd .nil))) out fp F M (pqSigDdhToAuthC c)) :
+    KiArmCert (.cons sa (.cons sb (.cons sd .nil))) out fp F M
+      (pqSigDdhToAuthC (runAt3 .v0 .v1 .v2 c)) := by
+  intro L w hw64 hw192 ρ hρ hnd
+  have h0 := hc L hw64 hw192 ρ hρ hnd
+  rcases ρ with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | _⟩⟩⟩
+  let ρ0 : Env [a, b, d] := .cons x0 (.cons x1 (.cons x2 .nil))
+  let ρ3 : Env [a, b, d, a, b, d] := .cons x0 (.cons x1 (.cons x2 ρ0))
+  have hRen : ∀ {u} (v : ReductionDsl.Var [a, b, d] u), ρ3.get (ren3 v) = ρ0.get v := fun
+    | .zero | .succ .zero | .succ (.succ .zero) => rfl | .succ (.succ (.succ v)) => nomatch v
+  have hEqT : TrC (pqSigDdhToAuthC (runAt3 (Γ := [a, b, d]) .v0 .v1 .v2 c)) =
+      .bind (.ret .v2) (.bind (.ret (exprRename .succ .v1))
+        (.bind (.ret (exprRename (fun v => .succ (.succ v)) .v0)) (compRename ren3 (TrC (pqSigDdhToAuthC c))))) :=
+    congrArg (fun d => ReductionDsl.Comp.bind (.ret .v2)
+      (.bind (.ret (exprRename .succ .v1))
+        (.bind (.ret (exprRename (fun v => .succ (.succ v)) .v0)) d)))
+      (kiTruncX_compRename ren3 c)
+  refine ⟨?_, ?_, ?_⟩
+  · change KiV2SigGdhDXCore.DX w (TrC (pqSigDdhToAuthC (runAt3 .v0 .v1 .v2 c))) ρ0 ≤ _
+    rw [hEqT]
+    refine (dx_bind_le (B₁ := 0) (B₂ := fp.eval F M L) le_rfl fun _ hx2 => ?_).trans (by omega)
+    rw [mem_gsupp_pure hx2]
+    refine (dx_bind_le (B₁ := 0) (B₂ := fp.eval F M L) le_rfl fun _ hx1 => ?_).trans (by omega)
+    rw [mem_gsupp_pure hx1]
+    refine (dx_bind_le (B₁ := 0) (B₂ := fp.eval F M L) le_rfl fun _ hx0 => ?_).trans (by omega)
+    rw [mem_gsupp_pure hx0]
+    exact (dx_rename (TrC (pqSigDdhToAuthC c)) ren3 ρ0 ρ3 hRen).le.trans h0.1
+  · intro y hy
+    change y ∈ KiV2SigGdhDXCore.GS (TrC (pqSigDdhToAuthC (runAt3 .v0 .v1 .v2 c))) ρ0 at hy
+    rw [hEqT] at hy
+    obtain ⟨_, hx2, hy⟩ := mem_gsupp_bind hy; rw [mem_gsupp_pure hx2] at hy
+    obtain ⟨_, hx1, hy⟩ := mem_gsupp_bind hy; rw [mem_gsupp_pure hx1] at hy
+    obtain ⟨_, hx0, hy⟩ := mem_gsupp_bind hy; rw [mem_gsupp_pure hx0] at hy
+    change y ∈ gsupp AIf kiRawAns (wireEval (compRename ren3 (TrC (pqSigDdhToAuthC c))) ρ3) at hy
+    exact h0.2.1 y (by rwa [wireEval_rename _ ren3 ρ0 ρ3 hRen] at hy)
+  · intro hL0
+    refine ⟨trivial, fun _ hx2 => ⟨trivial, fun _ hx1 => ⟨trivial, fun _ hx0 => ?_⟩⟩⟩
+    rw [mem_gsupp_pure hx2, mem_gsupp_pure hx1, mem_gsupp_pure hx0, pqSigDdhToAuthC_compRename]
+    exact (compQFit_rename _ _ (pqSigDdhToAuthC c) ren3 ρ0 ρ3 hRen).mpr (h0.2.2 hL0)
+
 private theorem arm_roPost (f : KeyIndKFuels) :
     KiArmCert (.cons roPackShp (roEnv 192)) (respShp, (simShp, shAuxShp)) polyRoPost (kiAF f) f.kOff
       (pqSigDdhToAuthC (runAt3 .v0 .v1 .v2 (roParsedPostPosShadowAtomicC gdhLift1Key f))) := by
+  refine kiArm_runAt3_v012 (roParsedPostPosShadowAtomicC gdhLift1Key f) ?_
   refine kiArmCert_mk (guard := true) [.hCap, .kOn, .hCap] (kiCertOK_of_erase true
-    (c0 := pqSigDdhToAuthC (runAt3 .v0 .v1 .v2 (roParsedPostPosShadowAtomicC gdhLift1Key kiF0)))
-    (by rw [eraseLoopsC_toAuth, eraseLoopsC_toAuth]; unfold runAt3; simp only [eraseLoopsC, eraseLoopsC_rename, erase_roPost])
+    (c0 := pqSigDdhToAuthC (roParsedPostPosShadowAtomicC gdhLift1Key kiF0))
+    (by rw [eraseLoopsC_toAuth, eraseLoopsC_toAuth, erase_roPost])
     (by decide +kernel)) ?_
-  rw [compLoopCapsP_eq, compLoopCapsP_toAuth]; unfold runAt3
-  simp only [compLoopCapsP, compLoopCapsP_rename, caps_roPost]
+  rw [compLoopCapsP_eq, compLoopCapsP_toAuth, caps_roPost]
   exact ⟨le_rfl, le_rfl, le_rfl, trivial⟩
 
 private def isCanonOnlyB : ∀ {Γ t}, AC Γ t → Bool
@@ -121,7 +179,7 @@ private theorem isCanonOnlyB_sub {Γ t} {c : AC Γ t} (hc : isCanonOnlyB c = tru
   | ret _ => intro ρ y hy; rw [mem_gsupp_pure hy]; simp [gsupp, canonKiTruncC, mapQueryComp, wireEval]
   | query g e =>
     rcases g with (pt | _) | (_ | _) <;> try cases hc
-    cases pt <;> try cases hc
+    cases pt <;> cases hc
     intro ρ y _
     have hRaw : kiRawAns (.inl (.inl .isCanonical)) (e.eval ρ) y := ⟨trivial, by
       change (layEnc sEnc (pqAuthSigDdhCodLay (.inl (.inl .isCanonical))) y).length ≤ keyIndAnsCap

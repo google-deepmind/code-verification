@@ -26,6 +26,7 @@ import Computational.Proofs.WordRAM.Link.TransducerCompose
 import Computational.Proofs.WordRAM.Link.TransducerLink1
 import Computational.Proofs.WordRAM.Link.TransducerLink2
 import ProofLib.Solvers
+meta import Lean
 
 /-!
 # Flat 2-Stage Bank-`0..3` Catch-C Abort & 6-Cap Coroutine Core (`FlatBank3AbortCore`)
@@ -49,6 +50,137 @@ public section
 set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.FlatLink.FlatBank3AbortCore
+
+private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
+
+private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
+  let ty := ty.cleanupAnnotations
+  let h := ty.getAppFn
+  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
+     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
+    let args := ty.getAppArgs
+    args.size >= 1 && isNatLikeType args[0]!
+  else if h.isConstOf ``Not then
+    let args := ty.getAppArgs
+    args.size == 1 && isArithProp args[0]!
+  else if h.isConstOf ``And || h.isConstOf ``Or then
+    let args := ty.getAppArgs
+    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
+  else false
+
+private meta def hasRamAccess (e : Lean.Expr) : Bool :=
+  (e.find? fun t => match t with
+    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
+    | _ => false).isSome
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def fvarsSubset (a b : Lean.FVarIdSet) : Bool :=
+  a.all fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  if (← Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.refl; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
+  let g ← if isFalseGoal then pure g else do
+    let some g' ← g.falseOrByContra | return
+    pure g'
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    let mut negFVar? : Option Lean.FVarId := none
+    if !isFalseGoal then
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        negFVar? := some decl.fvarId
+    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if some decl.fvarId == negFVar? then continue
+      let ty ← Lean.instantiateMVars decl.type
+      if !isArithProp ty then continue
+      if !(← Lean.Meta.isProp ty) then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      let isRam := hasRamAccess ty
+      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
+    if let some negFVar := negFVar? then
+      let negExpr := Lean.mkFVar negFVar
+      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+      if (← tryFacts [negExpr]) then return
+      let goalRam := hasRamAccess negTy
+      let seed0 := (Lean.collectFVars {} negTy).fvarSet
+      let mut t1s : Array Lean.Expr := #[negExpr]
+      let mut t1a : Array Lean.Expr := #[negExpr]
+      let mut t1b : Array Lean.Expr := #[negExpr]
+      let mut fvs1 := seed0
+      for (e, fvs, nonAnd, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
+          t1b := t1b.push e
+          if nonAnd then
+            t1a := t1a.push e
+            if fvarsSubset fvs seed0 then t1s := t1s.push e
+          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
+      if t1s.size > 1 && t1s.size < t1a.size && (← tryFacts t1s.toList) then return
+      if t1a.size > 1 && (← tryFacts t1a.toList) then return
+      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+      let mut t2 : Array Lean.Expr := #[negExpr]
+      for (e, fvs, _, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
+          t2 := t2.push e
+      if t2.size > t1b.size && (← tryFacts t2.toList) then return
+      let mut t3 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > t2.size && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if (← tryFacts t4.toList) then return
+    else
+      let mut t3 : Array Lean.Expr := #[]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > 0 && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if t4.size > 0 && (← tryFacts t4.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    let prf ← Lean.instantiateMVars g'
+    g.assign prf
+
+local syntax (name := pmOmegaTac) "pm_omega" : tactic
+
+@[local tactic pmOmegaTac]
+private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
+  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
 
 open OracleComp OracleSpec
 open _root_.MainSecurity (AllGameQueriesFit BitCodec Fits OracleRAMTransducer RAMBinOp RAMCfg
@@ -135,7 +267,7 @@ private theorem decodeEncodeLenLe_preKeyBundleInput : DecodeEncodeLenLe PreKeyBu
   have := decodeEncodeLenLe_bytes h4
   have := (decodeEncodeLenLe_option (decodeEncodeLenLe_prod decodeEncodeLenLe_uint32 decodeEncodeLenLe_bytes)) h5
   have := decodeEncodeLenLe_uint32 h6; have := decodeEncodeLenLe_bytes h7; have := decodeEncodeLenLe_bytes h8
-  simp only [BitCodec.encode, enc, List.length_append] at *; omega
+  simp only [BitCodec.encode, enc, List.length_append] at *; pm_omega
 
 private theorem decodeEncodeLenLe_handshakeHdr : DecodeEncodeLenLe HandshakeHdr := by
   intro bs rem x h
@@ -146,7 +278,7 @@ private theorem decodeEncodeLenLe_handshakeHdr : DecodeEncodeLenLe HandshakeHdr 
   have := decodeEncodeLenLe_bytes h1; have := decodeEncodeLenLe_bytes h2; have := decodeEncodeLenLe_uint32 h3
   have := (decodeEncodeLenLe_option decodeEncodeLenLe_uint32) h4
   have := decodeEncodeLenLe_uint32 h5; have := decodeEncodeLenLe_bytes h6
-  simp only [BitCodec.encode, enc, List.length_append] at *; omega
+  simp only [BitCodec.encode, enc, List.length_append] at *; pm_omega
 
 private theorem decodeEncodeLenLe_sessionId (S : Setup) : DecodeEncodeLenLe (SessionId S) := by
   intro bs rem x h
@@ -155,13 +287,13 @@ private theorem decodeEncodeLenLe_sessionId (S : Setup) : DecodeEncodeLenLe (Ses
   rcases h with ⟨⟨t, r0⟩, ht, h⟩; have lt := decodeEncodeLenLe_nat ht
   rcases t with _ | _ | _ | _ | t <;> simp only [Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
   · rcases h with ⟨⟨_, _⟩, h1, ⟨_, _⟩, h2, rfl, rfl⟩
-    have := decodeEncodeLenLe_fin S.N_id h1; have := decodeEncodeLenLe_fin S.N_send_opk h2; simp only [BitCodec.encode, enc, List.length_append] at *; omega
+    have := decodeEncodeLenLe_fin S.N_id h1; have := decodeEncodeLenLe_fin S.N_send_opk h2; simp only [BitCodec.encode, enc, List.length_append] at *; pm_omega
   · rcases h with ⟨⟨_, _⟩, h1, ⟨_, _⟩, h2, rfl, rfl⟩
-    have := decodeEncodeLenLe_fin S.N_id h1; have := decodeEncodeLenLe_fin S.N_send_no_opk h2; simp only [BitCodec.encode, enc, List.length_append, Nat.reduceAdd] at *; omega
+    have := decodeEncodeLenLe_fin S.N_id h1; have := decodeEncodeLenLe_fin S.N_send_no_opk h2; simp only [BitCodec.encode, enc, List.length_append, Nat.reduceAdd] at *; pm_omega
   · rcases h with ⟨⟨_, _⟩, h1, ⟨_, _⟩, h2, ⟨_, _⟩, h3, rfl, rfl⟩
-    have := decodeEncodeLenLe_fin S.N_id h1; have := decodeEncodeLenLe_fin S.N_recv h2; have := decodeEncodeLenLe_fin S.N_opk h3; simp only [BitCodec.encode, enc, List.length_append, Nat.reduceAdd] at *; omega
+    have := decodeEncodeLenLe_fin S.N_id h1; have := decodeEncodeLenLe_fin S.N_recv h2; have := decodeEncodeLenLe_fin S.N_opk h3; simp only [BitCodec.encode, enc, List.length_append, Nat.reduceAdd] at *; pm_omega
   · rcases h with ⟨⟨_, _⟩, h1, ⟨_, _⟩, h2, ⟨_, _⟩, h3, rfl, rfl⟩
-    have := decodeEncodeLenLe_fin S.N_id h1; have := decodeEncodeLenLe_fin S.N_recv h2; have := decodeEncodeLenLe_fin S.N_no_opk h3; simp only [BitCodec.encode, enc, List.length_append, Nat.reduceAdd] at *; omega
+    have := decodeEncodeLenLe_fin S.N_id h1; have := decodeEncodeLenLe_fin S.N_recv h2; have := decodeEncodeLenLe_fin S.N_no_opk h3; simp only [BitCodec.encode, enc, List.length_append, Nat.reduceAdd] at *; pm_omega
   · simp at h
 
 theorem decodeEncodeLenLe_keyIndQuery (S : Setup) : DecodeEncodeLenLe (KeyIndQuery S) := by
@@ -176,18 +308,18 @@ theorem decodeEncodeLenLe_keyIndQuery (S : Setup) : DecodeEncodeLenLe (KeyIndQue
     | (rcases h with ⟨rfl, rfl⟩; exact lt)
     | (rcases h with ⟨⟨_, _⟩, h1, rfl, rfl⟩
        first | (have := decodeEncodeLenLe_fin _ h1) | (have := decodeEncodeLenLe_sessionId S h1) | (have := decodeEncodeLenLe_bytes h1)
-       simp only [BitCodec.encode, enc, List.length_append] at *; (try simp only [Nat.reduceAdd] at *); omega)
+       simp only [BitCodec.encode, enc, List.length_append] at *; (try simp only [Nat.reduceAdd] at *); pm_omega)
     | (rcases h with ⟨⟨_, _⟩, h1, ⟨_, _⟩, h2, rfl, rfl⟩
        have := decodeEncodeLenLe_fin _ h1; have := decodeEncodeLenLe_fin _ h2
-       simp only [BitCodec.encode, enc, List.length_append] at *; (try simp only [Nat.reduceAdd] at *); omega)
+       simp only [BitCodec.encode, enc, List.length_append] at *; (try simp only [Nat.reduceAdd] at *); pm_omega)
     | (rcases h with ⟨⟨_, _⟩, h1, ⟨_, _⟩, h2, ⟨_, _⟩, h3, rfl, rfl⟩
        have := decodeEncodeLenLe_fin _ h1; have := decodeEncodeLenLe_fin _ h2
        first | (have := decodeEncodeLenLe_fin _ h3) | (have := decodeEncodeLenLe_preKeyBundleInput h3)
-       simp only [BitCodec.encode, enc, List.length_append] at *; (try simp only [Nat.reduceAdd] at *); omega)
+       simp only [BitCodec.encode, enc, List.length_append] at *; (try simp only [Nat.reduceAdd] at *); pm_omega)
     | (rcases h with ⟨⟨_, _⟩, h1, ⟨_, _⟩, h2, ⟨_, _⟩, h3, ⟨_, _⟩, h4, rfl, rfl⟩
        have := decodeEncodeLenLe_fin _ h1; have := decodeEncodeLenLe_fin _ h2
        have := decodeEncodeLenLe_fin _ h3; have := decodeEncodeLenLe_handshakeHdr h4
-       simp only [BitCodec.encode, enc, List.length_append] at *; (try simp only [Nat.reduceAdd] at *); omega)
+       simp only [BitCodec.encode, enc, List.length_append] at *; (try simp only [Nat.reduceAdd] at *); pm_omega)
 
 /-- 4-way partition of `KeyIndQuery S`: Send (`0`), Recv (`1`), RO (`2`), OtherOnline (`3`). -/
 @[expose] def kiSubCls {S : Setup} : KeyIndQuery S → Fin 4
@@ -213,7 +345,7 @@ private theorem testBit_mem_of_unpackWords_eq {w : ℕ} {mem : ℕ → ℕ} {add
     {bs : List Bool} (hbs : unpackWords w mem addr len = bs) (hiw : i < w)
     (hil : i < bs.length) :
     (mem addr).testBit i = bs[i] := by
-  have hw0 : 0 < w := by omega
+  have hw0 : 0 < w := by pm_omega
   have hlen : (unpackWords w mem addr len).length = len := unpackWords_length hw0 mem addr len
   have hil' : i < len := by rw [← hlen, hbs]; exact hil
   have hget : (unpackWords w mem addr len)[i]'(by rw [hlen]; exact hil') = bs[i] := by simp [hbs]
@@ -244,7 +376,7 @@ private theorem mask_ne_of_pfx_mismatch {w addr len K M V : ℕ} {mem : ℕ → 
   obtain ⟨i, hi, hiK, hne⟩ := hBad
   intro hEq
   have ht := (and_eq_iff_testBit_lt hM hV).1 hEq ⟨i, hiK⟩
-  have htb := testBit_mem_of_unpackWords_eq hbs (i := i) (by omega) (by simp; omega)
+  have htb := testBit_mem_of_unpackWords_eq hbs (i := i) (by pm_omega) (by simp; pm_omega)
   rw [List.getElem_append_left hi] at htb
   rw [List.getElem?_eq_getElem hi] at hne
   exact hne (by simpa [htb] using ht)
@@ -260,23 +392,59 @@ theorem canon_ki_masks_ok {S : Setup} {w : ℕ} {mem : ℕ → ℕ} {addr len : 
       ((List.range pfx.length).any fun i =>
         decide (i < 9) && ((pfx[i]?.getD false && (426 : ℕ).testBit i) != (170 : ℕ).testBit i)) = true →
       mem addr &&& 682 ≠ 682 ∧ mem addr &&& 426 ≠ 170 := fun pfx rest hL hU h1 h2 =>
-    ⟨mask_ne_of_pfx_mismatch (K := 10) (by omega) (by decide) (by decide) hU h1,
-     mask_ne_of_pfx_mismatch (K := 9) (by omega) (by decide) (by decide) hU h2⟩
+    ⟨mask_ne_of_pfx_mismatch (K := 10) (by pm_omega) (by decide) (by decide) hU h1,
+     mask_ne_of_pfx_mismatch (K := 9) (by pm_omega) (by decide) (by decide) hU h2⟩
+  have hTag : ∀ (n : ℕ) (pfx rest : List Bool),
+      enc n = pfx → (true :: pfx).length ≤ 11 →
+      unpackWords w mem addr len = true :: (enc n ++ rest) →
+      ((List.range (true :: pfx).length).any fun i =>
+        decide (i < 10) && (((true :: pfx)[i]?.getD false && (682 : ℕ).testBit i) != (682 : ℕ).testBit i)) = true →
+      ((List.range (true :: pfx).length).any fun i =>
+        decide (i < 9) && (((true :: pfx)[i]?.getD false && (426 : ℕ).testBit i) != (170 : ℕ).testBit i)) = true →
+      mem addr &&& 682 ≠ 682 ∧ mem addr &&& 426 ≠ 170 := fun n pfx rest he hL hU h1 h2 =>
+    hOne (true :: pfx) rest hL (by rw [← he]; exact hU) h1 h2
+  have hEnc : ∀ n, n < 14 → ∃ pfx, enc n = pfx ∧ (true :: pfx).length ≤ 11 ∧
+      ((List.range (true :: pfx).length).any fun i =>
+        decide (i < 10) && (((true :: pfx)[i]?.getD false && (682 : ℕ).testBit i) != (682 : ℕ).testBit i)) = true ∧
+      ((List.range (true :: pfx).length).any fun i =>
+        decide (i < 9) && (((true :: pfx)[i]?.getD false && (426 : ℕ).testBit i) != (170 : ℕ).testBit i)) = true := by
+    intro n hn
+    rcases n with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n
+    · exact ⟨[false, false], by simp [enc, BitCodec.encode, MainSecurity.natToBits], by decide, rfl, rfl⟩
+    · exact ⟨[true, true, false, false], by simp [enc, BitCodec.encode, MainSecurity.natToBits], by decide, rfl, rfl⟩
+    · exact ⟨[true, false, true, true, false, false], by simp [enc, BitCodec.encode, MainSecurity.natToBits], by decide, rfl, rfl⟩
+    · exact ⟨[true, true, true, true, false, false], by simp [enc, BitCodec.encode, MainSecurity.natToBits], by decide, rfl, rfl⟩
+    · exact ⟨[true, false, true, false, true, true, false, false], by simp [enc, BitCodec.encode, MainSecurity.natToBits], by decide, rfl, rfl⟩
+    · exact ⟨[true, true, true, false, true, true, false, false], by simp [enc, BitCodec.encode, MainSecurity.natToBits], by decide, rfl, rfl⟩
+    · exact ⟨[true, false, true, true, true, true, false, false], by simp [enc, BitCodec.encode, MainSecurity.natToBits], by decide, rfl, rfl⟩
+    · exact ⟨[true, true, true, true, true, true, false, false], by simp [enc, BitCodec.encode, MainSecurity.natToBits], by decide, rfl, rfl⟩
+    · exact ⟨[true, false, true, false, true, false, true, true, false, false], by simp [enc, BitCodec.encode, MainSecurity.natToBits], by decide, rfl, rfl⟩
+    · exact ⟨[true, true, true, false, true, false, true, true, false, false], by simp [enc, BitCodec.encode, MainSecurity.natToBits], by decide, rfl, rfl⟩
+    · exact ⟨[true, false, true, true, true, false, true, true, false, false], by simp [enc, BitCodec.encode, MainSecurity.natToBits], by decide, rfl, rfl⟩
+    · exact ⟨[true, true, true, true, true, false, true, true, false, false], by simp [enc, BitCodec.encode, MainSecurity.natToBits], by decide, rfl, rfl⟩
+    · exact ⟨[true, false, true, false, true, true, true, true, false, false], by simp [enc, BitCodec.encode, MainSecurity.natToBits], by decide, rfl, rfl⟩
+    · exact ⟨[true, true, true, false, true, true, true, true, false, false], by simp [enc, BitCodec.encode, MainSecurity.natToBits], by decide, rfl, rfl⟩
+    · pm_omega
+  have hApply : ∀ (n : ℕ) (rest : List Bool), n < 14 →
+      unpackWords w mem addr len = true :: (enc n ++ rest) →
+      mem addr &&& 682 ≠ 682 ∧ mem addr &&& 426 ≠ 170 := fun n rest hn hU =>
+    let ⟨pfx, he, hL, h1, h2⟩ := hEnc n hn
+    hTag n pfx rest he hL hU h1 h2
   cases kq with
-  | initPrin _ => exact hOne [true, false, false] _ (by decide) (by simpa [BitCodec.encode, enc, MainSecurity.natToBits] using hbs) rfl rfl
-  | corruptIK _ => exact hOne [true, true, true, false, false] _ (by decide) (by simpa [BitCodec.encode, enc, MainSecurity.natToBits] using hbs) rfl rfl
-  | genSPK _ _ => exact hOne [true, true, false, true, true, false, false] _ (by decide) (by simpa [BitCodec.encode, enc, MainSecurity.natToBits, List.append_assoc] using hbs) rfl rfl
-  | genOPK _ _ _ => exact hOne [true, true, true, true, true, false, false] _ (by decide) (by simpa [BitCodec.encode, enc, MainSecurity.natToBits, List.append_assoc] using hbs) rfl rfl
-  | initiateOPK _ _ _ => exact hOne [true, true, false, true, false, true, true, false, false] _ (by decide) (by simpa [BitCodec.encode, enc, MainSecurity.natToBits, List.append_assoc] using hbs) rfl rfl
-  | initiateNoOPK _ _ _ => exact hOne [true, true, true, true, false, true, true, false, false] _ (by decide) (by simpa [BitCodec.encode, enc, MainSecurity.natToBits, List.append_assoc] using hbs) rfl rfl
-  | acceptOPK _ _ _ _ => exact hOne [true, true, false, true, true, true, true, false, false] _ (by decide) (by simpa [BitCodec.encode, enc, MainSecurity.natToBits, List.append_assoc] using hbs) rfl rfl
-  | acceptNoOPK _ _ _ _ => exact hOne [true, true, true, true, true, true, true, false, false] _ (by decide) (by simpa [BitCodec.encode, enc, MainSecurity.natToBits, List.append_assoc] using hbs) rfl rfl
-  | testSession _ => exact hOne [true, true, false, true, false, true, false, true, true, false, false] _ (by decide) (by simpa [BitCodec.encode, enc, MainSecurity.natToBits, List.append_assoc] using hbs) rfl rfl
-  | roQuery _ => exact hOne [true, true, true, true, false, true, false, true, true, false, false] _ (by decide) (by simpa [BitCodec.encode, enc, MainSecurity.natToBits, List.append_assoc] using hbs) rfl rfl
-  | revealDhSecrets => exact hOne [true, true, false, true, true, true, false, true, true, false, false] [] (by decide) (by simpa [BitCodec.encode, enc, MainSecurity.natToBits, List.append_assoc] using hbs) rfl rfl
-  | revealSessionKey _ => exact hOne [true, true, true, true, true, true, false, true, true, false, false] _ (by decide) (by simpa [BitCodec.encode, enc, MainSecurity.natToBits, List.append_assoc] using hbs) rfl rfl
-  | registerKey _ => exact hOne [true, true, false, true, false, true, true, true, true, false, false] _ (by decide) (by simpa [BitCodec.encode, enc, MainSecurity.natToBits, List.append_assoc] using hbs) rfl rfl
-  | revealSpkSk _ _ => exact hOne [true, true, true, true, false, true, true, true, true, false, false] _ (by decide) (by simpa [BitCodec.encode, enc, MainSecurity.natToBits, List.append_assoc] using hbs) rfl rfl
+  | initPrin _ => exact hApply 0 _ (by decide) hbs
+  | corruptIK _ => exact hApply 1 _ (by decide) hbs
+  | genSPK _ _ => exact hApply 2 _ (by decide) (by change unpackWords w mem addr len = true :: ((enc 2 ++ _) ++ _) at hbs; rwa [List.append_assoc] at hbs)
+  | genOPK _ _ _ => exact hApply 3 _ (by decide) (by change unpackWords w mem addr len = true :: (((enc 3 ++ _) ++ _) ++ _) at hbs; simp only [List.append_assoc] at hbs; exact hbs)
+  | initiateOPK _ _ _ => exact hApply 4 _ (by decide) (by change unpackWords w mem addr len = true :: (((enc 4 ++ _) ++ _) ++ _) at hbs; simp only [List.append_assoc] at hbs; exact hbs)
+  | initiateNoOPK _ _ _ => exact hApply 5 _ (by decide) (by change unpackWords w mem addr len = true :: (((enc 5 ++ _) ++ _) ++ _) at hbs; simp only [List.append_assoc] at hbs; exact hbs)
+  | acceptOPK _ _ _ _ => exact hApply 6 _ (by decide) (by change unpackWords w mem addr len = true :: ((((enc 6 ++ _) ++ _) ++ _) ++ _) at hbs; simp only [List.append_assoc] at hbs; exact hbs)
+  | acceptNoOPK _ _ _ _ => exact hApply 7 _ (by decide) (by change unpackWords w mem addr len = true :: ((((enc 7 ++ _) ++ _) ++ _) ++ _) at hbs; simp only [List.append_assoc] at hbs; exact hbs)
+  | testSession _ => exact hApply 8 _ (by decide) hbs
+  | roQuery _ => exact hApply 9 _ (by decide) hbs
+  | revealDhSecrets => exact hApply 10 [] (by decide) (by change unpackWords w mem addr len = true :: enc 10 at hbs; rwa [List.append_nil])
+  | revealSessionKey _ => exact hApply 11 _ (by decide) hbs
+  | registerKey _ => exact hApply 12 _ (by decide) hbs
+  | revealSpkSk _ _ => exact hApply 13 _ (by decide) (by change unpackWords w mem addr len = true :: ((enc 13 ++ _) ++ _) at hbs; rwa [List.append_assoc] at hbs)
 
 private theorem decodeFramedBits_shape :
     ∀ {rest tail bits : List Bool}, instBitCodecNat.decodeFramedBits rest = some (bits, tail) →
@@ -333,7 +501,7 @@ private theorem ki_mask_short {addr idx : ℕ} {mem : ℕ → ℕ}
     (mem addr &&& 2047 = 431 ↔ bitsToNat bits = 9) ∧
     (mem addr &&& 507 = 107 ↔ bitsToNat bits = 4 ∨ bitsToNat bits = 5) ∧
     (mem addr &&& 507 = 123 ↔ bitsToNat bits = 6 ∨ bitsToNat bits = 7) :=
-  ⟨⟨fun h => absurd h (mask_ne_of_bit_false (K := 11) (by decide) (by decide) (by omega) h1 hRoT), fun h => absurd h hNoRo⟩,
+  ⟨⟨fun h => absurd h (mask_ne_of_bit_false (K := 11) (by decide) (by decide) (by pm_omega) h1 hRoT), fun h => absurd h hNoRo⟩,
    ⟨fun h => absurd h (mask_ne_of_bit_false (K := 9) (by decide) (by decide) hidx h1 hSeT), fun h => absurd h hNoSe⟩,
    ⟨fun h => absurd h (mask_ne_of_bit_false (K := 9) (by decide) (by decide) hidx h1 hReT), fun h => absurd h hNoRe⟩⟩
 
@@ -362,7 +530,7 @@ theorem ki_mask_classify {α : Type} [BitCodec α] {S : Setup} {w : ℕ} {mem : 
   have bitAt : ∀ (pfx : List Bool), pfx.length ≤ 11 → unpackWords w mem addr len = pfx ++ tail →
       ∀ (i : ℕ) (hi : i < pfx.length), (mem addr).testBit i = pfx[i]'hi := by
     intro pfx hL hU i hi
-    have h := testBit_mem_of_unpackWords_eq hU (i := i) (by omega) (by simp; omega)
+    have h := testBit_mem_of_unpackWords_eq hU (i := i) (by pm_omega) (by simp; pm_omega)
     rwa [List.getElem_append_left hi] at h
   have hMaskIff : ∀ (K M V : ℕ) (pfx : List Bool) (P : Prop) [Decidable P],
       M < 2 ^ K → V < 2 ^ K → (hKL : K ≤ pfx.length) → pfx.length ≤ 11 →
@@ -411,8 +579,8 @@ theorem ki_mask_classify {α : Type} [BitCodec α] {S : Setup} {w : ℕ} {mem : 
       simpa [pfx, List.append_assoc] using hbs
     rw [and_eq_iff_testBit_lt (K := 10) (by decide) (by decide)]
     intro i
-    have hi := testBit_mem_of_unpackWords_eq hU (i := i.val) (by omega) (by simp [pfx]; omega)
-    rw [List.getElem_append_left (by simp [pfx]; omega)] at hi
+    have hi := testBit_mem_of_unpackWords_eq hU (i := i.val) (by pm_omega) (by simp [pfx]; pm_omega)
+    rw [List.getElem_append_left (by simp [pfx]; pm_omega)] at hi
     rw [hi]; fin_cases i <;> simp [pfx] <;> first | decide | (intro h; exact absurd h (by decide))
 
 /-- Exact `w ≥ 12` bit-mask classification of `bhQueryKind gq = 1` on canonical `BhGA S ℓ` queries. -/
@@ -439,11 +607,11 @@ theorem FB3AGeom.pow_eq {w slotWords : ℕ} (G : FB3AGeom w slotWords) :
     16 * bankSz w = 2 ^ w := by
   unfold bankSz
   have := G.hw_lo
-  rw [show (16 : ℕ) = 2 ^ 4 by decide, ← Nat.pow_add, Nat.add_sub_of_le (by omega)]
+  rw [show (16 : ℕ) = 2 ^ 4 by decide, ← Nat.pow_add, Nat.add_sub_of_le (by pm_omega)]
 
 theorem FB3AGeom.bank_ge_32 {w slotWords : ℕ} (G : FB3AGeom w slotWords) :
     32 ≤ bankSz w := by
-  have := G.hSlot_lo; have := G.hSlot_fit; omega
+  have := G.hSlot_lo; have := G.hSlot_fit; pm_omega
 
 /-- Bank-`3` scratch slot addresses (all `< 4 * bankSz w = 4 * 2 ^ (w - 4)`). -/
 @[expose] def fb3aSlot (w slotWords s : ℕ) : ℕ := 3 * bankSz w + s * slotWords
@@ -486,25 +654,25 @@ theorem isAnyProtectedReg_false_of_val {r_A : ℕ} (rg : CReg r_A)
     decide_eq_false_iff_not, not_or]
   have hne : ∀ (x : CReg r_A), x.val ≠ rg.val → rg ≠ x :=
     fun x hx hEq => hx (congrArg Fin.val hEq).symm
-  refine ⟨⟨hne _ (by simp [regZero, sysReg]; omega), hne _ (by simp [regOne, sysReg]; omega),
-    hne _ (by simp [regW, sysReg]; omega), hne _ (by simp [fbMaxKiLen, fR]; omega)⟩,
-    hne _ (by simp [fbCapR1Mp, fR]; omega), hne _ (by simp [fbCapR2Mp, fR]; omega),
-    hne _ (by simp [fbCapRo, fR]; omega), hne _ (by simp [fbCapSend, fR]; omega),
-    hne _ (by simp [fbCapRecv, fR]; omega), hne _ (by simp [fbCapOn, fR]; omega),
-    hne _ (by simp [fbCapTot, fR]; omega)⟩
+  refine ⟨⟨hne _ (by simp [regZero, sysReg]; pm_omega), hne _ (by simp [regOne, sysReg]; pm_omega),
+    hne _ (by simp [regW, sysReg]; pm_omega), hne _ (by simp [fbMaxKiLen, fR]; pm_omega)⟩,
+    hne _ (by simp [fbCapR1Mp, fR]; pm_omega), hne _ (by simp [fbCapR2Mp, fR]; pm_omega),
+    hne _ (by simp [fbCapRo, fR]; pm_omega), hne _ (by simp [fbCapSend, fR]; pm_omega),
+    hne _ (by simp [fbCapRecv, fR]; pm_omega), hne _ (by simp [fbCapOn, fR]; pm_omega),
+    hne _ (by simp [fbCapTot, fR]; pm_omega)⟩
 
 theorem isAnyProtectedReg_fA {r_A : ℕ} (i : Fin r_A) :
     isAnyProtectedReg (fA (r_R := rChain) i) = false :=
-  isAnyProtectedReg_false_of_val _ (by simp [fA, rChain]; omega)
+  isAnyProtectedReg_false_of_val _ (by simp [fA, rChain]; pm_omega)
 
 theorem isAnyProtectedReg_fR_of_range {r_A : ℕ} (j : Fin rChain)
     (hj : j.val < 40 ∨ 48 ≤ j.val) :
     isAnyProtectedReg (fR (r_A := r_A) j) = false :=
-  isAnyProtectedReg_false_of_val _ (by simp [fR]; omega)
+  isAnyProtectedReg_false_of_val _ (by simp [fR]; pm_omega)
 
 theorem isAnyProtectedReg_sys_of_ge3 {r_A : ℕ} (k : ℕ) (hk : k < 22) (h3 : 3 ≤ k) :
     isAnyProtectedReg (sysReg (r_R := rChain) (r_A := r_A) k hk) = false :=
-  isAnyProtectedReg_false_of_val _ (by simp [sysReg]; omega)
+  isAnyProtectedReg_false_of_val _ (by simp [sysReg]; pm_omega)
 
 /-- Contiguous 7-instruction MPrimGA-only query guard + `.query` block (shared verbatim by
 `r1MPrimHubSeg` with `capR = fbCapR1Mp` and `relocR2QueryCode` with `capR = fbCapR2Mp`). -/
@@ -574,7 +742,7 @@ theorem relocR2Off_le_bodyLen {r₂ : ℕ} (p₂ : RAMProgram r₂) (pc : ℕ) :
   unfold relocR2Off relocR2BodyLen
   have hsplit : p₂ = p₂.take pc ++ p₂.drop pc := (List.take_append_drop pc p₂).symm
   conv_rhs => rw [hsplit, List.map_append, List.sum_append]
-  omega
+  pm_omega
 
 @[expose] def relocR2Target {r₂ : ℕ} (p₂ : RAMProgram r₂) (basePC abortPC t : ℕ) : ℕ :=
   if t < p₂.length then basePC + relocR2Off p₂ t else abortPC
@@ -701,14 +869,14 @@ theorem ramInstrBits_len_le {r : ℕ} (xs : RAMProgram r) :
     6 * xs.length ≤ (xs.map ramInstrBits).sum := by
   induction xs with
   | nil => simp
-  | cons x xs ih => have := ramInstrBits_ge_six x; simp; omega
+  | cons x xs ih => have := ramInstrBits_ge_six x; simp; pm_omega
 
 theorem advSites_sum_le {r : ℕ} : ∀ (pc : ℕ) (xs : RAMProgram r),
     (advQuerySitesAux pc xs).length + (advHaltSitesAux pc xs).length ≤ xs.length
   | _, [] => by simp [advQuerySitesAux, advHaltSitesAux]
   | pc, x :: xs => by
       have := advSites_sum_le (pc + 1) xs
-      cases x <;> simp [advQuerySitesAux, advHaltSitesAux] <;> omega
+      cases x <;> simp [advQuerySitesAux, advHaltSitesAux] <;> pm_omega
 
 theorem relocR2Unit_length {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
     (phIdx basePC exitPC kiCapHubPC abortPC : ℕ) (p₂ : RAMProgram r₂) :
@@ -731,21 +899,21 @@ theorem relocR2Unit_length_le {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
   have hBody : relocR2BodyLen p₂ ≤ 21 * p₂.length := by
     unfold relocR2BodyLen; induction p₂ with
     | nil => simp
-    | cons x xs ih => have := relocR2InstrLen_le x; simp; omega
+    | cons x xs ih => have := relocR2InstrLen_le x; simp; pm_omega
   have hDisp : (relocR2Disp (r_A := r_A) hr₂ basePC abortPC p₂).length ≤
       6 * (advQuerySitesAux 0 p₂).length + 1 := by
     have hB := binTreeAux_length_le (regRetIdx (r_R := rChain) (r_A := r_A)) regTmp1 regOutLen
       (advDispFuel (advQuerySitesAux 0 p₂).length) 0 (relocR2DispPC basePC p₂)
       (relocR2DispLeaves hr₂ p₂ basePC abortPC)
     rwa [relocR2DispLeaves_length] at hB
-  have := advSites_sum_le 0 p₂; omega
+  have := advSites_sum_le 0 p₂; pm_omega
 
 private theorem advQuerySitesAux_append {r : ℕ} :
     ∀ (pc₀ : ℕ) (ys zs : RAMProgram r), advQuerySitesAux pc₀ (ys ++ zs) =
         advQuerySitesAux pc₀ ys ++ advQuerySitesAux (pc₀ + ys.length) zs
   | _, [], _ => by simp [advQuerySitesAux]
   | pc₀, y :: ys', zs => by
-      have hEq : pc₀ + 1 + ys'.length = pc₀ + (ys'.length + 1) := by omega
+      have hEq : pc₀ + 1 + ys'.length = pc₀ + (ys'.length + 1) := by pm_omega
       cases y <;> simp [advQuerySitesAux, advQuerySitesAux_append (pc₀ + 1) ys' zs, hEq]
 
 /-- Extract `ProgAt` for every relocated instruction `pc < p₂.length` in `relocR2Body`. -/
@@ -779,15 +947,15 @@ theorem relocR2Body_progAt_instr {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
             have hltP : pref.length < p₂.length := by rw [hEq]; simp
             have hxEq : p₂[pref.length]'hltP = x := by simp [hEq]
             have hCur' : curPC + relocR2InstrLen x = basePC + relocR2Off p₂ (pref ++ [x]).length := by
-              rw [List.length_append, List.length_singleton, relocR2Off_succ_of_lt p₂ hltP, hxEq, hCur]; omega
+              rw [List.length_append, List.length_singleton, relocR2Off_succ_of_lt p₂ hltP, hxEq, hCur]; pm_omega
             let qN := match x with | .query _ _ _ _ => qIdx + 1 | _ => qIdx
             have hQ' : qN = (advQuerySitesAux 0 (pref ++ [x])).length := by
               rw [advQuerySitesAux_append, List.length_append, advQuerySitesAux_len_shift _ 0 [x], ← hQIdx]
               dsimp only [qN]; cases x <;> simp [advQuerySitesAux]
-            have hRes := ih (pref ++ [x]) (curPC + relocR2InstrLen x) qN k' (by simp at hk; omega)
+            have hRes := ih (pref ++ [x]) (curPC + relocR2InstrLen x) qN k' (by simp at hk; pm_omega)
               (by simpa [List.append_assoc] using hEq) hCur' hQ' hTail
-            have hK : (pref ++ [x]).length + k' = pref.length + (k' + 1) := by simp; omega
-            have hGetEq : xs[k']'(by simp at hk; omega) = (x :: xs)[k' + 1]'hk := rfl
+            have hK : (pref ++ [x]).length + k' = pref.length + (k' + 1) := by simp; pm_omega
+            have hGetEq : xs[k']'(by simp at hk; pm_omega) = (x :: xs)[k' + 1]'hk := rfl
             simpa only [hK, hGetEq] using hRes
   simpa only [List.length_nil, Nat.zero_add] using
     go p₂ [] basePC 0 pc hpc rfl (by simp) rfl hBody
@@ -807,7 +975,7 @@ theorem advQuerySitesAux_getElem_of_query {r₂ : ℕ} (p₂ : RAMProgram r₂) 
         ((pc, ptr, len, outR, outLen) :: advQuerySitesAux (pc + 1) (p₂.drop (pc + 1))) := by
     conv_lhs => rw [hSplit, advQuerySitesAux_append, List.length_take_of_le (Nat.le_of_lt hpc), Nat.zero_add, hQ]
     rfl
-  exact ⟨by rw [hSitesEq, List.length_append, List.length_cons]; omega, by simp [hSitesEq]⟩
+  exact ⟨by rw [hSitesEq, List.length_append, List.length_cons]; pm_omega, by simp [hSitesEq]⟩
 
 /-! ### 2A. Parametric Description-Bit Bound for `relocR2Unit` (`< immCapC` & `< 2 ^ 25`) -/
 
@@ -840,48 +1008,48 @@ private theorem relocR2Instr_bits_le_param {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 25
     le_trans (natFieldBits_le_of_lt_pow (k := 2) (by simp [regBank, sysReg])) (by decide)
   have hT1 : natFieldBits (regTmp1 (r_R := rChain) (r_A := r_A)).val ≤ 12 :=
     le_trans (natFieldBits_le_of_lt_pow (k := 5) (by simp [regTmp1, sysReg])) (by decide)
-  have hAbB : natFieldBits abortPC ≤ 14 := le_trans (natFieldBits_le_of_lt_pow (k := 6) (by omega)) (by decide)
-  have hKiB : natFieldBits kiCapHubPC ≤ 14 := le_trans (natFieldBits_le_of_lt_pow (k := 6) (by omega)) (by decide)
-  have hPhB : natFieldBits phIdx ≤ 6 := le_trans (natFieldBits_le_of_lt_pow (k := 2) (by omega)) (by decide)
+  have hAbB : natFieldBits abortPC ≤ 14 := le_trans (natFieldBits_le_of_lt_pow (k := 6) (by pm_omega)) (by decide)
+  have hKiB : natFieldBits kiCapHubPC ≤ 14 := le_trans (natFieldBits_le_of_lt_pow (k := 6) (by pm_omega)) (by decide)
+  have hPhB : natFieldBits phIdx ≤ 6 := le_trans (natFieldBits_le_of_lt_pow (k := 2) (by pm_omega)) (by decide)
   have hTgtB : ∀ t, natFieldBits (relocR2Target p₂ basePC abortPC t) ≤ pcB := fun t => by
     unfold relocR2Target; split_ifs with h
     · exact hPcB _ (lt_of_le_of_lt (Nat.add_le_add_left (relocR2Off_le_bodyLen p₂ t) basePC) hEnd)
-    · omega
+    · pm_omega
   cases instr with
   | const d _ =>
-      have := hRegB d; have := natFieldBits_pos_two d.val; simp [relocR2Instr, r2ExtraBits, ramInstrBits]; omega
+      have := hRegB d; have := natFieldBits_pos_two d.val; simp [relocR2Instr, r2ExtraBits, ramInstrBits]; pm_omega
   | copy d s | load d s | store d s | rand d s =>
       have := hRegB d; have := hRegB s; have := natFieldBits_pos_two d.val; have := natFieldBits_pos_two s.val
-      simp [relocR2Instr, r2ExtraBits, ramInstrBits]; omega
+      simp [relocR2Instr, r2ExtraBits, ramInstrBits]; pm_omega
   | bin _ d i j =>
       have := hRegB d; have := hRegB i; have := hRegB j
       have := natFieldBits_pos_two d.val; have := natFieldBits_pos_two i.val; have := natFieldBits_pos_two j.val
-      simp [relocR2Instr, r2ExtraBits, ramInstrBits]; omega
+      simp [relocR2Instr, r2ExtraBits, ramInstrBits]; pm_omega
   | jump t =>
-      have := hTgtB t; have := natFieldBits_pos_two t; simp [relocR2Instr, r2ExtraBits, ramInstrBits]; omega
+      have := hTgtB t; have := natFieldBits_pos_two t; simp [relocR2Instr, r2ExtraBits, ramInstrBits]; pm_omega
   | «macro» _ a b c d =>
       have := hRegB a; have := hRegB b; have := hRegB c; have := hRegB d
       have := natFieldBits_pos_two a.val; have := natFieldBits_pos_two b.val
       have := natFieldBits_pos_two c.val; have := natFieldBits_pos_two d.val
-      simp [relocR2Instr, r2ExtraBits, ramInstrBits]; omega
+      simp [relocR2Instr, r2ExtraBits, ramInstrBits]; pm_omega
   | branch cnd t =>
       have ht := hTgtB t; have ht0 := natFieldBits_pos_two t
       cases cnd with
       | eq i j | lt i j =>
           have hi := hRegB i; have hj := hRegB j; have := natFieldBits_pos_two i.val; have := natFieldBits_pos_two j.val
-          simp [relocR2Instr, r2ExtraBits, mapCond, ramInstrBits]; omega
+          simp [relocR2Instr, r2ExtraBits, mapCond, ramInstrBits]; pm_omega
   | halt ptr len =>
       have hP := hRegB ptr; have hL := hRegB len; have hExB := hPcB exitPC hEx
-      have hC3 := hPcB (curPC + 3) (by simp only [relocR2InstrLen] at hCur; omega)
+      have hC3 := hPcB (curPC + 3) (by simp only [relocR2InstrLen] at hCur; pm_omega)
       have := hSys 0 (by decide); have := hSys 14 (by decide); have := hSys 15 (by decide)
       simp only [relocR2Instr, r2ExtraBits, relocHaltCode, List.map_cons, List.map_nil, List.sum_cons,
-        List.sum_nil, ramInstrBits, regZero, regOutPtr, regOutLen]; omega
+        List.sum_nil, ramInstrBits, regZero, regOutPtr, regOutLen]; pm_omega
   | query ptr len outR outLen =>
       have hP := hRegB ptr; have hL := hRegB len; have hO := hRegB outR; have hOL' := hRegB outLen
-      have hCur21 : curPC + 21 < pcCap := by simp only [relocR2InstrLen] at hCur; omega
-      have hC3 := hPcB (curPC + 3) (by omega); have hC6 := hPcB (curPC + 6) (by omega)
-      have hC7 := hPcB (curPC + 7) (by omega); have hC15 := hPcB (curPC + 7 + 8) (by omega)
-      have hC21 := hPcB (curPC + 7 + 14) (by omega); have hQIdxB := hPcB qIdx hQIdx
+      have hCur21 : curPC + 21 < pcCap := by simp only [relocR2InstrLen] at hCur; pm_omega
+      have hC3 := hPcB (curPC + 3) (by pm_omega); have hC6 := hPcB (curPC + 6) (by pm_omega)
+      have hC7 := hPcB (curPC + 7) (by pm_omega); have hC15 := hPcB (curPC + 7 + 8) (by pm_omega)
+      have hC21 := hPcB (curPC + 7 + 14) (by pm_omega); have hQIdxB := hPcB qIdx hQIdx
       have hCap2 : natFieldBits (fbCapR2Mp (r_A := r_A)).val ≤ 26 := natFieldBits_of_regSmall (regSmall_fR_chain _)
       have hHubC : natFieldBits (regHubCaller (r_A := r_A) hrChain).val ≤ 26 := natFieldBits_of_regSmall (regSmall_fR_chain _)
       have hS := fun k (hk : k < 22) => hSys k hk
@@ -889,13 +1057,13 @@ private theorem relocR2Instr_bits_le_param {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 25
           (fR (embStage fb3aJ1 hr₂ len)) (fR (embStage fb3aJ1 hr₂ outR)) curPC).map ramInstrBits).sum ≤ 3 * pcB + 430 := by
         have := hS 0 (by decide); have := hS 4 (by decide); have := hS 17 (by decide)
         simp only [queryAddrPre, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits,
-          regZero, regBankSz, regTmp2]; omega
+          regZero, regBankSz, regTmp2]; pm_omega
       have hMp : ((mprimGuardQueryCode (r_A := r_A) regTmp1 (fR (embStage fb3aJ1 hr₂ len))
           regTmp2 (fR (embStage fb3aJ1 hr₂ outLen)) fbCapR2Mp abortPC (curPC + 7 + 8)).map ramInstrBits).sum ≤ pcB + 620 := by
         have := hS 0 (by decide); have := hS 1 (by decide); have := hS 17 (by decide)
         have := hS 18 (by decide); have := hS 19 (by decide)
         simp only [mprimGuardQueryCode, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits,
-          regZero, regOne, regTmp2, regTmp3, regCur]; omega
+          regZero, regOne, regTmp2, regTmp3, regCur]; pm_omega
       have hTailQ : (([RAMInstr.jump (curPC + 7 + 14),
           .copy regAPtr regTmp1, .copy regALen (fR (embStage fb3aJ1 hr₂ len)),
           .copy regAOut regTmp2, .const regRetIdx qIdx,
@@ -904,7 +1072,7 @@ private theorem relocR2Instr_bits_le_param {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 25
         have := hS 10 (by decide); have := hS 11 (by decide); have := hS 12 (by decide)
         have := hS 13 (by decide); have := hS 17 (by decide)
         simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ramInstrBits,
-          regAPtr, regALen, regAOut, regRetIdx, regTmp2]; omega
+          regAPtr, regALen, regAOut, regRetIdx, regTmp2]; pm_omega
       dsimp only [relocR2Instr, r2ExtraBits, relocR2QueryCode]
       list_sum_solve
 
@@ -929,7 +1097,7 @@ theorem relocR2Unit_instrSum_le_param {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
   unfold relocR2Unit at hEnd ⊢
   rw [List.length_append, relocR2Body_length] at hEnd
   rw [List.map_append, List.sum_append]
-  have hBodyEnd : basePC + relocR2BodyLen p₂ < pcCap := by omega
+  have hBodyEnd : basePC + relocR2BodyLen p₂ < pcCap := by pm_omega
   have hBodySum : ∀ (curPC qIdx : ℕ) (rem : RAMProgram r₂),
       curPC + (rem.map relocR2InstrLen).sum ≤ basePC + relocR2BodyLen p₂ →
       qIdx + (advQuerySitesAux 0 rem).length < pcCap →
@@ -947,25 +1115,25 @@ theorem relocR2Unit_instrSum_le_param {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
           abortPC curPC qIdx x
         have hHead := relocR2Instr_bits_le_param hr₂ p₂ pcCap pcB regB perInstr phIdx basePC exitPC
           kiCapHubPC abortPC curPC qIdx x hPcB hPcLe hPc14 hRegB hRegLe hPer
-          hPh hKi hAb hEx (by omega) (by omega) hBodyEnd
+          hPh hKi hAb hEx (by pm_omega) (by pm_omega) hBodyEnd
         have hTail := ih (curPC + relocR2InstrLen x)
-          (match x with | .query _ _ _ _ => qIdx + 1 | _ => qIdx) (by omega)
-          (by rw [advQuerySitesAux_len_shift 0 1 xs]; cases x <;> simp [advQuerySitesAux] at hQLt ⊢ <;> omega)
+          (match x with | .query _ _ _ _ => qIdx + 1 | _ => qIdx) (by pm_omega)
+          (by rw [advQuerySitesAux_len_shift 0 1 xs]; cases x <;> simp [advQuerySitesAux] at hQLt ⊢ <;> pm_omega)
         simp only [relocR2BodyAux, List.map_append, List.sum_append, hSegLen,
           List.map_cons, List.sum_cons, List.length_cons, Nat.mul_succ]
         rw [advQuerySitesAux_len_shift 0 1 xs, advHaltSitesAux_len_shift 0 1 xs] at hTail
         cases x <;>
           (simp only [r2ExtraBits, advQuerySitesAux, advHaltSitesAux, List.length_cons,
-            Nat.zero_add] at hHead ⊢; dsimp only at hTail; omega)
+            Nat.zero_add] at hHead ⊢; dsimp only at hTail; pm_omega)
   have hQLeBody : (advQuerySitesAux 0 p₂).length ≤ relocR2BodyLen p₂ := by
     unfold relocR2BodyLen
     have go : ∀ (pc : ℕ) (xs : RAMProgram r₂),
         (advQuerySitesAux pc xs).length ≤ (xs.map relocR2InstrLen).sum := by
       intro pc xs; induction xs generalizing pc with
       | nil => simp [advQuerySitesAux]
-      | cons x xs ih => have := ih (pc + 1); cases x <;> simp [advQuerySitesAux, relocR2InstrLen] <;> omega
+      | cons x xs ih => have := ih (pc + 1); cases x <;> simp [advQuerySitesAux, relocR2InstrLen] <;> pm_omega
     exact go 0 p₂
-  have hB := hBodySum basePC 0 p₂ le_rfl (by omega)
+  have hB := hBodySum basePC 0 p₂ le_rfl (by pm_omega)
   have hD : ((relocR2Disp (r_A := r_A) hr₂ basePC abortPC p₂).map ramInstrBits).sum ≤
       1349 * (advQuerySitesAux 0 p₂).length + 120 := by
     have hRes := binTreeAux_instrSum_le_param
@@ -974,8 +1142,8 @@ theorem relocR2Unit_instrSum_le_param {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
       392 pcCap (fun v hv => le_trans (hPcB v hv) hPcLe)
       (advDispFuel (advQuerySitesAux 0 p₂).length) 0 (relocR2DispPC basePC p₂)
       (relocR2DispLeaves (r_A := r_A) hr₂ p₂ basePC abortPC)
-      (by rw [Nat.zero_add, relocR2DispLeaves_length]; omega)
-      (by unfold relocR2Disp at hEnd; unfold relocR2DispPC at hEnd ⊢; omega)
+      (by rw [Nat.zero_add, relocR2DispLeaves_length]; pm_omega)
+      (by unfold relocR2Disp at hEnd; unfold relocR2DispPC at hEnd ⊢; pm_omega)
       (fun p hp => by
         simp only [relocR2DispLeaves, List.mem_map] at hp
         obtain ⟨site, _, rfl⟩ := hp
@@ -984,10 +1152,10 @@ theorem relocR2Unit_instrSum_le_param {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
         · exact lt_of_le_of_lt (Nat.add_le_add_left (relocR2Off_le_bodyLen p₂ (site.1 + 1)) basePC) hBodyEnd
         · exact hAbCap)
     rw [relocR2DispLeaves_length] at hRes
-    unfold relocR2Disp; omega
-  have hSumLe : (p₂.map ramInstrBits).sum ≤ ramProgramBits p₂ := by unfold ramProgramBits; omega
+    unfold relocR2Disp; pm_omega
+  have hSumLe : (p₂.map ramInstrBits).sum ≤ ramProgramBits p₂ := by unfold ramProgramBits; pm_omega
   unfold relocR2Body
-  omega
+  pm_omega
 
 /-- **Tight `< immCapC` description-bit bound for `relocR2Unit`:** strictly dominated by
 `RelocTight.relocPhaseBitsTight p₂` for ALL `p₂`! -/
@@ -1002,12 +1170,12 @@ theorem relocR2Unit_instrSum_le_tight {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
   have h := relocR2Unit_instrSum_le_param hr₂ immCapC 392 26 443 phIdx basePC exitPC kiCapHubPC
     abortPC p₂ (fun _ hv => natFieldBits_lt_immCapC hv) le_rfl (by decide)
     (fun _ => natFieldBits_of_regSmall (regSmall_fR_chain _)) le_rfl (by decide)
-    hPh hKi hAb (by unfold immCapC; omega) hEx hEnd
-  unfold relocPhaseBitsTight; omega
+    hPh hKi hAb (by unfold immCapC; pm_omega) hEx hEnd
+  unfold relocPhaseBitsTight; pm_omega
 
 theorem relocR2BodyLen_le_unitLen {r : ℕ} (hr : r ≤ 256) (p : RAMProgram r) :
     relocR2BodyLen p ≤ relocR2UnitLen hr p := by
-  unfold relocR2UnitLen relocR2Unit; rw [List.length_append, relocR2Body_length]; omega
+  unfold relocR2UnitLen relocR2Unit; rw [List.length_append, relocR2Body_length]; pm_omega
 
 /-! ### 2B. Glue Gadgets, `FB3AParams`, `FB3AParams.prog`, & `ProgAt` Segments -/
 
@@ -1073,7 +1241,7 @@ theorem fb3aSlot_lt_immCapC {w slotWords s : ℕ} (G : FB3AGeom w slotWords) (hs
   unfold fb3aSlot
   have hPow192 : 2 ^ w ≤ 2 ^ 192 := by have := G.hw_hi; bound_solve
   have hMul : s * slotWords ≤ 5 * slotWords := by bound_solve
-  have := G.hSlot_fit; have := G.pow_eq; unfold immCapC; omega
+  have := G.hSlot_fit; have := G.pow_eq; unfold immCapC; pm_omega
 
 theorem mprimGuardQueryCode_progSmallC {r_A : ℕ}
     (rPtr rLen rOut rOutLen capR : CReg r_A) (abortPC elsePC : ℕ)
@@ -1095,7 +1263,7 @@ theorem kiCapHubCore_progSmallC {r_A : ℕ} {abortPC hPC : ℕ}
     forall_eq_or_imp, forall_eq, InstrSmallC, fbMaxKiLen, fbCapRo, fbCapSend, fbCapRecv,
     fbCapOn, fbCapTot, hRS, hRF, hAb, and_self, and_true, true_and]
   repeat' apply And.intro
-  all_goals (unfold immCapC at hEnd ⊢; omega)
+  all_goals (unfold immCapC at hEnd ⊢; pm_omega)
 
 theorem fbKindGuardCode_progSmallC {r_A : ℕ} {abortPC kgPC : ℕ}
     (hAb : abortPC < immCapC) (hEnd : kgPC + 12 < immCapC) :
@@ -1107,7 +1275,7 @@ theorem fbKindGuardCode_progSmallC {r_A : ℕ} {abortPC kgPC : ℕ}
     forall_eq_or_imp, forall_eq, InstrSmallC, fbBhTot, fbKindCnt0, fbKindCnt1, hRS, hRF, hAb,
     and_self, and_true, true_and]
   repeat' apply And.intro
-  all_goals (unfold immCapC at hEnd ⊢; omega)
+  all_goals (unfold immCapC at hEnd ⊢; pm_omega)
 
 theorem haltBridge_progSmallC {r_A : ℕ} (rBit : CReg r_A)
     (basePC bk tgt : ℕ) (hR : RegSmall rBit = true) (hB : basePC + 6 < immCapC)
@@ -1440,7 +1608,7 @@ theorem prog_length_eq (P : FB3AParams) : P.prog.length = P.advBasePC + P.advSeg
     r1InitSeg_length, r1HandleSeg_length, r1FinSeg_length, advQSeg_length, advQRetSeg_length,
     advHaltSeg_length, r1HaltSeg_length, r1QSeg_length, r1GameQSeg_length, r1GameRetSeg_length,
     finalHaltSeg_length]
-  omega
+  pm_omega
 
 private theorem glueSegs_progSmallC (P : FB3AParams) (G : FB3AGeom P.w P.slotWords)
     (hTotLt : P.prog.length < immCapC) (hAdvDispLt : P.advDispPC < immCapC) :
@@ -1449,16 +1617,16 @@ private theorem glueSegs_progSmallC (P : FB3AParams) (G : FB3AGeom P.w P.slotWor
       P.r1GameQSeg ++ P.r1GameRetSeg ++ P.finalHaltSeg) := by
   have hPC := P.pcEqs; have hLenProg := P.prog_length_eq
   have hPow192 : 2 ^ P.w ≤ 2 ^ 192 := by have := G.hw_hi; bound_solve
-  have h2wImm : 2 ^ P.w < immCapC := by unfold immCapC; omega
-  have hBkLt : bankSz P.w < immCapC := by have := G.pow_eq; omega
-  have h2BkLt : 2 * bankSz P.w < immCapC := by have := G.pow_eq; omega
-  have hMinLt : ∀ v, min v (2 ^ P.w - 1) < immCapC := fun v => lt_of_le_of_lt (Nat.min_le_right _ _) (by omega)
+  have h2wImm : 2 ^ P.w < immCapC := by unfold immCapC; pm_omega
+  have hBkLt : bankSz P.w < immCapC := by have := G.pow_eq; pm_omega
+  have h2BkLt : 2 * bankSz P.w < immCapC := by have := G.pow_eq; pm_omega
+  have hMinLt : ∀ v, min v (2 ^ P.w - 1) < immCapC := fun v => lt_of_le_of_lt (Nat.min_le_right _ _) (by pm_omega)
   have hRS : ∀ k (hk : k < 22), RegSmall (sysReg (r_R := rChain) (r_A := P.r_A) k hk) = true := fun _ hk => regSmall_sys hk
   have hRF : ∀ j : Fin rChain, RegSmall (fR (r_A := P.r_A) j) = true := regSmall_fR_chain
   have hC0 : (0 : ℕ) < immCapC := by unfold immCapC; decide
   have hC1 : (1 : ℕ) < immCapC := by unfold immCapC; decide
-  have hCAb : P.abortPC < immCapC := by unfold immCapC; omega
-  have hWLt : P.w < immCapC := by have := G.hw_hi; unfold immCapC; omega
+  have hCAb : P.abortPC < immCapC := by unfold immCapC; pm_omega
+  have hWLt : P.w < immCapC := by have := G.hw_hi; unfold immCapC; pm_omega
   have hR1DispsLt : ∀ t ∈ [P.r1InitDisp, P.r1HandleDisp, P.r1FinDisp], t < immCapC := by
     have hDispLe : ∀ (basePC qPC exPC : ℕ) (p : RAMProgram P.R₁.r), relocCallDispPC2 basePC p ≤
           basePC + (relocCallUnit2 (r_A := P.r_A) (embStage fb3aJ0 P.hr₁) (sBank fb3aJ0)
@@ -1467,76 +1635,76 @@ private theorem glueSegs_progSmallC (P : FB3AParams) (G : FB3AGeom P.w P.slotWor
       simp only [List.length_append,
         Computational.Proofs.WordRAM.Link.RelocCallUnit2.compileCallBodyAux2_length,
         Computational.Proofs.WordRAM.Link.TransducerCompose.compileCallQStubsAux_length,
-        Computational.Proofs.WordRAM.Link.TransducerCompose.compileCallHStubsAux_length]; omega
+        Computational.Proofs.WordRAM.Link.TransducerCompose.compileCallHStubsAux_length]; pm_omega
     intro t ht; simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
     rcases ht with rfl | rfl | rfl
     · have := hDispLe P.r1InitPC P.r1InitQPC P.advBasePC P.R₁.initP
-      change P.r1InitDisp ≤ P.r1InitPC + P.r1InitSeg.length at this; rw [P.r1InitSeg_length] at this; omega
+      change P.r1InitDisp ≤ P.r1InitPC + P.r1InitSeg.length at this; rw [P.r1InitSeg_length] at this; pm_omega
     · have := hDispLe P.r1HandlePC P.r1HandleQPC P.advQRetPC P.R₁.handleP
-      change P.r1HandleDisp ≤ P.r1HandlePC + P.r1HandleSeg.length at this; rw [P.r1HandleSeg_length] at this; omega
+      change P.r1HandleDisp ≤ P.r1HandlePC + P.r1HandleSeg.length at this; rw [P.r1HandleSeg_length] at this; pm_omega
     · have := hDispLe P.r1FinPC P.r1FinQPC P.r1HaltPC P.R₁.finishP
-      change P.r1FinDisp ≤ P.r1FinPC + P.r1FinSeg.length at this; rw [P.r1FinSeg_length] at this; omega
+      change P.r1FinDisp ≤ P.r1FinPC + P.r1FinSeg.length at this; rw [P.r1FinSeg_length] at this; pm_omega
   have hR2DispsLt : ∀ t ∈ [P.r2InitDisp, P.r2HandleDisp, P.r2FinDisp], t < immCapC := by
     intro t ht; simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
     have := relocR2BodyLen_le_unitLen P.hr₂ P.R₂.initP
     have := relocR2BodyLen_le_unitLen P.hr₂ P.R₂.handleP
     have := relocR2BodyLen_le_unitLen P.hr₂ P.R₂.finishP
     rcases ht with rfl | rfl | rfl <;>
-      (dsimp only [r2InitDisp, r2HandleDisp, r2FinDisp, relocR2DispPC, u2Init, u2Handle, u2Fin] at *; omega)
+      (dsimp only [r2InitDisp, r2HandleDisp, r2FinDisp, relocR2DispPC, u2Init, u2Handle, u2Fin] at *; pm_omega)
   have hApp : ∀ {a b : RAMProgram P.regs}, ProgSmallC a → ProgSmallC b → ProgSmallC (a ++ b) := progSmallC_append
   have hList : ∀ {xs : RAMProgram P.regs}, (∀ ins ∈ xs, InstrSmallC ins) → ProgSmallC xs := id
   have hBoot : ProgSmallC P.bootSeg := bootSeg_progSmallC P.bootConsts P.r2InitPC
     (by simp [bootConsts, sBank, sFuel1, fbMaxKiLen, fbCapR1Mp, fbCapR2Mp, fbCapRo, fbCapSend,
       fbCapRecv, fbCapOn, fbCapTot, fbBhTot, fbKindCnt0, fbKindCnt1, hRS, hRF, hC0, hC1, hWLt,
-      hBkLt, h2BkLt, hMinLt]) (by omega)
+      hBkLt, h2BkLt, hMinLt]) (by pm_omega)
   have hR1Q : ProgSmallC P.r1QSeg := by
     have hSR : ∀ k, k < immCapC → ProgSmallC (stagePhaseRouterCode (r_A := P.r_A) fb3aJ0 k k P.r1MPrimHubPC P.r1GameQPC) :=
-      fun k hk => stagePhaseRouterCode_progSmallC fb3aJ0 k k P.r1MPrimHubPC P.r1GameQPC hk hk (by unfold immCapC; omega) (by omega)
+      fun k hk => stagePhaseRouterCode_progSmallC fb3aJ0 k k P.r1MPrimHubPC P.r1GameQPC hk hk (by unfold immCapC; pm_omega) (by pm_omega)
     exact hApp (hApp (hSR 0 hC0) (hSR 1 hC1)) (hSR 2 (by unfold immCapC; decide))
   have hAdvQ : ProgSmallC P.advQSeg :=
     hApp (hApp (hApp (hApp
       (by simp [ProgSmallC, InstrSmallC, sFuel1, regAdvSaveOut, regAdvSaveRet, regAdvSaveQLen,
         fb3aAdvQSlot, hRS, hRF, hCAb, hC0, fb3aSlot_lt_immCapC G (s := 0) (by decide)])
       (streamAppendCode_progSmallC _ _ _ _ _ _ _ _ _ _ _ _
-        (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (by omega)))
+        (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (by pm_omega)))
       (by simp [ProgSmallC, InstrSmallC, hRS, hBkLt]))
-      (ramLoadAtBankCode_progSmallC _ _ _ (hRS _ _) (hRF _) (by omega)))
-      (by simp [ProgSmallC, InstrSmallC]; omega)
+      (ramLoadAtBankCode_progSmallC _ _ _ (hRS _ _) (hRF _) (by pm_omega)))
+      (by simp [ProgSmallC, InstrSmallC]; pm_omega)
   have hAdvQRet : ProgSmallC P.advQRetSeg :=
     hApp (hApp
       (by simp [ProgSmallC, InstrSmallC, fb3aAdvQSlot, regAdvSaveQLen, regAdvSaveOut, hRS, hRF,
         hMinLt, hCAb, fb3aSlot_lt_immCapC G (s := 0) (by decide)])
-      (concatPackToACode_progSmallC (by omega)))
+      (concatPackToACode_progSmallC (by pm_omega)))
       (by simp [ProgSmallC, InstrSmallC, regAdvSaveRet, hRS, hRF, hAdvDispLt])
   have hR1GQ : ProgSmallC P.r1GameQSeg :=
     hApp (hApp (hApp (hApp (hApp (hApp
       (by simp [ProgSmallC, InstrSmallC, fb3aR1QSlot, sSaveOut, sSaveRet, hRS, hRF,
         fb3aSlot_lt_immCapC G (s := 1) (by decide)])
-      (wordShiftRight1PackCode_progSmallC (by omega)))
+      (wordShiftRight1PackCode_progSmallC (by pm_omega)))
       (by simp [ProgSmallC, InstrSmallC, sSaveQLen, hRS, hRF, hMinLt, hCAb]))
-      (fbKindGuardCode_progSmallC hCAb (by omega)))
+      (fbKindGuardCode_progSmallC hCAb (by pm_omega)))
       (by simp [ProgSmallC, InstrSmallC, hRS, h2BkLt]))
-      (ramLoadAtBankCode_progSmallC _ _ _ (hRS _ _) (hRF _) (by omega)))
-      (by simp [ProgSmallC, InstrSmallC]; omega)
+      (ramLoadAtBankCode_progSmallC _ _ _ (hRS _ _) (hRF _) (by pm_omega)))
+      (by simp [ProgSmallC, InstrSmallC]; pm_omega)
   have hR1GRet : ProgSmallC P.r1GameRetSeg :=
     hApp (hApp (hApp (hApp (hApp
       (by simp [ProgSmallC, InstrSmallC, fb3aR1QSlot, fb3aR1AnsSlot, sSaveQLen, hRS, hRF, hMinLt,
         hCAb, fb3aSlot_lt_immCapC G (s := 1) (by decide), fb3aSlot_lt_immCapC G (s := 2) (by decide)])
-      (concatPackToACode_progSmallC (by omega)))
+      (concatPackToACode_progSmallC (by pm_omega)))
       (by simp [ProgSmallC, InstrSmallC, fb3aR1AnsSlot, sSaveOut, hRS, hRF, hC1,
         fb3aSlot_lt_immCapC G (s := 2) (by decide)]))
-      (wordShiftLeft1Code_progSmallC (by omega)))
+      (wordShiftLeft1Code_progSmallC (by pm_omega)))
       (by simp [ProgSmallC, InstrSmallC, sSaveRet, hRS, hRF]))
       (idxTable3_progSmallC (sSavePh fb3aJ0) _ _ (hRF _) rfl hCAb hR1DispsLt)
   exact hApp (hApp (hApp (hApp (hApp (hApp (hApp (hApp (hApp (hApp (hApp hBoot
     (abortSeg_progSmallC (fb3aSlot_lt_immCapC G (s := 4) (by decide))))
     (hApp (mprimGuardQueryCode_progSmallC _ _ _ _ _ _ _ (hRS _ _) (hRS _ _) (hRS _ _) (hRS _ _) (hRF _) hCAb hCAb)
       (idxTable3_progSmallC (regHubCaller hrChain) _ _ (hRF _) rfl hCAb hR1DispsLt)))
-    (hApp (kiCapHubCore_progSmallC hCAb (by omega))
+    (hApp (kiCapHubCore_progSmallC hCAb (by pm_omega))
       (idxTable3_progSmallC (regHubCaller hrChain) _ _ (hRF _) rfl hCAb hR2DispsLt)))
     hAdvQ) hAdvQRet)
-    (haltBridge_progSmallC _ _ _ _ (hRF _) (by omega) hBkLt (by omega)))
-    (haltBridge_progSmallC _ _ _ _ (hRF _) (by omega) h2BkLt (by omega)))
+    (haltBridge_progSmallC _ _ _ _ (hRF _) (by pm_omega) hBkLt (by pm_omega)))
+    (haltBridge_progSmallC _ _ _ _ (hRF _) (by pm_omega) h2BkLt (by pm_omega)))
     hR1Q) hR1GQ) hR1GRet) (finalHaltSeg_progSmallC hCAb)
 
 /-- **Tight flat 2-stage description-bit bound:**
@@ -1549,9 +1717,9 @@ theorem ramProgramBits_prog_le (P : FB3AParams) {D_A : ℕ} (G : FB3AGeom P.w P.
       512 * D_A + relocTransducer1BitsTight P.R₁ + relocTransducer1BitsTight P.R₂ + 200000 := by
   have hPC := P.pcEqs
   have hPow192 : 2 ^ P.w ≤ 2 ^ 192 := by have := G.hw_hi; bound_solve
-  have h2wImm : 2 ^ P.w < immCapC := by unfold immCapC; omega
-  have hBkLt : bankSz P.w < immCapC := by have := G.pow_eq; omega
-  have hpALen : P.p_A.length ≤ D_A := by have := ramInstrBits_len_le P.p_A; unfold ramProgramBits at hpA; omega
+  have h2wImm : 2 ^ P.w < immCapC := by unfold immCapC; pm_omega
+  have hBkLt : bankSz P.w < immCapC := by have := G.pow_eq; pm_omega
+  have hpALen : P.p_A.length ≤ D_A := by have := ramInstrBits_len_le P.p_A; unfold ramProgramBits at hpA; pm_omega
   have hu2I : P.u2Init ≤ 27 * P.R₂.initP.length + 1 := P.r2InitSeg_length ▸ relocR2Unit_length_le P.hr₂ _ _ _ _ _ _
   have hu2H : P.u2Handle ≤ 27 * P.R₂.handleP.length + 1 := P.r2HandleSeg_length ▸ relocR2Unit_length_le P.hr₂ _ _ _ _ _ _
   have hu2F : P.u2Fin ≤ 27 * P.R₂.finishP.length + 1 := P.r2FinSeg_length ▸ relocR2Unit_length_le P.hr₂ _ _ _ _ _ _
@@ -1561,17 +1729,17 @@ theorem ramProgramBits_prog_le (P : FB3AParams) {D_A : ℕ} (G : FB3AGeom P.w P.
     fun basePC qPC exPC p => by
       have h1 := relocCallUnit2_length_le (r_A := P.r_A) (embStage fb3aJ0 P.hr₁) (sBank fb3aJ0)
         (bankSz P.w) (bankSz P.w) basePC qPC exPC P.abortPC p
-      have h2 := advSites_sum_le 0 p; omega
+      have h2 := advSites_sum_le 0 p; pm_omega
   have hu1I : P.u1Init ≤ 24 * P.R₁.initP.length + 2 := P.r1InitSeg_length ▸ hU1Le _ _ _ _
   have hu1H : P.u1Handle ≤ 24 * P.R₁.handleP.length + 2 := P.r1HandleSeg_length ▸ hU1Le _ _ _ _
   have hu1F : P.u1Fin ≤ 24 * P.R₁.finishP.length + 2 := P.r1FinSeg_length ▸ hU1Le _ _ _ _
   have hAdvLen : P.advSeg.length ≤ 12 * P.p_A.length + 2 := by
     have h1 := compileAdvUnit_length_le (fA (r_R := rChain)) regAPtr regALen regAOut regRetIdx
       regTmp1 regSrcB P.advBasePC P.advQPC P.advHaltPC P.abortPC P.p_A
-    have h2 := advSites_sum_le 0 P.p_A; change (compileAdvUnit _ _ _ _ _ _ _ _ _ _ _ P.p_A).length ≤ _; omega
-  have hTotLt : P.prog.length < immCapC := by rw [P.prog_length_eq]; omega
-  have hAdvBaseLt : P.advBasePC < immCapC := by omega
-  have hAdvDispLt : P.advDispPC < immCapC := by unfold advDispPC advDispBasePC; have := advSites_sum_le 0 P.p_A; omega
+    have h2 := advSites_sum_le 0 P.p_A; change (compileAdvUnit _ _ _ _ _ _ _ _ _ _ _ P.p_A).length ≤ _; pm_omega
+  have hTotLt : P.prog.length < immCapC := by rw [P.prog_length_eq]; pm_omega
+  have hAdvBaseLt : P.advBasePC < immCapC := by pm_omega
+  have hAdvDispLt : P.advDispPC < immCapC := by unfold advDispPC advDispBasePC; have := advSites_sum_le 0 P.p_A; pm_omega
   have hR1Bits : ∀ (basePC qPC exPC : ℕ) (p : RAMProgram P.R₁.r),
       basePC + (relocCallUnit2 (r_A := P.r_A) (embStage fb3aJ0 P.hr₁) (sBank fb3aJ0)
         (bankSz P.w) (bankSz P.w) basePC qPC exPC P.abortPC p).length < immCapC →
@@ -1582,27 +1750,27 @@ theorem ramProgramBits_prog_le (P : FB3AParams) {D_A : ℕ} (G : FB3AGeom P.w P.
     fun basePC qPC exPC p hEnd hQ hEx =>
       relocCallUnit2_instrSum_le_sites_immCapC (embStage fb3aJ0 P.hr₁) (sBank fb3aJ0)
         (bankSz P.w) (bankSz P.w) basePC qPC exPC P.abortPC p
-        (fun _ => regSmall_fR_chain _) (regSmall_fR_chain _) hBkLt hBkLt hEnd hQ hEx (by unfold immCapC; omega)
+        (fun _ => regSmall_fR_chain _) (regSmall_fR_chain _) hBkLt hBkLt hEnd hQ hEx (by unfold immCapC; pm_omega)
   have hR2I : (P.r2InitSeg.map ramInstrBits).sum ≤ relocPhaseBitsTight P.R₂.initP :=
-    relocR2Unit_instrSum_le_tight P.hr₂ 0 _ _ _ _ _ (by decide) (by omega) (by omega) (by omega)
-      (by change P.r2InitPC + P.r2InitSeg.length < immCapC; rw [P.r2InitSeg_length]; omega)
+    relocR2Unit_instrSum_le_tight P.hr₂ 0 _ _ _ _ _ (by decide) (by pm_omega) (by pm_omega) (by pm_omega)
+      (by change P.r2InitPC + P.r2InitSeg.length < immCapC; rw [P.r2InitSeg_length]; pm_omega)
   have hR2H : (P.r2HandleSeg.map ramInstrBits).sum ≤ relocPhaseBitsTight P.R₂.handleP :=
-    relocR2Unit_instrSum_le_tight P.hr₂ 1 _ _ _ _ _ (by decide) (by omega) (by omega) (by omega)
-      (by change P.r2HandlePC + P.r2HandleSeg.length < immCapC; rw [P.r2HandleSeg_length]; omega)
+    relocR2Unit_instrSum_le_tight P.hr₂ 1 _ _ _ _ _ (by decide) (by pm_omega) (by pm_omega) (by pm_omega)
+      (by change P.r2HandlePC + P.r2HandleSeg.length < immCapC; rw [P.r2HandleSeg_length]; pm_omega)
   have hR2F : (P.r2FinSeg.map ramInstrBits).sum ≤ relocPhaseBitsTight P.R₂.finishP :=
-    relocR2Unit_instrSum_le_tight P.hr₂ 2 _ _ _ _ _ (by decide) (by omega) (by omega) (by omega)
-      (by change P.r2FinPC + P.r2FinSeg.length < immCapC; rw [P.r2FinSeg_length]; omega)
+    relocR2Unit_instrSum_le_tight P.hr₂ 2 _ _ _ _ _ (by decide) (by pm_omega) (by pm_omega) (by pm_omega)
+      (by change P.r2FinPC + P.r2FinSeg.length < immCapC; rw [P.r2FinSeg_length]; pm_omega)
   have hR1I : (P.r1InitSeg.map ramInstrBits).sum ≤ relocPhaseBitsTight P.R₁.initP :=
-    hR1Bits _ _ _ _ (by change P.r1InitPC + P.r1InitSeg.length < immCapC; rw [P.r1InitSeg_length]; omega) (by omega) (by omega)
+    hR1Bits _ _ _ _ (by change P.r1InitPC + P.r1InitSeg.length < immCapC; rw [P.r1InitSeg_length]; pm_omega) (by pm_omega) (by pm_omega)
   have hR1H : (P.r1HandleSeg.map ramInstrBits).sum ≤ relocPhaseBitsTight P.R₁.handleP :=
-    hR1Bits _ _ _ _ (by change P.r1HandlePC + P.r1HandleSeg.length < immCapC; rw [P.r1HandleSeg_length]; omega) (by omega) (by omega)
+    hR1Bits _ _ _ _ (by change P.r1HandlePC + P.r1HandleSeg.length < immCapC; rw [P.r1HandleSeg_length]; pm_omega) (by pm_omega) (by pm_omega)
   have hR1F : (P.r1FinSeg.map ramInstrBits).sum ≤ relocPhaseBitsTight P.R₁.finishP :=
-    hR1Bits _ _ _ _ (by change P.r1FinPC + P.r1FinSeg.length < immCapC; rw [P.r1FinSeg_length]; omega) (by omega) (by omega)
+    hR1Bits _ _ _ _ (by change P.r1FinPC + P.r1FinSeg.length < immCapC; rw [P.r1FinSeg_length]; pm_omega) (by pm_omega) (by pm_omega)
   have hAdvBits : (P.advSeg.map ramInstrBits).sum ≤ 512 * (P.p_A.map ramInstrBits).sum + 456 :=
     Computational.Proofs.WordRAM.Link.BankedChainStep.compileAdvUnit_instrSum_le_chain
       P.advBasePC P.advQPC P.advHaltPC P.abortPC P.p_A
-      (by change P.advBasePC + P.advSeg.length ≤ 2 ^ 198; rw [← P.prog_length_eq]; unfold immCapC at hTotLt; omega)
-      (by unfold immCapC at hAdvBaseLt; omega) (by unfold immCapC at hAdvBaseLt; omega) (by omega)
+      (by change P.advBasePC + P.advSeg.length ≤ 2 ^ 198; rw [← P.prog_length_eq]; unfold immCapC at hTotLt; pm_omega)
+      (by unfold immCapC at hAdvBaseLt; pm_omega) (by unfold immCapC at hAdvBaseLt; pm_omega) (by pm_omega)
   have hGlueSum := ramInstrBits_sum_le_of_progSmallC (P.glueSegs_progSmallC G hTotLt hAdvDispLt)
   simp only [List.length_append, List.map_append, List.sum_append,
     bootSeg_length, abortSeg_length, r1MPrimHubSeg_length, kiCapHubSeg_length,
@@ -1628,17 +1796,17 @@ theorem ramProgramBits_prog_le (P : FB3AParams) {D_A : ℕ} (G : FB3AGeom P.w P.
         (P.r1GameRetSeg.map ramInstrBits).sum + (P.finalHaltSeg.map ramInstrBits).sum) ≤ 195500 := by
       simpa only [Nat.add_assoc, Nat.reduceAdd, Nat.reduceMul] using hGlueSum
     simp only [prog, List.map_append, List.sum_append]
-    have h1 : ∀ a b c d x : ℕ, a + (b + (c + (d + x))) = (a + b + c + d) + x := by intros; omega
-    have h2 : ∀ a b c x : ℕ, a + (b + (c + x)) = (a + b + c) + x := by intros; omega
+    have h1 : ∀ a b c d x : ℕ, a + (b + (c + (d + x))) = (a + b + c + d) + x := by intros; pm_omega
+    have h2 : ∀ a b c x : ℕ, a + (b + (c + x)) = (a + b + c) + x := by intros; pm_omega
     have h3 : ∀ a b c d e f g h x : ℕ, a + (b + (c + (d + (e + (f + (g + (h + x))))))) =
-          (a + b + c + d + e + f + g + h) + x := by intros; omega
+          (a + b + c + d + e + f + g + h) + x := by intros; pm_omega
     rw [h1, h2, h2, h3]
     clear * - hG hR1 hR2 hAdvBits
-    omega
+    pm_omega
   clear * - hpA hLenBits hRegBits hSumProg
   unfold ramProgramBits at hpA ⊢
   rw [show (BitCodec.encode false).length = 1 from rfl]
-  omega
+  pm_omega
 
 end FB3AParams
 
@@ -1689,11 +1857,11 @@ theorem r2MPrimBlocksAux_mem_bounds {r₂ : ℕ} :
       | query ptr len outR outLen =>
           simp only [r2MPrimBlocksAux, List.mem_cons] at hb
           rcases hb with rfl | htl
-          · simp [relocR2InstrLen]; omega
-          · have := ih (curPC + 21) htl; simp [relocR2InstrLen]; omega
+          · simp [relocR2InstrLen]; pm_omega
+          · have := ih (curPC + 21) htl; simp [relocR2InstrLen]; pm_omega
       | _ =>
           have := ih (curPC + relocR2InstrLen _) hb
-          simp only [List.map_cons, List.sum_cons]; omega
+          simp only [List.map_cons, List.sum_cons]; pm_omega
 
 theorem r2MPrimBlocksAux_disjoint {r₂ : ℕ} :
     ∀ (curPC : ℕ) (rem : RAMProgram r₂) (b₁ b₂ : ℕ × Fin r₂ × Fin r₂),
@@ -1708,8 +1876,8 @@ theorem r2MPrimBlocksAux_disjoint {r₂ : ℕ} :
           simp only [r2MPrimBlocksAux, List.mem_cons] at h1 h2
           rcases h1 with rfl | h1' <;> rcases h2 with rfl | h2'
           · rfl
-          · have := r2MPrimBlocksAux_mem_bounds (curPC + 21) xs b₂ h2'; omega
-          · have := r2MPrimBlocksAux_mem_bounds (curPC + 21) xs b₁ h1'; omega
+          · have := r2MPrimBlocksAux_mem_bounds (curPC + 21) xs b₂ h2'; pm_omega
+          · have := r2MPrimBlocksAux_mem_bounds (curPC + 21) xs b₁ h1'; pm_omega
           · exact ih (curPC + 21) h1' h2'
       | _ => exact ih (curPC + relocR2InstrLen _) h1 h2
 
@@ -1726,8 +1894,8 @@ theorem r2MPrimBlocksAux_gap {r₂ : ℕ} :
           simp only [r2MPrimBlocksAux, List.mem_cons] at h1 h2
           rcases h1 with rfl | h1' <;> rcases h2 with rfl | h2'
           · exact Or.inl rfl
-          · have := (r2MPrimBlocksAux_mem_bounds (curPC + 21) xs b₂ h2').1; right; left; omega
-          · have := (r2MPrimBlocksAux_mem_bounds (curPC + 21) xs b₁ h1').1; right; right; omega
+          · have := (r2MPrimBlocksAux_mem_bounds (curPC + 21) xs b₂ h2').1; right; left; pm_omega
+          · have := (r2MPrimBlocksAux_mem_bounds (curPC + 21) xs b₁ h1').1; right; right; pm_omega
           · exact ih (curPC + 21) h1' h2'
       | _ => exact ih (curPC + relocR2InstrLen _) h1 h2
 
@@ -1743,20 +1911,20 @@ theorem r2MPrimBlocksAux_ne_off {r₂ : ℕ} :
       cases k with
       | zero =>
           have := r2MPrimBlocksAux_mem_bounds curPC (x :: xs) b hb
-          simp; omega
+          simp; pm_omega
       | succ k' =>
           cases x with
           | query ptr len outR outLen =>
               simp only [r2MPrimBlocksAux, List.mem_cons] at hb
               rcases hb with rfl | htl
-              · simp [relocR2InstrLen]; omega
-              · have := ih (curPC + 21) k' htl (by simp at hk; omega)
+              · simp [relocR2InstrLen]; pm_omega
+              · have := ih (curPC + 21) k' htl (by simp at hk; pm_omega)
                 simp only [List.take_succ_cons, List.map_cons, List.sum_cons, relocR2InstrLen]
-                omega
+                pm_omega
           | _ =>
-              have := ih (curPC + relocR2InstrLen _) k' hb (by simp at hk; omega)
+              have := ih (curPC + relocR2InstrLen _) k' hb (by simp at hk; pm_omega)
               simp only [List.take_succ_cons, List.map_cons, List.sum_cons]
-              omega
+              pm_omega
 
 theorem relocR2Body_mprimBlock_progAt {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256) (p₂ : RAMProgram r₂)
     (phIdx basePC exitPC kiCapHubPC abortPC : ℕ)
@@ -1831,7 +1999,7 @@ theorem r2MPrimBlock_core_ok {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256) {prog : CPr
   obtain ⟨hBody, _⟩ := ProgAt.split_append hUnit
   have hNe : ∀ (j : Fin r₂) (k : ℕ) (hk : k < rChain), k < 128 →
       fR (r_A := r_A) (embStage fb3aJ1 hr₂ j) ≠ fR ⟨k, hk⟩ := fun j k hk hlt h => by
-    have := congrArg Fin.val (fR_injective h); simp [embStage, fb3aJ1] at this; omega
+    have := congrArg Fin.val (fR_injective h); simp [embStage, fb3aJ1] at this; pm_omega
   exact ⟨relocR2Body_mprimBlock_progAt hr₂ p₂ phIdx basePC exitPC kiCapHubPC abortPC
       basePC 0 p₂ hBody x hx,
     Or.inr rfl, sysReg_ne (ha := by decide) (hb := by decide) (by decide),
@@ -1844,7 +2012,7 @@ theorem r2MPrimBlock_core_ok {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256) {prog : CPr
     hNe x.2.1 41 (by decide) (by decide), hNe x.2.1 42 (by decide) (by decide),
     (sysReg_ne_fR 0 (by decide) _).symm, (sysReg_ne_fR 1 (by decide) _).symm,
     (sysReg_ne_fR 2 (by decide) _).symm, hNe x.2.2 40 (by decide) (by decide),
-    isAnyProtectedReg_fR_of_range _ (Or.inr (by simp [embStage, fb3aJ1]; omega))⟩
+    isAnyProtectedReg_fR_of_range _ (Or.inr (by simp [embStage, fb3aJ1]; pm_omega))⟩
 
 theorem r2ThreeBlocks_mem_cases {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
     {b0 b1 b2 : ℕ} {p0 p1 p2 : RAMProgram r₂} {b : MPrimBlock r_A}
@@ -1869,9 +2037,9 @@ theorem r2ThreeBlocks_gap_eq {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
       r2MPrimBlock (r_A := r_A) hr₂ x1 = r2MPrimBlock hr₂ x2 ∨
         x1.1 + 14 ≤ x2.1 ∨ x2.1 + 14 ≤ x1.1 := fun base p x1 x2 hx1 hx2 => by
     rcases r2MPrimBlocksAux_gap base p x1 x2 hx1 hx2 with h | h | h
-    · exact Or.inl (congrArg _ (r2MPrimBlocksAux_disjoint base p x1 x2 hx1 hx2 (by omega) (by omega)))
-    · exact Or.inr (Or.inl (by omega))
-    · exact Or.inr (Or.inr (by omega))
+    · exact Or.inl (congrArg _ (r2MPrimBlocksAux_disjoint base p x1 x2 hx1 hx2 (by pm_omega) (by pm_omega)))
+    · exact Or.inr (Or.inl (by pm_omega))
+    · exact Or.inr (Or.inr (by pm_omega))
   simp only [r2ThreeBlocks, List.mem_append, List.mem_map] at h1 h2
   rcases h1 with (⟨x1, hx1, rfl⟩ | ⟨x1, hx1, rfl⟩) | ⟨x1, hx1, rfl⟩ <;>
     rcases h2 with (⟨x2, hx2, rfl⟩ | ⟨x2, hx2, rfl⟩) | ⟨x2, hx2, rfl⟩
@@ -1880,7 +2048,7 @@ theorem r2ThreeBlocks_gap_eq {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
     | (have := r2MPrimBlocksAux_mem_bounds _ _ _ hx1
        have := r2MPrimBlocksAux_mem_bounds _ _ _ hx2
        dsimp only [r2MPrimBlock, relocR2BodyLen] at *
-       first | exact Or.inr (Or.inl (by omega)) | exact Or.inr (Or.inr (by omega)))
+       first | exact Or.inr (Or.inl (by pm_omega)) | exact Or.inr (Or.inr (by pm_omega)))
 
 theorem r2ThreeBlocks_split {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
     {b0 b1 b2 : ℕ} {p0 p1 p2 : RAMProgram r₂}
@@ -1901,7 +2069,7 @@ theorem r2ThreeBlocks_split {r₂ r_A : ℕ} (hr₂ : r₂ ≤ 256)
       | exact Or.inr (Or.inr ⟨x, hx, rfl⟩)
       | (have := r2MPrimBlocksAux_mem_bounds _ _ _ hx
          dsimp only [r2MPrimBlock, relocR2BodyLen] at *
-         first | exact Or.inl (by omega) | exact Or.inr (Or.inl (by omega))))
+         first | exact Or.inl (by pm_omega) | exact Or.inr (Or.inl (by pm_omega))))
 
 namespace FB3AParams
 

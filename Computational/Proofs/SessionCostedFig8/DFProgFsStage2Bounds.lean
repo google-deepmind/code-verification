@@ -1813,28 +1813,293 @@ private theorem redFSAuthDFPaperMultiBucketModeProg_bounds (q qepC qR : ℕ) (gM
     (ckas! redFSAuthDFPaperMultiBucketModeProg_totalQueries L B0 1 4 qepC maxForwardJumps gMain la tL par q).trans
       (Nat.mul_comm q 2).le⟩
 
-local macro "solve_multi_mq" : tactic =>
-  `(tactic| (simp only [initFSMultiEStateC, rootFSMultiC, finishFSMultiE, hooksFSMultiC,
-    fsMultiStartSendC, fsMultiStartRecvC, lookupMultiFC, fsMultiFsSendC, fsMultiFsRecvC,
-    fsMultiCommitC, fsMultiRevealC, initFSMultiDFEStateC, rootFSMultiDFC, lookupMultiDFFC,
-    finishFSMultiDFE, hooksFSMultiDFC, fsMultiDFStartSendC, fsMultiDFStartRecvC, fsMultiDFFsSendC,
-    fsMultiDFFsRecvC, fsMultiDFCommitC, fsMultiDFRevealC, initFSMultiDFBucketEStateC,
-    rootFSMultiDFBucketC, hooksFSMultiDFBucketC, fsMultiDFBucketStartSendC, fsMultiDFBucketStartRecvC,
-    lookupMultiDFBucketFC, fsMultiDFBucketFsSendC, fsMultiDFBucketFsRecvC, fsMultiDFBucketCommitC,
-    fsMultiDFBucketRevealC, initFSMultiDFBucketPaperEStateC, rootFSMultiDFBucketPaperC,
-    bucketModeHandleDFPaperC, hooksFSMultiDFBucketPaperModeC, fsMultiDFBucketPaperStartSendC,
-    fsMultiDFBucketPaperModeStartRecvC, fsMultiDFBucketPaperMainStartRecvC,
-    fsMultiDFBucketPaperStartRecvC, fsMultiDFBucketPaperFsRecvC, fsMultiDFBucketModeRevealC,
-    fsMultiDFBucketForgedHdrRevealC, rangeListC, implECDF, implEC, implECDFPaper, implECPaper,
-    implECDFShiftedPaperGen, implECShiftedPaperGen, transmitEC, challEC, corrEC, corrECPaper,
-    corrECShiftedPaper, injectECGen, injectECB1, deliverForgeECGen, deliverForgeECB1, vSendC,
-    vSendStep1C, vRecvC, vRecvStep1C, commitEC, deliverEC, injectEC, deliverForgeEC,
-    redFSAuthDFMultiProg, redFSAuthDFMultiBucketProg, redFSAuthDFPaperMultiProg,
-    redFSAuthDFShiftedPaperMultiProg, redFSAuthDFShiftedDir2PaperMultiProg,
-    redFSAuthDFShiftedPaperMultiGenProg, redFSAuthDFPaperMultiBucketModeProg,
-    redFSAuthDFPaperMultiBucketModeProgGen, compListMNodes, compQueryCount, Nat.add_zero,
-    Nat.zero_add, Nat.reduceAdd, Nat.reduceLeDiff, ↓reduceIte, Bool.false_eq_true, Bool.not_true,
-    Bool.not_false, Bool.cond_true, Bool.cond_false]; try omega))
+private structure CompAddMeas {S : Sig} (O : Ops S) {ι : Type} {T : OracleSpec ι}
+    (I : Iface S T) (f : ∀ {Γ t}, Comp O I Γ t → ℕ) : Prop where
+  hret : ∀ {Γ t} (e : Expr O Γ t), f (.ret e) = 0
+  hbind : ∀ {Γ a b} (c : Comp O I Γ a) (k : Comp O I (a :: Γ) b), f (.bind c k) = f c + f k
+  hite : ∀ {Γ t} (c : Expr O Γ .bool) (a b : Comp O I Γ t), f (.ite c a b) = f a + f b
+  hopt : ∀ {Γ a t} (c : Expr O Γ (.opt a)) (n : Comp O I Γ t) (s : Comp O I (a :: Γ) t), f (.caseOpt c n s) = f n + f s
+  hsum : ∀ {Γ a b t} (c : Expr O Γ (.sum a b)) (l : Comp O I (a :: Γ) t) (r : Comp O I (b :: Γ) t), f (.caseSum c l r) = f l + f r
+
+private theorem compAddMeas_listM {S : Sig} (O : Ops S) {ι : Type} {T : OracleSpec ι} (I : Iface S T) :
+    CompAddMeas O I (fun c => compListMNodes c) :=
+  ⟨fun _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl, fun _ _ _ => rfl, fun _ _ _ => rfl⟩
+
+private theorem compAddMeas_qCount {S : Sig} (O : Ops S) {ι : Type} {T : OracleSpec ι} (I : Iface S T) :
+    CompAddMeas O I (fun c => compQueryCount c) :=
+  ⟨fun _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl, fun _ _ _ => rfl, fun _ _ _ => rfl⟩
+
+private structure HooksMeasLe {f : ∀ {Γ t}, Comp OO_cka mAdIf Γ t → ℕ}
+    {γvT svT ssvT rsvT hsT : Ty _}
+    (hk : HooksC OO_cka mAdIf γvT svT ssvT rsvT hsT) (bSS bSR bFS bFR bCm bRv : ℕ) : Prop where
+  hSS : ∀ {Γ'} h c p t γ σ cr, f (hk.startSend (Γ' := Γ') h c p t γ σ cr) ≤ bSS
+  hSR : ∀ {Γ'} h c p t γ σ tn, f (hk.startRecv (Γ' := Γ') h c p t γ σ tn) ≤ bSR
+  hFS : ∀ {Γ'} h c p t ss hd m pr, f (hk.fsSend (Γ' := Γ') h c p t ss hd m pr) ≤ bFS
+  hFR : ∀ {Γ'} h c p t rs hd e rec, f (hk.fsRecv (Γ' := Γ') h c p t rs hd e rec) ≤ bFR
+  hCm : ∀ {Γ'} h c p o nw, f (hk.commit (Γ' := Γ') h c p o nw) ≤ bCm
+  hRv : ∀ {Γ'} h c p vp, f (hk.reveal (Γ' := Γ') h c p vp) ≤ bRv
+
+private theorem vSendC_meas_le {f : ∀ {Γ t}, Comp OO_cka mAdIf Γ t → ℕ}
+    (hm : CompAddMeas OO_cka mAdIf f) {γvT svT ssvT rsvT hsT : Ty _}
+    {hk : HooksC OO_cka mAdIf γvT svT ssvT rsvT hsT} {bSS bSR bFS bFR bCm bRv : ℕ}
+    (hhk : HooksMeasLe (f := f) hk bSS bSR bFS bFR bCm bRv)
+    {Γ'} h c p s m pr r :
+    f (vSendC hk h c p s m pr r (Γ' := Γ')) ≤ bSS + bFS := by
+  dsimp only [vSendC, vSendStep1C]
+  simp only [hm.hret, hm.hbind, hm.hite, hm.hopt, hm.hsum, Nat.add_zero, Nat.zero_add]
+  exact Nat.add_le_add (hhk.hSS _ _ _ _ _ _ _) (hhk.hFS _ _ _ _ _ _ _ _)
+
+private theorem vRecvC_meas_le {f : ∀ {Γ t}, Comp OO_cka mAdIf Γ t → ℕ}
+    (hm : CompAddMeas OO_cka mAdIf f) {γvT svT ssvT rsvT hsT : Ty _}
+    {hk : HooksC OO_cka mAdIf γvT svT ssvT rsvT hsT} {bSS bSR bFS bFR bCm bRv : ℕ}
+    (hhk : HooksMeasLe (f := f) hk bSS bSR bFS bFR bCm bRv)
+    {Γ'} h c p s ct rec :
+    f (vRecvC hk h c p s ct rec (Γ' := Γ')) ≤ bSR + bFR := by
+  dsimp only [vRecvC, vRecvStep1C]
+  simp only [hm.hret, hm.hbind, hm.hite, hm.hopt, hm.hsum, Nat.add_zero, Nat.zero_add]
+  exact Nat.add_le_add (hhk.hSR _ _ _ _ _ _ _) (hhk.hFR _ _ _ _ _ _ _ _)
+
+private theorem commitEC_meas_le {f : ∀ {Γ t}, Comp OO_cka mAdIf Γ t → ℕ}
+    (hm : CompAddMeas OO_cka mAdIf f) {γvT svT ssvT rsvT hsT : Ty _}
+    {hk : HooksC OO_cka mAdIf γvT svT ssvT rsvT hsT} {bSS bSR bFS bFR bCm bRv : ℕ}
+    (hhk : HooksMeasLe (f := f) hk bSS bSR bFS bFR bCm bRv)
+    (L : ℕ) {Γ'} es s p o nw pos :
+    f (commitEC hk L es s p o nw pos (Γ' := Γ')) ≤ bCm := by
+  dsimp only [commitEC]
+  simp only [hm.hret, hm.hbind, hm.hite, hm.hopt, hm.hsum, Nat.add_zero, Nat.zero_add]
+  exact hhk.hCm _ _ _ _ _
+
+private theorem transmitEC_meas_le {f : ∀ {Γ t}, Comp OO_cka mAdIf Γ t → ℕ}
+    (hm : CompAddMeas OO_cka mAdIf f) {γvT svT ssvT rsvT hsT : Ty _}
+    {hk : HooksC OO_cka mAdIf γvT svT ssvT rsvT hsT} {bSS bSR bFS bFR bCm bRv : ℕ}
+    (hhk : HooksMeasLe (f := f) hk bSS bSR bFS bFR bCm bRv)
+    (L Δ qep : ℕ) (π : Policy) {Γ'} es arg :
+    f (transmitEC hk L Δ qep π es arg (Γ' := Γ')) ≤ bSS + bFS := by
+  dsimp only [transmitEC]
+  simp only [hm.hret, hm.hbind, hm.hite, hm.hopt, hm.hsum, Nat.add_zero, Nat.zero_add]
+  exact ckas! vSendC_meas_le hm hhk _ _ _ _ _ _ _
+
+private theorem challEC_meas_le {f : ∀ {Γ t}, Comp OO_cka mAdIf Γ t → ℕ}
+    (hm : CompAddMeas OO_cka mAdIf f) {γvT svT ssvT rsvT hsT : Ty _}
+    {hk : HooksC OO_cka mAdIf γvT svT ssvT rsvT hsT} {bSS bSR bFS bFR bCm bRv : ℕ}
+    (hhk : HooksMeasLe (f := f) hk bSS bSR bFS bFR bCm bRv)
+    (L Δ qep : ℕ) (cfg : ConfigEC OO_cka) (π : Policy) {Γ'} es arg :
+    f (challEC hk L Δ qep cfg π es arg (Γ' := Γ')) ≤ bSS + bFS := by
+  dsimp only [challEC]
+  simp only [hm.hret, hm.hbind, hm.hite, hm.hopt, hm.hsum, Nat.add_zero, Nat.zero_add]
+  exact ckas! vSendC_meas_le hm hhk _ _ _ _ _ _ _
+
+private theorem deliverEC_meas_le {f : ∀ {Γ t}, Comp OO_cka mAdIf Γ t → ℕ}
+    (hm : CompAddMeas OO_cka mAdIf f) {γvT svT ssvT rsvT hsT : Ty _}
+    {hk : HooksC OO_cka mAdIf γvT svT ssvT rsvT hsT} {bSS bSR bFS bFR bCm bRv : ℕ}
+    (hhk : HooksMeasLe (f := f) hk bSS bSR bFS bFR bCm bRv)
+    (L maxSkip : ℕ) (cfg : ConfigEC OO_cka) {Γ'} es arg :
+    f (deliverEC hk L maxSkip cfg es arg (Γ' := Γ')) ≤ bSR + bFR + bCm := by
+  dsimp only [deliverEC]
+  simp only [hm.hret, hm.hbind, hm.hite, hm.hopt, hm.hsum, Nat.add_zero, Nat.zero_add]
+  exact Nat.add_le_add (ckas! vRecvC_meas_le hm hhk _ _ _ _ _ _) (ckas! commitEC_meas_le hm hhk L _ _ _ _ _ _)
+
+private theorem injectEC_meas_le {f : ∀ {Γ t}, Comp OO_cka mAdIf Γ t → ℕ}
+    (hm : CompAddMeas OO_cka mAdIf f) {γvT svT ssvT rsvT hsT : Ty _}
+    {hk : HooksC OO_cka mAdIf γvT svT ssvT rsvT hsT} {bSS bSR bFS bFR bCm bRv : ℕ}
+    (hhk : HooksMeasLe (f := f) hk bSS bSR bFS bFR bCm bRv)
+    (L Δ qep : ℕ) (cfg : ConfigEC OO_cka) {Γ'} es arg :
+    f (injectEC hk L Δ qep cfg es arg (Γ' := Γ')) ≤ bSR + bFR + bCm := by
+  dsimp only [injectEC]
+  simp only [hm.hret, hm.hbind, hm.hite, hm.hopt, hm.hsum, Nat.add_zero, Nat.zero_add]
+  exact Nat.add_le_add (ckas! vRecvC_meas_le hm hhk _ _ _ _ _ _) (ckas! commitEC_meas_le hm hhk L _ _ _ _ _ _)
+
+private theorem injectECGen_meas_le {f : ∀ {Γ t}, Comp OO_cka mAdIf Γ t → ℕ}
+    (hm : CompAddMeas OO_cka mAdIf f) {γvT svT ssvT rsvT hsT : Ty _}
+    {hk : HooksC OO_cka mAdIf γvT svT ssvT rsvT hsT} {bSS bSR bFS bFR bCm bRv : ℕ}
+    (hhk : HooksMeasLe (f := f) hk bSS bSR bFS bFR bCm bRv)
+    (dir2 : Bool) (L Δ qep tStar : ℕ) (cfg : ConfigEC OO_cka) {Γ'} es arg :
+    f (injectECGen dir2 hk L Δ qep tStar cfg es arg (Γ' := Γ')) ≤ bSR + bFR + bCm := by
+  cases dir2
+  · exact ckas! injectEC_meas_le hm hhk L Δ qep cfg es arg
+  · dsimp only [injectECGen, injectECB1]
+    simp only [↓reduceIte, hm.hret, hm.hbind, hm.hite, hm.hopt, hm.hsum, Nat.add_zero, Nat.zero_add]
+    exact Nat.add_le_add (ckas! vRecvC_meas_le hm hhk _ _ _ _ _ _) (ckas! commitEC_meas_le hm hhk L _ _ _ _ _ _)
+
+private theorem deliverForgeEC_meas_le {f : ∀ {Γ t}, Comp OO_cka mAdIf Γ t → ℕ}
+    (hm : CompAddMeas OO_cka mAdIf f) {γvT svT ssvT rsvT hsT : Ty _}
+    {hk : HooksC OO_cka mAdIf γvT svT ssvT rsvT hsT} {bSS bSR bFS bFR bCm bRv : ℕ}
+    (hhk : HooksMeasLe (f := f) hk bSS bSR bFS bFR bCm bRv)
+    (L Δ qep : ℕ) (cfg : ConfigEC OO_cka) {Γ'} es arg :
+    f (deliverForgeEC hk L Δ qep cfg es arg (Γ' := Γ')) ≤ bSR + bFR + bCm := by
+  dsimp only [deliverForgeEC]
+  simp only [hm.hret, hm.hbind, hm.hite, hm.hopt, hm.hsum, Nat.add_zero, Nat.zero_add]
+  exact Nat.add_le_add (ckas! vRecvC_meas_le hm hhk _ _ _ _ _ _) (ckas! commitEC_meas_le hm hhk L _ _ _ _ _ _)
+
+private theorem deliverForgeECGen_meas_le {f : ∀ {Γ t}, Comp OO_cka mAdIf Γ t → ℕ}
+    (hm : CompAddMeas OO_cka mAdIf f) {γvT svT ssvT rsvT hsT : Ty _}
+    {hk : HooksC OO_cka mAdIf γvT svT ssvT rsvT hsT} {bSS bSR bFS bFR bCm bRv : ℕ}
+    (hhk : HooksMeasLe (f := f) hk bSS bSR bFS bFR bCm bRv)
+    (dir2 : Bool) (L Δ qep tStar : ℕ) (cfg : ConfigEC OO_cka) {Γ'} es arg :
+    f (deliverForgeECGen dir2 hk L Δ qep tStar cfg es arg (Γ' := Γ')) ≤ bSR + bFR + bCm := by
+  cases dir2
+  · exact ckas! deliverForgeEC_meas_le hm hhk L Δ qep cfg es arg
+  · dsimp only [deliverForgeECGen, deliverForgeECB1]
+    simp only [↓reduceIte, hm.hret, hm.hbind, hm.hite, hm.hopt, hm.hsum, Nat.add_zero, Nat.zero_add]
+    exact Nat.add_le_add (ckas! vRecvC_meas_le hm hhk _ _ _ _ _ _) (ckas! commitEC_meas_le hm hhk L _ _ _ _ _ _)
+
+private theorem corrEC_meas_le {f : ∀ {Γ t}, Comp OO_cka mAdIf Γ t → ℕ}
+    (hm : CompAddMeas OO_cka mAdIf f) {γvT svT ssvT rsvT hsT : Ty _}
+    {hk : HooksC OO_cka mAdIf γvT svT ssvT rsvT hsT} {bSS bSR bFS bFR bCm bRv : ℕ}
+    (hhk : HooksMeasLe (f := f) hk bSS bSR bFS bFR bCm bRv)
+    (L : ℕ) (π : Policy) {Γ'} es arg :
+    f (corrEC hk L π es arg (Γ' := Γ')) ≤ bRv := by
+  dsimp only [corrEC]
+  simp only [hm.hret, hm.hbind, hm.hite, hm.hopt, hm.hsum, Nat.add_zero, Nat.zero_add]
+  exact hhk.hRv _ _ _ _
+
+private theorem corrECPaper_meas_le {f : ∀ {Γ t}, Comp OO_cka mAdIf Γ t → ℕ}
+    (hm : CompAddMeas OO_cka mAdIf f) {γvT svT ssvT rsvT hsT : Ty _}
+    {hk : HooksC OO_cka mAdIf γvT svT ssvT rsvT hsT} {bSS bSR bFS bFR bCm bRv : ℕ}
+    (hhk : HooksMeasLe (f := f) hk bSS bSR bFS bFR bCm bRv)
+    (L : ℕ) (π : Policy) {Γ'} es arg :
+    f (corrECPaper hk L π es arg (Γ' := Γ')) ≤ bRv := by
+  dsimp only [corrECPaper]
+  simp only [hm.hret, hm.hbind, hm.hite, hm.hopt, hm.hsum, Nat.add_zero, Nat.zero_add]
+  exact hhk.hRv _ _ _ _
+
+private theorem corrECShiftedPaper_meas_le {f : ∀ {Γ t}, Comp OO_cka mAdIf Γ t → ℕ}
+    (hm : CompAddMeas OO_cka mAdIf f) {γvT svT ssvT rsvT hsT : Ty _}
+    {hk : HooksC OO_cka mAdIf γvT svT ssvT rsvT hsT} {bSS bSR bFS bFR bCm bRv : ℕ}
+    (hhk : HooksMeasLe (f := f) hk bSS bSR bFS bFR bCm bRv)
+    (L l : ℕ) (π : Policy) {Γ'} es arg :
+    f (corrECShiftedPaper hk L l π es arg (Γ' := Γ')) ≤ bRv := by
+  dsimp only [corrECShiftedPaper]
+  simp only [hm.hret, hm.hbind, hm.hite, hm.hopt, hm.hsum, Nat.add_zero, Nat.zero_add]
+  exact hhk.hRv _ _ _ _
+
+private theorem implECDF_meas_le {f : ∀ {Γ t}, Comp OO_cka mAdIf Γ t → ℕ}
+    (hm : CompAddMeas OO_cka mAdIf f) {γvT svT ssvT rsvT hsT : Ty _}
+    {hk : HooksC OO_cka mAdIf γvT svT ssvT rsvT hsT} {bSS bSR bFS bFR bCm bRv : ℕ}
+    (hhk : HooksMeasLe (f := f) hk bSS bSR bFS bFR bCm bRv)
+    (L Δ qep maxSkip : ℕ) (cfg : ConfigEC OO_cka) (π : Policy) {Γ'} es q :
+    f (implECDF hk L Δ qep maxSkip cfg π es q (Γ' := Γ')) ≤
+      2 * (bSS + bFS) + 3 * (bSR + bFR + bCm) + bRv := by
+  dsimp only [implECDF, implEC]
+  simp only [hm.hret, hm.hbind, hm.hite, hm.hopt, hm.hsum, Nat.add_zero, Nat.zero_add]
+  exact (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
+    (ckas! transmitEC_meas_le hm hhk L Δ qep π _ _)
+    (ckas! challEC_meas_le hm hhk L Δ qep cfg π _ _))
+    (ckas! deliverEC_meas_le hm hhk L maxSkip cfg _ _))
+    (ckas! injectEC_meas_le hm hhk L Δ qep cfg _ _))
+    (ckas! corrEC_meas_le hm hhk L π _ _))
+    (ckas! deliverForgeEC_meas_le hm hhk L Δ qep cfg _ _)).trans (by omega)
+
+private theorem implECDFPaper_meas_le {f : ∀ {Γ t}, Comp OO_cka mAdIf Γ t → ℕ}
+    (hm : CompAddMeas OO_cka mAdIf f) {γvT svT ssvT rsvT hsT : Ty _}
+    {hk : HooksC OO_cka mAdIf γvT svT ssvT rsvT hsT} {bSS bSR bFS bFR bCm bRv : ℕ}
+    (hhk : HooksMeasLe (f := f) hk bSS bSR bFS bFR bCm bRv)
+    (L Δ qep maxSkip : ℕ) (cfg : ConfigEC OO_cka) (π : Policy) {Γ'} es q :
+    f (implECDFPaper hk L Δ qep maxSkip cfg π es q (Γ' := Γ')) ≤
+      2 * (bSS + bFS) + 3 * (bSR + bFR + bCm) + bRv := by
+  dsimp only [implECDFPaper, implECPaper]
+  simp only [hm.hret, hm.hbind, hm.hite, hm.hopt, hm.hsum, Nat.add_zero, Nat.zero_add]
+  exact (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
+    (ckas! transmitEC_meas_le hm hhk L Δ qep π _ _)
+    (ckas! challEC_meas_le hm hhk L Δ qep cfg π _ _))
+    (ckas! deliverEC_meas_le hm hhk L maxSkip cfg _ _))
+    (ckas! injectEC_meas_le hm hhk L Δ qep cfg _ _))
+    (ckas! corrECPaper_meas_le hm hhk L π _ _))
+    (ckas! deliverForgeEC_meas_le hm hhk L Δ qep cfg _ _)).trans (by omega)
+
+private theorem implECDFShiftedPaperGen_meas_le {f : ∀ {Γ t}, Comp OO_cka mAdIf Γ t → ℕ}
+    (hm : CompAddMeas OO_cka mAdIf f) {γvT svT ssvT rsvT hsT : Ty _}
+    {hk : HooksC OO_cka mAdIf γvT svT ssvT rsvT hsT} {bSS bSR bFS bFR bCm bRv : ℕ}
+    (hhk : HooksMeasLe (f := f) hk bSS bSR bFS bFR bCm bRv)
+    (dir2 : Bool) (L l Δ qep maxSkip tStar : ℕ) (cfg : ConfigEC OO_cka) (π : Policy) {Γ'} es q :
+    f (implECDFShiftedPaperGen dir2 hk L l Δ qep maxSkip tStar cfg π es q (Γ' := Γ')) ≤
+      2 * (bSS + bFS) + 3 * (bSR + bFR + bCm) + bRv := by
+  dsimp only [implECDFShiftedPaperGen, implECShiftedPaperGen]
+  simp only [hm.hret, hm.hbind, hm.hite, hm.hopt, hm.hsum, Nat.add_zero, Nat.zero_add]
+  exact (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
+    (ckas! transmitEC_meas_le hm hhk L Δ qep π _ _)
+    (ckas! challEC_meas_le hm hhk L Δ qep cfg π _ _))
+    (ckas! deliverEC_meas_le hm hhk L maxSkip cfg _ _))
+    (ckas! injectECGen_meas_le hm hhk dir2 L Δ qep tStar cfg _ _))
+    (ckas! corrECShiftedPaper_meas_le hm hhk L l π _ _))
+    (ckas! deliverForgeECGen_meas_le hm hhk dir2 L Δ qep tStar cfg _ _)).trans (by omega)
+
+private theorem hooksFSMultiDFC_meas_le (L B Δcka : ℕ) (mo : Mode) (la : Bool) :
+    HooksMeasLe (f := fun c => compListMNodes c) (ckas! hooksFSMultiDFC L B Δcka mo la) 4 6 0 0 0 0 ∧
+    HooksMeasLe (f := fun c => compQueryCount c) (ckas! hooksFSMultiDFC L B Δcka mo la) 4 6 3 3 0 3 := by
+  constructor <;> (refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;> cases la <;>
+    simp only [hooksFSMultiDFC, fsMultiDFStartSendC, fsMultiDFStartRecvC, lookupMultiDFFC,
+      rootFSMultiDFC, fsMultiDFFsSendC, fsMultiDFFsRecvC, fsMultiDFCommitC, fsMultiDFRevealC,
+      rangeListC, compListMNodes, compQueryCount, Nat.add_zero, Nat.zero_add, Nat.reduceAdd,
+      Nat.reduceLeDiff, Bool.false_eq_true, ↓reduceIte])
+
+private theorem hooksFSMultiC_meas_le (L B Δcka : ℕ) (mo : Mode) (la : Bool) :
+    HooksMeasLe (f := fun c => compListMNodes c) (ckas! hooksFSMultiC L B Δcka mo false la) 4 6 0 0 0 0 ∧
+    HooksMeasLe (f := fun c => compQueryCount c) (ckas! hooksFSMultiC L B Δcka mo false la) 4 6 3 3 0 3 := by
+  constructor <;> (refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;> cases la <;>
+    simp only [hooksFSMultiC, fsMultiStartSendC, fsMultiStartRecvC, lookupMultiFC,
+      rootFSMultiC, fsMultiFsSendC, fsMultiFsRecvC, fsMultiCommitC, fsMultiRevealC,
+      rangeListC, compListMNodes, compQueryCount, Nat.add_zero, Nat.zero_add, Nat.reduceAdd,
+      Nat.reduceLeDiff, Bool.false_eq_true, ↓reduceIte])
+
+private theorem hooksFSMultiDFBucketC_meas_le (L B Δcka Δbucket qep : ℕ)
+    (tL : Option ℕ) (par la : Bool) :
+    HooksMeasLe (f := fun c => compListMNodes c) (ckas! hooksFSMultiDFBucketC L B Δcka Δbucket qep tL par la) 4 6 0 0 0 0 ∧
+    HooksMeasLe (f := fun c => compQueryCount c) (ckas! hooksFSMultiDFBucketC L B Δcka Δbucket qep tL par la) 4 6 3 3 0 3 := by
+  constructor <;> (refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;> cases la <;>
+    simp only [hooksFSMultiDFBucketC, fsMultiDFBucketStartSendC, fsMultiDFBucketStartRecvC,
+      lookupMultiDFBucketFC, rootFSMultiDFBucketC, fsMultiDFBucketFsSendC, fsMultiDFBucketFsRecvC,
+      fsMultiDFBucketCommitC, fsMultiDFBucketRevealC,
+      rangeListC, compListMNodes, compQueryCount, Nat.add_zero, Nat.zero_add, Nat.reduceAdd,
+      Nat.reduceLeDiff, Bool.false_eq_true, ↓reduceIte])
+
+private theorem hooksFSMultiDFBucketPaperModeC_meas_le (L B Δcka Δbucket qep : ℕ)
+    (gMain : Bool) (tL : Option ℕ) (par la : Bool) :
+    HooksMeasLe (f := fun c => compListMNodes c) (ckas! hooksFSMultiDFBucketPaperModeC L B Δcka Δbucket qep gMain tL par la) 1 2 0 0 0 0 ∧
+    HooksMeasLe (f := fun c => compQueryCount c) (ckas! hooksFSMultiDFBucketPaperModeC L B Δcka Δbucket qep gMain tL par la) 1 2 3 3 0 3 := by
+  constructor
+  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+    · intros; simp only [hooksFSMultiDFBucketPaperModeC, fsMultiDFBucketPaperStartSendC,
+        rootFSMultiDFBucketPaperC, lookupMultiDFBucketFC, rangeListC, compListMNodes,
+        Nat.add_zero, Nat.zero_add, Nat.reduceAdd, Nat.reduceLeDiff]
+    · intros; cases gMain <;> simp only [hooksFSMultiDFBucketPaperModeC,
+        fsMultiDFBucketPaperModeStartRecvC, fsMultiDFBucketPaperMainStartRecvC,
+        fsMultiDFBucketPaperStartRecvC, rootFSMultiDFBucketPaperC, lookupMultiDFBucketFC,
+        rangeListC, compListMNodes, Nat.add_zero, Nat.zero_add, Nat.reduceAdd, Nat.reduceLeDiff,
+        Bool.false_eq_true, ↓reduceIte]
+    · intros; cases la <;> simp only [hooksFSMultiDFBucketPaperModeC, fsMultiDFBucketFsSendC,
+        compListMNodes, Nat.add_zero, Nat.zero_add, Nat.reduceAdd, Nat.reduceLeDiff,
+        Bool.false_eq_true, ↓reduceIte]
+    · intros; cases la <;> simp only [hooksFSMultiDFBucketPaperModeC, fsMultiDFBucketPaperFsRecvC,
+        compListMNodes, Nat.add_zero, Nat.zero_add, Nat.reduceAdd, Nat.reduceLeDiff,
+        Bool.false_eq_true, ↓reduceIte]
+    · intros; simp only [hooksFSMultiDFBucketPaperModeC, fsMultiDFBucketCommitC,
+        compListMNodes, Nat.reduceLeDiff]
+    · intros; cases gMain <;> cases la <;> simp only [hooksFSMultiDFBucketPaperModeC,
+        fsMultiDFBucketModeRevealC, fsMultiDFBucketForgedHdrRevealC, fsMultiDFBucketRevealC,
+        rangeListC, compListMNodes, Nat.add_zero, Nat.zero_add, Nat.reduceAdd, Nat.reduceLeDiff,
+        Bool.false_eq_true, ↓reduceIte]
+  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+    · intros; simp only [hooksFSMultiDFBucketPaperModeC, fsMultiDFBucketPaperStartSendC,
+        rootFSMultiDFBucketPaperC, lookupMultiDFBucketFC, rangeListC, compQueryCount,
+        Nat.add_zero, Nat.zero_add, Nat.reduceAdd, Nat.reduceLeDiff]
+    · intros; cases gMain <;> simp only [hooksFSMultiDFBucketPaperModeC,
+        fsMultiDFBucketPaperModeStartRecvC, fsMultiDFBucketPaperMainStartRecvC,
+        fsMultiDFBucketPaperStartRecvC, rootFSMultiDFBucketPaperC, lookupMultiDFBucketFC,
+        rangeListC, compQueryCount, Nat.add_zero, Nat.zero_add, Nat.reduceAdd, Nat.reduceLeDiff,
+        Bool.false_eq_true, ↓reduceIte]
+    · intros; cases la <;> simp only [hooksFSMultiDFBucketPaperModeC, fsMultiDFBucketFsSendC,
+        compQueryCount, Nat.add_zero, Nat.zero_add, Nat.reduceAdd, Nat.reduceLeDiff,
+        Bool.false_eq_true, ↓reduceIte]
+    · intros; cases la <;> simp only [hooksFSMultiDFBucketPaperModeC, fsMultiDFBucketPaperFsRecvC,
+        compQueryCount, Nat.add_zero, Nat.zero_add, Nat.reduceAdd, Nat.reduceLeDiff,
+        Bool.false_eq_true, ↓reduceIte]
+    · intros; simp only [hooksFSMultiDFBucketPaperModeC, fsMultiDFBucketCommitC,
+        compQueryCount, Nat.reduceLeDiff]
+    · intros; cases gMain <;> cases la <;> simp only [hooksFSMultiDFBucketPaperModeC,
+        fsMultiDFBucketModeRevealC, fsMultiDFBucketForgedHdrRevealC, fsMultiDFBucketRevealC,
+        rangeListC, compQueryCount, Nat.add_zero, Nat.zero_add, Nat.reduceAdd, Nat.reduceLeDiff,
+        Bool.false_eq_true, ↓reduceIte]
 
 private abbrev Stage2MQLe (lm qc : ℕ)
     (R : CostedReduction OO_cka mAdIf (_root_.CryptoGames.SM.specDF _ _ _ _)
@@ -1845,48 +2110,171 @@ private abbrev Stage2MQLe (lm qc : ℕ)
 private theorem redFSAuthDFMultiProg_listM_le (L B Δcka qep maxSkip : ℕ) (la : Bool) (tL : Option ℕ) (t : ℕ) :
     let R := ckas! redFSAuthDFMultiProg L B Δcka qep maxSkip la tL t
     compListMNodes R.init + compListMNodes R.handle + compListMNodes R.finish ≤ 50 := by
-  intro R; dsimp only [R]; cases la <;> solve_multi_mq
+  intro R
+  have hi : compListMNodes R.init ≤ 2 := by
+    simp only [R, redFSAuthDFMultiProg, initFSMultiDFEStateC, rootFSMultiDFC, lookupMultiDFFC,
+      rangeListC, compListMNodes, Nat.add_zero, Nat.zero_add, Nat.reduceAdd]; omega
+  have hf : compListMNodes R.finish = 0 := rfl
+  have hh := ckas! implECDF_meas_le (compAddMeas_listM OO_cka mAdIf)
+    (ckas! hooksFSMultiDFC_meas_le L B Δcka ⟨true, tL, t⟩ la).1 L (2 + Δcka) qep maxSkip
+    (modeCfgEC OO_cka ⟨true, tL, t⟩) (⟨true, tL, t⟩ : Mode).policy
+    (Γ' := [_, _]) Expr.v0 Expr.v1
+  exact (Nat.add_le_add (Nat.add_le_add hi hh) hf.le).trans (by omega)
 
 private theorem redFSAuthDFMultiProg_qCount_le (L B Δcka qep maxSkip : ℕ) (la : Bool) (tL : Option ℕ) (t : ℕ) :
     let R := ckas! redFSAuthDFMultiProg L B Δcka qep maxSkip la tL t
     compQueryCount R.init + compQueryCount R.handle + compQueryCount R.finish ≤ 60 := by
-  intro R; dsimp only [R]; cases la <;> solve_multi_mq
+  intro R
+  have hi : compQueryCount R.init ≤ 2 := by
+    simp only [R, redFSAuthDFMultiProg, initFSMultiDFEStateC, rootFSMultiDFC, lookupMultiDFFC,
+      rangeListC, compQueryCount, Nat.add_zero, Nat.zero_add, Nat.reduceAdd]; omega
+  have hf : compQueryCount R.finish = 0 := rfl
+  have hh := ckas! implECDF_meas_le (compAddMeas_qCount OO_cka mAdIf)
+    (ckas! hooksFSMultiDFC_meas_le L B Δcka ⟨true, tL, t⟩ la).2 L (2 + Δcka) qep maxSkip
+    (modeCfgEC OO_cka ⟨true, tL, t⟩) (⟨true, tL, t⟩ : Mode).policy
+    (Γ' := [_, _]) Expr.v0 Expr.v1
+  exact (Nat.add_le_add (Nat.add_le_add hi hh) hf.le).trans (by omega)
 
 private theorem redFSAuthDFMultiBucketProg_listM_le (L B Δcka Δbucket qep maxSkip : ℕ)
     (la : Bool) (tL : Option ℕ) (par : Bool) :
     let R := ckas! redFSAuthDFMultiBucketProg L B Δcka Δbucket qep maxSkip la tL par
     compListMNodes R.init + compListMNodes R.handle + compListMNodes R.finish ≤ 50 := by
-  intro R; dsimp only [R]; cases la <;> solve_multi_mq
+  intro R
+  have hi : compListMNodes R.init ≤ 4 := by
+    simp only [R, redFSAuthDFMultiBucketProg, initFSMultiDFBucketEStateC, rootFSMultiDFBucketC,
+      lookupMultiDFBucketFC, rangeListC, compListMNodes, Nat.add_zero, Nat.zero_add, Nat.reduceAdd]; omega
+  have hf : compListMNodes R.finish = 0 := by cases la <;> rfl
+  have hhk := (ckas! hooksFSMultiDFBucketC_meas_le L B Δcka Δbucket qep tL par la).1
+  have hrv : ∀ {Γ'} (h : Expr OO_cka Γ' _) c p v, compListMNodes (ckas! fsMultiDFBucketRevealC L la h c p v) ≤ 0 :=
+    hhk.hRv
+  have hh : compListMNodes R.handle ≤ 46 := by
+    dsimp only [R, redFSAuthDFMultiBucketProg]
+    simp only [compListMNodes, Nat.add_zero, Nat.zero_add]
+    exact (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
+      (ckas! vSendC_meas_le (compAddMeas_listM OO_cka mAdIf) hhk _ _ _ _ _ _ _)
+      (ckas! deliverEC_meas_le (compAddMeas_listM OO_cka mAdIf) hhk L maxSkip (bucketParAuthCfgEC Δbucket tL par) _ _))
+      (ckas! injectEC_meas_le (compAddMeas_listM OO_cka mAdIf) hhk L (2 + Δcka) qep (bucketParAuthCfgEC Δbucket tL par) _ _))
+      (hrv _ _ _ _))
+      (ckas! deliverForgeEC_meas_le (compAddMeas_listM OO_cka mAdIf) hhk L (2 + Δcka) qep (bucketParAuthCfgEC Δbucket tL par) _ _)).trans (by omega)
+  omega
 
 private theorem redFSAuthDFMultiBucketProg_qCount_le (L B Δcka Δbucket qep maxSkip : ℕ)
     (la : Bool) (tL : Option ℕ) (par : Bool) :
     let R := ckas! redFSAuthDFMultiBucketProg L B Δcka Δbucket qep maxSkip la tL par
     compQueryCount R.init + compQueryCount R.handle + compQueryCount R.finish ≤ 60 := by
-  intro R; dsimp only [R]; cases la <;> solve_multi_mq
+  intro R
+  have hi : compQueryCount R.init ≤ 4 := by
+    simp only [R, redFSAuthDFMultiBucketProg, initFSMultiDFBucketEStateC, rootFSMultiDFBucketC,
+      lookupMultiDFBucketFC, rangeListC, compQueryCount, Nat.add_zero, Nat.zero_add, Nat.reduceAdd]; omega
+  have hf : compQueryCount R.finish = 0 := by cases la <;> rfl
+  have hhk := (ckas! hooksFSMultiDFBucketC_meas_le L B Δcka Δbucket qep tL par la).2
+  have hrv : ∀ {Γ'} (h : Expr OO_cka Γ' _) c p v, compQueryCount (ckas! fsMultiDFBucketRevealC L la h c p v) ≤ 3 :=
+    hhk.hRv
+  have hh : compQueryCount R.handle ≤ 56 := by
+    dsimp only [R, redFSAuthDFMultiBucketProg]
+    simp only [compQueryCount, Nat.add_zero, Nat.zero_add]
+    exact (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
+      (ckas! vSendC_meas_le (compAddMeas_qCount OO_cka mAdIf) hhk _ _ _ _ _ _ _)
+      (ckas! deliverEC_meas_le (compAddMeas_qCount OO_cka mAdIf) hhk L maxSkip (bucketParAuthCfgEC Δbucket tL par) _ _))
+      (ckas! injectEC_meas_le (compAddMeas_qCount OO_cka mAdIf) hhk L (2 + Δcka) qep (bucketParAuthCfgEC Δbucket tL par) _ _))
+      (hrv _ _ _ _))
+      (ckas! deliverForgeEC_meas_le (compAddMeas_qCount OO_cka mAdIf) hhk L (2 + Δcka) qep (bucketParAuthCfgEC Δbucket tL par) _ _)).trans (by omega)
+  omega
 
 private theorem redFSAuthDFPaperMultiProg_mq_le (L B Δcka qep maxSkip : ℕ) (la : Bool) (tL : Option ℕ) (t : ℕ) :
     Stage2MQLe 50 60 (ckas! redFSAuthDFPaperMultiProg L B Δcka qep maxSkip la tL t) := by
-  dsimp only [Stage2MQLe]; constructor <;> (cases la <;> solve_multi_mq)
+  have hhk := ckas! hooksFSMultiC_meas_le L B Δcka ⟨true, tL, t⟩ la
+  refine ⟨?_, ?_⟩
+  · have hi : compListMNodes (ckas! redFSAuthDFPaperMultiProg L B Δcka qep maxSkip la tL t).init ≤ 2 := by
+      simp only [redFSAuthDFPaperMultiProg, initFSMultiEStateC, rootFSMultiC, lookupMultiFC, rangeListC,
+        compListMNodes, Nat.add_zero, Nat.zero_add, Nat.reduceAdd]; omega
+    have hh := ckas! implECDFPaper_meas_le (compAddMeas_listM OO_cka mAdIf) hhk.1 L (2 + Δcka) qep maxSkip
+      (modeCfgEC OO_cka ⟨true, tL, t⟩) (⟨true, tL, t⟩ : Mode).policy
+      (Γ' := [_, _]) Expr.v0 Expr.v1
+    have hf : compListMNodes (ckas! redFSAuthDFPaperMultiProg L B Δcka qep maxSkip la tL t).finish = 0 := rfl
+    exact (Nat.add_le_add (Nat.add_le_add hi hh) hf.le).trans (by omega)
+  · have hi : compQueryCount (ckas! redFSAuthDFPaperMultiProg L B Δcka qep maxSkip la tL t).init ≤ 2 := by
+      simp only [redFSAuthDFPaperMultiProg, initFSMultiEStateC, rootFSMultiC, lookupMultiFC, rangeListC,
+        compQueryCount, Nat.add_zero, Nat.zero_add, Nat.reduceAdd]; omega
+    have hh := ckas! implECDFPaper_meas_le (compAddMeas_qCount OO_cka mAdIf) hhk.2 L (2 + Δcka) qep maxSkip
+      (modeCfgEC OO_cka ⟨true, tL, t⟩) (⟨true, tL, t⟩ : Mode).policy
+      (Γ' := [_, _]) Expr.v0 Expr.v1
+    have hf : compQueryCount (ckas! redFSAuthDFPaperMultiProg L B Δcka qep maxSkip la tL t).finish = 0 := rfl
+    exact (Nat.add_le_add (Nat.add_le_add hi hh) hf.le).trans (by omega)
+
+private theorem redFSAuthDFShiftedPaperMultiGenProg_mq_le
+    (L B Δcka qep maxSkip l tStar : ℕ) (authH la : Bool) :
+    Stage2MQLe 50 60 (ckas! redFSAuthDFShiftedPaperMultiGenProg L B Δcka qep maxSkip l tStar authH la) := by
+  have hhk := ckas! hooksFSMultiC_meas_le L B Δcka ⟨authH, some (l - 1), tStar⟩ la
+  refine ⟨?_, ?_⟩
+  · have hi : compListMNodes (ckas! redFSAuthDFShiftedPaperMultiGenProg L B Δcka qep maxSkip l tStar authH la).init ≤ 2 := by
+      simp only [redFSAuthDFShiftedPaperMultiGenProg, initFSMultiEStateC, rootFSMultiC, lookupMultiFC, rangeListC,
+        compListMNodes, Nat.add_zero, Nat.zero_add, Nat.reduceAdd]; omega
+    have hh := ckas! implECDFShiftedPaperGen_meas_le (compAddMeas_listM OO_cka mAdIf) hhk.1 (!authH) L l (2 + Δcka) qep maxSkip tStar
+      (modeCfgEC OO_cka ⟨true, some (l - 1), tStar⟩) (⟨true, some (l - 1), tStar⟩ : Mode).policy
+      (Γ' := [_, _]) Expr.v0 Expr.v1
+    have hf : compListMNodes (ckas! redFSAuthDFShiftedPaperMultiGenProg L B Δcka qep maxSkip l tStar authH la).finish = 0 := rfl
+    exact (Nat.add_le_add (Nat.add_le_add hi hh) hf.le).trans (by omega)
+  · have hi : compQueryCount (ckas! redFSAuthDFShiftedPaperMultiGenProg L B Δcka qep maxSkip l tStar authH la).init ≤ 2 := by
+      simp only [redFSAuthDFShiftedPaperMultiGenProg, initFSMultiEStateC, rootFSMultiC, lookupMultiFC, rangeListC,
+        compQueryCount, Nat.add_zero, Nat.zero_add, Nat.reduceAdd]; omega
+    have hh := ckas! implECDFShiftedPaperGen_meas_le (compAddMeas_qCount OO_cka mAdIf) hhk.2 (!authH) L l (2 + Δcka) qep maxSkip tStar
+      (modeCfgEC OO_cka ⟨true, some (l - 1), tStar⟩) (⟨true, some (l - 1), tStar⟩ : Mode).policy
+      (Γ' := [_, _]) Expr.v0 Expr.v1
+    have hf : compQueryCount (ckas! redFSAuthDFShiftedPaperMultiGenProg L B Δcka qep maxSkip l tStar authH la).finish = 0 := rfl
+    exact (Nat.add_le_add (Nat.add_le_add hi hh) hf.le).trans (by omega)
 
 private theorem redFSAuthDFShiftedPaperMultiProg_mq_le (L B Δcka qep maxSkip tL t : ℕ) (la : Bool) :
-    Stage2MQLe 50 60 (ckas! redFSAuthDFShiftedPaperMultiProg L B Δcka qep maxSkip tL t la) := by
-  dsimp only [Stage2MQLe]; constructor <;> (cases la <;> solve_multi_mq)
+    Stage2MQLe 50 60 (ckas! redFSAuthDFShiftedPaperMultiProg L B Δcka qep maxSkip tL t la) :=
+  ckas! redFSAuthDFShiftedPaperMultiGenProg_mq_le L B Δcka qep maxSkip tL t true la
 
 private theorem redFSAuthDFShiftedDir2PaperMultiProg_mq_le (L B qep maxSkip tL t : ℕ) (la : Bool) :
-    Stage2MQLe 50 60 (ckas! redFSAuthDFShiftedDir2PaperMultiProg L B qep maxSkip tL t la) := by
-  dsimp only [Stage2MQLe]; constructor <;> (cases la <;> solve_multi_mq)
+    Stage2MQLe 50 60 (ckas! redFSAuthDFShiftedDir2PaperMultiProg L B qep maxSkip tL t la) :=
+  ckas! redFSAuthDFShiftedPaperMultiGenProg_mq_le L B 0 qep maxSkip tL t false la
 
 private theorem redFSAuthDFPaperMultiBucketModeProg_listM_le (L B Δcka Δbucket qep maxSkip : ℕ)
     (gMain la : Bool) (tL : Option ℕ) (par : Bool) :
     let R := ckas! redFSAuthDFPaperMultiBucketModeProg L B Δcka Δbucket qep maxSkip gMain la tL par
     compListMNodes R.init + compListMNodes R.handle + compListMNodes R.finish ≤ 20 := by
-  intro R; dsimp only [R]; cases gMain <;> cases la <;> solve_multi_mq
+  intro R
+  have hi : compListMNodes R.init ≤ 4 := by
+    simp only [R, redFSAuthDFPaperMultiBucketModeProg, redFSAuthDFPaperMultiBucketModeProgGen,
+      initFSMultiDFBucketPaperEStateC, rootFSMultiDFBucketPaperC, lookupMultiDFBucketFC, rangeListC,
+      compListMNodes, Nat.add_zero, Nat.zero_add, Nat.reduceAdd]; omega
+  have hf : compListMNodes R.finish = 0 := by cases la <;> rfl
+  have hhk := (ckas! hooksFSMultiDFBucketPaperModeC_meas_le L B Δcka Δbucket qep gMain tL par la).1
+  have hh : compListMNodes R.handle ≤ 16 := by
+    dsimp only [R, redFSAuthDFPaperMultiBucketModeProg, redFSAuthDFPaperMultiBucketModeProgGen, bucketModeHandleDFPaperC]
+    simp only [compListMNodes, Nat.add_zero, Nat.zero_add]
+    exact (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
+      (ckas! vSendC_meas_le (compAddMeas_listM OO_cka mAdIf) hhk _ _ _ _ _ _ _)
+      (ckas! deliverEC_meas_le (compAddMeas_listM OO_cka mAdIf) hhk L maxSkip (bucketParPaperAuthCfgEC Δbucket tL par) _ _))
+      (ckas! injectEC_meas_le (compAddMeas_listM OO_cka mAdIf) hhk L (2 + Δcka) qep (bucketParPaperAuthCfgEC Δbucket tL par) _ _))
+      (hhk.hRv _ _ _ _))
+      (ckas! deliverForgeEC_meas_le (compAddMeas_listM OO_cka mAdIf) hhk L (2 + Δcka) qep (bucketParPaperAuthCfgEC Δbucket tL par) _ _)).trans (by omega)
+  omega
 
 private theorem redFSAuthDFPaperMultiBucketModeProg_qCount_le (L B Δcka Δbucket qep maxSkip : ℕ)
     (gMain la : Bool) (tL : Option ℕ) (par : Bool) :
     let R := ckas! redFSAuthDFPaperMultiBucketModeProg L B Δcka Δbucket qep maxSkip gMain la tL par
     compQueryCount R.init + compQueryCount R.handle + compQueryCount R.finish ≤ 25 := by
-  intro R; dsimp only [R]; cases gMain <;> cases la <;> solve_multi_mq
+  intro R
+  have hi : compQueryCount R.init ≤ 2 := by
+    simp only [R, redFSAuthDFPaperMultiBucketModeProg, redFSAuthDFPaperMultiBucketModeProgGen,
+      initFSMultiDFBucketPaperEStateC, rootFSMultiDFBucketPaperC, lookupMultiDFBucketFC, rangeListC,
+      compQueryCount, Nat.add_zero, Nat.zero_add, Nat.reduceAdd]; omega
+  have hf : compQueryCount R.finish = 0 := by cases la <;> rfl
+  have hhk := (ckas! hooksFSMultiDFBucketPaperModeC_meas_le L B Δcka Δbucket qep gMain tL par la).2
+  have hh : compQueryCount R.handle ≤ 23 := by
+    dsimp only [R, redFSAuthDFPaperMultiBucketModeProg, redFSAuthDFPaperMultiBucketModeProgGen, bucketModeHandleDFPaperC]
+    simp only [compQueryCount, Nat.add_zero, Nat.zero_add]
+    exact (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
+      (ckas! vSendC_meas_le (compAddMeas_qCount OO_cka mAdIf) hhk _ _ _ _ _ _ _)
+      (ckas! deliverEC_meas_le (compAddMeas_qCount OO_cka mAdIf) hhk L maxSkip (bucketParPaperAuthCfgEC Δbucket tL par) _ _))
+      (ckas! injectEC_meas_le (compAddMeas_qCount OO_cka mAdIf) hhk L (2 + Δcka) qep (bucketParPaperAuthCfgEC Δbucket tL par) _ _))
+      (hhk.hRv _ _ _ _))
+      (ckas! deliverForgeEC_meas_le (compAddMeas_qCount OO_cka mAdIf) hhk L (2 + Δcka) qep (bucketParPaperAuthCfgEC Δbucket tL par) _ _)).trans (by omega)
+  omega
 
 end MultiFsAllBounds
 

@@ -14,10 +14,12 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.A
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KCpaH -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBaseSim
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimBase
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableSpec
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthPrfMkHmArmsElim
 meta import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthPrfMkHmArmsElim
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthPrfMkKHRefine
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthPrfHmKHRefine
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KSendHRefine
 public meta import Lean -- shake: keep
 
 /-!
@@ -148,6 +150,12 @@ private theorem supp_letV {Γ : List PT} {a t : PT} {e : Expr pqxdhOps Γ a}
   simp only [letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
     Comp.eval, pure_bind] at hx
   exact h x hx
+
+private theorem supp_letV_any {Γ : List PT} {a t : PT} {e : Expr pqxdhOps Γ a}
+    {k : Var (a :: Γ) a → Comp pqxdhOps pqPrimIface (a :: Γ) t} {ρ : Env Γ}
+    {P : t.denote → Prop} (h : ∀ u, ∀ x ∈ support ((k .zero).eval (.cons u ρ)), P x) :
+    ∀ x ∈ support ((letV e k).eval ρ), P x :=
+  supp_letV (h (e.eval ρ))
 
 private theorem supp_bindV {Γ : List PT} {a t : PT} {c : Comp pqxdhOps pqPrimIface Γ a}
     {k : Var (a :: Γ) a → Comp pqxdhOps pqPrimIface (a :: Γ) t} {ρ : Env Γ}
@@ -420,6 +428,64 @@ theorem syncM5ShadowRespC_idealS {ι : Type} {T : OracleSpec.{0, 0} ι} {I : Ifa
   intro _
   rfl
 
+attribute [local irreducible] SplitRo.AvlRoTableDefs.avlInsertAtPathC in
+private theorem syncRoHeadB192C_eval_eq {ι : Type} {T : OracleSpec.{0, 0} ι} {I : Iface pqAtomicSig T}
+    (cap : ℕ) {Γ₁ Γ₂ : List (Ty pqAtomicSig)}
+    (l1 : Expr pqAtomicOps Γ₁ AuthCoreK.roListAtomicTy) (t1 : Expr pqAtomicOps Γ₁ AuthCoreK.roAvlTy)
+    (l2 : Expr pqAtomicOps Γ₂ AuthCoreK.roListAtomicTy) (t2 : Expr pqAtomicOps Γ₂ AuthCoreK.roAvlTy)
+    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
+    (hl : l1.eval ρ₁ = l2.eval ρ₂) (ht : t1.eval ρ₁ = t2.eval ρ₂) :
+    (AuthCoreK.syncRoHeadB192C (I := I) cap l1 t1).eval ρ₁ =
+      (AuthCoreK.syncRoHeadB192C (I := I) cap l2 t2).eval ρ₂ := by
+  dsimp only [AuthCoreK.syncRoHeadB192C]
+  rw [Comp.eval, Comp.eval, Comp.eval, Comp.eval, pure_bind, pure_bind]
+  dsimp only [Expr.eval]; rw [hl, ht]
+  dsimp only [Comp.eval, AuthCoreK.listHeadOptE, Expr.eval, Expr.v0, Env.get]
+  cases l2.eval ρ₂ with
+  | nil => rfl
+  | cons hd tl =>
+    simp only [List.take, List.find?, pure_bind, Env.get, Expr.v1]
+    refine congrArg₂ Bind.bind ?_ (funext fun sr => ?_)
+    · simp only [SplitRo.AvlRoTableDefs.avlSearchB192C, Comp.eval, Expr.eval, pure_bind, Env.get,
+        Expr.v0, Expr.v1, Expr.v2, SplitRo.AvlRoTableDefs.avlRootE, SplitRo.AvlRoTableDefs.avlShapeE,
+        SplitRo.AvlRoTableDefs.avlKvE]
+    · cases sr.1 with
+      | some _ => rfl
+      | none =>
+        rw [SplitRo.AvlRoTableSpec.avlInsertAtPathC_eval_congr]
+        symm
+        rw [SplitRo.AvlRoTableSpec.avlInsertAtPathC_eval_congr]
+        congr 1
+
+attribute [local irreducible] SplitRo.AvlRoTableDefs.avlInsertAtPathC in
+private theorem syncRoHeadPair32C_eval_eq {ι : Type} {T : OracleSpec.{0, 0} ι} {I : Iface pqAtomicSig T}
+    (cap : ℕ) {Γ₁ Γ₂ : List (Ty pqAtomicSig)}
+    (l1 : Expr pqAtomicOps Γ₁ AuthCoreK.roRootListAtomicTy) (t1 : Expr pqAtomicOps Γ₁ AuthCoreK.roRootAvlTy)
+    (l2 : Expr pqAtomicOps Γ₂ AuthCoreK.roRootListAtomicTy) (t2 : Expr pqAtomicOps Γ₂ AuthCoreK.roRootAvlTy)
+    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
+    (hl : l1.eval ρ₁ = l2.eval ρ₂) (ht : t1.eval ρ₁ = t2.eval ρ₂) :
+    (AuthCoreK.syncRoHeadPair32C (I := I) cap l1 t1).eval ρ₁ =
+      (AuthCoreK.syncRoHeadPair32C (I := I) cap l2 t2).eval ρ₂ := by
+  dsimp only [AuthCoreK.syncRoHeadPair32C]
+  rw [Comp.eval, Comp.eval, Comp.eval, Comp.eval, pure_bind, pure_bind]
+  dsimp only [Expr.eval]; rw [hl, ht]
+  dsimp only [Comp.eval, AuthCoreK.listHeadOptE, Expr.eval, Expr.v0, Env.get]
+  cases l2.eval ρ₂ with
+  | nil => rfl
+  | cons hd tl =>
+    simp only [List.take, List.find?, pure_bind, Env.get, Expr.v1]
+    refine congrArg₂ Bind.bind ?_ (funext fun sr => ?_)
+    · simp only [SplitRo.AvlRoTableDefs.avlSearchPair32C, Comp.eval, Expr.eval, pure_bind, Env.get,
+        Expr.v0, Expr.v1, Expr.v2, SplitRo.AvlRoTableDefs.avlRootE, SplitRo.AvlRoTableDefs.avlShapeE,
+        SplitRo.AvlRoTableDefs.avlKvE, SplitRo.AvlRoTableDefs.orBoolE]
+    · cases sr.1 with
+      | some _ => rfl
+      | none =>
+        rw [SplitRo.AvlRoTableSpec.avlInsertAtPathC_eval_congr]
+        symm
+        rw [SplitRo.AvlRoTableSpec.avlInsertAtPathC_eval_congr]
+        congr 1
+
 theorem syncM5ShadowRespC_eval_eq {ι : Type} {T : OracleSpec.{0, 0} ι} {I : Iface pqAtomicSig T}
     (cap : ℕ) {Γ₁ Γ₂ : List (Ty pqAtomicSig)}
     (rsm1 : Expr pqAtomicOps Γ₁ (.prod authRespAtomicTy authM5AtomicTy))
@@ -431,36 +497,20 @@ theorem syncM5ShadowRespC_eval_eq {ι : Type} {T : OracleSpec.{0, 0} ι} {I : If
     (hrb : rb1.eval ρ₁ = rb2.eval ρ₂) :
     (syncM5ShadowRespC (I := I) cap rsm1 rb1).eval ρ₁ =
       (syncM5ShadowRespC (I := I) cap rsm2 rb2).eval ρ₂ := by
-  dsimp only [syncM5ShadowRespC]
+  dsimp only [syncM5ShadowRespC, AuthCoreK.syncRoBothC]
   rw [Comp.eval, Comp.eval, Comp.eval, Comp.eval, pure_bind, pure_bind]
-  dsimp only [Expr.eval]
-  rw [hrsm, hrb]
-  let k0 : Comp pqAtomicOps I [.prod (.prod authRespAtomicTy authM5AtomicTy) roBothAvlTy]
-      (.prod authRespAtomicTy authM5ShadowStTy) :=
-    .bind (AuthCoreK.syncRoBothC cap
-        (AuthM5KBase.m5RoCacheE (.snd (.fst .v0)))
-        (AuthM5KBase.m5RootRoCacheE (.snd (.fst .v0)))
-        (.snd .v0))
-      (.ret (.pair (.fst (.fst .v1)) (.pair (.snd (.fst .v1)) .v0)))
-  have hk1 : (.bind (AuthCoreK.syncRoBothC cap
-        (AuthM5KBase.m5RoCacheE (.snd (.fst .v0)))
-        (AuthM5KBase.m5RootRoCacheE (.snd (.fst .v0)))
-        (.snd .v0))
-      (.ret (.pair (.fst (.fst .v1)) (.pair (.snd (.fst .v1)) .v0))) :
-      Comp pqAtomicOps I (.prod (.prod authRespAtomicTy authM5AtomicTy) roBothAvlTy :: Γ₁)
-        (.prod authRespAtomicTy authM5ShadowStTy)) =
-      compRename (fun | .zero => .zero) k0 := rfl
-  have hk2 : (.bind (AuthCoreK.syncRoBothC cap
-        (AuthM5KBase.m5RoCacheE (.snd (.fst .v0)))
-        (AuthM5KBase.m5RootRoCacheE (.snd (.fst .v0)))
-        (.snd .v0))
-      (.ret (.pair (.fst (.fst .v1)) (.pair (.snd (.fst .v1)) .v0))) :
-      Comp pqAtomicOps I (.prod (.prod authRespAtomicTy authM5AtomicTy) roBothAvlTy :: Γ₂)
-        (.prod authRespAtomicTy authM5ShadowStTy)) =
-      compRename (fun | .zero => .zero) k0 := rfl
-  rw [hk1, hk2,
-    compRename_eval k0 _ (.cons (rsm2.eval ρ₂, rb2.eval ρ₂) .nil) _ (fun | .zero => rfl),
-    compRename_eval k0 _ (.cons (rsm2.eval ρ₂, rb2.eval ρ₂) .nil) _ (fun | .zero => rfl)]
+  dsimp only [Expr.eval]; rw [hrsm, hrb]
+  simp only [Comp.eval, Expr.eval, pure_bind]
+  have hRo : (AuthM5KBase.m5RoCacheE (.snd (.fst Expr.v0))).eval (.cons (rsm2.eval ρ₂, rb2.eval ρ₂) ρ₁) =
+      (AuthM5KBase.m5RoCacheE (.snd (.fst Expr.v0))).eval (.cons (rsm2.eval ρ₂, rb2.eval ρ₂) ρ₂) := by
+    rw [AuthM5KBaseSim.m5RoCacheE_eval, AuthM5KBaseSim.m5RoCacheE_eval]; rfl
+  have hRt : (AuthM5KBase.m5RootRoCacheE (.snd (.fst Expr.v0))).eval (.cons (rsm2.eval ρ₂, rb2.eval ρ₂) ρ₁) =
+      (AuthM5KBase.m5RootRoCacheE (.snd (.fst Expr.v0))).eval (.cons (rsm2.eval ρ₂, rb2.eval ρ₂) ρ₂) := by
+    rw [AuthM5KBaseSim.m5RootRoCacheE_eval, AuthM5KBaseSim.m5RootRoCacheE_eval]; rfl
+  rw [hRo, hRt]
+  refine congrArg₂ Bind.bind ?_ (funext fun _ => rfl)
+  refine congrArg₂ Bind.bind (syncRoHeadB192C_eval_eq cap _ _ _ _ _ _ rfl rfl) (funext fun _ => ?_)
+  refine congrArg₂ Bind.bind (syncRoHeadPair32C_eval_eq cap _ _ _ _ _ _ rfl rfl) (funext fun _ => rfl)
 
 attribute [local irreducible] AuthM5KBase.syncM5ShadowRespC AuthM5KBase.roM5ShadowArmC
   AuthM5KBase.roRootM5ShadowArmC
@@ -578,66 +628,8 @@ theorem finishAuthM5RecvKC_idealS (checkAuth : Bool) (S : Setup) (K_on : ℕ)
     {Γ₁ Δ : List PT} (tag : Var Γ₁ recvFinishTagTy)
     (schedRes : Expr pqxdhOps Δ m5RecvSchedResTy) [Ext Γ₁ Δ] (ρ : Env Δ) :
     ∀ r ∈ support ((finishAuthM5RecvKC checkAuth S K_on tag schedRes (Δ := Δ)).eval ρ),
-      m5IdealS r.2 = recvTagIdealS ((v tag).eval ρ) := by
-  unfold finishAuthM5RecvKC
-  iterate 6 apply supp_letV
-  apply supp_caseSumV
-  · intro u hu
-    have hu' : ρ.get (Ext.wk tag) = .inl u := by
-      simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using hu
-    iterate 8 apply supp_letV
-    apply supp_caseOptV
-    · intro _; apply supp_ret
-      simp only [m5IdealS, recvTagIdealS, ahsIdealSessions, Expr.eval, v,
-        ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero, hu']
-    intro _ _
-    iterate 5 apply supp_letV
-    apply supp_bind_any; intro _
-    apply supp_caseOptV
-    · intro _; apply supp_ret
-      simp only [m5IdealS, recvTagIdealS, ahsIdealSessions, Expr.eval, v,
-        ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero, hu']
-    intro _ _
-    apply supp_ite
-    · intro _
-      apply supp_letV
-      apply supp_bind_any; intro _
-      apply supp_letV
-      apply supp_ret
-      simp only [m5IdealS, recvTagIdealS, ahsIdealSessions, Expr.eval, v,
-        ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero, hu']
-    · intro _
-      apply supp_ret
-      simp only [m5IdealS, recvTagIdealS, ahsIdealSessions, Expr.eval, v,
-        ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero, hu']
-  · intro u hu
-    have hu' : ρ.get (Ext.wk tag) = .inr u := by
-      simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using hu
-    iterate 7 apply supp_letV
-    apply supp_caseOptV
-    · intro _; apply supp_ret
-      simp only [m5IdealS, recvTagIdealS, ahsIdealSessions, Expr.eval, v,
-        ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero, hu']
-    intro _ _
-    iterate 4 apply supp_letV
-    apply supp_bind_any; intro _
-    apply supp_caseOptV
-    · intro _; apply supp_ret
-      simp only [m5IdealS, recvTagIdealS, ahsIdealSessions, Expr.eval, v,
-        ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero, hu']
-    intro _ _
-    apply supp_ite
-    · intro _
-      apply supp_letV
-      apply supp_bind_any; intro _
-      apply supp_letV
-      apply supp_ret
-      simp only [m5IdealS, recvTagIdealS, ahsIdealSessions, Expr.eval, v,
-        ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero, hu']
-    · intro _
-      apply supp_ret
-      simp only [m5IdealS, recvTagIdealS, ahsIdealSessions, Expr.eval, v,
-        ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero, hu']
+      m5IdealS r.2 = recvTagIdealS ((v tag).eval ρ) :=
+  fun _ hr => AuthM5KSendHRefine.finishAuthM5RecvKC_idealS checkAuth S K_on tag schedRes ρ hr
 
 /-! ## Section 3: Cross-Context Congruence (`ceAuto`) & Subroutine `primElim0` Refinements -/
 
@@ -654,8 +646,8 @@ private theorem evalIdealRootCacheKC_ce (K_on : ℕ) {Γ' Γ : List PT} {ρ' : E
     (h1 : irc'.eval ρ' = irc.eval ρ) (h2 : sid'.eval ρ' = sid.eval ρ)
     (h3 : dh'.eval ρ' = dh.eval ρ) :
     (evalIdealRootCacheKC K_on irc' sid' dh').eval ρ' =
-      (evalIdealRootCacheKC K_on irc sid dh).eval ρ := by
-  unfold evalIdealRootCacheKC; ceAuto []
+      (evalIdealRootCacheKC K_on irc sid dh).eval ρ :=
+  AuthM5KSendHRefine.evalIdealRootCacheKC_ce h1 h2 h3
 
 private theorem finishRecvG3_7TailKC_ce {Γ' Γ : List PT} {ρ' : Env Γ'} {ρ : Env Γ}
     {dk' : Expr pqxdhOps Γ' _} {dk : Expr pqxdhOps Γ _}
@@ -676,8 +668,8 @@ private theorem finishRecvG3_7TailKC_ce {Γ' Γ : List PT} {ρ' : Env Γ'} {ρ :
     (h9 : rrc'.eval ρ' = rrc.eval ρ) (h10 : irc'.eval ρ' = irc.eval ρ)
     (h11 : mkc'.eval ρ' = mkc.eval ρ) :
     (finishRecvG3_7TailKC dk' rk' ms' c1' ad' pq' ct' rc' rrc' irc' mkc').eval ρ' =
-      (finishRecvG3_7TailKC dk rk ms c1 ad pq ct rc rrc irc mkc).eval ρ := by
-  unfold finishRecvG3_7TailKC; ceAuto []
+      (finishRecvG3_7TailKC dk rk ms c1 ad pq ct rc rrc irc mkc).eval ρ :=
+  AuthM5KSendHRefine.finishRecvG3_7TailKC_ce h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11
 
 private theorem evalRecvScheduleForcedNoneKC_ce (K_on K_ro : ℕ)
     {Γ₁' Γ₂' Δ' Γ₁ Γ₂ Δ : List PT} [Ext Γ₁' Δ'] [Ext Γ₂' Δ'] [Ext Γ₁ Δ] [Ext Γ₂ Δ]
@@ -691,7 +683,6 @@ private theorem evalRecvScheduleForcedNoneKC_ce (K_on K_ro : ℕ)
   unfold evalRecvScheduleForcedNoneKC
   ceAuto [hkdfRoC_ce, rootRoC_ce, evalIdealRootCacheKC_ce, finishRecvG3_7TailKC_ce]
 
-set_option maxHeartbeats 600000 in
 private theorem finishAuthM5RecvKC_ce (S : Setup) (K_on : ℕ)
     {Γ₁' Δ' Γ₁ Δ : List PT} [Ext Γ₁' Δ'] [Ext Γ₁ Δ]
     {tag' : Var Γ₁' recvFinishTagTy} {sr' : Expr pqxdhOps Δ' m5RecvSchedResTy}
@@ -700,11 +691,9 @@ private theorem finishAuthM5RecvKC_ce (S : Setup) (K_on : ℕ)
     (ht : (v tag' (Δ := Δ')).eval ρ' = (v tag (Δ := Δ)).eval ρ)
     (hs : sr'.eval ρ' = sr.eval ρ) :
     (finishAuthM5RecvKC false S K_on tag' sr').eval ρ' =
-      (finishAuthM5RecvKC false S K_on tag sr).eval ρ := by
-  unfold finishAuthM5RecvKC
-  ceAuto [findHonestC_ce, matchSentOPKC_ce, matchSentNoOPKC_ce]
+      (finishAuthM5RecvKC false S K_on tag sr).eval ρ :=
+  AuthM5KSendHRefine.finishAuthM5RecvKC_ce ht hs
 
-set_option maxHeartbeats 600000 in
 private theorem prepareAuthM5RecvKC_ce (S : Setup) (K_on : ℕ) (opk : Bool)
     {Γ₁' Γ₂' Δ' Γ₁ Γ₂ Δ : List PT} [Ext Γ₁' Δ'] [Ext Γ₂' Δ'] [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     {mst' : Var Γ₁' authM5StateTy} {x' : Var Γ₂' recvQTy}
@@ -713,13 +702,9 @@ private theorem prepareAuthM5RecvKC_ce (S : Setup) (K_on : ℕ) (opk : Bool)
     (hm : (v mst' (Δ := Δ')).eval ρ' = (v mst (Δ := Δ)).eval ρ)
     (hx : (v x' (Δ := Δ')).eval ρ' = (v x (Δ := Δ)).eval ρ) :
     (prepareAuthM5RecvKC false S K_on opk mst' x').eval ρ' =
-      (prepareAuthM5RecvKC false S K_on opk mst x).eval ρ := by
-  cases opk
-  all_goals
-    unfold prepareAuthM5RecvKC
-    ceAuto [koskSenderOkC_ce, findHonestC_ce, matchIdealAuthHandshakeC_ce]
+      (prepareAuthM5RecvKC false S K_on opk mst x).eval ρ :=
+  AuthM5KSendHRefine.prepareAuthM5RecvKC_ce hm hx
 
-set_option maxHeartbeats 600000 in
 private theorem prepareAuthM5SendKC_ce (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     {Γ₁' Γ₂' Δ' Γ₁ Γ₂ Δ : List PT} [Ext Γ₁' Δ'] [Ext Γ₂' Δ'] [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     {id' : Expr pqxdhOps Δ' .bool} {idE : Expr pqxdhOps Δ .bool}
@@ -730,12 +715,8 @@ private theorem prepareAuthM5SendKC_ce (S : Setup) (K_on K_ro : ℕ) (opk : Bool
     (hm : (v mst' (Δ := Δ')).eval ρ' = (v mst (Δ := Δ)).eval ρ)
     (hx : (v x' (Δ := Δ')).eval ρ' = (v x (Δ := Δ)).eval ρ) :
     (prepareAuthM5SendKC false S K_on K_ro opk id' mst' x').eval ρ' =
-      (prepareAuthM5SendKC false S K_on K_ro opk idE mst x).eval ρ := by
-  cases opk
-  all_goals
-    unfold prepareAuthM5SendKC
-    ceAuto [findHonestC_ce, koskBundleOkC_ce, resolveSigPkC_ce,
-      checkBundleProvenanceExactC_ce, checkBundleSpkHonIdealC_ce, hkdfRoC_ce, rootRoC_ce]
+      (prepareAuthM5SendKC false S K_on K_ro opk idE mst x).eval ρ :=
+  AuthM5KSendHRefine.prepareAuthM5SendKC_ce hi hm hx
 
 private theorem m5CpaSampleCkKC_ce {Γ' Γ : List PT} {ρ' : Env Γ'} {ρ : Env Γ}
     {b' : Expr pqxdhOps Γ' .bool} {b : Expr pqxdhOps Γ .bool}
@@ -756,6 +737,35 @@ private theorem m5CpaRecvKC_ce (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
   unfold m5CpaRecvKC
   ceAuto [prepareAuthM5RecvKC_ce, evalRecvScheduleForcedNoneKC_ce, finishAuthM5RecvKC_ce]
 
+private theorem m5CpaEraseEventsE_ce {Γ₁ Γ₂ : List PT} {ρ₁ : Env Γ₁} {ρ₂ : Env Γ₂}
+    {m₁ : Expr pqxdhOps Γ₁ authM5StateTy} {m₂ : Expr pqxdhOps Γ₂ authM5StateTy}
+    (h : m₁.eval ρ₁ = m₂.eval ρ₂) :
+    (m5CpaEraseEventsE m₁).eval ρ₁ = (m5CpaEraseEventsE m₂).eval ρ₂ := by
+  unfold m5CpaEraseEventsE
+  simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet, v, ext_step_wk, ext_refl_wk,
+    Expr.eval, get_cons_zero, get_cons_succ, h]
+  rfl
+
+private theorem finishAuthM5SendNoPE_ce {Γ' Γ : List PT} {ρ' : Env Γ'} {ρ : Env Γ}
+    {p' : Expr pqxdhOps Γ' preparedM5SendTy} {p : Expr pqxdhOps Γ preparedM5SendTy}
+    {ms' : Expr pqxdhOps Γ' (B 32)} {ms : Expr pqxdhOps Γ (B 32)}
+    {c1' : Expr pqxdhOps Γ' (B 32)} {c1 : Expr pqxdhOps Γ (B 32)}
+    {sa' : Expr pqxdhOps Γ' (.opt (B 32))} {sa : Expr pqxdhOps Γ (.opt (B 32))}
+    {pq' : Expr pqxdhOps Γ' (B authMaxWireLen)} {pq : Expr pqxdhOps Γ (B authMaxWireLen)}
+    {mk' : Expr pqxdhOps Γ' _} {mk : Expr pqxdhOps Γ _}
+    {ad' : Expr pqxdhOps Γ' (B 8318)} {ad : Expr pqxdhOps Γ (B 8318)}
+    {ct' : Expr pqxdhOps Γ' (B authMaxWireLen)} {ct : Expr pqxdhOps Γ (B authMaxWireLen)}
+    {mp' : Expr pqxdhOps Γ' (B authMaxMsgLen)} {mp : Expr pqxdhOps Γ (B authMaxMsgLen)}
+    {m' : Expr pqxdhOps Γ' authM5StateTy} {m : Expr pqxdhOps Γ authM5StateTy}
+    (h1 : p'.eval ρ' = p.eval ρ) (h2 : ms'.eval ρ' = ms.eval ρ)
+    (h3 : c1'.eval ρ' = c1.eval ρ) (h4 : sa'.eval ρ' = sa.eval ρ)
+    (h5 : pq'.eval ρ' = pq.eval ρ) (h6 : mk'.eval ρ' = mk.eval ρ)
+    (h7 : ad'.eval ρ' = ad.eval ρ) (h8 : ct'.eval ρ' = ct.eval ρ)
+    (h9 : mp'.eval ρ' = mp.eval ρ) (h10 : m'.eval ρ' = m.eval ρ) :
+    (finishAuthM5SendNoPE p' ms' c1' sa' pq' mk' ad' ct' mp' m').eval ρ' =
+      (finishAuthM5SendNoPE p ms c1 sa pq mk ad ct mp m).eval ρ := by
+  unfold finishAuthM5SendNoPE; ceAuto []
+
 private theorem m5CpaFinishNormalSendKC_ce
     {Γ₁' Γ₂' Γ₃' Δ' Γ₁ Γ₂ Γ₃ Δ : List PT}
     [Ext Γ₁' Δ'] [Ext Γ₂' Δ'] [Ext Γ₃' Δ'] [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ]
@@ -766,7 +776,8 @@ private theorem m5CpaFinishNormalSendKC_ce
     (hm : (v mst' (Δ := Δ')).eval ρ' = (v mst (Δ := Δ)).eval ρ)
     (hmt : (v mt' (Δ := Δ')).eval ρ' = (v mt (Δ := Δ)).eval ρ) :
     (m5CpaFinishNormalSendKC p' mst' mt').eval ρ' = (m5CpaFinishNormalSendKC p mst mt).eval ρ := by
-  unfold m5CpaFinishNormalSendKC; ceAuto [m5CpaSampleCkKC_ce]
+  unfold m5CpaFinishNormalSendKC
+  ceAuto [m5CpaSampleCkKC_ce, finishAuthM5SendNoPE_ce, m5CpaEraseEventsE_ce]
 
 private theorem m5CpaFinishPreSendKC_ce
     {Γ₁' Γ₂' Γ₃' Δ' Γ₁ Γ₂ Γ₃ Δ : List PT}
@@ -778,7 +789,8 @@ private theorem m5CpaFinishPreSendKC_ce
     (hm : (v mst' (Δ := Δ')).eval ρ' = (v mst (Δ := Δ)).eval ρ)
     (hmt : (v mt' (Δ := Δ')).eval ρ' = (v mt (Δ := Δ)).eval ρ) :
     (m5CpaFinishPreSendKC p' mst' mt').eval ρ' = (m5CpaFinishPreSendKC p mst mt).eval ρ := by
-  unfold m5CpaFinishPreSendKC; ceAuto [m5CpaSampleCkKC_ce]
+  unfold m5CpaFinishPreSendKC
+  ceAuto [m5CpaSampleCkKC_ce, finishAuthM5SendNoPE_ce, m5CpaEraseEventsE_ce]
 
 private theorem m5CpaSendPreKC_ce (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     {Γ₁' Γ₂' Γ₃' Δ' Γ₁ Γ₂ Γ₃ Δ : List PT}
@@ -812,27 +824,33 @@ private theorem m5CpaSendPostKC_ce (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     unfold m5CpaSendPostKC
     ceAuto [prepareAuthM5SendKC_ce, m5CpaFinishNormalSendKC_ce]
 
-private theorem finishAuthM5SendNoPE_ce {Γ' Γ : List PT} {ρ' : Env Γ'} {ρ : Env Γ}
-    {p' : Expr pqxdhOps Γ' preparedM5SendTy} {p : Expr pqxdhOps Γ preparedM5SendTy}
-    {ms' : Expr pqxdhOps Γ' (B 32)} {ms : Expr pqxdhOps Γ (B 32)}
-    {c1' : Expr pqxdhOps Γ' (B 32)} {c1 : Expr pqxdhOps Γ (B 32)}
-    {sa' : Expr pqxdhOps Γ' (.opt (B 32))} {sa : Expr pqxdhOps Γ (.opt (B 32))}
-    {pq' : Expr pqxdhOps Γ' (B authMaxWireLen)} {pq : Expr pqxdhOps Γ (B authMaxWireLen)}
-    {mk' : Expr pqxdhOps Γ' _} {mk : Expr pqxdhOps Γ _}
-    {ad' : Expr pqxdhOps Γ' (B 8318)} {ad : Expr pqxdhOps Γ (B 8318)}
-    {ct' : Expr pqxdhOps Γ' (B authMaxWireLen)} {ct : Expr pqxdhOps Γ (B authMaxWireLen)}
-    {mp' : Expr pqxdhOps Γ' (B authMaxMsgLen)} {mp : Expr pqxdhOps Γ (B authMaxMsgLen)}
-    {m' : Expr pqxdhOps Γ' authM5StateTy} {m : Expr pqxdhOps Γ authM5StateTy}
-    (h1 : p'.eval ρ' = p.eval ρ) (h2 : ms'.eval ρ' = ms.eval ρ)
-    (h3 : c1'.eval ρ' = c1.eval ρ) (h4 : sa'.eval ρ' = sa.eval ρ)
-    (h5 : pq'.eval ρ' = pq.eval ρ) (h6 : mk'.eval ρ' = mk.eval ρ)
-    (h7 : ad'.eval ρ' = ad.eval ρ) (h8 : ct'.eval ρ' = ct.eval ρ)
-    (h9 : mp'.eval ρ' = mp.eval ρ) (h10 : m'.eval ρ' = m.eval ρ) :
-    (finishAuthM5SendNoPE p' ms' c1' sa' pq' mk' ad' ct' mp' m').eval ρ' =
-      (finishAuthM5SendNoPE p ms c1 sa pq mk ad ct mp m).eval ρ := by
-  unfold finishAuthM5SendNoPE; ceAuto []
-
 end CrossCtx
+
+attribute [local irreducible] AuthM5KBase.finishAuthM5SendNoPE AuthM5KBaseH.finishAuthM5SendNoPHC
+  AuthM5KCpa.m5CpaEraseEventsE
+
+private theorem cpa_bindV_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {α β : PT} (c : Comp pqxdhOps I Γ α)
+    (k : Var (α :: Γ) α → Comp pqxdhOps I (α :: Γ) β) (ρ : Env Γ) :
+    (bindV c k).eval ρ = c.eval ρ >>= fun a => (k .zero).eval (.cons a ρ) := rfl
+
+private theorem cpa_letV_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {α β : PT} (e : Expr pqxdhOps Γ α)
+    (k : Var (α :: Γ) α → Comp pqxdhOps I (α :: Γ) β) (ρ : Env Γ) :
+    (letV e k).eval ρ = (k .zero).eval (.cons (e.eval ρ) ρ) := by
+  simp only [letV, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, Comp.eval, pure_bind]
+
+private theorem cpa_caseOptV_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {α β : PT} (e : Expr pqxdhOps Γ (.opt α))
+    (cN : Comp pqxdhOps I Γ β) (cS : Var (α :: Γ) α → Comp pqxdhOps I (α :: Γ) β) (ρ : Env Γ) :
+    (caseOptV e cN cS).eval ρ =
+      match e.eval ρ with | none => cN.eval ρ | some a => (cS .zero).eval (.cons a ρ) := by
+  dsimp only [caseOptV, Comp.eval]; cases e.eval ρ <;> rfl
+
+private theorem cpa_ite_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List PT} {β : PT} (b : Expr pqxdhOps Γ .bool)
+    (cT cF : Comp pqxdhOps I Γ β) (ρ : Env Γ) :
+    (Comp.ite b cT cF).eval ρ = if b.eval ρ = true then cT.eval ρ else cF.eval ρ := rfl
 
 private theorem m5CpaRecvKC_idealS (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Δ : List PT} (mst : Var Γ₁ authM5StateTy) (x : Var Γ₂ recvQTy)
@@ -879,25 +897,34 @@ private theorem m5CpaFinishNormalSendHC_elim (P : Primitives)
       (fun r => (r, shOf P (m5IdealS r.1.2))) <$>
         simulateQ (primElim0 P) ((m5CpaFinishNormalSendKC p mst metaV (Δ := Δ)).eval ρ) := by
   unfold m5CpaFinishNormalSendHC m5CpaFinishNormalSendKC
-  unfold_vhelpers
-  simp only [Comp.eval, simulateQ_bind, map_bind]
+  rw [cpa_bindV_eval, cpa_bindV_eval, simulateQ_bind, simulateQ_bind, map_bind]
   refine bind_congr fun ckP => ?_
+  rw [cpa_bindV_eval, cpa_bindV_eval, simulateQ_bind, simulateQ_bind, map_bind]
   refine bind_congr fun sp? => ?_
+  rw [cpa_caseOptV_eval, cpa_caseOptV_eval]
   simp only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_zero]
   cases sp? with
   | none =>
-    simp only [simulateQ_pure, map_pure]
+    simp only [Comp.eval, simulateQ_pure, map_pure]
     exact congrArg pure (Prod.ext rfl (by
       simpa only [ShElimInv, shOf, m5IdealS_m5PersistPreparedSendE,
         v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using hSh))
   | some sp =>
-    simp only [pure_bind, simulateQ_bind, map_bind]
+    dsimp only
+    rw [cpa_bindV_eval, cpa_bindV_eval, simulateQ_bind, simulateQ_bind, map_bind]
     refine bind_congr fun mk => ?_
+    rw [cpa_letV_eval, cpa_letV_eval]
+    generalize (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.firstMsgADE _ _ _ _).eval _ = adV
+    rw [cpa_bindV_eval, cpa_bindV_eval, simulateQ_bind, simulateQ_bind, map_bind]
     refine bind_congr fun ct => ?_
+    rw [cpa_bindV_eval, cpa_letV_eval, simulateQ_bind]
     rw [finishAuthM5SendNoPHC_elim P _ _ _ _ _ _ _ _ _ _ _ _
       (by simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using hSh)]
-    simp only [pure_bind, simulateQ_pure, map_pure]
-    rfl
+    simp only [pure_bind, Comp.eval, simulateQ_pure, map_pure]
+    generalize (finishAuthM5SendNoPE _ _ _ _ _ _ _ _ _ _).eval _ = rsm
+    refine congrArg pure (Prod.ext (Prod.ext (Prod.ext rfl (m5CpaEraseEventsE_ce rfl)) rfl) ?_)
+    simp only [Expr.eval, get_cons_zero]
+    rw [m5IdealS_m5CpaEraseEventsE]; rfl
 
 private theorem m5CpaFinishPreSendHC_elim (P : Primitives)
     {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List PT}
@@ -909,28 +936,38 @@ private theorem m5CpaFinishPreSendHC_elim (P : Primitives)
       Sum.map (fun r => (r, shOf P (m5IdealS r.1.2))) id <$>
         simulateQ (primElim0 P) ((m5CpaFinishPreSendKC p mst metaV (Δ := Δ)).eval ρ) := by
   unfold m5CpaFinishPreSendHC m5CpaFinishPreSendKC
-  unfold_vhelpers
-  simp only [Comp.eval, simulateQ_bind, map_bind]
+  rw [cpa_bindV_eval, cpa_bindV_eval, simulateQ_bind, simulateQ_bind, map_bind]
   refine bind_congr fun ckP => ?_
+  rw [cpa_bindV_eval, cpa_bindV_eval, simulateQ_bind, simulateQ_bind, map_bind]
   refine bind_congr fun sp? => ?_
+  rw [cpa_caseOptV_eval, cpa_caseOptV_eval]
   simp only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_zero]
   cases sp? with
   | none =>
-    simp only [simulateQ_pure, map_pure, Sum.map_inl]
+    simp only [Comp.eval, simulateQ_pure, map_pure]
     exact congrArg (fun x => pure (Sum.inl x)) (Prod.ext rfl (by
       simpa only [ShElimInv, shOf, m5IdealS_m5PersistPreparedSendE,
         v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using hSh))
   | some sp =>
-    simp only [pure_bind]
+    dsimp only
+    rw [cpa_letV_eval, cpa_letV_eval]
+    generalize (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.firstMsgADE _ _ _ _).eval _ = adV
+    rw [cpa_ite_eval, cpa_ite_eval]
     split
-    · simp only [simulateQ_pure, map_pure, Sum.map_inr, id_eq]
-    · simp only [simulateQ_bind, map_bind]
+    · simp only [Comp.eval, simulateQ_pure, map_pure]; rfl
+    · rw [cpa_bindV_eval, cpa_bindV_eval, simulateQ_bind, simulateQ_bind, map_bind]
       refine bind_congr fun mk => ?_
+      rw [cpa_bindV_eval, cpa_bindV_eval, simulateQ_bind, simulateQ_bind, map_bind]
       refine bind_congr fun ct => ?_
+      rw [cpa_bindV_eval, cpa_letV_eval, simulateQ_bind]
       rw [finishAuthM5SendNoPHC_elim P _ _ _ _ _ _ _ _ _ _ _ _
         (by simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using hSh)]
-      simp only [pure_bind, simulateQ_pure, map_pure, Sum.map_inl]
-      rfl
+      simp only [pure_bind, Comp.eval, simulateQ_pure, map_pure]
+      generalize (finishAuthM5SendNoPE _ _ _ _ _ _ _ _ _ _).eval _ = rsm
+      refine congrArg (fun x => pure (Sum.inl x))
+        (Prod.ext (Prod.ext (Prod.ext rfl (m5CpaEraseEventsE_ce rfl)) rfl) ?_)
+      simp only [Expr.eval, get_cons_zero]
+      rw [m5IdealS_m5CpaEraseEventsE]; rfl
 
 private theorem m5CpaSendPreHC_elim (P : Primitives) (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List PT}
@@ -1034,17 +1071,6 @@ private theorem m5CpaSendPostHC_elim (P : Primitives) (S : Setup) (K_on K_ro : �
         exact m5CpaFinishNormalSendHC_elim P _ mst metaV sh _
           (by simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using hSh)
 
-private theorem m5CpaEraseEventsE_ce {Γ₁ Γ₂ : List PT} {ρ₁ : Env Γ₁} {ρ₂ : Env Γ₂}
-    {m₁ : Expr pqxdhOps Γ₁ authM5StateTy} {m₂ : Expr pqxdhOps Γ₂ authM5StateTy}
-    (h : m₁.eval ρ₁ = m₂.eval ρ₂) :
-    (m5CpaEraseEventsE m₁).eval ρ₁ = (m5CpaEraseEventsE m₂).eval ρ₂ := by
-  unfold m5CpaEraseEventsE
-  simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet, v, ext_step_wk, ext_refl_wk,
-    Expr.eval, get_cons_zero, get_cons_succ, h]
-  rfl
-
-attribute [local irreducible] AuthM5KBase.finishAuthM5SendNoPE AuthM5KCpa.m5CpaEraseEventsE
-
 private theorem m5CpaResumeLegHC_elim (P : Primitives)
     (mst : authM5StateTy.denote) (mt : m5CpaMetaTy.denote)
     (pd : m5CpaPayloadTy.denote) (ct? : (Ty.opt (B authMaxWireLen)).denote)
@@ -1055,13 +1081,13 @@ private theorem m5CpaResumeLegHC_elim (P : Primitives)
         simulateQ (primElim0 P)
           (m5CpaResumeLegC.eval (.cons ((mst, mt), (pd, ct?)) .nil)) := by
   unfold m5CpaResumeLegHC m5CpaResumeLegC
-  unfold_vhelpers
-  simp only [Comp.eval, pure_bind, simulateQ_bind, simulateQ_pure, map_pure,
-    Expr.eval, v, ext_step_wk, ext_refl_wk, get_cons_zero, get_cons_succ]
+  repeat rw [cpa_letV_eval]
+  rw [cpa_bindV_eval, simulateQ_bind]
+  simp only [v, ext_step_wk, ext_refl_wk, Expr.eval, get_cons_zero, get_cons_succ]
   rw [finishAuthM5SendNoPHC_elim P]
   swap
   · exact hSh
-  simp only [pure_bind]
+  simp only [pure_bind, Comp.eval, simulateQ_pure, map_pure, Expr.eval, get_cons_zero, get_cons_succ]
   let ρH : Env [idealShadowTy, .opt (B authMaxWireLen), m5CpaPayloadTy, m5CpaMetaTy, authM5StateTy,
       .prod (.prod (.prod authM5StateTy m5CpaMetaTy) (.prod m5CpaPayloadTy (.opt (B authMaxWireLen))))
         idealShadowTy] :=
@@ -1108,10 +1134,14 @@ private theorem m5CpaResumeLegHC_elim (P : Primitives)
         (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.litB authMaxMsgLen [])
         (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))))).eval ρL' :=
     finishAuthM5SendNoPE_ce rfl rfl rfl rfl rfl rfl rfl hGet rfl rfl
+  have hEr : ∀ r : RSM5.denote,
+      (m5CpaEraseEventsE (.snd (.fst (.var .zero)))).eval (.cons (r, shOf P (m5IdealS r.2)) ρH') =
+      (m5CpaEraseEventsE (.snd (.var .zero))).eval (.cons r ρL') := fun _ =>
+    m5CpaEraseEventsE_ce rfl
   refine congrArg (pure (f := OracleComp PrimBaseSpec))
     (Prod.ext (Prod.ext (Prod.ext ?_ ?_) rfl) ?_)
   · dsimp only; exact congrArg Prod.fst hFin
-  · dsimp only; exact m5CpaEraseEventsE_ce (congrArg Prod.snd hFin)
+  · dsimp only; exact (hEr _).trans (congrArg (fun r => (m5CpaEraseEventsE (.snd (.var .zero))).eval (.cons r ρL')) hFin)
   · dsimp only
     rw [m5IdealS_m5CpaEraseEventsE]
     exact congrArg (fun r : RSM5.denote => shOf P (m5IdealS r.2)) hFin

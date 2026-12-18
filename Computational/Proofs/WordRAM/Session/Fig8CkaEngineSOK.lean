@@ -474,6 +474,154 @@ theorem cSafeInjE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaS
   have htl := hP.2.2.2.2.2.2.2.1 l hl
   exact ⟨lt_of_le_of_lt (by omega) hEpΔ, lt_of_le_of_lt (by omega) hEpΔ⟩
 
+private theorem ef_cpa_ite {Γ : List (Ty (Fig8CkaSig ℓ Pt))} {a : Ty (Fig8CkaSig ℓ Pt)}
+    (b : Expr OO Γ .bool) (t e : Expr OO Γ a) (ρ : Env (CTX Γ))
+    (hb : EF (compilePureAuxExpr MB b) ρ)
+    (ht : (compilePureAuxExpr MB b).eval ρ = true → EF (compilePureAuxExpr MB t) ρ)
+    (he : (compilePureAuxExpr MB b).eval ρ = false → EF (compilePureAuxExpr MB e) ρ) :
+    EF (compilePureAuxExpr MB (.ite b t e)) ρ := by
+  refine ⟨hb, ?_⟩
+  cases h : (compilePureAuxExpr MB b).eval ρ
+  · simpa only [h, Bool.false_eq_true, ↓reduceIte] using he h
+  · simpa only [h, ↓reduceIte] using ht h
+
+private theorem ef_cpa_letE {Γ : List (Ty (Fig8CkaSig ℓ Pt))} {a b : Ty (Fig8CkaSig ℓ Pt)}
+    (e : Expr OO Γ a) (body : Expr OO (a :: Γ) b) (ρ : Env (CTX Γ))
+    (he : EF (compilePureAuxExpr MB e) ρ)
+    (hbody : EF (compilePureAuxExpr MB body) (.cons ((compilePureAuxExpr MB e).eval ρ) ρ)) :
+    EF (compilePureAuxExpr MB (.letE e body)) ρ :=
+  ⟨he, hbody⟩
+
+omit [BitCodec Pt] in
+private theorem eval_cpa_ite {Γ : List (Ty (Fig8CkaSig ℓ Pt))} {a : Ty (Fig8CkaSig ℓ Pt)}
+    (b : Expr OO Γ .bool) (t e : Expr OO Γ a) (ρ : Env (CTX Γ)) :
+    (compilePureAuxExpr MB (.ite b t e)).eval ρ =
+      if (compilePureAuxExpr MB b).eval ρ = true then (compilePureAuxExpr MB t).eval ρ
+      else (compilePureAuxExpr MB e).eval ρ := rfl
+
+omit [BitCodec Pt] in
+private theorem eval_cpa_letE {Γ : List (Ty (Fig8CkaSig ℓ Pt))} {a b : Ty (Fig8CkaSig ℓ Pt)}
+    (e : Expr OO Γ a) (body : Expr OO (a :: Γ) b) (ρ : Env (CTX Γ)) :
+    (compilePureAuxExpr MB (.letE e body)).eval ρ =
+      (compilePureAuxExpr MB body).eval (.cons ((compilePureAuxExpr MB e).eval ρ) ρ) := rfl
+
+private theorem ef_cpa_cLeakE {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
+    (s : Expr OO Γ (cGsTy vpT)) (l : Expr OO Γ .nat) (ρ : Env (CTX Γ))
+    (hs : EF (compilePureAuxExpr MB s) ρ) (hl : EF (compilePureAuxExpr MB l) ρ)
+    (hlen : Fits w (((compilePureAuxExpr MB s).eval ρ).2.2.2.2.2.2.2.2.2.2.1.length + 1)) :
+    EF (compilePureAuxExpr MB (cLeakE s l)) ρ :=
+  ⟨⟨hs, hl⟩, trivial, trivial, trivial, trivial, trivial,
+    exprFitsW_maxOptE trivial trivial, trivial, trivial, trivial, trivial,
+    ⟨exprFitsW_maxOptE trivial trivial, trivial, hlen⟩, trivial⟩
+
+omit [BitCodec Pt] in
+private theorem eval_cpa_cGsMk {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
+    (e1 : Expr OO Γ (.prod vpT vpT)) (e2 e3 : Expr OO Γ .bool)
+    (e4 e5 : Expr OO Γ (.prod .nat .nat)) (e6 : Expr OO Γ (.opt .nat))
+    (e7 : Expr OO Γ (.list cRecTy)) (e8 : Expr OO Γ (.list posTy))
+    (e9 : Expr OO Γ (.prod (.tbl (.tbl .bool)) (.tbl (.tbl .bool))))
+    (e10 : Expr OO Γ (.prod (.tbl .nat) (.tbl .nat)))
+    (e11 : Expr OO Γ (.list .nat)) (e12 : Expr OO Γ (.list (.prod .bool .nat)))
+    (ρ : Env (CTX Γ)) :
+    (compilePureAuxExpr MB (cGsMk e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12)).eval ρ =
+      ((compilePureAuxExpr MB e1).eval ρ, (compilePureAuxExpr MB e2).eval ρ,
+       (compilePureAuxExpr MB e3).eval ρ, (compilePureAuxExpr MB e4).eval ρ,
+       (compilePureAuxExpr MB e5).eval ρ, (compilePureAuxExpr MB e6).eval ρ,
+       (compilePureAuxExpr MB e7).eval ρ, (compilePureAuxExpr MB e8).eval ρ,
+       (compilePureAuxExpr MB e9).eval ρ, (compilePureAuxExpr MB e10).eval ρ,
+       (compilePureAuxExpr MB e11).eval ρ, (compilePureAuxExpr MB e12).eval ρ) := rfl
+
+omit [BitCodec Pt] in
+private theorem eval_cpa_cLeakE {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
+    (s : Expr OO Γ (cGsTy vpT)) (l : Expr OO Γ .nat) (ρ : Env (CTX Γ)) :
+    let g := (compilePureAuxExpr MB s).eval ρ
+    let lv := (compilePureAuxExpr MB l).eval ρ
+    let m := Option.elim g.2.2.2.2.2.1 lv (fun x => max x lv)
+    (compilePureAuxExpr MB (cLeakE s l)).eval ρ =
+      (g.1, g.2.1, g.2.2.1, g.2.2.2.1, g.2.2.2.2.1, some m,
+       g.2.2.2.2.2.2.1, g.2.2.2.2.2.2.2.1, g.2.2.2.2.2.2.2.2.1,
+       g.2.2.2.2.2.2.2.2.2.1, m :: g.2.2.2.2.2.2.2.2.2.2.1, g.2.2.2.2.2.2.2.2.2.2.2) := by
+  simp only [cLeakE, compilePureAuxExpr, Expr.eval, cGsMk, cGsSt, cGsB, cGsWin, cGsEpoch, cGsIdx,
+    cGsTL, cGsTrans, cGsChall, cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs, maxOptE, maxN, leN, Expr.v0,
+    Expr.v1, mapVarAux, Env.get]
+  rcases (compilePureAuxExpr MB s).eval ρ with ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩
+  generalize (compilePureAuxExpr MB l).eval ρ = lv
+  cases a6 with
+  | none => rfl
+  | some x =>
+    have hmx : (if (!decide (lv < x)) = true then lv else x) = max x lv := by
+      rw [Nat.max_def]; by_cases h : lv < x <;> simp [h]
+    simp only [Option.elim, hmx]
+
+private theorem ef_cpa_cAfterCorrBody {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
+    (s2 : Expr OO Γ (cGsTy vpT)) (eP : Expr OO Γ .bool) (eEp : Expr OO Γ .nat) (ρ : Env (CTX Γ))
+    (hs2 : EF (compilePureAuxExpr MB s2) ρ) (hP : EF (compilePureAuxExpr MB eP) ρ)
+    (hEp : EF (compilePureAuxExpr MB eEp) ρ)
+    (hlen : Fits w (((compilePureAuxExpr MB s2).eval ρ).2.2.2.2.2.2.2.2.2.2.2.length + 1)) :
+    EF (compilePureAuxExpr MB (cGsMk (cGsSt s2) (cGsB s2) (cGsWin s2) (cGsEpoch s2) (cGsIdx s2)
+      (cGsTL s2) (cGsTrans s2) (cGsChall s2) (cGsComp s2) (cGsMaxAcc s2) (cGsLeaks s2)
+      (.cons (.pair eP eEp) (cGsCorrs s2)))) ρ :=
+  ⟨hs2, hs2, hs2, hs2, hs2, hs2, hs2, hs2, hs2, hs2, hs2, ⟨⟨hP, hEp⟩, hs2, hlen⟩⟩
+
+omit [BitCodec Pt] in
+private theorem eval_cpa_cAfterCorrBody {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
+    (s2 : Expr OO Γ (cGsTy vpT)) (eP : Expr OO Γ .bool) (eEp : Expr OO Γ .nat) (ρ : Env (CTX Γ)) :
+    let g := (compilePureAuxExpr MB s2).eval ρ
+    (compilePureAuxExpr MB (cGsMk (cGsSt s2) (cGsB s2) (cGsWin s2) (cGsEpoch s2) (cGsIdx s2)
+      (cGsTL s2) (cGsTrans s2) (cGsChall s2) (cGsComp s2) (cGsMaxAcc s2) (cGsLeaks s2)
+      (.cons (.pair eP eEp) (cGsCorrs s2)))).eval ρ =
+      (g.1, g.2.1, g.2.2.1, g.2.2.2.1, g.2.2.2.2.1, g.2.2.2.2.2.1,
+       g.2.2.2.2.2.2.1, g.2.2.2.2.2.2.2.1, g.2.2.2.2.2.2.2.2.1,
+       g.2.2.2.2.2.2.2.2.2.1, g.2.2.2.2.2.2.2.2.2.2.1,
+       ((compilePureAuxExpr MB eP).eval ρ, (compilePureAuxExpr MB eEp).eval ρ) ::
+         g.2.2.2.2.2.2.2.2.2.2.2) := rfl
+
+omit [BitCodec Pt] in
+private theorem eval_cpa_cEpMgmtBody {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
+    (qep : ℕ) (bSnd bSafe : Expr OO (.prod (cGsTy vpT) (.prod .bool .bool) :: Γ) .bool)
+    (g : (MTy (cGsTy vpT)).denote) (pb badv : Bool) (ρ_rest : Env (CTX Γ)) :
+    (compilePureAuxExpr MB (Γ := .prod (cGsTy vpT) (.prod .bool .bool) :: Γ)
+      (.ite bSnd
+        (.ite (.lt (.nat qep) (.add (pGet (cGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1))) .none
+          (.letE (.ite (.and (.snd (.snd .v0)) (.not bSafe))
+              (cLeakE (.fst .v0) (.add (pGet (cGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1))) (.fst .v0))
+            (.some (cGsMk (cGsSt .v0) (cGsB .v0) (cGsWin .v0)
+              (pSet (cGsEpoch .v0) (.fst (.snd .v1)) (.add (pGet (cGsEpoch .v0) (.fst (.snd .v1))) (.nat 1)))
+              (pSet (cGsIdx .v0) (.fst (.snd .v1)) (.nat 0))
+              (cGsTL .v0) (cGsTrans .v0) (cGsChall .v0) (cGsComp .v0)
+              (cGsMaxAcc .v0) (cGsLeaks .v0) (cGsCorrs .v0)))))
+        (.ite (.lt (.nat qep) (pGet (cGsEpoch (.fst .v0)) (.fst (.snd .v0)))) .none (.some (.fst .v0))))).eval
+      (Env.cons ((g, pb, badv) : (MTy (.prod (cGsTy vpT) (.prod .bool .bool))).denote) ρ_rest) =
+      let epP := if pb = true then g.2.2.2.1.2 else g.2.2.2.1.1
+      let epNext := epP + 1
+      if (compilePureAuxExpr MB bSnd).eval
+          (Env.cons ((g, pb, badv) : (MTy (.prod (cGsTy vpT) (.prod .bool .bool))).denote) ρ_rest) = true then
+        if decide (qep < epNext) = true then none
+        else
+          let s1 := if (badv && !(compilePureAuxExpr MB bSafe).eval
+              (Env.cons ((g, pb, badv) : (MTy (.prod (cGsTy vpT) (.prod .bool .bool))).denote) ρ_rest)) = true then
+            let m := Option.elim g.2.2.2.2.2.1 epNext (fun x => max x epNext)
+            (g.1, g.2.1, g.2.2.1, g.2.2.2.1, g.2.2.2.2.1, some m,
+             g.2.2.2.2.2.2.1, g.2.2.2.2.2.2.2.1, g.2.2.2.2.2.2.2.2.1,
+             g.2.2.2.2.2.2.2.2.2.1, m :: g.2.2.2.2.2.2.2.2.2.2.1, g.2.2.2.2.2.2.2.2.2.2.2)
+          else g
+          let ep1 := (if pb = true then s1.2.2.2.1.2 else s1.2.2.2.1.1) + 1
+          some (s1.1, s1.2.1, s1.2.2.1,
+            (if pb = true then (s1.2.2.2.1.1, ep1) else (ep1, s1.2.2.2.1.2)),
+            (if pb = true then (s1.2.2.2.2.1.1, 0) else (0, s1.2.2.2.2.1.2)),
+            s1.2.2.2.2.2.1, s1.2.2.2.2.2.2.1, s1.2.2.2.2.2.2.2.1, s1.2.2.2.2.2.2.2.2.1,
+            s1.2.2.2.2.2.2.2.2.2.1, s1.2.2.2.2.2.2.2.2.2.2.1, s1.2.2.2.2.2.2.2.2.2.2.2)
+      else if decide (qep < epP) = true then none else some g := by
+  rw [eval_cpa_ite]
+  cases (compilePureAuxExpr MB bSnd).eval
+    (Env.cons ((g, pb, badv) : (MTy (.prod (cGsTy vpT) (.prod .bool .bool))).denote) ρ_rest)
+  · simp only [Bool.false_eq_true, ↓reduceIte, compilePureAuxExpr, Expr.eval,
+      cGsEpoch, pGet, Expr.v0, mapVarAux, Env.get]
+  · simp only [↓reduceIte, eval_cpa_ite, eval_cpa_letE, eval_cpa_cLeakE]
+    simp only [compilePureAuxExpr, Expr.eval, cGsMk, cGsSt, cGsB, cGsWin, cGsEpoch, cGsIdx,
+      cGsTL, cGsTrans, cGsChall, cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs, pGet, pSet,
+      Expr.v0, Expr.v1, mapVarAux, Env.get]
+
 /-- `cEpMgmtE`: bumps `leaks.length ≤ k + 1` while keeping `idx`, `trList`, `chall`, `corrs ≤ k`. -/
 theorem cEpMgmtE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
     {vpOK : (MTy vpT).denote → Prop} {Δ qep k rawCap mCap ptCap Bmax : ℕ}
@@ -510,46 +658,39 @@ theorem cEpMgmtE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSi
         (.cons (((st, b, win, (epA, epB), idx, tL, trList, chall, comp, maxAcc, leaks, corrs),
           pb, badv)) ρ_rest) :=
       ⟨exprFitsW_pGet trivial trivial, h1, by cases pb <;> exact hEpFit⟩
-    refine ⟨OuterDFEnginePureSOK.exprFitsW_sendsInE h2 trivial hEpAdd, ?_⟩
-    split_ifs
-    · refine ⟨⟨hqep, hEpAdd⟩, ?_⟩
-      split_ifs
-      · exact trivial
-      · refine ⟨⟨⟨trivial, ⟨⟨trivial, trivial⟩,
+    refine ef_cpa_ite _ _ _ _ (OuterDFEnginePureSOK.exprFitsW_sendsInE h2 trivial hEpAdd) (fun _ => ?_) (fun _ => ?_)
+    · refine ef_cpa_ite _ _ _ _ ⟨hqep, hEpAdd⟩ (fun _ => trivial) (fun _ => ?_)
+      refine ef_cpa_letE _ _ _ ?_ ?_
+      · refine ef_cpa_ite _ _ _ _
+          ⟨trivial, ⟨⟨trivial, trivial⟩,
             exprFitsW_healedByE trivial (exprFitsW_pGet trivial trivial)
-              (fun l hl => ⟨hΔ, lt_of_le_of_lt (by have := htL l hl; omega) hEpΔ⟩)⟩⟩, ?_⟩, ?_⟩
-        · split_ifs
-          · exact ⟨⟨trivial, hEpAdd⟩, trivial, trivial, trivial, trivial, trivial,
-              exprFitsW_maxOptE trivial trivial, trivial, trivial, trivial, trivial,
-              ⟨exprFitsW_maxOptE trivial trivial, trivial,
-                lt_of_le_of_lt (Nat.add_le_add_right hlen 1) hk1⟩, trivial⟩
-          · exact trivial
-        · have hEp1 : ∀ (g1 : CGs ℓ Pt (MTy vpT).denote), g1.2.2.2.1 = (epA, epB) →
-              EF (compilePureAuxExpr MB (.some (cGsMk
-                (cGsSt (Γ' := cGsTy vpT :: .prod (cGsTy vpT) (.prod .bool .bool) :: Γ) .v0)
-                (cGsB .v0) (cGsWin .v0)
-                (pSet (cGsEpoch .v0) (.fst (.snd .v1))
-                  (.add (pGet (cGsEpoch .v0) (.fst (.snd .v1))) (.nat 1)))
-                (pSet (cGsIdx .v0) (.fst (.snd .v1)) (.nat 0))
-                (cGsTL .v0) (cGsTrans .v0) (cGsChall .v0) (cGsComp .v0)
-                (cGsMaxAcc .v0) (cGsLeaks .v0) (cGsCorrs .v0))))
-                (.cons g1 (.cons (((st, b, win, (epA, epB), idx, tL, trList, chall, comp, maxAcc,
-                  leaks, corrs), pb, badv)) ρ_rest)) := by
-            rintro ⟨_, _, _, ⟨eA', eB'⟩, _⟩ heq; injection heq with hA' hB'; subst eA' eB'
-            exact ⟨trivial, trivial, trivial,
-              exprFitsW_pSet trivial trivial
-                ⟨exprFitsW_pGet trivial trivial, h1, by cases pb <;> exact hEpFit⟩,
-              exprFitsW_pSet trivial trivial h0,
-              trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
-          have hite : ∀ (c : Bool) (x y : CGs ℓ Pt (MTy vpT).denote),
-              x.2.2.2.1 = (epA, epB) → y.2.2.2.1 = (epA, epB) →
-              (if c = true then x else y).2.2.2.1 = (epA, epB) :=
-            fun c x y hx hy => by cases c <;> assumption
-          exact hEp1 _ (hite _ _ _ rfl rfl)
-    · refine ⟨⟨hqep, exprFitsW_pGet trivial trivial⟩, ?_⟩; split_ifs <;> exact trivial
+              (fun l hl => ⟨hΔ, lt_of_le_of_lt (by have := htL l hl; omega) hEpΔ⟩)⟩⟩
+          (fun _ => ef_cpa_cLeakE _ _ _ trivial hEpAdd (lt_of_le_of_lt (Nat.add_le_add_right hlen 1) hk1))
+          (fun _ => trivial)
+      · have hEp1 : ∀ (g1 : CGs ℓ Pt (MTy vpT).denote), g1.2.2.2.1 = (epA, epB) →
+            EF (compilePureAuxExpr MB (.some (cGsMk
+              (cGsSt (Γ' := cGsTy vpT :: .prod (cGsTy vpT) (.prod .bool .bool) :: Γ) .v0)
+              (cGsB .v0) (cGsWin .v0)
+              (pSet (cGsEpoch .v0) (.fst (.snd .v1))
+                (.add (pGet (cGsEpoch .v0) (.fst (.snd .v1))) (.nat 1)))
+              (pSet (cGsIdx .v0) (.fst (.snd .v1)) (.nat 0))
+              (cGsTL .v0) (cGsTrans .v0) (cGsChall .v0) (cGsComp .v0)
+              (cGsMaxAcc .v0) (cGsLeaks .v0) (cGsCorrs .v0))))
+              (.cons g1 (.cons (((st, b, win, (epA, epB), idx, tL, trList, chall, comp, maxAcc,
+                leaks, corrs), pb, badv)) ρ_rest)) := by
+          rintro ⟨_, _, _, ⟨eA', eB'⟩, _⟩ heq; injection heq with hA' hB'; subst eA' eB'
+          exact ⟨trivial, trivial, trivial,
+            exprFitsW_pSet trivial trivial
+              ⟨exprFitsW_pGet trivial trivial, h1, by cases pb <;> exact hEpFit⟩,
+            exprFitsW_pSet trivial trivial h0,
+            trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
+        refine hEp1 _ ?_
+        rw [eval_cpa_ite, eval_cpa_cLeakE]
+        split_ifs <;> rfl
+    · exact ef_cpa_ite _ _ _ _ ⟨hqep, exprFitsW_pGet trivial trivial⟩ (fun _ => trivial) (fun _ => trivial)
   · intro ρ hP _ g' hg'
     rcases ρ with _ | ⟨⟨⟨st, b, win, ⟨epA, epB⟩, ⟨idxA, idxB⟩, tL, trList, chall, comp, maxAcc,
-      leaks, corrs⟩, pb, badv⟩, _⟩
+      leaks, corrs⟩, pb, badv⟩, ρ_rest⟩
     change ℕ at epA epB idxA idxB; change Option ℕ at tL; change Bool at pb badv
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15⟩ := hP.2.1
     have hpack : ∀ {ep' idx' : ℕ × ℕ} {tL' : Option ℕ} {lks' : List ℕ},
@@ -564,43 +705,47 @@ theorem cEpMgmtE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSi
           le_trans h8 (Nat.le_succ k), fun r hr => (h9 r hr).mono (Nat.le_succ k),
           le_trans h10 (Nat.le_succ k), h11, hl1, hl2, le_trans h14 (Nat.le_succ k), h15⟩,
           hi1, hi2, h8, h9, h10, h14⟩
-    cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, cGsMk, cGsSt, cGsB,
-      cGsWin, cGsEpoch, cGsIdx, cGsTL, cGsTrans, cGsChall, cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs,
-      cLeakE, cSafeChE, healedByE, pGet, pSet, maxOptE, maxN, leN, sendsInE, Expr.v0, Expr.v1,
-      Bool.false_eq_true, ite_true, ite_false] at hg' <;>
-      split_ifs at hg' with hsnd hlt hlk <;> cases hg'
-    · have hq : epA + 1 ≤ qep := by have : ¬(qep < epA + 1) := (by simpa using hlt); omega
-      exact hpack (by dsimp only; omega) h4 (Nat.zero_le k) h6
-        (fun z hz => by
-          injection hz with hz; subst hz
-          cases tL with
-          | none => dsimp only; omega
-          | some y => have := h7 y rfl; dsimp only; split_ifs <;> omega)
-        (Nat.add_le_add_right h12 1)
-        (fun x hx => (List.mem_cons.mp hx).elim (fun h => by
-          subst h; cases tL with
-          | none => dsimp only; omega
-          | some y => have := h7 y rfl; dsimp only; split_ifs <;> omega)
-          (h13 x))
-    · have hq : epA + 1 ≤ qep := by have : ¬(qep < epA + 1) := (by simpa using hlt); omega
-      exact hpack (by dsimp only; omega) h4 (Nat.zero_le k) h6 h7 (le_trans h12 (Nat.le_succ k)) h13
-    · exact hpack h3 h4 h5 h6 h7 (le_trans h12 (Nat.le_succ k)) h13
-    · have hq : epB + 1 ≤ qep := by have : ¬(qep < epB + 1) := (by simpa using hlt); omega
-      exact hpack h3 (by dsimp only; omega) h5 (Nat.zero_le k)
-        (fun z hz => by
-          injection hz with hz; subst hz
-          cases tL with
-          | none => dsimp only; omega
-          | some y => have := h7 y rfl; dsimp only; split_ifs <;> omega)
-        (Nat.add_le_add_right h12 1)
-        (fun x hx => (List.mem_cons.mp hx).elim (fun h => by
-          subst h; cases tL with
-          | none => dsimp only; omega
-          | some y => have := h7 y rfl; dsimp only; split_ifs <;> omega)
-          (h13 x))
-    · have hq : epB + 1 ≤ qep := by have : ¬(qep < epB + 1) := (by simpa using hlt); omega
-      exact hpack h3 (by dsimp only; omega) h5 (Nat.zero_le k) h7 (le_trans h12 (Nat.le_succ k)) h13
-    · exact hpack h3 h4 h5 h6 h7 (le_trans h12 (Nat.le_succ k)) h13
+    rw [eval_cpa_cEpMgmtBody] at hg'
+    dsimp only at hg'
+    generalize (compilePureAuxExpr MB (sendsInE (Γ := .prod (cGsTy vpT) (.prod .bool .bool) :: Γ)
+      (.fst (.snd .v0)) (.add (pGet (cGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1)))).eval _ = bSnd at hg'
+    generalize (compilePureAuxExpr MB (cSafeChE Δ
+      (.fst .v0 : Expr OO (.prod (cGsTy vpT) (.prod .bool .bool) :: Γ) (cGsTy vpT))
+      (.fst (.snd .v0)))).eval _ = bSafe at hg'
+    cases bSnd
+    · simp only [Bool.false_eq_true, ↓reduceIte] at hg'
+      by_cases hlt : decide (qep < (if pb = true then epB else epA)) = true
+      · simp only [hlt, ↓reduceIte] at hg'; cases hg'
+      · simp only [hlt, Bool.false_eq_true, ↓reduceIte] at hg'; cases hg'
+        exact hpack h3 h4 h5 h6 h7 (le_trans h12 (Nat.le_succ k)) h13
+    · simp only [↓reduceIte] at hg'
+      by_cases hlt : decide (qep < (if pb = true then epB else epA) + 1) = true
+      · simp only [hlt, ↓reduceIte] at hg'; cases hg'
+      · simp only [hlt, Bool.false_eq_true, ↓reduceIte] at hg'
+        have hq : (if pb = true then epB else epA) + 1 ≤ qep := by
+          have : ¬(qep < (if pb = true then epB else epA) + 1) := by simpa using hlt
+          omega
+        generalize (badv && !bSafe) = bLk at hg'
+        cases bLk
+        · simp only [Bool.false_eq_true, ↓reduceIte] at hg'; cases hg'
+          exact hpack (by cases pb <;> simp only [Bool.false_eq_true, ↓reduceIte] at hq ⊢ <;> omega)
+            (by cases pb <;> simp only [Bool.false_eq_true, ↓reduceIte] at hq ⊢ <;> omega)
+            (by cases pb <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega)
+            (by cases pb <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega)
+            h7 (le_trans h12 (Nat.le_succ k)) h13
+        · simp only [↓reduceIte] at hg'; cases hg'
+          have hmLe : Option.elim tL ((if pb = true then epB else epA) + 1)
+              (fun x => max x ((if pb = true then epB else epA) + 1)) ≤ qep + 1 := by
+            cases tL with
+            | none => dsimp only [Option.elim]; omega
+            | some y => dsimp only [Option.elim]; exact max_le (h7 y rfl) (by omega)
+          refine hpack (by cases pb <;> simp only [Bool.false_eq_true, ↓reduceIte] at hq ⊢ <;> omega)
+            (by cases pb <;> simp only [Bool.false_eq_true, ↓reduceIte] at hq ⊢ <;> omega)
+            (by cases pb <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega)
+            (by cases pb <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega)
+            (fun z hz => by injection hz with hz; subst hz; exact hmLe)
+            (Nat.add_le_add_right h12 1)
+            (fun x hx => (List.mem_cons.mp hx).elim (· ▸ hmLe) (h13 x))
 
 private theorem efCompSet {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
     {comp : Expr OO Γ (.prod (.tbl (.tbl .bool)) (.tbl (.tbl .bool)))}
@@ -753,41 +898,44 @@ theorem cAcceptE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSi
         (if (compilePureAuxExpr MB p).eval ρ' then ((compilePureAuxExpr MB ma).eval ρ').2
          else ((compilePureAuxExpr MB ma).eval ρ').1) ((compilePureAuxExpr MB ep).eval ρ') :=
     fun _ _ _ ρ' => OuterDFEnginePureSOK.eval_maxAccGet _ _ _ ρ'
+  have h1l : ∀ {Γ'} (ma : Expr OO Γ' (.prod (.tbl .nat) (.tbl .nat))) (p : Expr OO Γ' .bool)
+      (ep val : Expr OO Γ' .nat) (ρ') (t : ℕ),
+      ((compilePureAuxExpr MB (maxAccSet ma p ep val)).eval ρ').1 t =
+        if !(compilePureAuxExpr MB p).eval ρ' ∧ t = (compilePureAuxExpr MB ep).eval ρ'
+        then (compilePureAuxExpr MB val).eval ρ' else ((compilePureAuxExpr MB ma).eval ρ').1 t :=
+    fun _ _ _ _ ρ' t => OuterDFEnginePureSOK.eval_maxAccSet_fst _ _ _ _ ρ' t
+  have h1r : ∀ {Γ'} (ma : Expr OO Γ' (.prod (.tbl .nat) (.tbl .nat))) (p : Expr OO Γ' .bool)
+      (ep val : Expr OO Γ' .nat) (ρ') (t : ℕ),
+      ((compilePureAuxExpr MB (maxAccSet ma p ep val)).eval ρ').2 t =
+        if (compilePureAuxExpr MB p).eval ρ' ∧ t = (compilePureAuxExpr MB ep).eval ρ'
+        then (compilePureAuxExpr MB val).eval ρ' else ((compilePureAuxExpr MB ma).eval ρ').2 t :=
+    fun _ _ _ _ ρ' t => OuterDFEnginePureSOK.eval_maxAccSet_snd _ _ _ _ ρ' t
   refine ⟨?_, ?_, ?_, ?_, hidxA, hidxB, htL, htrLen, htrMem, hchLen, fun e' => ⟨?_, ?_⟩,
     hlkLen, hlkMem, hcrLen, hcrMem⟩
-  · cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, cGsSt, pSet,
-      Expr.v0, Bool.false_eq_true, ite_true, ite_false] <;> assumption
-  · cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, cGsSt, pSet,
-      Expr.v0, Bool.false_eq_true, ite_true, ite_false] <;> assumption
-  · cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, cGsEpoch, pSet, pGet,
-      maxN, leN, posEpoch, Expr.v0, Bool.false_eq_true, ite_true, ite_false] <;>
-      (try split_ifs) <;> omega
-  · cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, cGsEpoch, pSet, pGet,
-      maxN, leN, posEpoch, Expr.v0, Bool.false_eq_true, ite_true, ite_false] <;>
-      (try split_ifs) <;> omega
-  · have h1 : ∀ {Γ'} (ma : Expr OO Γ' (.prod (.tbl .nat) (.tbl .nat))) (p : Expr OO Γ' .bool)
-        (ep val : Expr OO Γ' .nat) (ρ') (t : ℕ),
-        ((compilePureAuxExpr MB (maxAccSet ma p ep val)).eval ρ').1 t =
-          if !(compilePureAuxExpr MB p).eval ρ' ∧ t = (compilePureAuxExpr MB ep).eval ρ'
-          then (compilePureAuxExpr MB val).eval ρ' else ((compilePureAuxExpr MB ma).eval ρ').1 t :=
-      fun _ _ _ _ ρ' t => OuterDFEnginePureSOK.eval_maxAccSet_fst _ _ _ _ ρ' t
-    dsimp only [compilePureAuxExpr, Expr.eval, cGsMk, cGsMaxAcc]; rw [h1, h2, h3]
-    cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, posEpoch, posIdx,
-      Expr.v0, Bool.not_false, Bool.not_true, Bool.false_eq_true, ite_true, ite_false, true_and,
-      false_and]
-    · split_ifs <;> [exact max_le (hmax ps.2.1).1 hpIdx; exact (hmax e').1]
-    · exact (hmax e').1
-  · have h1 : ∀ {Γ'} (ma : Expr OO Γ' (.prod (.tbl .nat) (.tbl .nat))) (p : Expr OO Γ' .bool)
-        (ep val : Expr OO Γ' .nat) (ρ') (t : ℕ),
-        ((compilePureAuxExpr MB (maxAccSet ma p ep val)).eval ρ').2 t =
-          if (compilePureAuxExpr MB p).eval ρ' ∧ t = (compilePureAuxExpr MB ep).eval ρ'
-          then (compilePureAuxExpr MB val).eval ρ' else ((compilePureAuxExpr MB ma).eval ρ').2 t :=
-      fun _ _ _ _ ρ' t => OuterDFEnginePureSOK.eval_maxAccSet_snd _ _ _ _ ρ' t
-    dsimp only [compilePureAuxExpr, Expr.eval, cGsMk, cGsMaxAcc]; rw [h1, h2, h3]
-    cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, posEpoch, posIdx,
-      Expr.v0, Bool.false_eq_true, ite_true, ite_false, true_and, false_and]
-    · exact (hmax e').2
-    · split_ifs <;> [exact max_le (hmax ps.2.1).2 hpIdx; exact (hmax e').2]
+  · cases pb <;> [exact hnv; exact hA]
+  · cases pb <;> [exact hB; exact hnv]
+  · dsimp only [compilePureAuxExpr, Expr.eval, cGsMk, cGsEpoch, pSet]; rw [h2]
+    simp only [compilePureAuxExpr, Expr.eval, pGet, posEpoch, Expr.v0, mapVarAux, Env.get]
+    cases pb <;> simp only [Bool.false_eq_true, ↓reduceIte]
+    · exact max_le hepA hpEp
+    · exact hepA
+  · dsimp only [compilePureAuxExpr, Expr.eval, cGsMk, cGsEpoch, pSet]; rw [h2]
+    simp only [compilePureAuxExpr, Expr.eval, pGet, posEpoch, Expr.v0, mapVarAux, Env.get]
+    cases pb <;> simp only [Bool.false_eq_true, ↓reduceIte]
+    · exact hepB
+    · exact max_le hepB hpEp
+  · dsimp only [compilePureAuxExpr, Expr.eval, cGsMk, cGsMaxAcc]; rw [h1l, h2, h3]
+    change (if !pb = true ∧ e' = ps.2.1 then max ((if pb = true then maB else maA) ps.2.1) ps.2.2 else maA e') ≤ Bmax
+    cases pb
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      split_ifs <;> [exact max_le (hmax ps.2.1).1 hpIdx; exact (hmax e').1]
+    · simp only [↓reduceIte]; exact (hmax e').1
+  · dsimp only [compilePureAuxExpr, Expr.eval, cGsMk, cGsMaxAcc]; rw [h1r, h2, h3]
+    change (if pb = true ∧ e' = ps.2.1 then max ((if pb = true then maB else maA) ps.2.1) ps.2.2 else maB e') ≤ Bmax
+    cases pb
+    · simp only [Bool.false_eq_true, false_and, ↓reduceIte]; exact (hmax e').2
+    · simp only [↓reduceIte, true_and]
+      split_ifs <;> [exact max_le (hmax ps.2.1).2 hpIdx; exact (hmax e').2]
 
 /-- `cChallContainsE` (`B = Bs + Bpos`). -/
 theorem cChallContainsE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}
@@ -890,51 +1038,41 @@ theorem cAfterCorrE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8Ck
     have hs2F : EF (compilePureAuxExpr MB
           (cLeakE es1 (maxN (.fst (cGsEpoch (.fst .v0))) (.snd (cGsEpoch (.fst .v0))))))
         (.cons ((st, b, win, ep, idx, tL, trList, chall, comp, maxAcc, leaks, corrs), pb) ρ_rest) :=
-      ⟨⟨hs1F, exprFitsW_maxN trivial trivial⟩, trivial, trivial, trivial, trivial, trivial,
-        exprFitsW_maxOptE trivial trivial, trivial, trivial, trivial, trivial,
-        ⟨exprFitsW_maxOptE trivial trivial, trivial,
-          lt_of_le_of_lt (Nat.add_le_add_right hlkLen 1) hk1⟩, trivial⟩
-    exact ⟨hs2F, hs2F, hs2F, hs2F, hs2F, hs2F, hs2F, hs2F, hs2F, hs2F, hs2F,
-      ⟨⟨trivial, exprFitsW_pGet trivial trivial⟩, hs2F,
-        lt_of_le_of_lt (Nat.add_le_add_right hcrLen 1) hk1⟩⟩
+      ef_cpa_cLeakE _ _ _ hs1F (exprFitsW_maxN trivial trivial)
+        (lt_of_le_of_lt (Nat.add_le_add_right hlkLen 1) hk1)
+    exact ef_cpa_cAfterCorrBody _ _ _ _ hs2F trivial (exprFitsW_pGet trivial trivial)
+      (by rw [eval_cpa_cLeakE]; exact lt_of_le_of_lt (Nat.add_le_add_right hcrLen 1) hk1)
   · intro ρ hP _
     rcases ρ with _ | ⟨⟨⟨st, b, win, ⟨epA, epB⟩, idx, tL, trList, chall, comp, maxAcc, leaks,
       corrs⟩, pb⟩, ρ_rest⟩
     obtain ⟨hA, hB, hepA, hepB, hi1, hi2, htL, htrL, htrM, hchL, hma, hlkL, hlkM, hcrL, hcrM⟩ :=
       hP.2.1
+    rw [eval_cpa_cAfterCorrBody, eval_cpa_cLeakE, eval_cpa_cGsMk]
+    dsimp only [CgsInv]
     have hmx : (compilePureAuxExpr MB (maxN (.fst (cGsEpoch
           (Γ' := .prod (cGsTy vpT) .bool :: Γ) (.fst .v0))) (.snd (cGsEpoch (.fst .v0))))).eval
         (.cons ((st, b, win, (epA, epB), idx, tL, trList, chall, comp, maxAcc, leaks, corrs),
-          pb) ρ_rest) ≤ qep + 1 := by
-      simp only [maxN, leN, compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, cGsEpoch, Expr.v0]
-      split_ifs <;> omega
-    have hmv : ∀ (comp' : (ℕ → ℕ → Bool) × (ℕ → ℕ → Bool)) (m1 : ℕ), m1 ≤ qep + 1 →
-        (compilePureAuxExpr MB (maxOptE (Γ := .prod (cGsTy vpT) .nat :: .prod (cGsTy vpT) .bool :: Γ)
-          (cGsTL (.fst .v0)) (.snd .v0))).eval
-          (.cons ((st, b, win, (epA, epB), idx, tL, trList, chall, comp', maxAcc, leaks, corrs), m1)
-            (.cons ((st, b, win, (epA, epB), idx, tL, trList, chall, comp, maxAcc, leaks, corrs),
-              pb) ρ_rest)) ≤ qep + 1 := by
-      intro comp' m1 hm1
-      cases tL with
+          pb) ρ_rest) ≤ qep + 1 :=
+      (OuterDFEnginePureSOK.eval_maxN _ _ _).trans_le (max_le hepA hepB)
+    have htl : (compilePureAuxExpr MB (cGsTL (Γ' := .prod (cGsTy vpT) .bool :: Γ) (.fst .v0))).eval
+        (.cons ((st, b, win, (epA, epB), idx, tL, trList, chall, comp, maxAcc, leaks, corrs),
+          pb) ρ_rest) = tL := rfl
+    have hmv : ∀ (o : Option ℕ) (m1 : ℕ), (∀ x, o = some x → x ≤ qep + 1) → m1 ≤ qep + 1 →
+        Option.elim o m1 (fun x => max x m1) ≤ qep + 1 := fun o m1 ho hm1 => by
+      cases o with
       | none => exact hm1
-      | some x =>
-          have := htL x rfl
-          simp only [maxOptE, maxN, leN, compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, cGsTL,
-            Expr.v0, Expr.v1]
-          split_ifs <;> omega
-    dsimp only [CgsInv, compilePureAuxExpr, Expr.eval, mapVarAux, cGsMk, cGsSt, cGsB, cGsWin,
-      cGsEpoch, cGsIdx, cGsTL, cGsTrans, cGsChall, cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs,
-      cLeakE, pGet, Expr.v0, Env.get_cons_zero]
+      | some x => exact max_le (ho x rfl) hm1
+    have hmRes := hmv _ _ (fun x hx => htL x (htl ▸ hx)) hmx
     exact ⟨hA, hB, hepA, hepB, le_trans hi1 (Nat.le_succ k), le_trans hi2 (Nat.le_succ k),
-      (fun l hl => by injection hl with hl; subst hl; exact hmv _ _ hmx),
+      (fun l hl => by injection hl with hl; subst hl; exact hmRes),
       le_trans htrL (Nat.le_succ k), fun r hr => (htrM r hr).mono (Nat.le_succ k),
       le_trans hchL (Nat.le_succ k), hma, Nat.add_le_add_right hlkL 1,
-      (fun l hl => (List.mem_cons.mp hl).elim (· ▸ hmv _ _ hmx) (hlkM l)),
+      (fun l hl => (List.mem_cons.mp hl).elim (fun h => by subst h; exact hmRes) (hlkM l)),
       Nat.add_le_add_right hcrL 1,
       fun c hc => (List.mem_cons.mp hc).elim (fun h => by
         subst h
-        cases pb <;> simp only [eq_self, Bool.false_eq_true, ite_true, ite_false] <;>
-          assumption) (hcrM c)⟩
+        cases pb <;> simp only [compilePureAuxExpr, Expr.eval, Env.get, mapVarAux, cGsEpoch, pGet,
+          Expr.v0, Bool.false_eq_true, ite_true, ite_false] <;> assumption) (hcrM c)⟩
 
 /-- `cAuthOKE` (`B = BtL + Bt + Bs`). -/
 theorem cAuthOKE_sessOK {vpT : Ty (Fig8CkaSig ℓ Pt)} {Γ : List (Ty (Fig8CkaSig ℓ Pt))}

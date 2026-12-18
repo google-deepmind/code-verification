@@ -1455,6 +1455,26 @@ private theorem fig8_desSer3_of (hWin : RAMWordWindow w)
       (by dsimp only [cc, dynFig8SmCodecCode, fig8StepTD]; omega)
       (blockAt_stepN_des w (f8E P w) (f8ECRe P hw0 qc) (f8RRe P hw0 R₀) cc _ _ _ _ xS _)).1)
 
+private theorem fig8InitDesSpec_dynInUnit_df {ℓ w tD tS : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
+    (hw0 : 0 < w) (hw64 : 64 ≤ w) (hPt : ∀ p : Pt, (BitCodec.encode p).length = ptBitsOf Pt)
+    (htD : w + 2 ^ 25 ≤ tD) :
+    Fig8InitDesSpec ℓ Pt w hw0 (dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 tD tS) (dynInTy .unit) := by
+  have hr0 := fig8InitDesSpec_dynInUnit (ℓ := ℓ) (Pt := Pt) (tD := tD) (tS := tS) hw0 hw64 hPt htD
+  have hdDF : (dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 tD tS).des (dynInTy .unit) =
+      phaseDesCode (ℓ := ℓ) (Pt := Pt) w hw0 (dynInTy .unit) ⟨⟨trivial, trivial⟩, trivial⟩ := rfl
+  have hdF8 : (dynFig8SmCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 tD tS).des (dynInTy .unit) =
+      phaseDesCode (ℓ := ℓ) (Pt := Pt) w hw0 (dynInTy .unit) ⟨⟨trivial, trivial⟩, trivial⟩ := rfl
+  have hlDF : (dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 tD tS).desLen (dynInTy .unit) =
+      phaseDesLen (ℓ := ℓ) (Pt := Pt) w hw0 (dynInTy .unit) ⟨⟨trivial, trivial⟩, trivial⟩ := rfl
+  have hlF8 : (dynFig8SmCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 tD tS).desLen (dynInTy .unit) =
+      phaseDesLen (ℓ := ℓ) (Pt := Pt) w hw0 (dynInTy .unit) ⟨⟨trivial, trivial⟩, trivial⟩ := rfl
+  have htDF : (dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 tD tS).tD = tD := rfl
+  have htF8 : (dynFig8SmCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 tD tS).tD = tD := rfl
+  exact ⟨fun M p o hb hc => by
+    rw [hlDF, ← hlF8, htDF, ← htF8]
+    rw [hdDF, ← hdF8] at hc
+    exact hr0.desOKT M p o hb hc, hr0.enc_len_le⟩
+
 private theorem outerDF_desSer3_of (hWin : RAMWordWindow w)
     (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
     (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
@@ -1479,13 +1499,13 @@ private theorem outerDF_desSer3_of (hWin : RAMWordWindow w)
   let cc := dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 (outerDFTD ℓ n) (outerDFTS ℓ n q)
   obtain ⟨h1, h2, h3, h4, _, _, h7, h8⟩ :=
     dynFig8SmDFCodecCode_ccEq (ℓ := ℓ) (Pt := Pt) (tD := outerDFTD ℓ n) (tS := outerDFTS ℓ n q) hw0
-  have hr0 := fig8InitDesSpec_dynInUnit (ℓ := ℓ) (Pt := Pt) (tD := outerDFTD ℓ n)
+  have hr0 := fig8InitDesSpec_dynInUnit_df (ℓ := ℓ) (Pt := Pt) (tD := outerDFTD ℓ n)
     (tS := outerDFTS ℓ n q) hw0 hWin.1 hPt (by have := hWin.2; dsimp only [outerDFTD]; omega)
   exact fig8Like_desSerOKG_3phases (fig8SmCodecDF ℓ Pt) Fig8DFRMatch
     (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q) rfl
     (fun _ => rfl) (fun _ h => h) hWin hPtF hℓ hW P wb qc Ans R₀ cc _ _ (outerFB ℓ n)
     (outerHB ℓ n) outerDst (outerDFXI ℓ q) xS outerDFXF (outerDFDelta ℓ n q)
-    ⟨h1, h2, h3, h4, h7, h8⟩ ⟨hr0.desOKT, hr0.enc_len_le⟩ (outerDF_hWidth hWin hℓ hW)
+    ⟨h1, h2, h3, h4, h7, h8⟩ hr0 (outerDF_hWidth hWin hℓ hW)
     (by dsimp only [fig8StepTD] at htD_ge; omega) (by dsimp only [outerDFTS]; split_ifs <;> omega)
     (fun hq => dfStepTS_le_outerDFTS (n := n) hWin.2 hℓ hq)
     (by dsimp only [outerHB, outerFB]; omega)
@@ -1546,9 +1566,8 @@ private theorem outerDFSlice_haltStep_zero (hWin : RAMWordWindow w)
     htSEq ▸ outerDF_hWidth hWin hℓ hW
   have hB' : Hmax (outerHB ℓ n) (outerDFDelta ℓ n 0) 0 + cc.tS ≤ B := htSEq ▸ le_rfl
   have hdstB : outerFB ℓ n + outerDst < B := by unfold B Hmax; have := hLI.2.2; omega
-  have hr0 := fig8InitDesSpec_dynInUnit (ℓ := ℓ) (Pt := Pt) (tD := tD) (tS := tS) hw0 hWin.1 hPt
+  have hrIn := fig8InitDesSpec_dynInUnit_df (ℓ := ℓ) (Pt := Pt) (tD := tD) (tS := tS) hw0 hWin.1 hPt
     (by have := hWin.2; dsimp only [tD, outerDFTD]; omega)
-  have hrIn : Fig8InitDesSpec ℓ Pt w hw0 cc (dynInTy .unit) := ⟨hr0.desOKT, hr0.enc_len_le⟩
   refine nativeRC_phases_haltStep_of_raw_halts (sessPrimSpec ℓ Pt + W) hw0 hNE
     (outerDFBankCeiling_le_bankSz hWin hℓ hW) hInitH ?_
     (fun {k} hk => (Nat.not_lt_zero k hk).elim) (fun {k} hk => (Nat.not_lt_zero k hk).elim) hFinH ?_
@@ -1679,9 +1698,8 @@ private theorem outerDF_halts3_of (hWin : RAMWordWindow w) (hLaw : LawfulBitCode
     have hEq := compileFig8Adv_nativeRC_reSamp hw0 P I qc R₀ cc (outerFB ℓ n) (outerHB ℓ n)
       outerDst (outerDFXI ℓ q) xS outerDFXF
     obtain ⟨hi, hs, hf, hti, hts, htf⟩ := transducer_fields_of_eq rfl rfl hEq
-    have hr0 := fig8InitDesSpec_dynInUnit (ℓ := ℓ) (Pt := Pt) (tD := outerDFTD ℓ n)
+    have hrIn := fig8InitDesSpec_dynInUnit_df (ℓ := ℓ) (Pt := Pt) (tD := outerDFTD ℓ n)
       (tS := outerDFTS ℓ n q) hw0 hWin.1 hPt (by have := hWin.2; dsimp only [outerDFTD]; omega)
-    have hrIn : Fig8InitDesSpec ℓ Pt w hw0 cc (dynInTy .unit) := ⟨hr0.desOKT, hr0.enc_len_le⟩
     dsimp only [E, EC_re, R_re, T_c] at hi hs hf hti hts htf hRawI hRawS hRawF ⊢
     rw [← hi, ← hti] at hRawI ⊢; rw [← hs, ← hts] at hRawS ⊢; rw [← hf, ← htf] at hRawF ⊢
     exact outerDFSlice_phases_haltStep_of_ext (ℓ := ℓ) (w := w) (n := n) (qep := q) (q := q)

@@ -309,7 +309,6 @@ theorem lPubOf_pub_len_le {wsc : LibsignalCiphertextWithSalt32} {pub : Libsignal
       intro p
       cases h1 : p.pqRatchet <;> cases h2 : p.addresses <;> simp [protoPubSum, h1, h2]
     split_ifs at htf
-    all_goals try cases htf
     rcases hdec : protoSignalCodec.decode buf with _ | p
     · simp [hdec] at htf
     · simp only [hdec] at htf
@@ -1044,11 +1043,23 @@ private theorem implEDFShiftedPaperGen_localVPInv_and_wf {l tStar : ℕ} {b1 : B
   have hDflt : sharedWF_df Pt ℓ w n q t default ∧ ∀ Q, LocalVPInv (m + 1) (es.g.st Q) :=
     ⟨sharedWF_df_default ℓ w n q t, hesNext⟩
   rcases t with (((((⟨P, pm, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩)
-  · exact implEDFPaper_localVPInv_and_wf hWin hℓ hq32 hW hPt hOk hmq hB0 cfg π _ ht es hes hmem
-  · exact implEDFPaper_localVPInv_and_wf hWin hℓ hq32 hW hPt hOk hmq hB0 cfg π _ ht es hes hmem
-  · exact implEDFPaper_localVPInv_and_wf hWin hℓ hq32 hW hPt hOk hmq hB0 cfg π _ ht es hes hmem
+  · change res ∈ support
+        ((implEDFPaper hk Δ qepE maxForwardJumps cfg π
+          (.inr (.inl (.inl (.inl (.inl (.inl (P, pm, r)))))))).run es) at hmem
+    exact implEDFPaper_localVPInv_and_wf hWin hℓ hq32 hW hPt hOk hmq hB0 cfg π _ ht es hes hmem
+  · change res ∈ support
+        ((implEDFPaper hk Δ qepE maxForwardJumps cfg π
+          (.inr (.inl (.inl (.inl (.inl (.inr (P, m₀, m₁, r)))))))).run es) at hmem
+    exact implEDFPaper_localVPInv_and_wf hWin hℓ hq32 hW hPt hOk hmq hB0 cfg π _ ht es hes hmem
+  · change res ∈ support
+        ((implEDFPaper hk Δ qepE maxForwardJumps cfg π
+          (.inr (.inl (.inl (.inl (.inr (P, c))))))).run es) at hmem
+    exact implEDFPaper_localVPInv_and_wf hWin hℓ hq32 hW hPt hOk hmq hB0 cfg π _ ht es hes hmem
   · cases b1
-    · exact implEDFPaper_localVPInv_and_wf hWin hℓ hq32 hW hPt hOk hmq hB0 cfg π _ ht es hes hmem
+    · change res ∈ support
+          ((implEDFPaper hk Δ qepE maxForwardJumps cfg π
+            (.inr (.inl (.inl (.inr (P, c)))))).run es) at hmem
+      exact implEDFPaper_localVPInv_and_wf hWin hℓ hq32 hW hPt hOk hmq hB0 cfg π _ ht es hes hmem
     · change res ∈ support ((injectEB1 hk qepE tStar cfg (P, c)).run es) at hmem
       supp_norm [injectEB1, abortE, CryptoGames.SM.Engine.EM]
       split_ifs at hmem
@@ -1065,9 +1076,12 @@ private theorem implEDFShiftedPaperGen_localVPInv_and_wf {l tStar : ℕ} {b1 : B
     rcases hmem with ⟨⟨revRes, h'⟩, hrevMem, hmem⟩
     exact reveal_corr_step hWin hℓ hq32 hW hPt hOk hmq hes P hrevMem
       (by rintro rfl; supp_norm)
-      (by rintro stOut rfl; supp_norm; unfold afterCorrShifted; split_ifs <;> rfl)
+      (by rintro stOut rfl; supp_norm; dsimp only [afterCorrShifted, CryptoGames.SM.GameState.leak])
   · cases b1
-    · exact implEDFPaper_localVPInv_and_wf hWin hℓ hq32 hW hPt hOk hmq hB0 cfg π _ ht es hes hmem
+    · change res ∈ support
+          ((implEDFPaper hk Δ qepE maxForwardJumps cfg π
+            (.inr (.inr (P, c, c')))).run es) at hmem
+      exact implEDFPaper_localVPInv_and_wf hWin hℓ hq32 hW hPt hOk hmq hB0 cfg π _ ht es hes hmem
     · change res ∈ support ((deliverForgeEB1 hk qepE tStar cfg (P, c, c')).run es) at hmem
       supp_norm [deliverForgeEB1, abortE, CryptoGames.SM.Engine.EM]
       split_ifs at hmem
@@ -1252,14 +1266,12 @@ private theorem localFsHooksOk_hooksPRNGBucketHybrid (Δbucket qepE : ℕ)
     rcases hc : h0.cache t0 with _ | ⟨tCached, σc, kVal⟩ <;> simp only [hc] at hmem <;> split_ifs at hmem
     all_goals
       first
-      | (supp_norm [HM]; all_goals first | simp at hEq | exact ⟨_, rfl⟩)
       | (simp only [StateT.run_bind, mem_support_bind_iff] at hmem
          rcases hmem with ⟨⟨rOut, _⟩, _, hmem⟩
-         try rcases rOut with _ | ⟨_, kOut⟩
-         all_goals (supp_norm [HM]; all_goals first | simp at hEq | exact ⟨_, rfl⟩))
+         rcases rOut with _ | ⟨_, kOut⟩ <;> supp_norm [HM, exists_apply_eq_apply'])
       | (rcases hrc : resolveCorrRoot h0 (t0 - 1) σv0 with _ | _ <;>
-          (simp only [hrc] at hmem; supp_norm [HM]
-           all_goals first | simp at hEq | exact ⟨_, rfl⟩))
+          (simp only [hrc] at hmem; supp_norm [HM, exists_apply_eq_apply']))
+      | supp_norm [HM, exists_apply_eq_apply']
   fsSend_eq _ _ _ _ _ _ _ := rfl
   fsRecv_eq _ _ _ _ _ _ _ := rfl
   commit_pres _ _ _ _ _ _ hmem _ hEq := by supp_solve [hooksPRNGBucketHybridGen, HM]
@@ -1309,17 +1321,27 @@ private theorem mem_support_withWinEpDF_raw {ι : Type} {TSpec : OracleSpec.{0, 
 
 /-! ### Shallow `DslRedWFit` proofs for the 6 CKA / PRNG `Prog` families -/
 
+private theorem fromAEADPRG_take_receive_le {Pt : Type} {ℓ : ℕ}
+    (ae : AEADScheme (BitVec 256) (ℕ × Header Pt) (MsgL ℓ) LibsignalCiphertextWithSalt32)
+    (g : ℕ → PRGScheme (BitVec 256) (BitVec 256 × BitVec 256)) (q B : ℕ) {rs rs' : RS256}
+    {hdr : Header Pt} {e : Ct0} {i : ℕ} {m : MsgL ℓ} (hVR : RSReach maxForwardJumps q rs)
+    (hrec : (let fs0 := fromAEADPRG ae g maxForwardJumps;
+      { fs0 with receive := fun v a c => fs0.receive { v with skippedKeys := v.skippedKeys.take B } a c }).receive
+        rs hdr e = some (rs', i, m)) :
+    i ≤ (q + 1) * (maxForwardJumps + 1) := by
+  have hrsTake : RSReach maxForwardJumps q { rs with skippedKeys := rs.skippedKeys.take B } :=
+    ⟨hVR.1, fun kv hkv => hVR.2 kv (List.mem_of_mem_take hkv)⟩
+  exact (RSReach.receive ae g maxForwardJumps q hrsTake hrec).1
+
 private theorem fsAtomicB_receive_le_B0 {Pt : Type} (C : Crypto) (ℓ q : ℕ)
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) {rs rs' : RS256}
     {hdr : Header Pt} {e : Ct0} {i : ℕ} {m : MsgL ℓ} (hVR : RSReach maxForwardJumps q rs)
     (hrec : (fsAtomicB C ℓ encT idOf ((q + 1) * (maxForwardJumps + 1))).receive rs hdr e =
       some (rs', i, m)) : i ≤ (q + 1) * (maxForwardJumps + 1) := by
   dsimp only [fsAtomicB, fsAtomic] at hrec
-  have hrsTake : RSReach maxForwardJumps q
-      { rs with skippedKeys := rs.skippedKeys.take ((q + 1) * (maxForwardJumps + 1)) } :=
-    ⟨hVR.1, fun kv hkv => hVR.2 kv (List.mem_of_mem_take hkv)⟩
-  exact (RSReach.receive ((aeadAtomic C ℓ encT idOf).movePubPartToAD (lPubOf protoSignalCodec))
-    (lChainPRG C.F) maxForwardJumps q hrsTake hrec).1
+  exact fromAEADPRG_take_receive_le
+    ((aeadAtomic C ℓ encT idOf).movePubPartToAD (lPubOf protoSignalCodec)) (lChainPRG C.F)
+    q ((q + 1) * (maxForwardJumps + 1)) hVR hrec
 
 section DslRedWFitProgs
 
@@ -1388,20 +1410,24 @@ private theorem initRecv_rsReach (B0 : ℕ) (k : BitVec 256) :
   RSReach.init ((aeadAtomic C ℓ encT idOf).movePubPartToAD (lPubOf protoSignalCodec))
     (lChainPRG C.F) maxForwardJumps k
 
-private theorem ckaStartRecvBucketParPaperC_eval_local (B Δcka : ℕ) (tL : Option ℕ) (par : Bool)
-    {Γ'} (hE : Expr (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B) Γ'
+private theorem ckaStartRecvBucketParPaperC_eval_opaque
+    (cka : CKAScheme (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt)
+    (prng : CryptoGames.PRFPRNG (BitVec 256) (BitVec 256) Pt (BitVec 256))
+    (fs : FSAEADScheme (BitVec 256) SS256 RS256 (Header Pt) (MsgL ℓ) Ct0)
+    (lam : Pt) (B Δcka : ℕ) (tL : Option ℕ) (par : Bool)
+    {Γ'} (hE : Expr (CryptoGames.CKA.ckaSchemeOps cka prng fs lam) Γ'
       (@ckaHsTy (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
         (BitVec 256) (BitVec 256) (BitVec 256) SS256 RS256 (MsgL ℓ) Ct0))
     (ctxE pE tE γvE σE tnE) (ρ : Env Γ') (h : CKAState Pt Pt)
     (ctx : Ctx0 (Option (CryptoGames.CKA.DDH.State (BitVec 256) Pt)) Pt (BitVec 256) ℓ)
     (P : Party) (hh : hE.eval ρ = ckaHsEnc h) :
     ((hooksCKABucketParPaperC B Δcka (3 + Δcka) tL par :
-        CryptoGames.SM.Engine.HooksC (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B)
+        CryptoGames.SM.Engine.HooksC (CryptoGames.CKA.ckaSchemeOps cka prng fs lam)
           (ckaIf ℓ Pt) _ _ _ _ _).startRecv hE ctxE pE tE γvE σE tnE).eval ρ =
       Prod.map id ckaHsEnc <$>
-        ((hooksCKABucket (dhSchemeFb Dh) (rootPRNG C.F encPt) (fsAtomicB C ℓ encT idOf B)
-            Δcka tL par).startRecv ctx P (tE.eval ρ) (γvE.eval ρ) (σE.eval ρ) (tnE.eval ρ)).run h := by
-  let OO := fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B
+        ((hooksCKABucket cka prng fs Δcka tL par).startRecv ctx P
+          (tE.eval ρ) (γvE.eval ρ) (σE.eval ρ) (tnE.eval ρ)).run h := by
+  let OO := CryptoGames.CKA.ckaSchemeOps cka prng fs lam
   dsimp only [hooksCKABucketParPaperC, ckaStartRecvBucketParPaperAnsE, hooksCKABucket]
   simp only [eval_ret, pair_eval, letE_eval, hh, StateT.run_bind, StateT.run_get, pure_bind]
   set t : ℕ := tE.eval ρ; set γv := γvE.eval ρ; set σ := σE.eval ρ; set Tn := tnE.eval ρ
@@ -1419,7 +1445,7 @@ private theorem ckaStartRecvBucketParPaperC_eval_local (B Δcka : ℕ) (tL : Opt
     rw [caseOpt_eval_eq, hGet]
     rcases h.cache t with _ | ⟨Tc, Ik⟩
     · rfl
-    · simp only [ρ₁, OO, fig8CkaOpsShallow, CryptoGames.CKA.ckaSchemeOps, ckaOps, Expr.eval,
+    · simp only [ρ₁, OO, CryptoGames.CKA.ckaSchemeOps, ckaOps, Expr.eval,
         Expr.v0, Expr.v1, BEq.beq]
       by_cases hEq : Tc = Tn <;> simp [hEq]
   rw [caseOpt_eval_eq, hHonest]
@@ -1442,6 +1468,50 @@ private theorem ckaStartRecvBucketParPaperC_eval_local (B Δcka : ℕ) (tL : Opt
       rcases γv with _ | γ <;> (simp only [StateT.run_pure, map_pure, Prod.map, id_eq]; rfl)
     · simp only [hAdm, Bool.false_eq_true, ↓reduceIte, StateT.run_pure, map_pure]; rfl
 
+private theorem hooksCKABucketParPaperC_agrees_opaque
+    (cka : CKAScheme (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt)
+    (prng : CryptoGames.PRFPRNG (BitVec 256) (BitVec 256) Pt (BitVec 256))
+    (fs : FSAEADScheme (BitVec 256) SS256 RS256 (Header Pt) (MsgL ℓ) Ct0)
+    (lam : Pt) (B Δcka : ℕ) (tL : Option ℕ) (par : Bool)
+    (hInitRecv : ∀ k, RSReach maxForwardJumps q (fs.initReceiver k))
+    (hRecvLe : ∀ rs hdr e rs' i m, RSReach maxForwardJumps q rs →
+      fs.receive rs hdr e = some (rs', i, m) → i ≤ B) :
+    HooksCAgrees ckaHsEnc (fun _ => True) (HBoundedPost := fun _ => True)
+      (VROk := RSReach maxForwardJumps q)
+      (hooksCKABucketParPaperC B Δcka (3 + Δcka) tL par :
+        CryptoGames.SM.Engine.HooksC (CryptoGames.CKA.ckaSchemeOps cka prng fs lam)
+          (ckaIf ℓ Pt) _ _ _ _ _)
+      (hooksCKABucket cka prng fs Δcka tL par) where
+  hBounded_post _ _ := trivial
+  startSend_eval hE ctxE pE tE γE σE rE ρ h ctx P _ hh _ hp :=
+    ckaStartSendC_eval cka prng fs rfl rfl rfl rfl Δcka ⟨true, tL, 0⟩ hE ctxE pE tE γE σE rE ρ h ctx P hh hp
+  startSend_bounded _ _ _ _ _ _ _ _ _ _ := trivial
+  startRecv_eval hE ctxE pE tE γvE σE tnE ρ h ctx P _ hh _ _ :=
+    ckaStartRecvBucketParPaperC_eval_opaque cka prng fs lam B Δcka tL par
+      hE ctxE pE tE γvE σE tnE ρ h ctx P hh
+  startRecv_bounded _ _ _ _ _ _ _ _ _ _ := trivial
+  startRecv_vrOk ctx P t γ σ Tn h _ res hmem γ' σ' rs hEq := by
+    rw [startRecv_hooksCKABucket_df_eq] at hmem
+    exact hooksCKA_startRecv_rs cka prng fs Δcka _ hInitRecv ctx P t γ σ Tn h res hmem γ' σ' rs hEq
+  fsSend_eval hE _ _ _ ssE hdrE mE _ ρ h _ _ _ hh _ _ := by
+    dsimp only [hooksCKABucketParPaperC, ckaFsSendC, hooksCKABucket, hooksCKA]
+    rw [eval_ret]
+    dsimp only [Expr.eval, CryptoGames.CKA.ckaSchemeOps, ckaOps]
+    simp only [StateT.run_pure, map_pure, Prod.map, id_eq, hh]
+  fsRecv_eval hE _ _ _ rsE hdrE eE _ ρ h _ _ _ _ hVR hh _ _ _ := by
+    dsimp only [hooksCKABucketParPaperC, ckaFsRecvC, hooksCKABucket, hooksCKA]
+    rw [eval_ret]
+    dsimp only [Expr.eval, CryptoGames.CKA.ckaSchemeOps, ckaOps]
+    simp only [StateT.run_pure, map_pure, Prod.map, id_eq, hh]; congr 2
+    rcases hrc : fs.receive (rsE.eval ρ) (hdrE.eval ρ) (eE.eval ρ) with _ | ⟨rs', i, m⟩
+    · rfl
+    · simp only [Option.map_some, Nat.min_eq_left (hRecvLe _ _ _ _ _ _ hVR hrc)]
+  fsRecv_bounded _ _ _ _ _ _ _ _ _ _ _ := trivial
+  commit_eval hE ctxE pE oldE newE ρ h ctx P old new _ hh _ hp hold hnew :=
+    ckaCommitC_eval cka prng fs Δcka ⟨true, tL, 0⟩ hE ctxE pE oldE newE ρ h ctx P old new hh hp hold hnew
+  reveal_eval hE ctxE pE vpE ρ h ctx P vp _ hh _ hp hvp :=
+    ckaRevealC_eval cka prng fs Δcka ⟨true, tL, 0⟩ hE ctxE pE vpE ρ h ctx P vp hh hp hvp
+
 private theorem hooksCKABucketParPaperC_agrees_local (Δcka : ℕ) (tL : Option ℕ) (par : Bool)
     (hVRHk : HooksVRInv (RSReach maxForwardJumps)
       (hooksCKABucket (dhSchemeFb Dh) (rootPRNG C.F encPt)
@@ -1452,40 +1522,153 @@ private theorem hooksCKABucketParPaperC_agrees_local (Δcka : ℕ) (tL : Option 
         CryptoGames.SM.Engine.HooksC (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam (B0f q))
           (ckaIf ℓ Pt) _ _ _ _ _)
       (hooksCKABucket (dhSchemeFb Dh) (rootPRNG C.F encPt)
-        (fsAtomicB C ℓ encT idOf (B0f q)) Δcka tL par) where
-  hBounded_post _ _ := trivial
-  startSend_eval hE ctxE pE tE γE σE rE ρ h ctx P _ hh _ hp :=
-    ckaStartSendC_eval (dhSchemeFb Dh) (rootPRNG C.F encPt) (fsAtomicB C ℓ encT idOf (B0f q))
-      rfl rfl rfl rfl Δcka ⟨true, tL, 0⟩ hE ctxE pE tE γE σE rE ρ h ctx P hh hp
-  startSend_bounded _ _ _ _ _ _ _ _ _ _ := trivial
-  startRecv_eval hE ctxE pE tE γvE σE tnE ρ h ctx P _ hh _ _ :=
-    ckaStartRecvBucketParPaperC_eval_local C Dh encPt encT idOf lam (B0f q) Δcka tL par
-      hE ctxE pE tE γvE σE tnE ρ h ctx P hh
-  startRecv_bounded _ _ _ _ _ _ _ _ _ _ := trivial
-  startRecv_vrOk ctx P t γ σ Tn h _ res hmem γ' σ' rs hEq := by
-    rw [startRecv_hooksCKABucket_df_eq] at hmem
-    exact hooksCKA_startRecv_rs (dhSchemeFb Dh) (rootPRNG C.F encPt)
-      (fsAtomicB C ℓ encT idOf (B0f q)) Δcka _
-      (fun k => hVRHk.mono (Nat.zero_le q) (initRecv_rsReach C encT idOf (B0f q) k))
-      ctx P t γ σ Tn h res hmem γ' σ' rs hEq
-  fsSend_eval hE _ _ _ ssE hdrE mE _ ρ h _ _ _ hh _ _ := by
-    simp only [hooksCKABucketParPaperC, ckaFsSendC, hooksCKABucket, hooksCKA, eval_ret, ckaOps,
-      hh, StateT.run_pure, map_pure, Prod.map, id_eq, Expr.eval]
-  fsRecv_eval hE _ _ _ rsE hdrE eE _ ρ h _ _ _ _ hVR hh _ _ _ := by
-    simp only [hooksCKABucketParPaperC, ckaFsRecvC, hooksCKABucket, hooksCKA, eval_ret, ckaOps,
-      hh, StateT.run_pure, map_pure, Prod.map, id_eq, Expr.eval]
-    congr 2
-    rcases hrc : (fsAtomicB C ℓ encT idOf (B0f q)).receive (rsE.eval ρ) (hdrE.eval ρ) (eE.eval ρ)
-      with _ | ⟨rs', i, m⟩
-    · rfl
-    · simp [Nat.min_eq_left (fsAtomicB_receive_le_B0 C ℓ q encT idOf hVR hrc)]
-  fsRecv_bounded _ _ _ _ _ _ _ _ _ _ _ := trivial
-  commit_eval hE ctxE pE oldE newE ρ h ctx P old new _ hh _ hp hold hnew :=
-    ckaCommitC_eval (dhSchemeFb Dh) (rootPRNG C.F encPt) (fsAtomicB C ℓ encT idOf (B0f q))
-      Δcka ⟨true, tL, 0⟩ hE ctxE pE oldE newE ρ h ctx P old new hh hp hold hnew
-  reveal_eval hE ctxE pE vpE ρ h ctx P vp _ hh _ hp hvp :=
-    ckaRevealC_eval (dhSchemeFb Dh) (rootPRNG C.F encPt) (fsAtomicB C ℓ encT idOf (B0f q))
-      Δcka ⟨true, tL, 0⟩ hE ctxE pE vpE ρ h ctx P vp hh hp hvp
+        (fsAtomicB C ℓ encT idOf (B0f q)) Δcka tL par) :=
+  hooksCKABucketParPaperC_agrees_opaque (dhSchemeFb Dh) (rootPRNG C.F encPt)
+    (fsAtomicB C ℓ encT idOf (B0f q)) lam (B0f q) Δcka tL par
+    (fun k => hVRHk.mono (Nat.zero_le q) (initRecv_rsReach C encT idOf (B0f q) k))
+    (fun _ _ _ _ _ _ hVR0 hrec => fsAtomicB_receive_le_B0 C ℓ q encT idOf hVR0 hrec)
+
+private theorem hooksCKAC_agrees_opaque
+    (cka : CKAScheme (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt)
+    (prng : CryptoGames.PRFPRNG (BitVec 256) (BitVec 256) Pt (BitVec 256))
+    (fs : FSAEADScheme (BitVec 256) SS256 RS256 (Header Pt) (MsgL ℓ) Ct0)
+    (lam : Pt) (B Δ : ℕ) (mo : Mode)
+    (hInitRecv : ∀ k, RSReach maxForwardJumps q (fs.initReceiver k))
+    (hRecvLe : ∀ rs hdr e rs' i m, RSReach maxForwardJumps q rs →
+      fs.receive rs hdr e = some (rs', i, m) → i ≤ B) :
+    HooksCAgrees ckaHsEnc (fun _ => True) (HBoundedPost := fun _ => True)
+      (VROk := RSReach maxForwardJumps q)
+      (hooksCKAC B Δ mo :
+        CryptoGames.SM.Engine.HooksC (CryptoGames.CKA.ckaSchemeOps cka prng fs lam) (ckaIf ℓ Pt) _ _ _ _ _)
+      (hooksCKA cka prng fs Δ mo) :=
+  hooksCKAC_agrees_vr cka prng fs B Δ mo rfl rfl rfl rfl rfl rfl rfl rfl rfl hInitRecv hRecvLe
+
+private theorem hooksCKAShiftedC_agrees_opaque
+    (cka : CKAScheme (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt)
+    (prng : CryptoGames.PRFPRNG (BitVec 256) (BitVec 256) Pt (BitVec 256))
+    (fs : FSAEADScheme (BitVec 256) SS256 RS256 (Header Pt) (MsgL ℓ) Ct0)
+    (lam : Pt) (B l tStarH : ℕ)
+    (hInitRecv : ∀ k, RSReach maxForwardJumps q (fs.initReceiver k))
+    (hRecvLe : ∀ rs hdr e rs' i m, RSReach maxForwardJumps q rs →
+      fs.receive rs hdr e = some (rs', i, m) → i ≤ B) :
+    HooksCAgrees CryptoGames.SM.Construction.ckaShiftedHsEnc (fun _ => True)
+      (HBoundedPost := fun _ => True) (VROk := RSReach maxForwardJumps q)
+      (hooksCKAShiftedC B l tStarH :
+        CryptoGames.SM.Engine.HooksC (CryptoGames.CKA.ckaSchemeOps cka prng fs lam) (ckaIf ℓ Pt) _ _ _ _ _)
+      (hooksCKAShifted cka prng fs l tStarH) :=
+  hooksCKAShiftedC_agrees_vr cka prng fs B l tStarH rfl rfl rfl rfl rfl rfl rfl rfl rfl hInitRecv hRecvLe
+
+private theorem hooksPRNGC_agrees_opaque
+    (cka : CKAScheme (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt)
+    (prng : CryptoGames.PRFPRNG (BitVec 256) (BitVec 256) Pt (BitVec 256))
+    (fs : FSAEADScheme (BitVec 256) SS256 RS256 (Header Pt) (MsgL ℓ) Ct0)
+    (lam : Pt) (B : ℕ) (mo : Mode)
+    (hInitRecv : ∀ k, RSReach maxForwardJumps q (fs.initReceiver k))
+    (hRecvLe : ∀ rs hdr e rs' i m, RSReach maxForwardJumps q rs →
+      fs.receive rs hdr e = some (rs', i, m) → i ≤ B) :
+    HooksCAgrees prngHsEnc (fun _ => True) (HBoundedPost := fun _ => True)
+      (VROk := RSReach maxForwardJumps q)
+      (hooksPRNGC B mo :
+        CryptoGames.SM.Engine.HooksC (CryptoGames.CKA.ckaSchemeOps cka prng fs lam) (prngIf ℓ Pt) _ _ _ _ _)
+      (hooksPRNG cka prng fs mo) :=
+  hooksPRNGC_agrees_vr cka prng fs B mo rfl rfl rfl rfl rfl rfl rfl rfl rfl hInitRecv hRecvLe
+
+private theorem hooksPRNGBucketSplitPaperC_agrees_opaque
+    (cka : CKAScheme (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt)
+    (prng : CryptoGames.PRFPRNG (BitVec 256) (BitVec 256) Pt (BitVec 256))
+    (fs : FSAEADScheme (BitVec 256) SS256 RS256 (Header Pt) (MsgL ℓ) Ct0)
+    (lam : Pt) (L B Δ qepE : ℕ) (tL : Option ℕ) (par gMain : Bool) (t0 k : ℕ)
+    (hInitRecv : ∀ k0, RSReach maxForwardJumps q (fs.initReceiver k0))
+    (hRecvLe : ∀ rs hdr e rs' i m, RSReach maxForwardJumps q rs →
+      fs.receive rs hdr e = some (rs', i, m) → i ≤ B) :
+    HooksCAgrees prngBucketHsEnc (prngBucketHBoundedStep L (k + 1))
+      (HBoundedPost := prngBucketHBoundedStep L k) (VROk := RSReach maxForwardJumps q)
+      (hooksPRNGBucketSplitPaperC L B Δ qepE tL par gMain t0 :
+        CryptoGames.SM.Engine.HooksC (CryptoGames.CKA.ckaSchemeOps cka prng fs lam) (prngIf ℓ Pt) _ _ _ _ _)
+      (hooksPRNGBucketSplitGen cka prng fs Δ qepE tL par gMain t0) :=
+  hooksPRNGBucketSplitPaperC_agrees_vr cka prng fs L B Δ qepE tL par gMain t0
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hInitRecv hRecvLe
+
+private theorem initCKAEStateC_eval_opaque
+    (cka : CKAScheme (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt)
+    (prng : CryptoGames.PRFPRNG (BitVec 256) (BitVec 256) Pt (BitVec 256))
+    (fs : FSAEADScheme (BitVec 256) SS256 RS256 (Header Pt) (MsgL ℓ) Ct0)
+    (lam : Pt) (mo : Mode) :
+    (initCKAEStateC mo (.bool false) :
+      Comp (CryptoGames.CKA.ckaSchemeOps cka prng fs lam) (ckaIf ℓ Pt) [.unit] _).eval (.cons () .nil) =
+      esEnc ckaVpEnc ckaHsEnc <$> initCKARaw cka prng fs lam mo false :=
+  initCKAEStateC_eval cka prng fs rfl rfl rfl rfl rfl rfl rfl rfl mo (.bool false)
+    (.cons (t := .unit) () .nil)
+
+private theorem initCKAShiftedEStateC_eval_opaque
+    (cka : CKAScheme (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt)
+    (prng : CryptoGames.PRFPRNG (BitVec 256) (BitVec 256) Pt (BitVec 256))
+    (fs : FSAEADScheme (BitVec 256) SS256 RS256 (Header Pt) (MsgL ℓ) Ct0)
+    (lam : Pt) (l : ℕ) :
+    (initCKAShiftedEStateC l (.bool false) :
+      Comp (CryptoGames.CKA.ckaSchemeOps cka prng fs lam) (ckaIf ℓ Pt) [.unit] _).eval (.cons () .nil) =
+      esEnc ckaVpEnc CryptoGames.SM.Construction.ckaShiftedHsEnc <$>
+        initCKAShiftedRaw prng fs lam l false :=
+  initCKAShiftedEStateC_eval prng fs rfl rfl rfl rfl rfl l (.bool false)
+    (.cons (t := .unit) () .nil)
+
+private theorem initPRNGEStateC_eval_opaque
+    (cka : CKAScheme (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt)
+    (prng : CryptoGames.PRFPRNG (BitVec 256) (BitVec 256) Pt (BitVec 256))
+    (fs : FSAEADScheme (BitVec 256) SS256 RS256 (Header Pt) (MsgL ℓ) Ct0)
+    (lam : Pt) (mo : Mode) :
+    (initPRNGEStateC mo (.bool false) :
+      Comp (CryptoGames.CKA.ckaSchemeOps cka prng fs lam) (prngIf ℓ Pt) [.unit] _).eval (.cons () .nil) =
+      esEnc prngVpEnc prngHsEnc <$> initPRNGRaw cka prng fs lam mo false :=
+  initPRNGEStateC_eval cka prng fs rfl rfl rfl rfl rfl rfl mo (.bool false)
+    (.cons (t := .unit) () .nil)
+
+private theorem initPRNGBucketHybridEStateC_eval_opaque
+    (cka : CKAScheme (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt)
+    (prng : CryptoGames.PRFPRNG (BitVec 256) (BitVec 256) Pt (BitVec 256))
+    (fs : FSAEADScheme (BitVec 256) SS256 RS256 (Header Pt) (MsgL ℓ) Ct0)
+    (lam : Pt) (L Δ : ℕ) (tL : Option ℕ) (par : Bool) (t0 : ℕ) :
+    (initPRNGBucketHybridEStateC L Δ tL par t0 (.bool false) :
+      Comp (CryptoGames.CKA.ckaSchemeOps cka prng fs lam) (prngIf ℓ Pt) [.unit] _).eval (.cons () .nil) =
+      esEnc prngVpEnc prngBucketHsEnc <$> initPRNGBucketRaw cka prng fs lam Δ tL par t0 false :=
+  initPRNGBucketHybridEStateC_eval cka prng fs rfl rfl rfl rfl rfl rfl rfl rfl
+    L Δ tL par t0 (.bool false) (.cons (t := .unit) () .nil)
+
+private theorem comp_eval_bind_ret_local {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ : List (Ty S)} {t u : Ty S}
+    (e : Expr O Γ t) (k : Comp O I (t :: Γ) u) (ρ : Env Γ) :
+    (Comp.bind (Comp.ret e) k).eval ρ = k.eval (.cons (e.eval ρ) ρ) := by
+  dsimp only [Comp.eval]; exact pure_bind _ _
+
+private theorem comp_eval_caseSum_inl {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ : List (Ty S)} {t₁ t₂ u : Ty S}
+    {e : Expr O Γ (.sum t₁ t₂)} {l : Comp O I (t₁ :: Γ) u} {r : Comp O I (t₂ :: Γ) u}
+    {ρ : Env Γ} {v : t₁.denote} (he : e.eval ρ = .inl v) :
+    (Comp.caseSum e l r).eval ρ = l.eval (.cons v ρ) := by
+  dsimp only [Comp.eval]; rw [he]
+
+private theorem comp_eval_caseSum_inr {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ : List (Ty S)} {t₁ t₂ u : Ty S}
+    {e : Expr O Γ (.sum t₁ t₂)} {l : Comp O I (t₁ :: Γ) u} {r : Comp O I (t₂ :: Γ) u}
+    {ρ : Env Γ} {v : t₂.denote} (he : e.eval ρ = .inr v) :
+    (Comp.caseSum e l r).eval ρ = r.eval (.cons v ρ) := by
+  dsimp only [Comp.eval]; rw [he]
+
+private theorem comp_eval_caseSum_inl_eq {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ : List (Ty S)} {t₁ t₂ u : Ty S}
+    {e : Expr O Γ (.sum t₁ t₂)} {l₁ l₂ : Comp O I (t₁ :: Γ) u} {r₁ r₂ : Comp O I (t₂ :: Γ) u}
+    {ρ : Env Γ} {v : t₁.denote} (he : e.eval ρ = .inl v)
+    (h : l₁.eval (.cons v ρ) = l₂.eval (.cons v ρ)) :
+    (Comp.caseSum e l₁ r₁).eval ρ = (Comp.caseSum e l₂ r₂).eval ρ := by
+  dsimp only [Comp.eval]; rw [he]; exact h
+
+private theorem comp_eval_caseSum_inr_eq {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {Γ : List (Ty S)} {t₁ t₂ u : Ty S}
+    {e : Expr O Γ (.sum t₁ t₂)} {l₁ l₂ : Comp O I (t₁ :: Γ) u} {r₁ r₂ : Comp O I (t₂ :: Γ) u}
+    {ρ : Env Γ} {v : t₂.denote} (he : e.eval ρ = .inr v)
+    (h : r₁.eval (.cons v ρ) = r₂.eval (.cons v ρ)) :
+    (Comp.caseSum e l₁ r₁).eval ρ = (Comp.caseSum e l₂ r₂).eval ρ := by
+  dsimp only [Comp.eval]; rw [he]; exact h
 
 private theorem splitHandle_eq_bucketHandle_nonIjDf (qepE t0 : ℕ) (tL : Option ℕ)
     (par gMain : Bool)
@@ -1504,14 +1687,21 @@ private theorem splitHandle_eq_bucketHandle_nonIjDf (qepE t0 : ℕ) (tL : Option
         (.cons s0 (.cons ((ckaCd ℓ Pt).qenc t) .nil)) =
       (bucketHandleDFPaperC hkC (q + 1) (2 + 1) qepE maxForwardJumps cfgC .v0 .v1).eval
         (.cons s0 (.cons ((ckaCd ℓ Pt).qenc t) .nil)) := by
+  intro OOev hkC cfgC
+  dsimp only [hkC, cfgC, redPRNGAuthDFPaperBucketSplitProgGen, bucketHandleDFPaperC,
+    bucketHandleDFByCorrC]
+  rw [comp_eval_bind_ret_local, comp_eval_bind_ret_local]
   rcases t with ((((⟨P, msg, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P) | ⟨P, c, c'⟩
-  on_goal 4 => exact ht.elim
-  on_goal 5 => exact ht.elim
-  all_goals
-    dsimp only [redPRNGAuthDFPaperBucketSplitProgGen, bucketHandleDFPaperC, bucketHandleDFByCorrC,
-      Comp.eval, Expr.eval, Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ,
-      ckaCd, ckaSMCodecDF, CryptoGames.CKA.ckaSMCodec]
-    rw [pure_bind, pure_bind]; try (dsimp only; rfl)
+  · dsimp only [ckaCd, ckaSMCodecDF, CryptoGames.CKA.ckaSMCodec]
+    exact comp_eval_caseSum_inl_eq rfl (comp_eval_caseSum_inl_eq rfl (comp_eval_caseSum_inl_eq rfl rfl))
+  · dsimp only [ckaCd, ckaSMCodecDF, CryptoGames.CKA.ckaSMCodec]
+    exact comp_eval_caseSum_inl_eq rfl (comp_eval_caseSum_inl_eq rfl (comp_eval_caseSum_inl_eq rfl rfl))
+  · dsimp only [ckaCd, ckaSMCodecDF, CryptoGames.CKA.ckaSMCodec]
+    exact comp_eval_caseSum_inl_eq rfl (comp_eval_caseSum_inl_eq rfl (comp_eval_caseSum_inl_eq rfl rfl))
+  · exact ht.elim
+  · dsimp only [ckaCd, ckaSMCodecDF, CryptoGames.CKA.ckaSMCodec]
+    exact comp_eval_caseSum_inl_eq rfl (comp_eval_caseSum_inr_eq rfl rfl)
+  · exact ht.elim
 
 private theorem rdecDF_splitHandle_fst_eval_local (qepE t0 m : ℕ) (tL : Option ℕ) (par gMain : Bool)
     (hHk : HooksCAgrees prngBucketHsEnc (prngBucketHBoundedStep (q + 1) (m + 1))
@@ -1576,16 +1766,19 @@ private theorem rdecDF_splitHandle_fst_eval_local (qepE t0 m : ℕ) (tL : Option
       gMain (esEnc prngVpEnc prngBucketHsEnc es, winEp) _ trivial)).trans hPaperFst
   · exact (congrArg _ (splitHandle_eq_bucketHandle_nonIjDf C Dh encPt encT idOf lam qepE t0 tL par
       gMain (esEnc prngVpEnc prngBucketHsEnc es, winEp) _ trivial)).trans hPaperFst
-  · dsimp only [splitH, redPRNGAuthDFPaperBucketSplitProgGen, Comp.eval, Expr.eval,
-      Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ, ρ₀,
+  · dsimp only [splitH, redPRNGAuthDFPaperBucketSplitProgGen]
+    rw [comp_eval_bind_ret_local]
+    dsimp only [Expr.eval, Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ, ρ₀,
       ckaCd, ckaSMCodecDF, CryptoGames.CKA.ckaSMCodec]
-    rw [pure_bind]; dsimp only
-    rw [injectEC_eval prngBucketHsEnc (prngBucketHBoundedStep (q + 1) (m + 1)) hkC hk hHk
+    rw [comp_eval_caseSum_inl rfl, comp_eval_caseSum_inl rfl, comp_eval_caseSum_inr rfl,
+      eval_bind,
+      injectEC_eval prngBucketHsEnc (prngBucketHBoundedStep (q + 1) (m + 1)) hkC hk hHk
         (q + 1) (2 + 1) qepE cfgC cfg (bucketParPaperAuthCfgEC_agrees 1 tL par) rfl rfl _ _ _
         es P c hHB hBound (hVR P) rfl rfl, hVpEnc]
     change _ = Prod.map id (esEnc prngVpEnc prngBucketHsEnc) <$>
       (injectE hk (2 + 1) qepE cfg (P, c)).run es
-    simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply, Prod.map]
+    simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply, Prod.map,
+      eval_ret, Expr.eval, Env.get_cons_zero]
     refine bind_congr fun ⟨out, es'⟩ => ?_
     have hOut : (ckaCd ℓ Pt).rdec (.inl (.inl (.inr (P, c))))
         (.inl (.inl (.inr (Option.map smRrEnc out)))) = out := by
@@ -1593,16 +1786,18 @@ private theorem rdecDF_splitHandle_fst_eval_local (qepE t0 m : ℕ) (tL : Option
     exact congrArg pure (Prod.ext hOut rfl)
   · exact (congrArg _ (splitHandle_eq_bucketHandle_nonIjDf C Dh encPt encT idOf lam qepE t0 tL par
       gMain (esEnc prngVpEnc prngBucketHsEnc es, winEp) _ trivial)).trans hPaperFst
-  · dsimp only [splitH, redPRNGAuthDFPaperBucketSplitProgGen, Comp.eval, Expr.eval,
-      Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ, ρ₀,
+  · dsimp only [splitH, redPRNGAuthDFPaperBucketSplitProgGen]
+    rw [comp_eval_bind_ret_local]
+    dsimp only [Expr.eval, Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ, ρ₀,
       ckaCd, ckaSMCodecDF, CryptoGames.CKA.ckaSMCodec]
-    rw [pure_bind]; dsimp only
-    rw [deliverForgeEC_eval prngBucketHsEnc (prngBucketHBoundedStep (q + 1) (m + 1)) hkC hk hHk
+    rw [comp_eval_caseSum_inr rfl, eval_bind,
+      deliverForgeEC_eval prngBucketHsEnc (prngBucketHBoundedStep (q + 1) (m + 1)) hkC hk hHk
         (q + 1) (2 + 1) qepE cfgC cfg (bucketParPaperAuthCfgEC_agrees 1 tL par) rfl rfl _ _ _
         es P c c' hHB hBound (hVR P) rfl rfl, hVpEnc]
     change _ = Prod.map id (esEnc prngVpEnc prngBucketHsEnc) <$>
       (deliverForgeE hk (2 + 1) qepE cfg (P, c, c')).run es
-    simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply, Prod.map]
+    simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply, Prod.map,
+      eval_ret, Expr.eval, Env.get_cons_zero]
     refine bind_congr fun ⟨out, es'⟩ => ?_
     have hOut : (ckaCd ℓ Pt).rdec (.inr (P, c, c')) (.inr (Option.map smRrEnc out)) = out := by
       rcases out with _ | (_ | ⟨m1, i1, m2⟩) <;> rfl
@@ -1657,8 +1852,7 @@ private theorem dslRedWFit_redCKAAuthDFPaperProg {qepE : ℕ} (tL : Option ℕ) 
   · have hInit : (initCKAEStateC mo (.bool false) :
         Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam (B0f q)) (ckaIf ℓ Pt) [.unit] _).eval
           (.cons () .nil) = esEnc ckaVpEnc ckaHsEnc <$> initCKARaw cka prng fs lam mo false :=
-      initCKAEStateC_eval cka prng fs rfl rfl rfl rfl rfl rfl rfl rfl mo (.bool false)
-        (.cons (t := .unit) () .nil)
+      initCKAEStateC_eval_opaque cka prng fs lam mo
     dsimp only [redCKAAuthDFPaperProg, fig8CkaOpsShallow, CryptoGames.CKA.ckaSchemeOps]
     rw [eval_bind, hInit, bind_map_left]
     simp only [eval_ret, Expr.eval, map_eq_bind_pure_comp, Function.comp_def]
@@ -1669,7 +1863,7 @@ private theorem dslRedWFit_redCKAAuthDFPaperProg {qepE : ℕ} (tL : Option ℕ) 
         (hooksCKAC (B0f q) 1 mo :
           CryptoGames.SM.Engine.HooksC (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam (B0f q))
             (ckaIf ℓ Pt) _ _ _ _ _) hk :=
-      hooksCKAC_agrees_vr cka prng fs (B0f q) 1 mo rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      hooksCKAC_agrees_opaque cka prng fs lam (B0f q) 1 mo
         (fun k0 => hVRHk.mono (Nat.zero_le q) (initRecv_rsReach C encT idOf (B0f q) k0))
         (fun _ _ _ _ _ _ hVR0 hrec => fsAtomicB_receive_le_B0 C ℓ q encT idOf hVR0 hrec)
     exact ((bind_congr fun _ => rfl).trans (map_eq_bind_pure_comp _ _ _).symm).trans
@@ -1705,8 +1899,7 @@ private theorem dslRedWFit_redCKAAuthDFShiftedPaperGenProg {Δcka qepE l tStarH 
           (.cons () .nil) =
         esEnc ckaVpEnc CryptoGames.SM.Construction.ckaShiftedHsEnc <$>
           initCKAShiftedRaw prng fs lam l false :=
-      initCKAShiftedEStateC_eval prng fs rfl rfl rfl rfl rfl l (.bool false)
-        (.cons (t := .unit) () .nil)
+      initCKAShiftedEStateC_eval_opaque cka prng fs lam l
     dsimp only [redCKAAuthDFShiftedPaperGenProg, fig8CkaOpsShallow, CryptoGames.CKA.ckaSchemeOps]
     rw [eval_bind, hInit, bind_map_left]
     simp only [eval_ret, Expr.eval, map_eq_bind_pure_comp, Function.comp_def]
@@ -1723,7 +1916,7 @@ private theorem dslRedWFit_redCKAAuthDFShiftedPaperGenProg {Δcka qepE l tStarH 
         (hooksCKAShiftedC (B0f q) l tStarH :
           CryptoGames.SM.Engine.HooksC (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam (B0f q))
             (ckaIf ℓ Pt) _ _ _ _ _) hk :=
-      hooksCKAShiftedC_agrees_vr cka prng fs (B0f q) l tStarH rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      hooksCKAShiftedC_agrees_opaque cka prng fs lam (B0f q) l tStarH
         (fun k0 => hVRHk.mono (Nat.zero_le q) (initRecv_rsReach C encT idOf (B0f q) k0))
         (fun _ _ _ _ _ _ hVR0 hrec => fsAtomicB_receive_le_B0 C ℓ q encT idOf hVR0 hrec)
     exact ((bind_congr fun _ => rfl).trans (map_eq_bind_pure_comp _ _ _).symm).trans
@@ -1762,8 +1955,7 @@ private theorem dslRedWFit_redCKAAuthDFPaperBucketProg {qepE : ℕ} (tL : Option
         Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam (B0f q)) (ckaIf ℓ Pt) [.unit] _).eval
           (.cons () .nil) =
         esEnc ckaVpEnc ckaHsEnc <$> initCKARaw cka prng fs lam ⟨true, tL, 0⟩ false :=
-      initCKAEStateC_eval cka prng fs rfl rfl rfl rfl rfl rfl rfl rfl ⟨true, tL, 0⟩ (.bool false)
-        (.cons (t := .unit) () .nil)
+      initCKAEStateC_eval_opaque cka prng fs lam ⟨true, tL, 0⟩
     dsimp only [redCKAAuthDFPaperBucketProg, redCKAAuthDFPaperBucketProgGen, fig8CkaOpsShallow,
       CryptoGames.CKA.ckaSchemeOps]
     rw [eval_bind, hInit, bind_map_left]
@@ -1808,8 +2000,7 @@ private theorem dslRedWFit_redPRNGAuthDFPaperProg {qepE : ℕ} (tL : Option ℕ)
   · have hInit : (initPRNGEStateC mo (.bool false) :
         Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam (B0f q)) (prngIf ℓ Pt) [.unit] _).eval
           (.cons () .nil) = esEnc prngVpEnc prngHsEnc <$> initPRNGRaw cka prng fs lam mo false :=
-      initPRNGEStateC_eval cka prng fs rfl rfl rfl rfl rfl rfl mo (.bool false)
-        (.cons (t := .unit) () .nil)
+      initPRNGEStateC_eval_opaque cka prng fs lam mo
     dsimp only [redPRNGAuthDFPaperProg, fig8CkaOpsShallow, CryptoGames.CKA.ckaSchemeOps]
     rw [eval_bind, hInit, bind_map_left]
     simp only [eval_ret, Expr.eval, map_eq_bind_pure_comp, Function.comp_def]
@@ -1820,7 +2011,7 @@ private theorem dslRedWFit_redPRNGAuthDFPaperProg {qepE : ℕ} (tL : Option ℕ)
         (hooksPRNGC (B0f q) mo :
           CryptoGames.SM.Engine.HooksC (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam (B0f q))
             (prngIf ℓ Pt) _ _ _ _ _) hk :=
-      hooksPRNGC_agrees_vr cka prng fs (B0f q) mo rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      hooksPRNGC_agrees_opaque cka prng fs lam (B0f q) mo
         (fun k0 => hVRHk.mono (Nat.zero_le q) (initRecv_rsReach C encT idOf (B0f q) k0))
         (fun _ _ _ _ _ _ hVR0 hrec => fsAtomicB_receive_le_B0 C ℓ q encT idOf hVR0 hrec)
     exact ((bind_congr fun _ => rfl).trans (map_eq_bind_pure_comp _ _ _).symm).trans
@@ -1856,8 +2047,7 @@ private theorem dslRedWFit_redPRNGAuthDFShiftedPaperGenProg {Δcka qepE l tStar 
   · have hInit : (initPRNGEStateC moH (.bool false) :
         Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam (B0f q)) (prngIf ℓ Pt) [.unit] _).eval
           (.cons () .nil) = esEnc prngVpEnc prngHsEnc <$> initPRNGRaw cka prng fs lam moH false :=
-      initPRNGEStateC_eval cka prng fs rfl rfl rfl rfl rfl rfl moH (.bool false)
-        (.cons (t := .unit) () .nil)
+      initPRNGEStateC_eval_opaque cka prng fs lam moH
     dsimp only [redPRNGAuthDFShiftedPaperGenProg, fig8CkaOpsShallow, CryptoGames.CKA.ckaSchemeOps]
     rw [eval_bind, hInit, bind_map_left]
     simp only [eval_ret, Expr.eval, map_eq_bind_pure_comp, Function.comp_def]
@@ -1868,7 +2058,7 @@ private theorem dslRedWFit_redPRNGAuthDFShiftedPaperGenProg {Δcka qepE l tStar 
         (hooksPRNGC (B0f q) moH :
           CryptoGames.SM.Engine.HooksC (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam (B0f q))
             (prngIf ℓ Pt) _ _ _ _ _) hk :=
-      hooksPRNGC_agrees_vr cka prng fs (B0f q) moH rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      hooksPRNGC_agrees_opaque cka prng fs lam (B0f q) moH
         (fun k0 => hVRHk.mono (Nat.zero_le q) (initRecv_rsReach C encT idOf (B0f q) k0))
         (fun _ _ _ _ _ _ hVR0 hrec => fsAtomicB_receive_le_B0 C ℓ q encT idOf hVR0 hrec)
     exact ((bind_congr fun _ => rfl).trans (map_eq_bind_pure_comp _ _ _).symm).trans
@@ -1911,8 +2101,7 @@ private theorem dslRedWFit_redPRNGAuthDFPaperBucketSplitProg {qepE t0 : ℕ} {tL
           (.cons () .nil) =
         esEnc prngVpEnc prngBucketHsEnc <$>
           initPRNGBucketRaw cka prng fs lam (3 + 1) tL par t0 false :=
-      initPRNGBucketHybridEStateC_eval cka prng fs rfl rfl rfl rfl rfl rfl rfl rfl
-        (q + 1) (3 + 1) tL par t0 (.bool false) (.cons (t := .unit) () .nil)
+      initPRNGBucketHybridEStateC_eval_opaque cka prng fs lam (q + 1) (3 + 1) tL par t0
     have hInitEq : ((redPRNGAuthDFPaperBucketSplitProg (q + 1) (B0f q) 1 qepE maxForwardJumps
           tL par gMain t0 :
         CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam (B0f q)) (prngIf ℓ Pt)
@@ -1944,8 +2133,7 @@ private theorem dslRedWFit_redPRNGAuthDFPaperBucketSplitProg {qepE t0 : ℕ} {tL
         (hooksPRNGBucketSplitPaperC (q + 1) (B0f q) (3 + 1) qepE tL par gMain t0 :
           CryptoGames.SM.Engine.HooksC (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam (B0f q))
             (prngIf ℓ Pt) _ _ _ _ _) hk :=
-      hooksPRNGBucketSplitPaperC_agrees_vr cka prng fs (q + 1) (B0f q) (3 + 1) qepE tL par gMain t0
-        rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      hooksPRNGBucketSplitPaperC_agrees_opaque cka prng fs lam (q + 1) (B0f q) (3 + 1) qepE tL par gMain t0 k
         (fun k0 => hVRHkHyb.mono (Nat.zero_le q) (initRecv_rsReach C encT idOf (B0f q) k0))
         (fun _ _ _ _ _ _ hVR0 hrec => fsAtomicB_receive_le_B0 C ℓ q encT idOf hVR0 hrec)
     have hStepEq := rdecDF_splitHandle_fst_eval_local C Dh encPt encT idOf lam qepE t0 k tL par

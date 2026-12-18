@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+meta import Lean
 public import ProofLib
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto
@@ -43,6 +44,7 @@ contracts (`depth = 98`, `maxStack = 2`, `deps.stackNeedU 1 5472`) for both stan
 -/
 
 set_option autoImplicit false
+set_option linter.deprecated.syntax false
 
 namespace LibsignalBinary.Proofs.Spqr.ProtoMergeUnchunked
 
@@ -112,6 +114,214 @@ open GeneratedLean.VDec.SpqrMergeUnchEkSentCt1RecvDecomp (
 open GeneratedLean.VDec.SpqrMergeUnchCt1SentDecomp (
   spqrMergeUnchCt1SentHints spqrMergeUnchCt1SentIR
   spqrMergeUnchCt1SentMachCFG spqrMergeUnchCt1Sent_decompiled)
+
+private meta def isArithProp (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``LE.le || h.isConstOf ``LT.lt || h.isConstOf ``GE.ge ||
+  h.isConstOf ``GT.gt || h.isConstOf ``Eq || h.isConstOf ``Ne ||
+  h.isConstOf ``Not || h.isConstOf ``And || h.isConstOf ``Or
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+
+private meta partial def pmNatVal? (e : Lean.Expr) : Option Nat :=
+  let e := e.cleanupAnnotations
+  if let some n := e.rawNatLit? then some n
+  else if e.isAppOfArity ``OfNat.ofNat 3 then (e.getArg! 1).rawNatLit?
+  else if e.isAppOfArity ``HAdd.hAdd 6 then
+    match pmNatVal? (e.getArg! 4), pmNatVal? (e.getArg! 5) with
+    | some a, some b => some (a + b) | _, _ => none
+  else if e.isAppOfArity ``HSub.hSub 6 then
+    match pmNatVal? (e.getArg! 4), pmNatVal? (e.getArg! 5) with
+    | some a, some b => some (a - b) | _, _ => none
+  else if e.isAppOfArity ``HMul.hMul 6 then
+    match pmNatVal? (e.getArg! 4), pmNatVal? (e.getArg! 5) with
+    | some a, some b => some (a * b) | _, _ => none
+  else if e.isAppOfArity ``Min.min 4 then
+    match pmNatVal? (e.getArg! 2), pmNatVal? (e.getArg! 3) with
+    | some a, some b => some (min a b) | _, _ => none
+  else if e.isAppOfArity ``Max.max 4 then
+    match pmNatVal? (e.getArg! 2), pmNatVal? (e.getArg! 3) with
+    | some a, some b => some (max a b) | _, _ => none
+  else none
+
+private meta def tryClosedNat (g : Lean.MVarId) : Lean.MetaM Bool := g.withContext do
+  let ty := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations
+  let tryClose (prf : Lean.Expr) : Lean.MetaM Bool := do
+    let saved ← Lean.saveState
+    try
+      if ← Lean.Meta.isDefEq (← Lean.Meta.inferType prf) ty then
+        g.assign prf; return true
+      else Lean.restoreState saved; return false
+    catch _ => Lean.restoreState saved; return false
+  let rflTrue ← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true)
+  if ty.isAppOfArity ``LE.le 4 then
+    if let (some a, some b) := (pmNatVal? (ty.getArg! 2), pmNatVal? (ty.getArg! 3)) then
+      if a ≤ b then
+        let prf := Lean.mkApp3 (Lean.mkConst ``Nat.le_of_ble_eq_true) (ty.getArg! 2) (ty.getArg! 3) rflTrue
+        if (← tryClose prf) then return true
+  else if ty.isAppOfArity ``LT.lt 4 then
+    if let (some a, some b) := (pmNatVal? (ty.getArg! 2), pmNatVal? (ty.getArg! 3)) then
+      if a < b then
+        let prf := Lean.mkApp3 (Lean.mkConst ``Nat.le_of_ble_eq_true) (Lean.mkApp (Lean.mkConst ``Nat.succ) (ty.getArg! 2)) (ty.getArg! 3) rflTrue
+        if (← tryClose prf) then return true
+  else if let some (_, l, r) := ty.eq? then
+    if let (some a, some b) := (pmNatVal? l, pmNatVal? r) then
+      if a == b then
+        if (← tryClose (← Lean.Meta.mkEqRefl l)) then return true
+  return false
+
+private meta def tryRewriteEqAndClose (g : Lean.MVarId) : Lean.MetaM Bool := g.withContext do
+  if (← tryClosedNat g) then return true
+  let ty := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations
+  let seed := (Lean.collectFVars {} ty).fvarSet
+  if seed.isEmpty then return false
+  let lctx ← Lean.getLCtx
+  let mut eqs : Array Lean.Expr := #[]
+  for decl in lctx do
+    if decl.isImplementationDetail then continue
+    let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+    if let some (_, dl, dr) := dty.eq? then
+      if (pmNatVal? dr).isSome then
+        let dfvs := (Lean.collectFVars {} dl).fvarSet
+        if fvarsOverlap dfvs seed then
+          eqs := eqs.push decl.toExpr
+  if eqs.isEmpty then return false
+  let saved ← Lean.saveState
+  try
+    let mut curG := g
+    for heq in eqs do
+      let res? ← curG.withContext do
+        try
+          let res ← curG.rewrite (← curG.getType) heq false
+          let g' ← curG.replaceTargetEq res.eNew res.eqProof
+          return some g'
+        catch _ => return none
+      if let some g' := res? then
+        curG := g'
+        if (← tryClosedNat curG) then return true
+    Lean.restoreState saved
+    return false
+  catch _ =>
+    Lean.restoreState saved
+    return false
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← tryRewriteEqAndClose g) then return
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let some g ← g.falseOrByContra | return
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let mut negFVar? : Option Lean.FVarId := none
+    let mut cands : Array (Lean.Expr × Lean.Expr × Lean.FVarIdSet × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      negFVar? := some decl.fvarId
+    let some negFVar := negFVar? | throwError "pm_omega: empty context"
+    let negExpr := Lean.mkFVar negFVar
+    let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+    let seed0 := (Lean.collectFVars {} negTy).fvarSet
+    let mut ignoreSet : Lean.FVarIdSet := {}
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      let s := decl.userName.toString
+      if s == "onExit" || s == "pl" || s == "ctx" || s == "F" || s == "K" || s == "m" || s == "B" || s == "R" || s == "ab" || s == "retQ" || s == "abortPre" || s == "callocStack" || s == "hk" || s == "block" || s == "heap" || s == "bs" || s == "deps" || s == "mode" || s == "dq" || s == "tailPost" || s == "curM" || s == "curF" || s == "cur" || s == "rest" || s == "rest0" || s == "bp" || s == "sp" || s == "dp" || s == "mp" || s == "bl" || s == "msgPtr" || s == "bufPtrPtr" || s == "slicePtr" || s == "dataPtr" || s == "sretPtr" || s == "srcPtr" || s == "sd" || s == "Frame" || s == "post" || s == "rb" || s == "rb0" then
+        ignoreSet := ignoreSet.insert decl.fvarId
+    let seedTight := seed0.foldl (init := ({} : Lean.FVarIdSet)) fun acc fv =>
+      if ignoreSet.contains fv then acc else acc.insert fv
+    for decl in lctx do
+      if decl.isImplementationDetail || decl.fvarId == negFVar then continue
+      let nmStr := decl.userName.toString
+      if nmStr.startsWith "hcb_sc" then continue
+      let ty ← Lean.instantiateMVars decl.type
+      if !(← Lean.Meta.isProp ty) then continue
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      cands := cands.push (decl.toExpr, ty, fvs, !isAnd)
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    if (← tryFacts [negExpr]) then return
+    let mut t1aRaw : Array (Lean.Expr × Lean.FVarIdSet × Nat) := #[]
+    let mut t1b : Array Lean.Expr := #[negExpr]
+    let mut fvs1 := seedTight
+    for (e, ty, fvs, nonAnd) in cands do
+      if fvarsOverlap fvs seedTight then
+        t1b := t1b.push e
+        if nonAnd then t1aRaw := t1aRaw.push (e, fvs, ty.approxDepth.toNat)
+        fvs1 := fvs.foldl (init := fvs1) fun acc fv => if ignoreSet.contains fv then acc else acc.insert fv
+    let t1aSorted := t1aRaw.qsort (fun a b => a.2.2 < b.2.2)
+    -- Tier 0.5: single-fact omega (minimal kernel certificate!)
+    for (e, _, _) in t1aSorted do
+      if (← tryFacts [negExpr, e]) then return
+    -- Tier 0.6: facts whose non-ignored fvars are a subset of seedTight
+    let mut tSub : Array Lean.Expr := #[negExpr]
+    for (e, fvs, _) in t1aSorted do
+      let allIn := fvs.all fun fv => ignoreSet.contains fv || seedTight.contains fv
+      if allIn then tSub := tSub.push e
+    if tSub.size > 2 && tSub.size ≤ t1aSorted.size && (← tryFacts tSub.toList) then return
+    -- Tier 0.75: 2-fact omega (bounded to first 10 simplest facts -> at most 45 pairs)
+    let lim := min t1aSorted.size 10
+    for i in [:lim] do
+      for j in [i+1:lim] do
+        if (← tryFacts [negExpr, t1aSorted[i]!.1, t1aSorted[j]!.1]) then return
+    let t1a := #[negExpr] ++ t1aSorted.map (·.1)
+    if t1a.size > 1 && (← tryFacts t1a.toList) then return
+    if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+    let mut t2 : Array Lean.Expr := #[negExpr]
+    for (e, _, fvs, _) in cands do
+      if fvarsOverlap fvs fvs1 then
+        t2 := t2.push e
+    if t2.size > t1b.size && (← tryFacts t2.toList) then return
+    let mut t3 : Array Lean.Expr := #[negExpr]
+    for (e, _, fvs, _) in cands do
+      if fvarsOverlap fvs seed0 || fvarsOverlap fvs fvs1 then
+        t3 := t3.push e
+    if t3.size > 1 && (← tryFacts t3.toList) then return
+    let allFacts := #[negExpr] ++ cands.map (·.1)
+    if (← tryFacts allFacts.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    g.assign (← Lean.instantiateMVars g')
+
+local elab "pm_omega" : tactic => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+
+private theorem pm_bud_err6 {base Ep step pa : Nat}
+    (h1 : Ep ≤ pa) (h2 : base ≤ pa - Ep) (he : step ≤ Ep) :
+    step ≤ pa ∧ base ≤ pa - step := by omega
+
+private theorem pm_bud_errFrom_k2 {base Cp restLen Ep step cur : Nat}
+    (h1 : base + Cp * restLen + Cp + (2 + 1) * Ep ≤ cur) (he : step ≤ Ep) :
+    step ≤ cur ∧ step ≤ cur - step ∧ base ≤ cur - step - step := by omega
+
+private theorem pm_bud_errSub_e_k2 {base Cp restLen Ep step c cur pa' : Nat}
+    (h1 : base + Cp * restLen + Cp + (2 + 1) * Ep ≤ cur)
+    (he : step ≤ Ep) (hc : c ≤ Ep) (hpa : cur - c ≤ pa') :
+    step ≤ pa' ∧ base ≤ pa' - step := by omega
+
+private theorem pm_bud_errSub_c_k2 {base Cp restLen Ep step c cur pa' : Nat}
+    (h1 : base + Cp * restLen + Cp + (2 + 1) * Ep ≤ cur)
+    (he : step ≤ Ep) (hc : c ≤ Cp) (hpa : cur - c ≤ pa') :
+    step ≤ pa' ∧ base ≤ pa' - step := by omega
+
+private theorem pm_len_step {r' r c r0 : Nat} (h1 : r' < r) (h2 : r < c) (h3 : c ≤ r0) :
+    r' < c ∧ r' ≤ r0 := by omega
 
 /-! ## 1. Field-Focus Lenses for `Unchunked.{EkSentCt1Received, Ct1Sent}` -/
 
@@ -237,7 +447,7 @@ private theorem ucA_open_bytes (w : Fin 2) (f : Bool × Bool) (block : BitVec 64
           iDestruct (maybeZeroCapByteVec_to_spqrByteVecOwn f.1 block p m.dk) with [h0] as h0'
           unfold UnchunkedEkSentCt1ReceivedPBOwn; iSplit; { exact hb }; iFrame⟩
     · iFrame
-  · omega
+  · pm_omega
 
 private def ucB_fldTag : Fin 3 → BitVec 32 | ⟨0, _⟩ => 3#32 | ⟨1, _⟩ => 4#32 | ⟨2, _⟩ => 5#32
 private def ucB_fldBid : Fin 3 → Nat | ⟨0, _⟩ => 26 | ⟨1, _⟩ => 28 | ⟨2, _⟩ => 18
@@ -302,7 +512,7 @@ private theorem ucB_open_bytes (w : Fin 3) (f : Bool × Bool × Bool) (block : B
           iDestruct (maybeZeroCapByteVec_to_spqrByteVecOwn f.2.1 block (p + 0x18#64) m.es) with [h1] as h1'
           unfold UnchunkedCt1SentPBOwn; iSplit; { exact hb }; iFrame⟩
     · iFrame
-  · omega
+  · pm_omega
 
 /-! ## 2. Unified V2 Proof Generator (`Unchunked.EkSentCt1Received` & `Unchunked.Ct1Sent`) -/
 
@@ -516,22 +726,24 @@ private meta def mkUcBaseCmds (v : VIds) (I : InfoUc) (m : ModIds)
       have hchk := checkCall_ofFn_c $(v.pl) $machCFG $hints ($(m.mcs) $(v.deps)) 1 1 1
         (32 + ($(v.deps)).allocStack) (hstk := by
           dsimp only [$(m.mcs):term, $hints:term, SpqrProtoCodecDepsU.stackNeedU,
-            SpqrProtoCodecDepsU.levelStackNeed]; omega)
+            SpqrProtoCodecDepsU.levelStackNeed]; pm_omega)
       let init := leBytes64 (0x8000000000000000#64 + BitVec.ofNat 64 k) ++ tailBs
       have hkt := pm_errKind_tail_ok k hk tailBs ht
       have hspec := fnSpecAt_errFromUninit (err_from_uninit_u_ok $(v.deps) rfl ($(v.ab) 0) init 0 pa sa)
       rw [show ($(v.pl)).symAddr Defs.extProstDecodeErrorFromSym =
         ($(m.cfg) $(v.pl) ($(m.mcs) $(v.deps))).symAddr 1 from rfl] at hspec
       iStart as [#hctx h0 htail hrem hm hb hs hd hh]
+      have ⟨hpe_s, hpa_s⟩ := pm_bud_err6 hp_e hpa' hep_b.1
+      have ⟨hse_s, hsa_s⟩ := pm_bud_err6 hs_e hsa' hes_b.1
       pm_do_errFrom hctx, hspec,
         (prostErrFromUninitV2Spec $(v.heap) $(v.block) ($(v.ab) 0) init 0 pa sa ($(v.deps)).allocStack),
         $(v.ab) 0, (0x8000000000000000#64 + BitVec.ofNat 64 k), tailBs, ht,
-        [h0 htail hrem hh], ⟨rfl, hab0, hkt.1, hkt.2.1, hkt.2.2, by omega, by omega⟩ =>
+        [h0 htail hrem hh], ⟨rfl, hab0, hkt.1, hkt.2.1, hkt.2.2, hpe_s, hse_s⟩ =>
         retF ha48 herr hh'
       wp_jump; wp_steps; wp_ret
       iDestruct (prostDecodeErrOwn_mono $(v.block) retF (by decide : 0 ≤ 2)) with [herr] as herr2
       iApply (pm_ret_err (pa := pa - prostErrStepPhys) (sa := sa - prostErrStepSlots)
-        mErr hmm (by omega) (by omega)); iFrame
+        mErr hmm hpa_s hsa_s); iFrame
   )
   let cErr4 ← `(
     private theorem $(m.err4) (hlin : $(v.mode) = .linear) (wt : WireType) (mErr : $(I.M))
@@ -567,7 +779,7 @@ private meta def mkUcBaseCmds (v : VIds) (I : InfoUc) (m : ModIds)
       have hchk := checkCall_ofFn_c $(v.pl) $machCFG $hints ($(m.mcs) $(v.deps)) 0 5 0
         (176 + Nat.max ($(v.deps)).allocStack ($(v.deps)).reallocStack) (hstk := by
           dsimp only [$(m.mcs):term, $hints:term, SpqrProtoCodecDepsU.stackNeedU,
-            SpqrProtoCodecDepsU.levelStackNeed]; omega)
+            SpqrProtoCodecDepsU.levelStackNeed]; pm_omega)
       let entry : ProstStackEntry := ⟨msgStr, msgLen, fldStr, fldLen⟩
       have hspec := fnSpecAt_errPushWrap (err_push_wrap_u_ok $(v.deps) rfl ($(v.ab) 0) boxPtr entry k pa sa)
       rw [show ($(v.pl)).symAddr Defs.extProstDecodeErrorPushSym =
@@ -577,10 +789,10 @@ private meta def mkUcBaseCmds (v : VIds) (I : InfoUc) (m : ModIds)
         (prostErrPushWrapV2Spec $(v.heap) $(v.block) ($(v.ab) 0) boxPtr entry k pa sa
           ($(v.deps)).allocStack ($(v.deps)).reallocStack),
         $(v.ab) 0, boxPtr, [hbox ha40 herr hh],
-        ⟨rfl, rfl, rfl, rfl, rfl, by omega, hp_s, hs_s⟩ => pa' sa' hpe ha48 herr' hh'
+        ⟨rfl, rfl, rfl, rfl, rfl, by pm_omega, hp_s, hs_s⟩ => pa' sa' hpe ha48 herr' hh'
       wp_jump; wp_steps; wp_ret
       iDestruct (prostDecodeErrOwn_mono $(v.block) boxPtr hk) with [herr'] as herr2
-      iApply (pm_ret_err (pa := pa') (sa := sa') mErr hmm (by omega) (by omega)); iFrame
+      iApply (pm_ret_err (pa := pa') (sa := sa') mErr hmm (Nat.le_trans hpa' hpe.1) (Nat.le_trans hsa' hpe.2)); iFrame
   )
   pure #[c0, c1, incCmd, cWp, cIh, cErr7, cOk, cErr6, cErr4, cErrPush]
 
@@ -613,7 +825,7 @@ private meta def mkUcU64Cmd (v : VIds) (I : InfoUc) (m : ModIds)
         have hchk_from := checkCall_ofFn_c $(v.pl) $machCFG $hints ($(m.mcs) $deps) 1 1 1
           (32 + ($deps).allocStack) (hstk := by
             dsimp only [$(m.mcs):term, $hints:term, SpqrProtoCodecDepsU.stackNeedU,
-              SpqrProtoCodecDepsU.levelStackNeed]; omega)
+              SpqrProtoCodecDepsU.levelStackNeed]; pm_omega)
         iDestruct ($(I.toOwn) curF $bl $mp curM) with [hm] as hm_own
         iMod (forget_subCursor_v2 $bp $sp $dp $bs rest) with [hcur] as [hbp' hsp']
         iDestruct (Entails.of_eq (uninit_48_for_err10 ($(v.ab) 0))) with [ha48] as [ha8 [ha1a [ha1b ha38]]]
@@ -624,17 +836,19 @@ private meta def mkUcU64Cmd (v : VIds) (I : InfoUc) (m : ModIds)
         wp_steps
         iDestruct (pm_join2_b8 ($(v.ab) 0) ((keyVal &&& 7#64).truncate 8) 0#8) with [ha1a ha1b] as htail2
         have hkt := pm_errKind_tail_ok 6 (by decide) [(keyVal &&& 7#64).truncate 8, 0#8] (by simp)
+        have ⟨hpf1, hpf2, hpf3⟩ := pm_bud_errFrom_k2 hbp_err hep_b.1
+        have ⟨hsf1, hsf2, hsf3⟩ := pm_bud_errFrom_k2 hbs_err hes_b.1
         pm_do_errFrom hctx, hspec_f,
           (prostErrFromUninitV2Spec $(v.heap) $bl ($(v.ab) 0) init 0 curPhys curSlots ($deps).allocStack),
           $(v.ab) 0, 0x8000000000000006#64, [(keyVal &&& 7#64).truncate 8, 0#8], (by simp),
-          [ha8 htail2 ha38 hh], ⟨rfl, hab0, hkt.1, hkt.2.1, hkt.2.2, by omega, by omega⟩ =>
+          [ha8 htail2 ha38 hh], ⟨rfl, hab0, hkt.1, hkt.2.1, hkt.2.2, hpf1, hsf1⟩ =>
           retF ha48' herr hh'
         wp_jump
         iDestruct (Entails.of_eq (uninit_split_8 ($(v.ab) 0) 48 (by decide) (by decide))) with [ha48'] as [ha8' ha40']
         wp_steps; wp_jump
         iApply ($errPushA rfl .lengthDelimited curM retF _ _ _ _ 0 (by decide)
           (curPhys - prostErrStepPhys) (curSlots - prostErrStepSlots) e hmm
-          (by omega) (by omega) (by omega) (by omega)); iFrame
+          hpf2 hsf2 hpf3 hsf3); iFrame
       · have hwt0 := pm_wt_eq0 hwt_lt hwt_tr8 (by simpa using hwt_nz); subst hwt0
         have ⟨hdv_p, hdv_s⟩ := loopBudgetU_varint_le $deps hgt hb
         have hdv_can : $mode = .linear ∨ ∃ v r, decodeVarint rest = .ok (v, r) := by
@@ -645,8 +859,10 @@ private meta def mkUcU64Cmd (v : VIds) (I : InfoUc) (m : ModIds)
             rcases hdv : decodeVarint rest with _ | ⟨v, r⟩
             · simp [$(I.mf):term, mergeUint64_err hdv, Bind.bind, Except.bind] at hmf_ok
             · exact Or.inr ⟨v, r, rfl⟩
+        have hrest_max : rest.length ≤ ($deps).maxWireLen :=
+          Nat.le_trans (Nat.le_of_lt hlt_dv) (Nat.le_trans hcur_le (Nat.le_trans hr0_le hbs_max))
         have hspec_dv := fnSpecAt_atom_add_zero (fnSpecAt_subDecodeVarint
-          (sub_decode_varint_u_ok $deps $bp $sp $dp $dq $bs rest curPhys curSlots (by omega) hdv_can))
+          (sub_decode_varint_u_ok $deps $bp $sp $dp $dq $bs rest curPhys curSlots hrest_max hdv_can))
         rw [show ($(v.pl)).atomAddr decodeVarintAtom.id + 0#64 =
           ($(m.cfg) $(v.pl) ($(m.mcs) $deps)).symAddr 4 from rfl] at hspec_dv
         pm_call_dv hctx, hspec_dv,
@@ -667,8 +883,10 @@ private meta def mkUcU64Cmd (v : VIds) (I : InfoUc) (m : ModIds)
             · iDestruct ($(I.toOwn) curF $bl $mp curM) with [hm] as hm_own
               iDestruct (Entails.of_eq (uninit_split_8 ($(v.ab) 0) 48 (by decide) (by decide))) with [ha48] as [ha8 ha40]
               wp_steps; wp_jump
+              have ⟨hpe1, hpe2⟩ := pm_bud_errSub_e_k2 hbp_err hep_b.1 hep_b.2.1 hpa_dv
+              have ⟨hse1, hse2⟩ := pm_bud_errSub_e_k2 hbs_err hes_b.1 hes_b.2.1 hsa_dv
               iApply ($errPushA rfl .lengthDelimited curM ret1 _ _ _ _ 0 (by decide)
-                pa' sa' e hmm (by omega) (by omega) (by omega) (by omega)); iFrame
+                pa' sa' e hmm hpe1 hse1 hpe2 hse2); iFrame
             · exfalso; exact hne0 (by simpa using hnz)
         · dsimp only; iDestruct hpostDv as ⟨%hpok, hcur', hd', hh'⟩
           have ⟨hlt_v, _⟩ := decodeVarint_suffix hdv_v
@@ -686,7 +904,8 @@ private meta def mkUcU64Cmd (v : VIds) (I : InfoUc) (m : ModIds)
               (Nat.le_refl _) (Nat.le_refl _) hloop_eq hb
             iDestruct (raw_to_ptsToU64 ($mp + BitVec.ofNat 64 $(I.epochOff)) v) with [hepoch] as hepoch
             iDestruct (hclose v) with [hepoch hR] as hm'
-            iApply (hih curF { curM with epoch := v } rest' curPhys curSlots (by omega) (by omega) hloop' hb'); iFrame
+            have ⟨hr'1, hr'2⟩ := pm_len_step hlt_v hlt_dv hcur_le
+            iApply (hih curF { curM with epoch := v } rest' curPhys curSlots hr'1 hr'2 hloop' hb'); iFrame
           · exfalso; simp [hpok.1] at hbz
   )
 
@@ -709,8 +928,8 @@ private meta def mkUcAuthCmd (v : VIds) (I : InfoUc) (m : ModIds)
       have hmax_lt := ($deps).h_maxWireLen_lt; have hstk := ($deps).baseCalleeStack_bounds
       have hchk_auth := checkCall_ofFn_c $(v.pl) $machCFG $hints ($(m.mcs) $deps) 5 3 1
         (($deps).stackNeedU 0 5360) (hstk := by
-          have := stackNeedU_sub_le $deps 0 1 5360 5472 112 (by omega) (by omega) (by omega)
-          dsimp only [$(m.mcs):term, $hints:term]; omega)
+          have := stackNeedU_sub_le $deps 0 1 5360 5472 112 (by pm_omega) (by pm_omega) (by pm_omega)
+          dsimp only [$(m.mcs):term, $hints:term]; pm_omega)
       iStart as [#hctx ha48 hm hcur hdata hh]
       iDestruct ($(I.openAu) curF $bl $mp curM) with [hm] as ⟨%R, %hclose, hauth_v, hR⟩
       rcases hclose with ⟨hclose_fl, hclose_own⟩
@@ -748,7 +967,7 @@ private meta def mkUcAuthCmd (v : VIds) (I : InfoUc) (m : ModIds)
         have hspec_a := fnSpecAt_atom_add_zero (fnSpecAt_subMessageMerge
           (sub_message_merge_u_ok (merge_authenticator_unified_atom_ok $deps ($mp + BitVec.ofNat 64 $(I.authOff)) $bp $sp
             ($dp + BitVec.ofNat 64 (($bs).length - rest.length)) $dq ($mode == .canon, $mode == .canon) authInit rest
-            curPhys curSlots wt_f (by omega) hsub_can hcode_auth h_ro_cst8_48 hven_auth)))
+            curPhys curSlots wt_f (by pm_omega) hsub_can hcode_auth h_ro_cst8_48 hven_auth)))
         rw [show ($(v.pl)).atomAddr mergeAuthenticatorAtom.id + 0#64 =
           ($(m.cfg) $(v.pl) ($(m.mcs) $deps)).symAddr 5 from rfl] at hspec_a
         iStart as [#hctx ha48 hauth hR hcur hdata hh]
@@ -761,7 +980,7 @@ private meta def mkUcAuthCmd (v : VIds) (I : InfoUc) (m : ModIds)
             (msgSlotsNeedU $mode ProtoAuthenticator.mergeField authStepCanon ($deps).stepSlots ($deps).errSlots
               1 wt_f ($mode == .canon, $mode == .canon) authInit rest 97)
             (($deps).stackNeedU 0 5360)),
-          [hauth hcur hdata hh], ⟨hwt_tr8.symm, rfl, rfl, by decide, by omega, hsub_p, hsub_s⟩ => retA hpostA
+          [hauth hcur hdata hh], ⟨hwt_tr8.symm, rfl, rfl, by decide, by pm_omega, hsub_p, hsub_s⟩ => retA hpostA
         rcases hsub : mergeMessage ProtoAuthenticator.mergeField wt_f authInit rest 97 with esub | ⟨a', rest'⟩
         · dsimp only; iDestruct hpostA as ⟨%mErrA, %pa', %sa', %hpe, hauth', hb', hs', hd', herr, hh'⟩
           iDestruct (pm_err_ptr_ne_zero (block := $bl) (errPtr := retA) (k := 1)) with [herr] as [%hne0 herr]
@@ -775,9 +994,9 @@ private meta def mkUcAuthCmd (v : VIds) (I : InfoUc) (m : ModIds)
             iDestruct (Entails.of_eq (uninit_split_8 ($(v.ab) 0) 48 (by decide) (by decide))) with [ha48] as [ha8 ha40]
             wp_steps; wp_jump
             iApply ($errPushA rfl .lengthDelimited { curM with auth := some mErrA } retA _ _ _ _ 1 (by decide)
-              pa' sa' e hmm (by omega) (by omega)
-              (by dsimp only [msgPhysNeedU] at hpa_rem ⊢; omega)
-              (by dsimp only [msgSlotsNeedU, mergeSlotsNeed] at hsa_rem ⊢; omega)); iFrame
+              pa' sa' e hmm (by pm_omega) (by pm_omega)
+              (by dsimp only [msgPhysNeedU] at hpa_rem ⊢; pm_omega)
+              (by dsimp only [msgSlotsNeedU, mergeSlotsNeed] at hsa_rem ⊢; pm_omega)); iFrame
           · exfalso; exact hne0 (by simpa using hnz)
         · dsimp only; iDestruct hpostA as ⟨%pa', %sa', %hpe, hauth', hcur', hd', hh'⟩
           have ⟨hlt_s, _⟩ := mergeMessage_suffix hsub
@@ -790,7 +1009,7 @@ private meta def mkUcAuthCmd (v : VIds) (I : InfoUc) (m : ModIds)
           · exfalso; simp [hpe.1] at hnz
           · wp_steps; wp_jump
             iDestruct (hclose_fl a') with [hauth' hR] as hm'
-            iApply (hih curF { curM with auth := some a' } rest' pa' sa' (by omega) (by omega) hloop' hb'); iFrame
+            iApply (hih curF { curM with auth := some a' } rest' pa' sa' (by pm_omega) (by pm_omega) hloop' hb'); iFrame
       rcases hopt : curM.auth with _ | a0
       · dsimp only [OptProtoAuthenticatorOwn]; iDestruct hauth_v as ⟨%tail, %ht_p, hniche, htail⟩
         iDestruct (ptsToU64_to_raw ($mp + BitVec.ofNat 64 $(I.authOff)) vecNoneNicheWord) with [hniche] as hniche
@@ -832,10 +1051,13 @@ private meta def mkUcBytesCmd (v : VIds) (I : InfoUc) (m : ModIds)
       have ⟨hbm_p, hbm_s, hbm_can, hcan_eq⟩ := bytes_step_budget_u $deps ($(I.fldBit) curF which)
         (nextF := $(I.fldNext) curF which) hgt hdk
         (by rcases which with ⟨_ | _ | _ | w, hw⟩ <;>
-              first | (exfalso; omega) | simp [$(I.sc):ident, $(I.fldTag):ident, $(I.fldBit):ident, $(I.fldNext):ident]) hb
+              first | (exfalso; pm_omega) | simp [$(I.sc):ident, $(I.fldTag):ident, $(I.fldBit):ident, $(I.fldNext):ident]) hb
+      have hrest_max : rest.length ≤ ($deps).maxWireLen :=
+        Nat.le_trans (Nat.le_of_lt hlt_dv) (Nat.le_trans hcur_le (Nat.le_trans hr0_le hbs_max))
+      have hrest_lt62 : rest.length < 2 ^ 62 := Nat.lt_of_le_of_lt hrest_max hmax_lt
       have hspec := fnSpecAt_atom_add_zero (fnSpecAt_subBytesMerge
         (sub_bytes_merge_u_ok $deps ($(I.fldBit) curF which) wt_f ($mp + $(I.fldOff) which)
-          $bp $sp $dp $dq ($(I.fldGet) curM which) $bs rest curPhys curSlots (by omega) hbm_can))
+          $bp $sp $dp $dq ($(I.fldGet) curM which) $bs rest curPhys curSlots hrest_max hbm_can))
       rw [show ($(v.pl)).atomAddr bytesMergeAtom.id + 0#64 =
         ($(m.cfg) $(v.pl) ($(m.mcs) $deps)).symAddr 3 from rfl] at hspec
       iStart as [#hctx ha48 hm hcur hdata hh]
@@ -844,12 +1066,12 @@ private meta def mkUcBytesCmd (v : VIds) (I : InfoUc) (m : ModIds)
       have hmf_err : ∀ emb, mergeBytes wt_f rest = .error emb →
           $(I.mf) curM ($(I.fldTag) which) wt_f rest 97 = .error emb := by
         rcases which with ⟨_ | _ | _ | w, hw⟩ <;>
-          first | (exfalso; omega) | (intro emb hmb; simp only [$(I.mf):term, $(I.fldTag):ident, Bind.bind, Except.bind, hmb]; rfl)
+          first | (exfalso; pm_omega) | (intro emb hmb; simp only [$(I.mf):term, $(I.fldTag):ident, Bind.bind, Except.bind, hmb]; rfl)
       have hmf_ok : ∀ nb r', mergeBytes wt_f rest = .ok (nb, r') →
           $(I.mf) curM ($(I.fldTag) which) wt_f rest 97 = .ok ($(I.fldSet) curM nb which, r') := by
         rcases which with ⟨_ | _ | _ | w, hw⟩ <;>
-          first | (exfalso; omega) | (intro nb r' hmb; simp only [$(I.mf):term, $(I.fldTag):ident, $(I.fldSet):ident, Bind.bind, Except.bind, hmb]; rfl)
-      rcases which with ⟨_ | _ | _ | w, hw⟩ <;> first | (exfalso; omega) | (
+          first | (exfalso; pm_omega) | (intro nb r' hmb; simp only [$(I.mf):term, $(I.fldTag):ident, $(I.fldSet):ident, Bind.bind, Except.bind, hmb]; rfl)
+      rcases which with ⟨_ | _ | _ | w, hw⟩ <;> first | (exfalso; pm_omega) | (
         dsimp only [$(I.fldTag):ident, $(I.fldBid):ident, $(I.fldOff):ident, $(I.fldBit):ident,
           $(I.fldNext):ident, $(I.fldGet):ident, $(I.fldSet):ident] at hdk hcan_eq hspec hbm_p hbm_s hclose_own hclose_fl hmf_err hmf_ok ⊢
         try rw [BitVec.add_zero] at hspec
@@ -859,7 +1081,7 @@ private meta def mkUcBytesCmd (v : VIds) (I : InfoUc) (m : ModIds)
         pm_call_bytes hctx, hspec,
           (subBytesMergeV2Spec _ $(v.heap) $bl wt_f _ $bp $sp $dp $dq _ $bs rest curPhys curSlots
             (bytesCostP $mode ($deps).bytesPhys wt_f rest) (bytesCostS $mode ($deps).bytesSlots wt_f rest) ($deps).bytesStack),
-          [hfld hcur hdata hh], ⟨hwt_tr8.symm, rfl, rfl, by omega, hbm_p, hbm_s⟩ => retBm hpost
+          [hfld hcur hdata hh], ⟨hwt_tr8.symm, rfl, rfl, hrest_lt62, hbm_p, hbm_s⟩ => retBm hpost
         rcases hmb : mergeBytes wt_f rest with emb | ⟨newBs, rest'⟩
         · dsimp only; iDestruct hpost as ⟨%pa', %sa', %hpe, hfld', hb', hs', hd', herr, hh'⟩
           rcases hpe with ⟨hpa_b, hsa_b⟩
@@ -871,8 +1093,10 @@ private meta def mkUcBytesCmd (v : VIds) (I : InfoUc) (m : ModIds)
           · iDestruct (hclose_own) with [hfld' hR] as hm_err
             iDestruct (Entails.of_eq (uninit_split_8 ($(v.ab) 0) 48 (by decide) (by decide))) with [ha48] as [ha8 ha40]
             wp_steps; wp_jump; try (wp_steps; wp_jump)
+            have ⟨hpe1, hpe2⟩ := pm_bud_errSub_c_k2 hbp_err hep_b.1 hsp_b.2.1 hpa_b
+            have ⟨hse1, hse2⟩ := pm_bud_errSub_c_k2 hbs_err hes_b.1 hss_b.2.1 hsa_b
             iApply ($errPushA rfl .lengthDelimited curM retBm _ _ _ _ 0 (by decide)
-              pa' sa' e hmm (by omega) (by omega) (by omega) (by omega)); iFrame
+              pa' sa' e hmm hpe1 hse1 hpe2 hse2); iFrame
           · exfalso; exact hne0 (by simpa using hnz)
         · dsimp only; iDestruct hpost as ⟨%pa', %sa', %hpe, hfld', hcur', hd', hh'⟩
           have ⟨hlt_mb, _⟩ := mergeBytes_suffix hmb
@@ -882,7 +1106,8 @@ private meta def mkUcBytesCmd (v : VIds) (I : InfoUc) (m : ModIds)
           · exfalso; simp [hpe.1] at hnz
           · wp_steps; wp_jump
             iDestruct (hclose_fl newBs) with [hfld' hR] as hm'
-            iApply (hih _ _ rest' pa' sa' (by omega) (by omega) hloop' hb'); iFrame)
+            have ⟨hr'1, hr'2⟩ := pm_len_step hlt_mb hlt_dv hcur_le
+            iApply (hih _ _ rest' pa' sa' hr'1 hr'2 hloop' hb'); iFrame)
   )
 
 private meta def mkUcSkipCmd (v : VIds) (I : InfoUc) (m : ModIds)
@@ -926,17 +1151,17 @@ private meta def mkUcSkipCmd (v : VIds) (I : InfoUc) (m : ModIds)
       subst hlin; have ⟨hc_p, hc_s⟩ := AutoArm64W1S3Base.loopBudgetU_has_step_lin hgt rfl hb
       have hchk_sk := checkCall_ofFn_c $(v.pl) $machCFG $hints ($(m.mcs) $deps) 2 4 1 ($deps).skipStack
         (hstk := by dsimp only [$(m.mcs):term, $hints:term, SpqrProtoCodecDepsU.stackNeedU,
-          SpqrProtoCodecDepsU.levelStackNeed]; omega)
+          SpqrProtoCodecDepsU.levelStackNeed]; pm_omega)
       have hspec_sk := fnSpecAt_atom_add_zero (fnSpecAt_subSkipField
         (sub_skip_field_u_ok $deps rfl wt_f (keyVal.truncate 32 >>> 3) 97 $bp $sp $dp $dq $bs rest
-          curPhys curSlots (by omega)))
+          curPhys curSlots (by pm_omega)))
       rw [show ($(v.pl)).atomAddr skipFieldAtom.id + 0#64 =
         ($(m.cfg) $(v.pl) ($(m.mcs) $deps)).symAddr 2 from rfl] at hspec_sk
       iStart as [#hctx ha48 hm hcur hdata hh]
       pm_skip_arm_eq hctx, hspec_sk,
         (subSkipFieldV2Spec $(v.heap) $bl wt_f (keyVal.truncate 32 >>> 3) 97 $bp $sp $dp $dq $bs rest
           curPhys curSlots ($deps).skipPhys ($deps).skipSlots ($deps).skipStack),
-        [hm hcur hdata hh], ⟨hwt_tr8.symm, pm_tag_trunc32_zext64 _, rfl, rfl, by omega, by omega, by omega⟩,
+        [hm hcur hdata hh], ⟨hwt_tr8.symm, pm_tag_trunc32_zext64 _, rfl, rfl, by pm_omega, by pm_omega, by pm_omega⟩,
         curF, curM, $(I.hpre), hdv0, hlen_le, hgt, hdk, hloop_eq, hb,
         flexToOwn := $(I.toOwn) curF $bl $mp curM,
         stepErr := ($stepErrT),
@@ -944,7 +1169,7 @@ private meta def mkUcSkipCmd (v : VIds) (I : InfoUc) (m : ModIds)
         errRet := (fun hlin bp pa sa e hmm hpa hsa =>
           $err7A hlin .lengthDelimited curM bp 1 (by decide) pa sa e hmm hpa hsa)
         => rest' hlt_sk hloop' hb'
-      iApply (hih curF curM rest' curPhys curSlots (by omega) (by omega) hloop' hb'); iFrame
+      iApply (hih curF curM rest' curPhys curSlots (by pm_omega) (by pm_omega) hloop' hb'); iFrame
   )
 
 private meta def mkUcLoopAndTopCmds (v : VIds) (I : InfoUc) (m : ModIds)
@@ -987,20 +1212,20 @@ private meta def mkUcLoopAndTopCmds (v : VIds) (I : InfoUc) (m : ModIds)
       refine Nat.strongRecOn fuel fun fuel ih curF curM cur curPhys curSlots hfuel hcur_le hloop_eq hb => ?_
       have hmax_lt := ($deps).h_maxWireLen_lt; have hstk := ($deps).baseCalleeStack_bounds
       have hep_b := ($deps).errPhys_bounds; have hes_b := ($deps).errSlots_bounds
-      have hcur_lt64 : cur.length < 2 ^ 64 := by omega
-      have hlim_lt64 : rest0.length - len.toNat < 2 ^ 64 := by omega
+      have hcur_lt64 : cur.length < 2 ^ 64 := by pm_omega
+      have hlim_lt64 : rest0.length - len.toNat < 2 ^ 64 := by pm_omega
       have hdv_b := fun (hgt : rest0.length - len.toNat < cur.length) => loopBudgetU_varint_le $deps hgt hb
       have hchk_dv := checkCall_ofFn_c $(v.pl) $machCFG $hints ($(m.mcs) $deps) 4 1 2 ($deps).varintStack
         (hstk := stackNeedU_varint_le $deps 1 5472 112 (by decide) (by decide))
       have hih_next : $ihA rest0 len cur :=
-        fun nf nm nc np ns hlt hle => ih nc.length (by omega) nf nm nc np ns (Nat.le_refl _) hle
+        fun nf nm nc np ns hlt hle => ih nc.length (by pm_omega) nf nm nc np ns (Nat.le_refl _) hle
       iStart as [#hctx ha48 hmsg hcur hdata hh]
       pm_loop_key_cascade $bp, $sp, $dp, $bs, rest0, len, cur, ($(v.ab) 0),
         [hctx ha48 hmsg hcur hdata hh], $(I.hpre), hdv0, hr0_sub, hr0_le, hlen_le,
         hcur_lt64, hlim_lt64, hloop_eq, hb,
         (by
           have h := fnSpecAt_atom_add_zero (fnSpecAt_subDecodeVarint
-            (sub_decode_varint_u_ok $deps $bp $sp $dp $dq $bs cur curPhys curSlots (by omega)
+            (sub_decode_varint_u_ok $deps $bp $sp $dp $dq $bs cur curPhys curSlots (by pm_omega)
               (AutoArm64W1S3Base.loopBudgetU_decode_varint_ok_or_lin ‹rest0.length - len.toNat < cur.length› hb)))
           rw [show ($(v.pl)).atomAddr decodeVarintAtom.id + 0#64 =
             ($(m.cfg) $(v.pl) ($(m.mcs) $deps)).symAddr 4 from rfl] at h; exact h),
@@ -1077,7 +1302,7 @@ private meta def mkUcLoopAndTopCmds (v : VIds) (I : InfoUc) (m : ModIds)
       have hes_b := deps.errSlots_bounds; have hstk := deps.baseCalleeStack_bounds
       have hframe : ($hints).layout.frameSize < deps.stackNeedU 1 5472 := by
         cases mode <;> dsimp only [$hints:term, SpqrProtoCodecDepsU.stackNeedU,
-          SpqrProtoCodecDepsU.levelStackNeed] <;> omega
+          SpqrProtoCodecDepsU.levelStackNeed] <;> pm_omega
       have hchkShape : VDec.V2.checkFnCallSpecShape $machCFG $hints $ir
           (CallSig.c 3 1 0 .sysv).argLocs (CallSig.c 3 1 0 .sysv).retLocs = true := by
         dsimp only [CallSig.c]; decide

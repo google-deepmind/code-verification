@@ -422,14 +422,52 @@ local notation "cRecTy'" =>
     (K := Kbase) (SS := SS) (RS := RS) (M := Mty) (E := Ety)
 
 local macro "gs_no_ops" : tactic =>
-  `(tactic| simp [cGsMk, cGsSt, cGsB, cGsWin, cGsEpoch, cGsIdx, cGsTL, cGsTrans, cGsChall,
-    cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs, cRecPos, posSender, posEpoch, posIdx, posEq,
-    pSet, pGet, maxAccSet, maxAccGet, maxN, leN, boolEq, otherE, orE, healedByE, ltOptE,
-    optNatEqE, maxOptE, sendsInE, receiverOfE, validGuessE, ExprOps, Expr.v0, Expr.v1, Expr.v2, *])
+  `(tactic| (
+    dsimp only [cGsMk, cGsSt, cGsB, cGsWin, cGsEpoch, cGsIdx, cGsTL, cGsTrans, cGsChall,
+      cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs, cRecPos, posSender, posEpoch, posIdx, posEq,
+      pSet, pGet, maxAccSet, maxAccGet, maxN, leN, boolEq, otherE, orE, healedByE, ltOptE,
+      optNatEqE, maxOptE, sendsInE, receiverOfE, validGuessE, ExprOps, Expr.v0, Expr.v1, Expr.v2]
+    repeat' first | assumption | refine ⟨?_, ?_⟩ | trivial))
 
 variable {O₁ : Ops (ckaSig KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)}
   {vpT : Ty (ckaSig KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)}
   {Γ : List (Ty (ckaSig KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety))}
+
+private theorem exprOps_false_cGsMk {Γ' : List (Ty SrcS)}
+    {e1 : Expr O₁ Γ' (.prod vpT vpT)} {e2 e3 : Expr O₁ Γ' .bool}
+    {e4 e5 : Expr O₁ Γ' (.prod .nat .nat)} {e6 : Expr O₁ Γ' (.opt .nat)}
+    {e7 : Expr O₁ Γ' (.list cRecTy')} {e8 : Expr O₁ Γ' (.list posTy)}
+    {e9 : Expr O₁ Γ' (.prod (.tbl (.tbl .bool)) (.tbl (.tbl .bool)))}
+    {e10 : Expr O₁ Γ' (.prod (.tbl .nat) (.tbl .nat))}
+    {e11 : Expr O₁ Γ' (.list .nat)} {e12 : Expr O₁ Γ' (.list (.prod .bool .nat))}
+    (h1 : ExprOps (fun _ => False) e1) (h2 : ExprOps (fun _ => False) e2)
+    (h3 : ExprOps (fun _ => False) e3) (h4 : ExprOps (fun _ => False) e4)
+    (h5 : ExprOps (fun _ => False) e5) (h6 : ExprOps (fun _ => False) e6)
+    (h7 : ExprOps (fun _ => False) e7) (h8 : ExprOps (fun _ => False) e8)
+    (h9 : ExprOps (fun _ => False) e9) (h10 : ExprOps (fun _ => False) e10)
+    (h11 : ExprOps (fun _ => False) e11) (h12 : ExprOps (fun _ => False) e12) :
+    ExprOps (fun _ => False) (cGsMk e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12) :=
+  ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩
+
+private theorem exprOps_false_cLeakE {Γ' : List (Ty SrcS)}
+    {s : Expr O₁ Γ' (cGsTy vpT)} {l : Expr O₁ Γ' .nat}
+    (hs : ExprOps (fun _ => False) s) (hl : ExprOps (fun _ => False) l) :
+    ExprOps (fun _ => False) (cLeakE s l) := by
+  dsimp only [cLeakE]; gs_no_ops
+
+private theorem exprOps_false_cCompSetE {Γ' : List (Ty SrcS)}
+    {m : Expr O₁ Γ' (.prod (.tbl (.tbl .bool)) (.tbl (.tbl .bool)))}
+    {pos : Expr O₁ Γ' posTy} {val : Expr O₁ Γ' .bool}
+    (hm : ExprOps (fun _ => False) m) (hp : ExprOps (fun _ => False) pos)
+    (hv : ExprOps (fun _ => False) val) :
+    ExprOps (fun _ => False) (cCompSetE m pos val) := by
+  dsimp only [cCompSetE]; gs_no_ops
+
+private theorem exprOps_false_cSafeChE {Γ' : List (Ty SrcS)} (Δ : ℕ)
+    {s : Expr O₁ Γ' (cGsTy vpT)} {p : Expr O₁ Γ' .bool}
+    (hs : ExprOps (fun _ => False) s) (hp : ExprOps (fun _ => False) p) :
+    ExprOps (fun _ => False) (cSafeChE Δ s p) := by
+  dsimp only [cSafeChE]; gs_no_ops
 
 private theorem exprOps_false_optNatLit (o : Option ℕ) :
     ExprOps (fun _ => False) (optNatLit (O' := O₁) (Γ' := Γ) o) := by cases o <;> trivial
@@ -450,29 +488,42 @@ theorem exprOps_false_cCompContainsE (L : ℕ) {s : Expr O₁ Γ (cGsTy vpT)} {p
 
 theorem exprOps_false_cDeleteE (L : ℕ) {s : Expr O₁ Γ (cGsTy vpT)} {pos : Expr O₁ Γ posTy}
     (hs : ExprOps (fun _ => False) s) (hp : ExprOps (fun _ => False) pos) :
-    ExprOps (fun _ => False) (cDeleteE L s pos) := by
-  dsimp only [cDeleteE, cCompDeleteE, cCompSetE]; gs_no_ops
+    ExprOps (fun _ => False) (cDeleteE L s pos) :=
+  ⟨⟨hs, hp⟩, exprOps_false_cGsMk trivial trivial trivial trivial trivial trivial
+    ⟨trivial, trivial, by gs_no_ops⟩ ⟨trivial, trivial, by gs_no_ops⟩
+    (exprOps_false_cCompSetE trivial trivial trivial) trivial trivial trivial⟩
 
 theorem exprOps_false_cAcceptE (L : ℕ) {s : Expr O₁ Γ (cGsTy vpT)} {p : Expr O₁ Γ .bool}
     {st' : Expr O₁ Γ vpT} {pos : Expr O₁ Γ posTy} (hs : ExprOps (fun _ => False) s)
     (hp : ExprOps (fun _ => False) p) (hst : ExprOps (fun _ => False) st')
     (hpos : ExprOps (fun _ => False) pos) :
-    ExprOps (fun _ => False) (cAcceptE L s p st' pos) := by
-  have hd := exprOps_false_cDeleteE L hs hpos; dsimp only [cAcceptE]; gs_no_ops
+    ExprOps (fun _ => False) (cAcceptE L s p st' pos) :=
+  ⟨⟨exprOps_false_cDeleteE L hs hpos, hp, hst, hpos⟩,
+    exprOps_false_cGsMk (by gs_no_ops) trivial trivial (by gs_no_ops)
+      trivial trivial trivial trivial trivial (by gs_no_ops) trivial trivial⟩
 
 theorem exprOps_false_cEpMgmtE (Δ qep : ℕ) {s : Expr O₁ Γ (cGsTy vpT)} {p bad : Expr O₁ Γ .bool}
     (hs : ExprOps (fun _ => False) s) (hp : ExprOps (fun _ => False) p)
     (hb : ExprOps (fun _ => False) bad) :
-    ExprOps (fun _ => False) (cEpMgmtE Δ qep s p bad) := by
-  dsimp only [cEpMgmtE, cSafeChE, cLeakE]; gs_no_ops
+    ExprOps (fun _ => False) (cEpMgmtE Δ qep s p bad) :=
+  ⟨⟨hs, hp, hb⟩, by gs_no_ops,
+    ⟨⟨trivial, by gs_no_ops⟩, trivial,
+      ⟨⟨⟨trivial, exprOps_false_cSafeChE Δ trivial trivial⟩,
+        exprOps_false_cLeakE trivial (by gs_no_ops), trivial⟩,
+       exprOps_false_cGsMk trivial trivial trivial (by gs_no_ops) (by gs_no_ops)
+         trivial trivial trivial trivial trivial trivial trivial⟩⟩,
+    ⟨⟨trivial, by gs_no_ops⟩, trivial, trivial⟩⟩
 
 theorem exprOps_false_cRecordE (L Δ : ℕ) {s : Expr O₁ Γ (cGsTy vpT)} {p : Expr O₁ Γ .bool}
     {st' : Expr O₁ Γ vpT} {r : Expr O₁ Γ cRecTy} {isCh : Expr O₁ Γ .bool}
     (hs : ExprOps (fun _ => False) s) (hp : ExprOps (fun _ => False) p)
     (hst : ExprOps (fun _ => False) st') (hr : ExprOps (fun _ => False) r)
     (hc : ExprOps (fun _ => False) isCh) :
-    ExprOps (fun _ => False) (cRecordE L Δ s p st' r isCh) := by
-  dsimp only [cRecordE, cSafeChE, cCompInsertE, cCompSetE]; gs_no_ops
+    ExprOps (fun _ => False) (cRecordE L Δ s p st' r isCh) :=
+  ⟨⟨hs, hp, hst, hr, hc⟩, exprOps_false_cGsMk (by gs_no_ops) trivial trivial trivial (by gs_no_ops)
+    trivial ⟨trivial, trivial⟩ ⟨trivial, ⟨trivial, trivial⟩, trivial⟩
+    ⟨exprOps_false_cSafeChE Δ trivial trivial, trivial, exprOps_false_cCompSetE trivial trivial trivial⟩
+    trivial trivial trivial⟩
 
 theorem exprOps_false_cChallContainsE (L : ℕ) {s : Expr O₁ Γ (cGsTy vpT)} {pos : Expr O₁ Γ posTy}
     (hs : ExprOps (fun _ => False) s) (hp : ExprOps (fun _ => False) pos) :
@@ -481,8 +532,8 @@ theorem exprOps_false_cChallContainsE (L : ℕ) {s : Expr O₁ Γ (cGsTy vpT)} {
 theorem exprOps_false_cMustBeCorrectE (L maxSkip : ℕ) {s : Expr O₁ Γ (cGsTy vpT)}
     {p : Expr O₁ Γ .bool} {r : Expr O₁ Γ cRecTy} (hs : ExprOps (fun _ => False) s)
     (hp : ExprOps (fun _ => False) p) (hr : ExprOps (fun _ => False) r) :
-    ExprOps (fun _ => False) (cMustBeCorrectE L maxSkip s p r) := by
-  dsimp only [cMustBeCorrectE, cCompContainsE]; gs_no_ops
+    ExprOps (fun _ => False) (cMustBeCorrectE L maxSkip s p r) :=
+  ⟨⟨hs, hp, hr⟩, exprOps_false_cCompContainsE L trivial trivial, by gs_no_ops⟩
 
 theorem exprOps_false_cTrivialE (L Δ : ℕ) {s : Expr O₁ Γ (cGsTy vpT)} {pos : Expr O₁ Γ posTy}
     (hs : ExprOps (fun _ => False) s) (hp : ExprOps (fun _ => False) pos) :
@@ -492,7 +543,8 @@ theorem exprOps_false_cTrivialE (L Δ : ℕ) {s : Expr O₁ Γ (cGsTy vpT)} {pos
 theorem exprOps_false_cTrivialB1E (L tStar : ℕ) {s : Expr O₁ Γ (cGsTy vpT)} {pos : Expr O₁ Γ posTy}
     (hs : ExprOps (fun _ => False) s) (hp : ExprOps (fun _ => False) pos) :
     ExprOps (fun _ => False) (cTrivialB1E L tStar s pos) := by
-  have ht := exprOps_false_cTrivialE L 2 hs hp; dsimp only [cTrivialB1E]; gs_no_ops
+  have ht := exprOps_false_cTrivialE L 2 hs hp
+  dsimp only [cTrivialB1E]; gs_no_ops
 
 theorem exprOps_false_cCorrAllowedPaperE (L : ℕ) {s : Expr O₁ Γ (cGsTy vpT)} {p : Expr O₁ Γ .bool}
     (hs : ExprOps (fun _ => False) s) (hp : ExprOps (fun _ => False) p) :
@@ -501,17 +553,36 @@ theorem exprOps_false_cCorrAllowedPaperE (L : ℕ) {s : Expr O₁ Γ (cGsTy vpT)
 theorem exprOps_false_cAfterCorrShiftedE (L l : ℕ) {s : Expr O₁ Γ (cGsTy vpT)} {p : Expr O₁ Γ .bool}
     (hs : ExprOps (fun _ => False) s) (hp : ExprOps (fun _ => False) p) :
     ExprOps (fun _ => False) (cAfterCorrShiftedE L l s p) := by
-  dsimp only [cAfterCorrShiftedE, cCompInsertE, cCompSetE, cLeakE]; gs_no_ops
+  have hComp : ExprOps (fun _ => False)
+      (Expr.foldrB (O := O₁) (Γ := .prod (cGsTy vpT) .bool :: Γ) L (cGsTrans (.fst .v0)) (cGsComp (.fst .v0))
+        (.ite (boolEq (posSender (cRecPos .v0)) (otherE (.snd .v2))) (cCompInsertE .v1 (cRecPos .v0)) .v1)) :=
+    ⟨trivial, trivial, ⟨by gs_no_ops, exprOps_false_cCompSetE trivial trivial trivial, trivial⟩⟩
+  have hS1 : ExprOps (fun _ => False) (cGsMk (cGsSt (.fst .v0)) (cGsB (.fst .v0)) (cGsWin (.fst .v0))
+      (cGsEpoch (.fst .v0)) (cGsIdx (.fst .v0)) (cGsTL (.fst .v0))
+      (cGsTrans (.fst .v0)) (cGsChall (.fst .v0)) _
+      (cGsMaxAcc (.fst .v0)) (cGsLeaks (.fst .v0)) (cGsCorrs (.fst .v0))) :=
+    exprOps_false_cGsMk (by gs_no_ops) (by gs_no_ops) (by gs_no_ops) (by gs_no_ops) (by gs_no_ops)
+      (by gs_no_ops) (by gs_no_ops) (by gs_no_ops) hComp (by gs_no_ops) (by gs_no_ops) (by gs_no_ops)
+  have hELeak : ExprOps (fun _ => False)
+      (Expr.ite (O := O₁) (Γ := .prod (cGsTy vpT) .bool :: Γ)
+        ((maxN (.fst (cGsEpoch (.fst .v0))) (.snd (cGsEpoch (.fst .v0)))).eqN (.nat l) |>.and
+          (leN ((pGet (cGsEpoch (.fst .v0)) (.snd .v0)).add (.nat 1)) (.nat l)))
+        (.nat (l - 1))
+        (maxN (.fst (cGsEpoch (.fst .v0))) (.snd (cGsEpoch (.fst .v0))))) := by gs_no_ops
+  have hS2 := exprOps_false_cLeakE hS1 hELeak
+  exact ⟨⟨hs, hp⟩, exprOps_false_cGsMk hS2 hS2 hS2 hS2 hS2 hS2 hS2 hS2 hS2 hS2 hS2 ⟨⟨trivial, by gs_no_ops⟩, hS2⟩⟩
 
 theorem exprOps_false_leakDoomE (L : ℕ) (π : Policy) {g g' : Expr O₁ Γ (cGsTy vpT)}
     (hg : ExprOps (fun _ => False) g) (hg' : ExprOps (fun _ => False) g') :
     ExprOps (fun _ => False) (leakDoomE L π g g') := by
-  cases h : π.tL <;> (dsimp only [leakDoomE, optNatLit, h]; gs_no_ops)
+  dsimp only [leakDoomE, optNatLit]
+  cases h : π.tL <;> gs_no_ops
 
 theorem exprOps_false_corrDoomE (π : Policy) {g : Expr O₁ Γ (cGsTy vpT)} {p : Expr O₁ Γ .bool}
     (hg : ExprOps (fun _ => False) g) (hp : ExprOps (fun _ => False) p) :
     ExprOps (fun _ => False) (corrDoomE π g p) := by
-  cases ha : π.auth <;> cases ht : π.tL <;> (dsimp only [corrDoomE, ha, optNatLit, ht]; gs_no_ops)
+  dsimp only [corrDoomE, optNatLit]
+  cases ha : π.auth <;> cases ht : π.tL <;> simp only [↓reduceIte, Bool.false_eq_true] <;> gs_no_ops
 
 end PureEngine
 
@@ -603,13 +674,40 @@ theorem exprFitsW_cCorrAllowedPaperE (L : ℕ) (hL : Fits w L) (s : Expr O₁ Γ
     exprFitsW w enc (cE M (cCorrAllowedPaperE L s p)) ρ :=
   ⟨⟨hs, hp⟩, hL, trivial, fun _ _ => exprFitsW_boolEq trivial trivial⟩
 
+private theorem exprFitsW_cE_cGsMk {Γ' : List (Ty SrcS)}
+    {e1 : Expr O₁ Γ' (.prod vpT vpT)} {e2 e3 : Expr O₁ Γ' .bool}
+    {e4 e5 : Expr O₁ Γ' (.prod .nat .nat)} {e6 : Expr O₁ Γ' (.opt .nat)}
+    {e7 : Expr O₁ Γ' (.list cRecTy')} {e8 : Expr O₁ Γ' (.list posTy)}
+    {e9 : Expr O₁ Γ' (.prod (.tbl (.tbl .bool)) (.tbl (.tbl .bool)))}
+    {e10 : Expr O₁ Γ' (.prod (.tbl .nat) (.tbl .nat))}
+    {e11 : Expr O₁ Γ' (.list .nat)} {e12 : Expr O₁ Γ' (.list (.prod .bool .nat))}
+    {ρ' : Env (mapCtx M.fSort auxT Γ')}
+    (h1 : exprFitsW w enc (cE M e1) ρ') (h2 : exprFitsW w enc (cE M e2) ρ')
+    (h3 : exprFitsW w enc (cE M e3) ρ') (h4 : exprFitsW w enc (cE M e4) ρ')
+    (h5 : exprFitsW w enc (cE M e5) ρ') (h6 : exprFitsW w enc (cE M e6) ρ')
+    (h7 : exprFitsW w enc (cE M e7) ρ') (h8 : exprFitsW w enc (cE M e8) ρ')
+    (h9 : exprFitsW w enc (cE M e9) ρ') (h10 : exprFitsW w enc (cE M e10) ρ')
+    (h11 : exprFitsW w enc (cE M e11) ρ') (h12 : exprFitsW w enc (cE M e12) ρ') :
+    exprFitsW w enc (cE M (cGsMk e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12)) ρ' :=
+  ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩
+
+private theorem exprFitsW_cE_cGsUpdateCorrs {Γ' : List (Ty SrcS)}
+    (e : Expr O₁ Γ' (cGsTy vpT)) (extra : Expr O₁ Γ' (.prod .bool .nat))
+    (ρ' : Env (mapCtx M.fSort auxT Γ'))
+    (he : exprFitsW w enc (cE M e) ρ') (hex : exprFitsW w enc (cE M extra) ρ')
+    (hlen : Fits w (((cE M e).eval ρ').2.2.2.2.2.2.2.2.2.2.2.length + 1)) :
+    exprFitsW w enc (cE M (cGsMk (cGsSt e) (cGsB e) (cGsWin e) (cGsEpoch e) (cGsIdx e) (cGsTL e)
+      (cGsTrans e) (cGsChall e) (cGsComp e) (cGsMaxAcc e) (cGsLeaks e) (.cons extra (cGsCorrs e)))) ρ' :=
+  ⟨he, he, he, he, he, he, he, he, he, he, he, ⟨hex, he, hlen⟩⟩
+
 theorem exprFitsW_cLeakE (s : Expr O₁ Γ (cGsTy vpT)) (l : Expr O₁ Γ .nat)
     (ρ : Env (mapCtx M.fSort auxT Γ)) (hs : exprFitsW w enc (cE M s) ρ)
     (hl : exprFitsW w enc (cE M l) ρ)
     (hlen : Fits w (((cE M s).eval ρ).2.2.2.2.2.2.2.2.2.2.1.length + 1)) :
     exprFitsW w enc (cE M (cLeakE s l)) ρ :=
-  ⟨⟨hs, hl⟩, trivial, trivial, trivial, trivial, trivial, exprFitsW_maxOptE trivial trivial,
-    trivial, trivial, trivial, trivial, ⟨exprFitsW_maxOptE trivial trivial, trivial, hlen⟩, trivial⟩
+  ⟨⟨hs, hl⟩, exprFitsW_cE_cGsMk M trivial trivial trivial trivial trivial
+    (exprFitsW_maxOptE trivial trivial) trivial trivial trivial trivial
+    ⟨exprFitsW_maxOptE trivial trivial, trivial, hlen⟩ trivial⟩
 
 theorem exprFitsW_cDeleteE (L : ℕ) (hL : Fits w L) (hL1 : Fits w (L + 1))
     (s : Expr O₁ Γ (cGsTy vpT)) (pos : Expr O₁ Γ posTy) (ρ : Env (mapCtx M.fSort auxT Γ))
@@ -619,15 +717,13 @@ theorem exprFitsW_cDeleteE (L : ℕ) (hL : Fits w L) (hL1 : Fits w (L + 1))
       Fits w ((List.foldr (fun x acc => if p x acc then x :: acc else acc) []
         (List.drop (j + 1) (xs.take L))).length + 1) :=
     fun p xs j => eng_fits_mono (Nat.succ_le_succ ((foldr_filter_length_le p _).trans (by list_solve))) hL1
-  refine ⟨⟨hs, hp⟩, trivial, trivial, trivial, trivial, trivial, trivial,
+  exact ⟨⟨hs, hp⟩, exprFitsW_cE_cGsMk M trivial trivial trivial trivial trivial trivial
     ⟨hL, trivial, trivial, fun j _ _ => ⟨exprFitsW_posEq trivial trivial,
-      by split_ifs; exact ⟨trivial, trivial, hfl _ _ j⟩; exact trivial⟩⟩,
+      by split_ifs; exact ⟨trivial, trivial, hfl _ _ j⟩; exact trivial⟩⟩
     ⟨hL, trivial, trivial, fun j _ _ => ⟨exprFitsW_posEq trivial trivial,
-      by split_ifs; exact ⟨trivial, trivial, hfl _ _ j⟩; exact trivial⟩⟩,
-    ⟨⟨trivial, trivial, trivial⟩, exprFitsW_pSet trivial trivial
-      ⟨exprFitsW_pGet trivial trivial, trivial, ⟨exprFitsW_pGet trivial trivial, trivial⟩,
-        trivial, trivial⟩⟩,
-    trivial, trivial, trivial⟩
+      by split_ifs; exact ⟨trivial, trivial, hfl _ _ j⟩; exact trivial⟩⟩
+    (exprFitsW_cCompSetE M _ _ _ _ trivial trivial trivial)
+    trivial trivial trivial⟩
 
 theorem exprFitsW_cAcceptE (L : ℕ) (hL : Fits w L) (hL1 : Fits w (L + 1))
     (s : Expr O₁ Γ (cGsTy vpT)) (p : Expr O₁ Γ .bool) (st' : Expr O₁ Γ vpT)
@@ -636,12 +732,12 @@ theorem exprFitsW_cAcceptE (L : ℕ) (hL : Fits w L) (hL1 : Fits w (L + 1))
     (hst : exprFitsW w enc (cE M st') ρ) (hpos : exprFitsW w enc (cE M pos) ρ) :
     exprFitsW w enc (cE M (cAcceptE L s p st' pos)) ρ :=
   ⟨⟨exprFitsW_cDeleteE M L hL hL1 s pos ρ hs hpos, hp, hst, hpos⟩,
-    exprFitsW_pSet trivial trivial trivial, trivial, trivial,
-    exprFitsW_pSet trivial trivial (exprFitsW_maxN (exprFitsW_pGet trivial trivial) trivial),
-    trivial, trivial, trivial, trivial, trivial,
-    exprFitsW_maxAccSet trivial trivial trivial
-      (exprFitsW_maxN (exprFitsW_maxAccGet trivial trivial trivial) trivial),
-    trivial, trivial⟩
+    exprFitsW_cE_cGsMk M (exprFitsW_pSet trivial trivial trivial) trivial trivial
+      (exprFitsW_pSet trivial trivial (exprFitsW_maxN (exprFitsW_pGet trivial trivial) trivial))
+      trivial trivial trivial trivial trivial
+      (exprFitsW_maxAccSet trivial trivial trivial
+        (exprFitsW_maxN (exprFitsW_maxAccGet trivial trivial trivial) trivial))
+      trivial trivial⟩
 
 section GsCompile
 
@@ -786,43 +882,32 @@ theorem gsOK_cAcceptE (L : ℕ) (s : Expr O₁ Γ (cGsTy vpT)) (p : Expr O₁ Γ
   gsOK_cAcceptE_body M ((cE M (cDeleteE L s pos)).eval ρ) ((cE M p).eval ρ) ((cE M st').eval ρ)
     ((cE M pos).eval ρ) ρ (gsOK_cDeleteE M L s pos ρ hs) hvp' hposEp hposIdx
 
-private theorem exprFitsW_cEpMgmtE_body (Δ qep : ℕ) (sv : (mapTy M.fSort (cGsTy vpT)).denote)
-    (pv bv : Bool) (ρ : Env (mapCtx M.fSort auxT Γ))
-    (hs : GsOK M.fSort epCap idxCap maxAccCap used VpOK RecOK sv)
+theorem exprFitsW_cEpMgmtE (Δ qep : ℕ) (s : Expr O₁ Γ (cGsTy vpT)) (p bad : Expr O₁ Γ .bool)
+    (ρ : Env (mapCtx M.fSort auxT Γ)) (hsF : exprFitsW w enc (cE M s) ρ)
+    (hpF : exprFitsW w enc (cE M p) ρ) (hbF : exprFitsW w enc (cE M bad) ρ)
+    (hs : GsOK M.fSort epCap idxCap maxAccCap used VpOK RecOK ((cE M s).eval ρ))
     (h2 : Fits w 2) (hQep : Fits w qep) (hEp1 : Fits w (epCap + 1))
     (hEpDelta : Fits w (epCap + Δ)) (hU1 : Fits w (used + 1)) :
-    let Γ₁ : List (Ty SrcS) := .prod (cGsTy vpT) (.prod .bool .bool) :: Γ
-    let ρ₁ : Env (mapCtx M.fSort auxT Γ₁) :=
-      Env.cons (t := mapTy M.fSort (.prod (cGsTy vpT) (.prod .bool .bool))) (sv, pv, bv) ρ
-    exprFitsW w enc (cE M (
-      let s0 : Expr O₁ Γ₁ (cGsTy vpT) := .fst .v0
-      let p0 : Expr O₁ Γ₁ .bool := .fst (.snd .v0)
-      let b0 : Expr O₁ Γ₁ .bool := .snd (.snd .v0)
-      let epNext : Expr O₁ Γ₁ .nat := .add (pGet (cGsEpoch s0) p0) (.nat 1)
-      .ite (sendsInE p0 epNext)
-        (.ite (.lt (.nat qep) epNext) .none
-          (.letE (.ite (.and b0 (.not (cSafeChE Δ s0 p0))) (cLeakE s0 epNext) s0)
-            (.some (cGsMk (cGsSt .v0) (cGsB .v0) (cGsWin .v0)
-              (pSet (cGsEpoch .v0) (.fst (.snd .v1)) (.add (pGet (cGsEpoch .v0) (.fst (.snd .v1))) (.nat 1)))
-              (pSet (cGsIdx .v0) (.fst (.snd .v1)) (.nat 0))
-              (cGsTL .v0) (cGsTrans .v0) (cGsChall .v0) (cGsComp .v0) (cGsMaxAcc .v0)
-              (cGsLeaks .v0) (cGsCorrs .v0)))))
-        (.ite (.lt (.nat qep) (pGet (cGsEpoch s0) p0)) .none (.some s0)))) ρ₁ := by
-  intro Γ₁ ρ₁
+    exprFitsW w enc (cE M (cEpMgmtE Δ qep s p bad)) ρ := by
+  let sv := (cE M s).eval ρ; let pv := (cE M p).eval ρ; let bv := (cE M bad).eval ρ
+  let Γ₁ : List (Ty SrcS) := .prod (cGsTy vpT) (.prod .bool .bool) :: Γ
+  let ρ₁ : Env (mapCtx M.fSort auxT Γ₁) :=
+    Env.cons (t := mapTy M.fSort (.prod (cGsTy vpT) (.prod .bool .bool))) (sv, pv, bv) ρ
   have h1 : Fits w 1 := eng_fits_mono (by bound_solve) h2
   have h0 : Fits w 0 := eng_fits_mono (by bound_solve) h2
   have hΔ : Fits w Δ := eng_fits_mono (by bound_solve) hEpDelta
   have hEpFit : Fits w ((if pv then sv.2.2.2.1.2 else sv.2.2.2.1.1) + 1) :=
     eng_fits_mono (Nat.succ_le_succ (hs.epP pv)) hEp1
-  refine ⟨exprFitsW_sendsInE h2 trivial ⟨exprFitsW_pGet trivial trivial, h1, hEpFit⟩, ?_⟩
+  refine ⟨⟨hsF, hpF, hbF⟩, exprFitsW_sendsInE h2 trivial ⟨exprFitsW_pGet trivial trivial, h1, hEpFit⟩, ?_⟩
   split_ifs
   · refine ⟨⟨hQep, exprFitsW_pGet trivial trivial, h1, hEpFit⟩, ?_⟩
     split_ifs
     · exact trivial
     · refine ⟨⟨⟨trivial, ⟨⟨trivial, trivial⟩, exprFitsW_healedByE trivial (exprFitsW_pGet trivial trivial)
           fun x hx => ⟨hΔ, eng_fits_mono (Nat.add_le_add_right (hs.tL_le x hx) Δ) hEpDelta⟩⟩⟩, ?_⟩,
-        trivial, trivial, trivial, exprFitsW_pSet trivial trivial ⟨exprFitsW_pGet trivial trivial, h1, ?_⟩,
-        exprFitsW_pSet trivial trivial h0, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
+        exprFitsW_cE_cGsMk M trivial trivial trivial
+          (exprFitsW_pSet trivial trivial ⟨exprFitsW_pGet trivial trivial, h1, ?_⟩)
+          (exprFitsW_pSet trivial trivial h0) trivial trivial trivial trivial trivial trivial trivial⟩
       · split_ifs
         · exact exprFitsW_cLeakE M (.fst .v0) (.add (pGet (cGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1))
             ρ₁ trivial ⟨exprFitsW_pGet trivial trivial, h1, hEpFit⟩ (eng_fits_mono (Nat.succ_le_succ hs.leaks_len) hU1)
@@ -838,16 +923,6 @@ private theorem exprFitsW_cEpMgmtE_body (Δ qep : ℕ) (sv : (mapTy M.fSort (cGs
         exact hpEp
   · exact ⟨⟨hQep, exprFitsW_pGet trivial trivial⟩, by split_ifs <;> exact trivial⟩
 
-theorem exprFitsW_cEpMgmtE (Δ qep : ℕ) (s : Expr O₁ Γ (cGsTy vpT)) (p bad : Expr O₁ Γ .bool)
-    (ρ : Env (mapCtx M.fSort auxT Γ)) (hsF : exprFitsW w enc (cE M s) ρ)
-    (hpF : exprFitsW w enc (cE M p) ρ) (hbF : exprFitsW w enc (cE M bad) ρ)
-    (hs : GsOK M.fSort epCap idxCap maxAccCap used VpOK RecOK ((cE M s).eval ρ))
-    (h2 : Fits w 2) (hQep : Fits w qep) (hEp1 : Fits w (epCap + 1))
-    (hEpDelta : Fits w (epCap + Δ)) (hU1 : Fits w (used + 1)) :
-    exprFitsW w enc (cE M (cEpMgmtE Δ qep s p bad)) ρ :=
-  ⟨⟨hsF, hpF, hbF⟩, exprFitsW_cEpMgmtE_body M Δ qep ((cE M s).eval ρ)
-    ((cE M p).eval ρ) ((cE M bad).eval ρ) ρ hs h2 hQep hEp1 hEpDelta hU1⟩
-
 theorem exprFitsW_cRecordE (L Δ : ℕ) (s : Expr O₁ Γ (cGsTy vpT)) (p : Expr O₁ Γ .bool)
     (st' : Expr O₁ Γ vpT) (r : Expr O₁ Γ cRecTy) (isCh : Expr O₁ Γ .bool)
     (ρ : Env (mapCtx M.fSort auxT Γ)) (hsF : exprFitsW w enc (cE M s) ρ)
@@ -856,16 +931,16 @@ theorem exprFitsW_cRecordE (L Δ : ℕ) (s : Expr O₁ Γ (cGsTy vpT)) (p : Expr
     (hs : GsOK M.fSort epCap idxCap maxAccCap used VpOK RecOK ((cE M s).eval ρ))
     (hEpDelta : Fits w (epCap + Δ)) (hU1 : Fits w (used + 1)) :
     exprFitsW w enc (cE M (cRecordE L Δ s p st' r isCh)) ρ :=
-  ⟨⟨hsF, hpF, hstF, hrF, hcF⟩, exprFitsW_pSet trivial trivial trivial, trivial, trivial, trivial,
-    exprFitsW_pSet trivial trivial trivial, trivial,
-    ⟨trivial, trivial, eng_fits_mono (Nat.succ_le_succ hs.trans_len) hU1⟩,
-    ⟨trivial, by split_ifs; exact ⟨trivial, trivial, eng_fits_mono (Nat.succ_le_succ hs.chall_len) hU1⟩; exact trivial⟩,
+  ⟨⟨hsF, hpF, hstF, hrF, hcF⟩, exprFitsW_cE_cGsMk M
+    (exprFitsW_pSet trivial trivial trivial) trivial trivial trivial
+    (exprFitsW_pSet trivial trivial trivial) trivial
+    ⟨trivial, trivial, eng_fits_mono (Nat.succ_le_succ hs.trans_len) hU1⟩
+    ⟨trivial, by split_ifs; exact ⟨trivial, trivial, eng_fits_mono (Nat.succ_le_succ hs.chall_len) hU1⟩; exact trivial⟩
     ⟨⟨⟨trivial, trivial⟩, exprFitsW_healedByE trivial (exprFitsW_pGet trivial trivial)
       fun x hx => ⟨eng_fits_mono (by bound_solve) hEpDelta,
         eng_fits_mono (Nat.add_le_add_right (hs.tL_le x hx) Δ) hEpDelta⟩⟩,
-      by split_ifs; exact trivial; exact ⟨⟨trivial, trivial, trivial⟩, exprFitsW_pSet trivial trivial
-        ⟨exprFitsW_pGet trivial trivial, trivial, ⟨exprFitsW_pGet trivial trivial, trivial⟩, trivial, trivial⟩⟩⟩,
-    trivial, trivial, trivial⟩
+      by split_ifs; exact trivial; exact exprFitsW_cCompSetE M _ _ _ _ trivial trivial trivial⟩
+    trivial trivial trivial⟩
 
 /-- Shared `exprFitsW` backbone for `cAfterCorrE` and `cAfterCorrShiftedE`. -/
 theorem exprFitsW_cAfterCorr_gen (L : ℕ) (hL : Fits w L) (hU1 : Fits w (used + 1))
@@ -888,18 +963,20 @@ theorem exprFitsW_cAfterCorr_gen (L : ℕ) (hL : Fits w L) (hU1 : Fits w (used +
         (cGsTrans s2E) (cGsChall s2E) (cGsComp s2E) (cGsMaxAcc s2E) (cGsLeaks s2E)
         (.cons (.pair (.snd .v0) (pGet (cGsEpoch (.fst .v0)) (.snd .v0))) (cGsCorrs s2E))))) ρ := by
   intro compE s1E s2E
-  have hcompF : exprFitsW w enc (cE M compE) (.cons ((cE M s).eval ρ, (cE M p).eval ρ) ρ) :=
+  let ρ₁ : Env (mapCtx M.fSort auxT (.prod (cGsTy vpT) .bool :: Γ)) :=
+    .cons (t := mapTy M.fSort (.prod (cGsTy vpT) .bool)) ((cE M s).eval ρ, (cE M p).eval ρ) ρ
+  have hcompF : exprFitsW w enc (cE M compE) ρ₁ :=
     ⟨hL, trivial, trivial, fun _ _ _ => ⟨exprFitsW_boolEq trivial trivial, by
       split_ifs
-      · exact ⟨⟨trivial, trivial, trivial⟩, exprFitsW_pSet trivial trivial
-          ⟨exprFitsW_pGet trivial trivial, trivial, ⟨exprFitsW_pGet trivial trivial, trivial⟩, trivial, trivial⟩⟩
+      · exact exprFitsW_cCompSetE M _ _ _ _ trivial trivial trivial
       · exact trivial⟩⟩
-  have hLeakL := exprFitsW_cLeakE M s1E lkExpr (.cons ((cE M s).eval ρ, (cE M p).eval ρ) ρ)
-    ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, hcompF, trivial, trivial, trivial⟩
-    hlkF (eng_fits_mono (Nat.succ_le_succ hs.leaks_len) hU1)
-  exact ⟨⟨hsF, hpF⟩, hLeakL, hLeakL, hLeakL, hLeakL, hLeakL, hLeakL, hLeakL, hLeakL, hLeakL,
-    hLeakL, hLeakL, ⟨⟨trivial, exprFitsW_pGet trivial trivial⟩, hLeakL,
-      eng_fits_mono (Nat.succ_le_succ hs.corrs_len) hU1⟩⟩
+  have hS1F : exprFitsW w enc (cE M s1E) ρ₁ :=
+    exprFitsW_cE_cGsMk M trivial trivial trivial trivial trivial trivial trivial trivial hcompF trivial trivial trivial
+  have hLeakL : exprFitsW w enc (cE M s2E) ρ₁ :=
+    exprFitsW_cLeakE M s1E lkExpr ρ₁ hS1F hlkF (eng_fits_mono (Nat.succ_le_succ hs.leaks_len) hU1)
+  exact ⟨⟨hsF, hpF⟩, exprFitsW_cE_cGsUpdateCorrs M s2E
+    (.pair (.snd .v0) (pGet (cGsEpoch (.fst .v0)) (.snd .v0))) ρ₁
+    hLeakL ⟨trivial, exprFitsW_pGet trivial trivial⟩ (eng_fits_mono (Nat.succ_le_succ hs.corrs_len) hU1)⟩
 
 theorem exprFitsW_cAfterCorrShiftedE (L l : ℕ) (hL : Fits w L) (hlFit : Fits w l)
     (hEp1 : Fits w (epCap + 1)) (hU1 : Fits w (used + 1))

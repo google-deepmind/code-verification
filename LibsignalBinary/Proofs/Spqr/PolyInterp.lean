@@ -154,10 +154,10 @@ theorem poly_lagrange_prep_raw_unified_atom_ok {onExit : ProcessOutcome → Prop
     conv => arg 3; dsimp only [VerifiedLibraries.RustStd.Pure.ONCE_INCOMPLETE]
     rw [hstor_id] at halign4 ⊢; sym_steps to 0x198; rw [← hn2_eq]; sym_steps to 0x1f0
     rw [resolveTarget_atom_8]
-    try rw [show (sp' + 240#64) - 24#64 = sp' + 216#64 by rw [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl]
-    try rw [show (sp' + 240#64) - 16#64 = sp' + 224#64 by rw [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl]
-    try rw [show (pl.atomAddr rNvNtNtNtNtCs9vWyNfiRYgx_4spqr8encoding2gf17check_accelerated15use_accelerated7STORAGE_0AtomId + 8#64) + 8#64 = pl.atomAddr storageAtom.id + 16#64 by rw [hstor_id, BitVec.add_assoc]; rfl]
-    rw [← ptsToU64_pair_eq]; try rw [show (sp' + 216#64) + 8#64 = sp' + 224#64 by rw [BitVec.add_assoc]; rfl]
+    rw [show (sp' + 240#64) - 24#64 = sp' + 216#64 by rw [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl]
+    rw [show (sp' + 240#64) - 16#64 = sp' + 224#64 by rw [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl]
+    rw [show (pl.atomAddr rNvNtNtNtNtCs9vWyNfiRYgx_4spqr8encoding2gf17check_accelerated15use_accelerated7STORAGE_0AtomId + 8#64) + 8#64 = pl.atomAddr storageAtom.id + 16#64 by rw [hstor_id, BitVec.add_assoc]; rfl]
+    rw [← ptsToU64_pair_eq]; rw [show (sp' + 216#64) + 8#64 = sp' + 224#64 by rw [BitVec.add_assoc]; rfl]
     rw [← hstor_id]
     have honce := spqr_once_call_unpacked_sym_ok (sp' + 224#64) (sp' + 216#64) lseAddr dqLse lseFlag 0x2319fb#64 hwcapStackNeed hwcapInv hwcapInv hcpu
     have hpure_once : pl.atomAddr storageAtom.id + 16#64 = pl.atomAddr storageAtom.id + 16#64 ∧ sp' + 224#64 = sp' + 224#64 ∧
@@ -184,15 +184,22 @@ theorem poly_lagrange_prep_raw_unified_atom_ok {onExit : ProcessOutcome → Prop
       (fun _ rb3 hsimd3 hc3 hx21_3 hx22_3 => ?_) (fun _ h => nomatch h))
     let coeffs1 := multXdiffTrailingPure pt0.x n 1 coeffs0
     rw [show coeffs0.set (n - 1) (GF16.sub (coeffs0[n - 1]'(by omega)) (GF16.mul (coeffs0[n]'(by omega)) pt0.x)) = coeffs1 by
-      simp only [coeffs1, multXdiffTrailingPure, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (show n < coeffs0.length by omega),
-        List.getElem?_eq_getElem (show n - 1 < coeffs0.length by omega), Option.getD_some]]
+      conv_rhs => unfold coeffs1 multXdiffTrailingPure
+      rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
+        List.getElem?_eq_getElem (show n < coeffs0.length by omega),
+        List.getElem?_eq_getElem (show n - 1 < coeffs0.length by omega),
+        Option.getD_some, Option.getD_some]; rfl]
     have htail0 := prep_outer_tail_step (rb0 := rb0) (rb := rb3) (sp' := sp') (bufPtr := bufPtr) (i := 0) (offset := n)
       (R := StackBelow sp' subCap ∗ PrepLoopSlots sp' ptsPtr q20 q30 ∗ ptsTo ptsPtr dq (ptListLeBytes (pt0 :: ptsRest)) ∗
         ptsTo bufPtr .full (gf16ListLeBytes coeffs1) ∗ ptsToU8 (pl.atomAddr storageAtom.id) .full 1#8 ∗ ptsToU32 (pl.atomAddr storageAtom.id + 16#64) .full 0#32 ∗ storRest)
       hcode hoff_lt hsp_align hsimd3 hc3 (hx21_3.trans (by rw [hrb_u])) (by rw [hx22_3, hrb_u, Nat.sub_zero]) hlen_pos
       (fun hn1 rb4 hsimd4 hsp4 hx29_4 => by
         have hnil : ptsRest = [] := List.eq_nil_of_length_eq_zero (by dsimp [n] at hn1; omega)
-        subst hnil; rw [show coeffs1 = (polyLagrangePrepVal [pt0]).coefficients from rfl]; dsimp only [storRest]
+        subst hnil
+        rw [show coeffs1 = (polyLagrangePrepVal [pt0]).coefficients by
+          unfold polyLagrangePrepVal; conv_rhs => unfold lagrangePrepLoopPure
+          rfl]
+        dsimp only [storRest]
         sep_rw [pack_storage_hw_ready pl halign hbnd_st]; sep_rw [spqrOnceStorageInv_of_ready pl]
         exact Reaches.mono_pre (by dsimp only [PrepMidState]; sep_perm) (hcont rb4 hsimd4 hsp4 hx29_4))
       (fun hgt1 rb4 hsimd4 hc4 hx11_4 hx21_4 hx22_4 => by
@@ -201,8 +208,8 @@ theorem poly_lagrange_prep_raw_unified_atom_ok {onExit : ProcessOutcome → Prop
           hsimd4 hc4 hx11_4 hx21_4 hx22_4 (fun rb5 hsimd5 hsp5 hx29_5 => by
             have hn_eq : (pt0 :: ptsRest).length = (n - 2 + 1) + 1 := by dsimp [n] at hgt1 ⊢; omega
             have hval_gt : lagrangePrepLoopPure (pt0 :: ptsRest) n 1 (n - 2 + 1) coeffs1 = (polyLagrangePrepVal (pt0 :: ptsRest)).coefficients := by
-              dsimp only [polyLagrangePrepVal]; conv => rhs; rw [hn_eq]
-              dsimp only [lagrangePrepLoopPure, List.getD_cons_zero]; rw [← hn_eq]; rfl
+              unfold polyLagrangePrepVal; dsimp only; conv_rhs => rw [hn_eq]; unfold lagrangePrepLoopPure
+              rw [← hn_eq]; rfl
             rw [hval_gt]; dsimp only [storRest, VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE]
             sep_rw [pack_storage_hw_ready pl halign hbnd_st]; sep_rw [spqrOnceStorageInv_of_ready pl]
             exact Reaches.mono_pre (by dsimp only [PrepMidState]; sep_perm) (hcont rb5 hsimd5 hsp5 hx29_5))
@@ -491,8 +498,8 @@ private theorem comp_denom_loop_init {onExit : ProcessOutcome → Prop} {pl : Li
       conv => arg 3; dsimp only [VerifiedLibraries.RustStd.Pure.ONCE_INCOMPLETE]
       rw [hstor_id] at halign4 ⊢; sym_steps to 0xe0
       rw [resolveTarget_atom_8]
-      try rw [show (sp' + 32#64) - 8#64 = sp' + 24#64 by rw [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl]
-      try rw [show (pl.atomAddr rNvNtNtNtNtCs9vWyNfiRYgx_4spqr8encoding2gf17check_accelerated15use_accelerated7STORAGE_0AtomId + 8#64) + 8#64 = pl.atomAddr storageAtom.id + 16#64 by rw [hstor_id, BitVec.add_assoc]; rfl]
+      rw [show (sp' + 32#64) - 8#64 = sp' + 24#64 by rw [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl]
+      rw [show (pl.atomAddr rNvNtNtNtNtCs9vWyNfiRYgx_4spqr8encoding2gf17check_accelerated15use_accelerated7STORAGE_0AtomId + 8#64) + 8#64 = pl.atomAddr storageAtom.id + 16#64 by rw [hstor_id, BitVec.add_assoc]; rfl]
       rw [← hstor_id]
       have honce := spqr_once_call_unpacked_sym_ok (sp' + 24#64) (sp' + 16#64) lseAddr dqLse lseFlag 0x2319fb#64 hwcapStackNeed hwcapInv hwcapInv hcpu
       have hpure_once : pl.atomAddr storageAtom.id + 16#64 = pl.atomAddr storageAtom.id + 16#64 ∧ sp' + 24#64 = sp' + 24#64 ∧
@@ -531,6 +538,17 @@ private def CompDivRegs (pl : LinkPlacement) (sp' : BitVec 64) (pix scale : GF16
   rb.sp = sp' ∧ rb.x19.truncate 16 = scale.value ∧ rb.x20 = BitVec.zeroExtend 64 pix.value ∧
   rb.x24 = pl.atomAddr storageAtom.id + 16#64 ∧ rb.x25 = pl.atomAddr reduceBytesAtom.id ∧
   rb.x27 = Arm64.Obj.pageOf (pl.resolveTarget (.atom storageAtom.id 0) 0) ∧ rb.x29 = sp' + 32#64
+private theorem lagrangeDivLoopPure_succ (pix scale : GF16) (len j rem : Nat) (coeffs : List GF16)
+    (hi : len - j < coeffs.length) (hp : len - j - 1 < coeffs.length) :
+    lagrangeDivLoopPure pix scale len j (rem + 1) coeffs =
+      lagrangeDivLoopPure pix scale len (j + 1) rem
+        ((coeffs.set (len - j) (GF16.mul (coeffs[len - j]'hi) scale)).set (len - j - 1)
+          (GF16.add (coeffs[len - j - 1]'hp) (GF16.mul (coeffs[len - j]'hi) pix))) := by
+  conv_lhs => unfold lagrangeDivLoopPure; dsimp only
+  rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
+      List.getElem?_eq_getElem hi, List.getElem?_eq_getElem hp,
+      Option.getD_some, Option.getD_some]
+
 private theorem comp_div_loop_ready {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx R : SepProp} [SepPersistent ctx]
     (hcode : ctx ⊢ CodeAtomLoaded polyLagrangeCompAtom pl) (hcode_unred : ctx ⊢ CodeAtomLoaded gf16Mul2UnreducedAtom pl) (hroRed : ctx ⊢ RODataAtomLoaded reduceBytesAtom pl)
     (hven180 : pl.veneerAt polyLagrangeCompAtom.id 0x180 = none) (hven210 : pl.veneerAt polyLagrangeCompAtom.id 0x210 = none) (halign4 : (pl.atomAddr storageAtom.id + 16#64).toNat % 4 = 0)
@@ -580,7 +598,8 @@ private theorem comp_div_loop_ready {onExit : ProcessOutcome → Prop} {pl : Lin
     | zero =>
       sym_steps to 0x290; refine apply_with_regs fun rb_f hrb_f => ?_
       have hc' := hcont rb_f (by rw [hrb_f]; exact hsimd_u) (by rw [hrb_f]) (by rw [hrb_f])
-      simp only [lagrangeDivLoopPure, hidx_eq, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hidx, List.getElem?_eq_getElem (show (0 + 1) - 1 < coeffs.length by omega), Option.getD_some] at hc'
+      rw [lagrangeDivLoopPure_succ pix scale len j 0 coeffs (by omega) (by omega)] at hc'
+      simp only [lagrangeDivLoopPure, hidx_eq] at hc'
       dsimp only [VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE] at hc' ⊢; refine Reaches.mono_pre ?_ hc'; rw [← hunf]; sep_perm
     | succ rem' =>
       sym_branch hbr_bne
@@ -590,8 +609,8 @@ private theorem comp_div_loop_ready {onExit : ProcessOutcome → Prop} {pl : Lin
           ⟨by rw [hrb_f], by rw [hrb_f]; exact hx19, by rw [hrb_f], by rw [hrb_f], by rw [hrb_f], by rw [hrb_f], by rw [hrb_f]⟩
           (by rw [hrb_f]; rfl) (by rw [hrb_f]) fun rb2 hs2 hsp2 hx29_2 => by
             have hc' := hcont rb2 hs2 hsp2 hx29_2
-            conv at hc' => arg 3; simp only [lagrangeDivLoopPure, hidx_eq, List.getD_eq_getElem?_getD,
-              List.getElem?_eq_getElem hidx, List.getElem?_eq_getElem (show (rem' + 1 + 1) - 1 < coeffs.length by omega), Option.getD_some]
+            rw [lagrangeDivLoopPure_succ pix scale len j (rem' + 1) coeffs (by omega) (by omega)] at hc'
+            simp only [hidx_eq] at hc'
             exact hc'
         dsimp only [VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE] at hih ⊢; refine Reaches.mono_pre ?_ hih; rw [← hunf]; sep_perm
       · exfalso

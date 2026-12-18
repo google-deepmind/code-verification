@@ -43,8 +43,8 @@ open _root_.ReductionDsl (
 )
 open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps)
 open _root_.Computational.Proofs.SignalPqxdh.AtomicLift (
-  embedTy embedVal projVal embedEnv mapComp mapComp_eval compRename compRename_eval
-  embedVal_projVal projVal_embedVal liftKeyIndHandle liftKeyIndHandle_eval
+  embedTy embedVal projVal embedEnv mapComp mapComp_eval exprRename compRename compRename_eval
+  liftRen embedVal_projVal projVal_embedVal liftKeyIndHandle liftKeyIndHandle_eval
   liftKeyInd2Stage tlPrimKeyInd
 )
 open _root_.Computational.Proofs.ReductionDsl.StepSim (bumpPred bumpPred_apply)
@@ -677,73 +677,206 @@ private theorem shcr_hPost (S : Setup) (b : QueryBudget)
   | registerKey sk => dsimp only; with_reducible exact shcrRegKeyArm_sim S b c sK sk hInv hBound
   | revealSpkSk u j => dsimp only; with_reducible exact shcrRevSpkArm_sim S b c sK u j hInv hBound
 
-private theorem twoVarRen_eval {P R : PT} {Δ₁ Δ₂ : List PT}
-    (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface [P, shcrStTy] R)
-    (x₁ : Var Δ₁ P) (s₁ : Var Δ₁ shcrStTy) (env₁ : Env Δ₁)
-    (x₂ : Var Δ₂ P) (s₂ : Var Δ₂ shcrStTy) (env₂ : Env Δ₂)
-    (hx : env₁.get x₁ = env₂.get x₂) (hs : env₁.get s₁ = env₂.get s₂) :
-    (compRename (twoVarRen x₁ s₁) c).eval env₁ = (compRename (twoVarRen x₂ s₂) c).eval env₂ := by
-  rw [compRename_eval c _ (.cons (env₁.get x₁) (.cons (env₁.get s₁) .nil)) env₁
-        (fun {_} v => by cases v with
-          | zero => rfl | succ v => cases v with | zero => rfl | succ v => nomatch v),
-      compRename_eval c _ (.cons (env₂.get x₂) (.cons (env₂.get s₂) .nil)) env₂
-        (fun {_} v => by cases v with
-          | zero => rfl | succ v => cases v with | zero => rfl | succ v => nomatch v),
-      hx, hs]
+private theorem compRename_acceptKeysC {Γ Δ : List PT} (r : ∀ {a}, Var Γ a → Var Δ a)
+    (inp : Expr pqxdhOps Γ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.accInpTy) :
+    compRename r (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.acceptKeysC inp) =
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.acceptKeysC (exprRename r inp) := rfl
 
-private theorem arm2_wk_eval {P : PT}
-    (arm0 : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface [P, shcrStTy] SCS)
-    {Δ₁ Δ₂ : List PT} [Ext [shcrStTy, keyIndQueryTy] (P :: Δ₁)]
-    [Ext [shcrStTy, keyIndQueryTy] (P :: Δ₂)]
-    {c₁ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (P :: Δ₁) SCS}
-    {c₂ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (P :: Δ₂) SCS}
-    (env₁ : Env (P :: Δ₁)) (env₂ : Env (P :: Δ₂))
-    (hc₁ : c₁ = compRename (twoVarRen .zero
-      (Ext.wk (Var.zero : Var [shcrStTy, keyIndQueryTy] shcrStTy))) arm0)
-    (hc₂ : c₂ = compRename (twoVarRen .zero
-      (Ext.wk (Var.zero : Var [shcrStTy, keyIndQueryTy] shcrStTy))) arm0)
-    (hx : env₁.get .zero = env₂.get .zero)
-    (hs : env₁.get (Ext.wk (Var.zero : Var [shcrStTy, keyIndQueryTy] shcrStTy)) =
-          env₂.get (Ext.wk (Var.zero : Var [shcrStTy, keyIndQueryTy] shcrStTy))) :
-    c₁.eval env₁ = c₂.eval env₂ := by
-  rw [hc₁, hc₂]
-  exact twoVarRen_eval arm0 _ _ env₁ _ _ env₂ hx hs
+private theorem compRename_recordRespC (S : Setup) (K : ℕ) {Γ Δ : List PT}
+    (r : ∀ {a}, Var Γ a → Var Δ a)
+    (pE : Expr pqxdhOps Γ (.prod _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndRespEntryTy keyIndStateTy)) :
+    compRename r (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.recordRespC S K pE) =
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.recordRespC S K (exprRename r pE) := rfl
 
-private theorem caseSumV_inl_eval {A B R : PT} {Δ : List PT}
-    {e : Expr pqxdhOps Δ (.sum A B)} {a : A.denote}
-    (l : Var (A :: Δ) A → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (A :: Δ) R)
-    (r : Var (B :: Δ) B → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (B :: Δ) R)
-    (env : Env Δ) (he : e.eval env = .inl a) :
-    (caseSumV e l r).eval env = (l .zero).eval (.cons a env) := by
+private theorem compRename_bindV {Γ Δ : List PT} {a b : PT} (r : ∀ {t}, Var Γ t → Var Δ t)
+    {c₁ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Γ a}
+    {c₂ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Δ a}
+    {k₁ : Var (a :: Γ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (a :: Γ) b}
+    {k₂ : Var (a :: Δ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (a :: Δ) b}
+    (hc : compRename r c₁ = c₂) (hk : compRename (liftRen r) (k₁ .zero) = k₂ .zero) :
+    compRename r (bindV c₁ k₁) = bindV c₂ k₂ := by
+  dsimp only [bindV, compRename]; rw [hc, hk]
+
+private theorem compRename_letV {Γ Δ : List PT} {a b : PT} (r : ∀ {t}, Var Γ t → Var Δ t)
+    {e₁ : Expr pqxdhOps Γ a} {e₂ : Expr pqxdhOps Δ a}
+    {k₁ : Var (a :: Γ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (a :: Γ) b}
+    {k₂ : Var (a :: Δ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (a :: Δ) b}
+    (he : exprRename r e₁ = e₂) (hk : compRename (liftRen r) (k₁ .zero) = k₂ .zero) :
+    compRename r (letV e₁ k₁) = letV e₂ k₂ := by
+  dsimp only [letV, compRename]; rw [he, hk]
+
+private theorem compRename_ite {Γ Δ : List PT} {a : PT} (r : ∀ {t}, Var Γ t → Var Δ t)
+    {e₁ : Expr pqxdhOps Γ .bool} {e₂ : Expr pqxdhOps Δ .bool}
+    {t₁ f₁ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Γ a}
+    {t₂ f₂ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Δ a}
+    (he : exprRename r e₁ = e₂) (ht : compRename r t₁ = t₂) (hf : compRename r f₁ = f₂) :
+    compRename r (.ite e₁ t₁ f₁) = .ite e₂ t₂ f₂ := by
+  dsimp only [compRename]; rw [he, ht, hf]
+
+private theorem compRename_caseOptV {Γ Δ : List PT} {a b : PT} (r : ∀ {t}, Var Γ t → Var Δ t)
+    {e₁ : Expr pqxdhOps Γ (.opt a)} {e₂ : Expr pqxdhOps Δ (.opt a)}
+    {n₁ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Γ b}
+    {n₂ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Δ b}
+    {s₁ : Var (a :: Γ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (a :: Γ) b}
+    {s₂ : Var (a :: Δ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (a :: Δ) b}
+    (he : exprRename r e₁ = e₂) (hn : compRename r n₁ = n₂)
+    (hs : compRename (liftRen r) (s₁ .zero) = s₂ .zero) :
+    compRename r (caseOptV e₁ n₁ s₁) = caseOptV e₂ n₂ s₂ := by
+  dsimp only [caseOptV, compRename]; rw [he, hn, hs]
+
+private theorem compRename_caseSumV {Γ Δ : List PT} {a b c : PT} (r : ∀ {t}, Var Γ t → Var Δ t)
+    {e₁ : Expr pqxdhOps Γ (.sum a b)} {e₂ : Expr pqxdhOps Δ (.sum a b)}
+    {l₁ : Var (a :: Γ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (a :: Γ) c}
+    {l₂ : Var (a :: Δ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (a :: Δ) c}
+    {r₁ : Var (b :: Γ) b → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (b :: Γ) c}
+    {r₂ : Var (b :: Δ) b → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (b :: Δ) c}
+    (he : exprRename r e₁ = e₂)
+    (hl : compRename (liftRen r) (l₁ .zero) = l₂ .zero)
+    (hr : compRename (liftRen r) (r₁ .zero) = r₂ .zero) :
+    compRename r (caseSumV e₁ l₁ r₁) = caseSumV e₂ l₂ r₂ := by
+  dsimp only [caseSumV, compRename]; rw [he, hl, hr]
+
+private theorem eval_caseSumV_congr_prim {A B R : PT} {Δ₁ Δ₂ : List PT}
+    {e₁ : Expr pqxdhOps Δ₁ (.sum A B)} {e₂ : Expr pqxdhOps Δ₂ (.sum A B)}
+    {l₁ : Var (A :: Δ₁) A → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (A :: Δ₁) R}
+    {l₂ : Var (A :: Δ₂) A → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (A :: Δ₂) R}
+    {r₁ : Var (B :: Δ₁) B → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (B :: Δ₁) R}
+    {r₂ : Var (B :: Δ₂) B → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (B :: Δ₂) R}
+    {ρ₁ : Env Δ₁} {ρ₂ : Env Δ₂}
+    (he : e₁.eval ρ₁ = e₂.eval ρ₂)
+    (hl : ∀ a, e₂.eval ρ₂ = .inl a → (l₁ .zero).eval (.cons a ρ₁) = (l₂ .zero).eval (.cons a ρ₂))
+    (hr : ∀ b, e₂.eval ρ₂ = .inr b → (r₁ .zero).eval (.cons b ρ₁) = (r₂ .zero).eval (.cons b ρ₂)) :
+    (caseSumV e₁ l₁ r₁).eval ρ₁ = (caseSumV e₂ l₂ r₂).eval ρ₂ := by
   simp only [caseSumV, Comp.eval, he]
+  cases h : e₂.eval ρ₂ with
+  | inl a => exact hl a h
+  | inr b => exact hr b h
 
-private theorem caseSumV_inr_eval {A B R : PT} {Δ : List PT}
-    {e : Expr pqxdhOps Δ (.sum A B)} {b : B.denote}
-    (l : Var (A :: Δ) A → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (A :: Δ) R)
-    (r : Var (B :: Δ) B → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (B :: Δ) R)
-    (env : Env Δ) (he : e.eval env = .inr b) :
-    (caseSumV e l r).eval env = (r .zero).eval (.cons b env) := by
-  simp only [caseSumV, Comp.eval, he]
+private theorem keyIndQenc_not_initOpk {S : Setup} {t : KeyIndQuery S}
+    (h1 : ∀ u i bu, t ≠ .initiateOPK u i bu) {q1 q2 q3 q4 a}
+    (hq1 : (_root_.SignalPqxdh.LegacyCosted.keyIndCodec S).qenc t = Sum.inr q1)
+    (hq2 : q1 = Sum.inr q2) (hq3 : q2 = Sum.inr q3) (hq4 : q3 = Sum.inr q4)
+    (ha : q4 = Sum.inl a) : False := by
+  subst ha hq4 hq3 hq2; cases t with
+  | initiateOPK u i bu => exact h1 u i bu rfl
+  | _ => cases hq1
 
-private theorem shcrAcceptB_wk_eval (S : Setup) (K : ℕ) (opk : Bool)
-    {Δ₁ Δ₂ : List PT} [Ext [shcrStTy, keyIndQueryTy] (accQTy :: Δ₁)]
-    [Ext [shcrStTy, keyIndQueryTy] (accQTy :: Δ₂)]
-    (env₁ : Env (accQTy :: Δ₁)) (env₂ : Env (accQTy :: Δ₂))
-    (hx : env₁.get .zero = env₂.get .zero)
-    (hs : env₁.get (Ext.wk (Var.zero : Var [shcrStTy, keyIndQueryTy] shcrStTy)) =
-          env₂.get (Ext.wk (Var.zero : Var [shcrStTy, keyIndQueryTy] shcrStTy))) :
-    (shcrAcceptB S K opk
-      (Γ₁ := [shcrStTy, keyIndQueryTy]) (Γ₂ := accQTy :: Δ₁) .zero .zero).eval env₁ =
-    (shcrAcceptB S K opk
-      (Γ₁ := [shcrStTy, keyIndQueryTy]) (Γ₂ := accQTy :: Δ₂) .zero .zero).eval env₂ := by
-  cases opk with
-  | false =>
-      exact arm2_wk_eval (shcrAcceptB S K false
-        (Γ₁ := [shcrStTy]) (Γ₂ := [accQTy, shcrStTy]) .zero .zero) env₁ env₂ rfl rfl hx hs
-  | true =>
-      exact arm2_wk_eval (shcrAcceptB S K true
-        (Γ₁ := [shcrStTy]) (Γ₂ := [accQTy, shcrStTy]) .zero .zero) env₁ env₂ rfl rfl hx hs
+private theorem keyIndQenc_not_initNoOpk {S : Setup} {t : KeyIndQuery S}
+    (h2 : ∀ u i bu, t ≠ .initiateNoOPK u i bu) {q1 q2 q3 q4 q5 a}
+    (hq1 : (_root_.SignalPqxdh.LegacyCosted.keyIndCodec S).qenc t = Sum.inr q1)
+    (hq2 : q1 = Sum.inr q2) (hq3 : q2 = Sum.inr q3) (hq4 : q3 = Sum.inr q4)
+    (hq5 : q4 = Sum.inr q5) (ha : q5 = Sum.inl a) : False := by
+  subst ha hq5 hq4 hq3 hq2; cases t with
+  | initiateNoOPK u i bu => exact h2 u i bu rfl
+  | _ => cases hq1
 
+private theorem comp_2var_congr {A B C : PT} {Γ₁ Γ₂ : List PT}
+    (c0 : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface [A, B] C)
+    {c₁ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Γ₁ C}
+    {c₂ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Γ₂ C}
+    (r₁ : ∀ {ty}, Var [A, B] ty → Var Γ₁ ty) (r₂ : ∀ {ty}, Var [A, B] ty → Var Γ₂ ty)
+    (hc₁ : compRename r₁ c0 = c₁) (hc₂ : compRename r₂ c0 = c₂)
+    (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂)
+    (h0 : ρ₁.get (r₁ .zero) = ρ₂.get (r₂ .zero))
+    (h1 : ρ₁.get (r₁ (.succ .zero)) = ρ₂.get (r₂ (.succ .zero))) :
+    c₁.eval ρ₁ = c₂.eval ρ₂ := by
+  rw [← hc₁, ← hc₂,
+      compRename_eval c0 r₁ (.cons (ρ₁.get (r₁ .zero)) (.cons (ρ₁.get (r₁ (.succ .zero))) .nil)) ρ₁
+        (fun w => by cases w with | zero => rfl | succ w => cases w with | zero => rfl | succ z => nomatch z),
+      compRename_eval c0 r₂ (.cons (ρ₂.get (r₂ .zero)) (.cons (ρ₂.get (r₂ (.succ .zero))) .nil)) ρ₂
+        (fun w => by cases w with | zero => rfl | succ w => cases w with | zero => rfl | succ z => nomatch z),
+      h0, h1]
+
+private theorem testB_onBase_ren_eq (K : ℕ) {T1 T2 T3 T4 T5 T6 T7 T8 : PT}
+    {Γ₂ : List PT} (Γ₁ : List PT)
+    (e₁ : Env (_root_.SignalPqxdh.LegacyCosted.sidT :: T8 :: T7 :: T6 :: T5 :: T4 :: T3 :: T2 :: T1 ::
+      .opt pauseTy :: shcrStTy :: Γ₁))
+    (e₂ : Env (_root_.SignalPqxdh.LegacyCosted.sidT :: T8 :: T7 :: T6 :: T5 :: T4 :: T3 :: T2 :: T1 ::
+      shcrStTy :: Γ₂))
+    (h0 : e₁.get .zero = e₂.get .zero)
+    (h1 : e₁.get (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))) =
+          e₂.get (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))) :
+    (onBase (Γ₁ := shcrStTy :: Γ₁)
+      (Δ := _root_.SignalPqxdh.LegacyCosted.sidT :: T8 :: T7 :: T6 :: T5 :: T4 :: T3 :: T2 :: T1 ::
+        .opt pauseTy :: shcrStTy :: Γ₁) .zero
+      fun g => _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.testB K g
+        (.zero : Var (_root_.SignalPqxdh.LegacyCosted.sidT :: T8 :: T7 :: T6 :: T5 :: T4 :: T3 :: T2 :: T1 ::
+          .opt pauseTy :: shcrStTy :: Γ₁) _)).eval e₁ =
+    (onBase (Γ₁ := shcrStTy :: Γ₂)
+      (Δ := _root_.SignalPqxdh.LegacyCosted.sidT :: T8 :: T7 :: T6 :: T5 :: T4 :: T3 :: T2 :: T1 ::
+        shcrStTy :: Γ₂) .zero
+      fun g => _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.testB K g
+        (.zero : Var (_root_.SignalPqxdh.LegacyCosted.sidT :: T8 :: T7 :: T6 :: T5 :: T4 :: T3 :: T2 :: T1 ::
+          shcrStTy :: Γ₂) _)).eval e₂ :=
+  comp_2var_congr
+    (onBase (Γ₁ := [_root_.SignalPqxdh.LegacyCosted.sidT, shcrStTy])
+      (Δ := [_root_.SignalPqxdh.LegacyCosted.sidT, shcrStTy]) (.succ .zero)
+      fun g => _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.testB K g
+        (.zero : Var [_root_.SignalPqxdh.LegacyCosted.sidT, shcrStTy] _))
+    (fun w => by cases w with
+      | zero => exact .zero
+      | succ w => cases w with
+        | zero => exact .succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))
+        | succ z => nomatch z)
+    (fun w => by cases w with
+      | zero => exact .zero
+      | succ w => cases w with
+        | zero => exact .succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))
+        | succ z => nomatch z)
+    (by dsimp only [onBase, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.testB]
+        refine compRename_bindV _ (compRename_letV _ rfl ?_) rfl
+        exact compRename_ite _ rfl rfl (compRename_caseOptV _ rfl (compRename_caseOptV _ rfl rfl rfl) rfl))
+    (by dsimp only [onBase, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.testB]
+        refine compRename_bindV _ (compRename_letV _ rfl ?_) rfl
+        exact compRename_ite _ rfl rfl (compRename_caseOptV _ rfl (compRename_caseOptV _ rfl rfl rfl) rfl))
+    e₁ e₂ h0 h1
+
+private theorem revealB_onBase_ren_eq (K : ℕ) {T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 : PT}
+    {Γ₂ : List PT} (Γ₁ : List PT)
+    (e₁ : Env (_root_.SignalPqxdh.LegacyCosted.sidT :: T11 :: T10 :: T9 :: T8 :: T7 :: T6 :: T5 :: T4 :: T3 :: T2 :: T1 ::
+      .opt pauseTy :: shcrStTy :: Γ₁))
+    (e₂ : Env (_root_.SignalPqxdh.LegacyCosted.sidT :: T11 :: T10 :: T9 :: T8 :: T7 :: T6 :: T5 :: T4 :: T3 :: T2 :: T1 ::
+      shcrStTy :: Γ₂))
+    (h0 : e₁.get .zero = e₂.get .zero)
+    (h1 : e₁.get (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))) =
+          e₂.get (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))) :
+    (onBase (Γ₁ := shcrStTy :: Γ₁)
+      (Δ := _root_.SignalPqxdh.LegacyCosted.sidT :: T11 :: T10 :: T9 :: T8 :: T7 :: T6 :: T5 :: T4 :: T3 :: T2 :: T1 ::
+        .opt pauseTy :: shcrStTy :: Γ₁) .zero
+      fun g => _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.revealB K g
+        (.zero : Var (_root_.SignalPqxdh.LegacyCosted.sidT :: T11 :: T10 :: T9 :: T8 :: T7 :: T6 :: T5 :: T4 :: T3 :: T2 :: T1 ::
+          .opt pauseTy :: shcrStTy :: Γ₁) _)).eval e₁ =
+    (onBase (Γ₁ := shcrStTy :: Γ₂)
+      (Δ := _root_.SignalPqxdh.LegacyCosted.sidT :: T11 :: T10 :: T9 :: T8 :: T7 :: T6 :: T5 :: T4 :: T3 :: T2 :: T1 ::
+        shcrStTy :: Γ₂) .zero
+      fun g => _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.revealB K g
+        (.zero : Var (_root_.SignalPqxdh.LegacyCosted.sidT :: T11 :: T10 :: T9 :: T8 :: T7 :: T6 :: T5 :: T4 :: T3 :: T2 :: T1 ::
+          shcrStTy :: Γ₂) _)).eval e₂ :=
+  comp_2var_congr
+    (onBase (Γ₁ := [_root_.SignalPqxdh.LegacyCosted.sidT, shcrStTy])
+      (Δ := [_root_.SignalPqxdh.LegacyCosted.sidT, shcrStTy]) (.succ .zero)
+      fun g => _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.revealB K g
+        (.zero : Var [_root_.SignalPqxdh.LegacyCosted.sidT, shcrStTy] _))
+    (fun w => by cases w with
+      | zero => exact .zero
+      | succ w => cases w with
+        | zero => exact .succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))
+        | succ z => nomatch z)
+    (fun w => by cases w with
+      | zero => exact .zero
+      | succ w => cases w with
+        | zero => exact .succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero)))))))))))
+        | succ z => nomatch z)
+    (by dsimp only [onBase, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.revealB]
+        refine compRename_bindV _ (compRename_letV _ rfl ?_) rfl
+        exact compRename_caseOptV _ rfl (compRename_caseOptV _ rfl rfl (compRename_ite _ rfl rfl rfl)) (compRename_ite _ rfl rfl rfl))
+    (by dsimp only [onBase, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.revealB]
+        refine compRename_bindV _ (compRename_letV _ rfl ?_) rfl
+        exact compRename_caseOptV _ rfl (compRename_caseOptV _ rfl rfl (compRename_ite _ rfl rfl rfl)) (compRename_ite _ rfl rfl rfl))
+    e₁ e₂ h0 h1
+
+attribute [local irreducible] _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.acceptKeysC
+  _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.recordRespC in
 private theorem shcr1KeyActivePostC_wk_eval (S : Setup) (K : ℕ)
     (sL : shcrStTy.denote) (t : KeyIndQuery S)
     (h1 : ∀ u i bu, t ≠ .initiateOPK u i bu)
@@ -757,67 +890,95 @@ private theorem shcr1KeyActivePostC_wk_eval (S : Setup) (K : ℕ)
       (Γ₁ := [shcrStTy, keyIndQueryTy]) (Γ₂ := [keyIndQueryTy])
       (Δ := [shcrStTy, keyIndQueryTy]) .zero .zero).eval
       (.cons sL (.cons ((_root_.SignalPqxdh.LegacyCosted.keyIndCodec S).qenc t) .nil)) := by
-  cases t with
-  | initiateOPK u i bu => exact False.elim (h1 u i bu rfl)
-  | initiateNoOPK u i bu => exact False.elim (h2 u i bu rfl)
-  | initPrin _ =>
-    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
-    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g => initPrin1KeyB K g (Var.zero : Var [.nat,
-        shcrStTy] .nat)) _ _ rfl rfl rfl rfl
-  | corruptIK _ =>
-    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
-    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g => corruptB K g (Var.zero : Var [.nat,
-        shcrStTy] .nat)) _ _ rfl rfl rfl rfl
-  | genSPK _ _ =>
-    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
-    exact arm2_wk_eval (shcrActiveGenSpkB S K (Γ₁ := [shcrStTy]) (Γ₂ := [.prod .nat .nat,
-        shcrStTy]) .zero .zero) _ _ rfl rfl rfl rfl
-  | genOPK _ _ _ =>
-    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
-    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g => genOpkB K g
-        (Var.zero : Var [.prod .nat (.prod .nat .nat), shcrStTy] _)) _ _ rfl rfl rfl rfl
-  | acceptOPK _ _ _ _ =>
-    conv_lhs => dsimp only [shcr1KeyActivePostC]; rw [caseSumV_inr_eval _ _ _ rfl]; dsimp only [shcrActivePostTailC]; rw [caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inl_eval _ _ _ rfl]
-    conv_rhs => dsimp only [shcr1KeyActivePostC]; rw [caseSumV_inr_eval _ _ _ rfl]; dsimp only [shcrActivePostTailC]; rw [caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inl_eval _ _ _ rfl]
-    exact shcrAcceptB_wk_eval S K true _ _ rfl rfl
-  | acceptNoOPK _ _ _ _ =>
-    conv_lhs => dsimp only [shcr1KeyActivePostC]; rw [caseSumV_inr_eval _ _ _ rfl]; dsimp only [shcrActivePostTailC]; rw [caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inl_eval _ _ _ rfl]
-    conv_rhs => dsimp only [shcr1KeyActivePostC]; rw [caseSumV_inr_eval _ _ _ rfl]; dsimp only [shcrActivePostTailC]; rw [caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inl_eval _ _ _ rfl]
-    exact shcrAcceptB_wk_eval S K false _ _ rfl rfl
-  | testSession _ =>
-    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
-    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g => testB K g
-        (Var.zero : Var [_root_.SignalPqxdh.LegacyCosted.sidT, shcrStTy] _)) _ _ rfl rfl rfl rfl
-  | roQuery _ =>
-    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
-    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g => roB true K g
-        (Var.zero : Var [_root_.SignalPqxdh.LegacyCosted.B 192, shcrStTy] _)) _ _ rfl rfl rfl rfl
-  | revealDhSecrets =>
-    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
-    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) (Δ := [.unit,
-        shcrStTy]) .zero fun g => revealDhB true K g) _ _ rfl rfl rfl rfl
-  | revealSessionKey _ =>
-    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
-    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g => revealB K g
-        (Var.zero : Var [_root_.SignalPqxdh.LegacyCosted.sidT, shcrStTy] _)) _ _ rfl rfl rfl rfl
-  | registerKey _ =>
-    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
-    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g => registerB g
-        (Var.zero : Var [_root_.SignalPqxdh.LegacyCosted.B 32, shcrStTy] _)) _ _ rfl rfl rfl rfl
-  | revealSpkSk _ _ =>
-    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
-    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g => revealSpkB K g (Var.zero : Var [.prod .nat .nat,
-        shcrStTy] _)) _ _ rfl rfl rfl rfl
+  have hLift : ∀ {A : PT} {Γ₁ Γ₂ : List PT} (r : ∀ {t}, Var Γ₂ t → Var Γ₁ t)
+      (e₁ : Env Γ₁) (e₂ : Env Γ₂),
+      (∀ {t} (w : Var Γ₂ t), e₁.get (r w) = e₂.get w) →
+      ∀ (a : A.denote) {t} (w : Var (A :: Γ₂) t),
+        (Env.cons a e₁).get (liftRen r w) = (Env.cons a e₂).get w := by
+    intro _ _ _ _ _ _ h a _ w; cases w with | zero => rfl | succ w => exact h w
+  have hArm : ∀ {Γ₁ Γ₂ : List PT} (r : ∀ {t}, Var Γ₂ t → Var Γ₁ t)
+      {c₁ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Γ₁ SCS}
+      {c₂ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Γ₂ SCS}
+      (e₁ : Env Γ₁) (e₂ : Env Γ₂),
+      compRename r c₂ = c₁ → (∀ {t} (w : Var Γ₂ t), e₁.get (r w) = e₂.get w) →
+      c₁.eval e₁ = c₂.eval e₂ := by
+    intro _ _ r c₁ c₂ e₁ e₂ hc he; rw [← hc]; exact compRename_eval c₂ r e₂ e₁ he
+  have h0 : ∀ {ty} (w : Var [shcrStTy, keyIndQueryTy] ty),
+      (Env.cons (t := .opt pauseTy) none (.cons sL
+        (.cons ((_root_.SignalPqxdh.LegacyCosted.keyIndCodec S).qenc t) .nil))).get (Var.succ w) =
+      (Env.cons sL (.cons ((_root_.SignalPqxdh.LegacyCosted.keyIndCodec S).qenc t) .nil)).get w :=
+    fun _ => rfl
+  dsimp only [shcr1KeyActivePostC]
+  refine eval_caseSumV_congr_prim rfl
+    (fun a _ => hArm _ _ _ rfl (fun w => hLift _ _ _ h0 a w))
+    (fun q1 hq1 => ?_)
+  have hL1 := fun {ty} w => hLift _ _ _ h0 q1 (t := ty) w
+  dsimp only [shcrActivePostTailC]
+  refine eval_caseSumV_congr_prim rfl
+    (fun a _ => hArm _ _ _ rfl (fun w => hLift _ _ _ hL1 a w))
+    (fun q2 hq2 => ?_)
+  have hL2 := fun {ty} w => hLift _ _ _ hL1 q2 (t := ty) w
+  refine eval_caseSumV_congr_prim rfl
+    (fun a _ => hArm _ _ _ rfl (fun w => hLift _ _ _ hL2 a w))
+    (fun q3 hq3 => ?_)
+  have hL3 := fun {ty} w => hLift _ _ _ hL2 q3 (t := ty) w
+  refine eval_caseSumV_congr_prim rfl
+    (fun a _ => hArm _ _ _ rfl (fun w => hLift _ _ _ hL3 a w))
+    (fun q4 hq4 => ?_)
+  have hL4 := fun {ty} w => hLift _ _ _ hL3 q4 (t := ty) w
+  refine eval_caseSumV_congr_prim rfl
+    (fun _ ha => False.elim (keyIndQenc_not_initOpk h1 hq1 hq2 hq3 hq4 ha))
+    (fun q5 hq5 => ?_)
+  have hL5 := fun {ty} w => hLift _ _ _ hL4 q5 (t := ty) w
+  refine eval_caseSumV_congr_prim rfl
+    (fun _ ha => False.elim (keyIndQenc_not_initNoOpk h2 hq1 hq2 hq3 hq4 hq5 ha))
+    (fun q6 _ => ?_)
+  have hL6 := fun {ty} w => hLift _ _ _ hL5 q6 (t := ty) w
+  refine eval_caseSumV_congr_prim rfl (fun a _ => hArm _ _ _ ?_ (fun {ty} w => hLift _ _ _ hL6 a (t := ty) w))
+    (fun q7 _ => ?_)
+  · dsimp only [shcrAcceptB, onBase, ↓reduceIte, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.acceptOpkB]
+    refine compRename_bindV _ (compRename_bindV _ (compRename_letV _ rfl ?_) rfl) rfl
+    refine compRename_ite _ rfl rfl (compRename_ite _ rfl rfl ?_)
+    refine compRename_bindV _ rfl (compRename_ite _ rfl rfl ?_)
+    refine compRename_caseOptV _ rfl rfl (compRename_caseOptV _ rfl rfl (compRename_caseOptV _ rfl rfl ?_))
+    refine compRename_ite _ rfl rfl (compRename_letV _ rfl ?_)
+    refine compRename_bindV _ (compRename_acceptKeysC _ _) (compRename_caseOptV _ rfl rfl ?_)
+    refine compRename_bindV _ rfl (compRename_caseOptV _ rfl rfl ?_)
+    refine compRename_bindV _ rfl (compRename_bindV _ rfl (compRename_bindV _ rfl (compRename_bindV _ rfl ?_)))
+    refine compRename_bindV _ rfl (compRename_letV _ rfl (compRename_bindV _ rfl ?_))
+    exact compRename_bindV _ (compRename_recordRespC S K _ _) rfl
+  · have hL7 := fun {ty} w => hLift _ _ _ hL6 q7 (t := ty) w
+    refine eval_caseSumV_congr_prim rfl (fun a _ => hArm _ _ _ ?_ (fun {ty} w => hLift _ _ _ hL7 a (t := ty) w))
+      (fun q8 _ => ?_)
+    · dsimp only [shcrAcceptB, onBase, Bool.false_eq_true, ↓reduceIte,
+        _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.acceptNoOpkB]
+      refine compRename_bindV _ (compRename_bindV _ (compRename_letV _ rfl ?_) rfl) rfl
+      refine compRename_ite _ rfl rfl (compRename_ite _ rfl rfl ?_)
+      refine compRename_bindV _ rfl (compRename_ite _ rfl rfl ?_)
+      refine compRename_caseOptV _ rfl rfl (compRename_caseOptV _ rfl rfl ?_)
+      refine compRename_letV _ rfl ?_
+      refine compRename_bindV _ (compRename_acceptKeysC _ _) (compRename_caseOptV _ rfl rfl ?_)
+      refine compRename_bindV _ rfl (compRename_caseOptV _ rfl rfl ?_)
+      refine compRename_bindV _ rfl (compRename_bindV _ rfl (compRename_bindV _ rfl ?_))
+      refine compRename_bindV _ rfl (compRename_letV _ rfl (compRename_bindV _ rfl ?_))
+      exact compRename_bindV _ (compRename_recordRespC S K _ _) rfl
+    · have hL8 := fun {ty} w => hLift _ _ _ hL7 q8 (t := ty) w
+      refine eval_caseSumV_congr_prim rfl
+        (fun _ _ => testB_onBase_ren_eq K [keyIndQueryTy] _ _ rfl rfl)
+        (fun q9 _ => ?_)
+      have hL9 := fun {ty} w => hLift _ _ _ hL8 q9 (t := ty) w
+      refine eval_caseSumV_congr_prim rfl
+        (fun a _ => hArm _ _ _ rfl (fun {ty} w => hLift _ _ _ hL9 a (t := ty) w))
+        (fun q10 _ => ?_)
+      have hL10 := fun {ty} w => hLift _ _ _ hL9 q10 (t := ty) w
+      refine eval_caseSumV_congr_prim rfl
+        (fun a _ => hArm _ _ _ rfl (fun {ty} w => hLift _ _ _ hL10 a (t := ty) w))
+        (fun q11 _ => ?_)
+      have hL11 := fun {ty} w => hLift _ _ _ hL10 q11 (t := ty) w
+      refine eval_caseSumV_congr_prim rfl
+        (fun _ _ => revealB_onBase_ren_eq K [keyIndQueryTy] _ _ rfl rfl)
+        (fun q12 _ => hArm _ _ _ (compRename_caseSumV _ rfl rfl rfl)
+          (fun {ty} w => hLift _ _ _ hL11 q12 (t := ty) w))
 
 private theorem wrapInl_pre_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
     {A : Ty pqAtomicSig}

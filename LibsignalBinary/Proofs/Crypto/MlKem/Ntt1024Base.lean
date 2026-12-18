@@ -69,10 +69,325 @@ abbrev kyberDecapsAtom :=
   rNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem9mlkem10245kyber11decapsulateAtom
 abbrev kyberDecapsNeonAtom :=
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_decapsulateKj4_Kjc60_Kj600_Kj620_KB1F_KB1z_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB2k_KB2o_Kj640_EB8Atom
+
+private def fastDropRelocs (off : Nat) :
+    List AtomSep.ObjLink.RelocSite → List AtomSep.ObjLink.RelocSite :=
+  @List.rec AtomSep.ObjLink.RelocSite (fun _ => List AtomSep.ObjLink.RelocSite)
+    []
+    (fun r rs ih =>
+      @Bool.rec (fun _ => List AtomSep.ObjLink.RelocSite)
+        (r :: rs) ih (Nat.ble (Nat.succ r.offset) off))
+
+private def fastNoRelocAtHead (off : Nat) : List AtomSep.ObjLink.RelocSite → Bool :=
+  @List.rec AtomSep.ObjLink.RelocSite (fun _ => Bool)
+    true
+    (fun r0 _ _ => Nat.ble (Nat.succ off) r0.offset)
+
+private noncomputable def fastVerifyCodeWordTree :
+    AtomSep.ObjLink.CodeWordTree → Nat → Nat → List (BitVec 8) → List AtomSep.ObjLink.RelocSite →
+      Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite) :=
+  @AtomSep.ObjLink.CodeWordTree.rec
+    (fun _ => Nat → Nat → List (BitVec 8) → List AtomSep.ObjLink.RelocSite →
+      Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+    (fun span _ bs rels =>
+      @Bool.rec (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+        none (some (bs, rels)) (Nat.beq span 0))
+    (fun w? span off bs rels =>
+      @Bool.rec (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+        none
+        (@List.rec (BitVec 8) (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+          none
+          (fun b0 bs1 _ =>
+            @List.rec (BitVec 8) (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+              none
+              (fun b1 bs2 _ =>
+                @List.rec (BitVec 8) (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+                  none
+                  (fun b2 bs3 _ =>
+                    @List.rec (BitVec 8) (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+                      none
+                      (fun b3 bs' _ =>
+                        @Option.rec (BitVec 32)
+                          (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+                          (some (bs', rels))
+                          (fun w =>
+                            let rels' := fastDropRelocs off rels
+                            @Bool.rec (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+                              none
+                              (@Bool.rec (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+                                none
+                                (some (bs', rels'))
+                                (Nat.beq
+                                  (Nat.add b0.toFin.val
+                                    (Nat.mul 256 (Nat.add b1.toFin.val
+                                      (Nat.mul 256 (Nat.add b2.toFin.val
+                                        (Nat.mul 256 b3.toFin.val))))))
+                                  w.toFin.val))
+                              (fastNoRelocAtHead off rels'))
+                          w?)
+                      bs3)
+                  bs2)
+              bs1)
+          bs)
+        (Nat.beq span 1))
+    (fun w span _ bs rels =>
+      @Bool.rec (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+        none
+        (@List.rec (BitVec 8) (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+          none
+          (fun b0 bs1 _ =>
+            @List.rec (BitVec 8) (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+              none
+              (fun b1 bs2 _ =>
+                @List.rec (BitVec 8) (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+                  none
+                  (fun b2 bs3 _ =>
+                    @List.rec (BitVec 8) (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+                      none
+                      (fun b3 bs' _ =>
+                        @Bool.rec (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+                          none
+                          (some (bs', rels))
+                          (Nat.beq
+                            (Nat.add b0.toFin.val
+                              (Nat.mul 256 (Nat.add b1.toFin.val
+                                (Nat.mul 256 (Nat.add b2.toFin.val
+                                  (Nat.mul 256 b3.toFin.val))))))
+                            w.toFin.val))
+                      bs3)
+                  bs2)
+              bs1)
+          bs)
+        (Nat.beq span 1))
+    (fun half _ _ ihl ihr span off bs rels =>
+      @Bool.rec (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+        none
+        (@Option.rec (List (BitVec 8) × List AtomSep.ObjLink.RelocSite)
+          (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+          none
+          (fun p => ihr (Nat.sub span half) (Nat.add off (Nat.mul 4 half)) p.1 p.2)
+          (ihl half off bs rels))
+        (Nat.ble half span))
+
+private theorem fastDropRelocs_eq (off : Nat) :
+    ∀ rels, fastDropRelocs off rels =
+      AtomSep.ObjLink.dropRelocsLtFor AtomSep.ObjLink.arm64RelocArch off rels
+  | [] => rfl
+  | r :: rs => by
+    change @Bool.rec (fun _ => List AtomSep.ObjLink.RelocSite)
+      (r :: rs) (fastDropRelocs off rs) (Nat.ble (Nat.succ r.offset) off) =
+      if r.offset < off then AtomSep.ObjLink.dropRelocsLtFor AtomSep.ObjLink.arm64RelocArch off rs else r :: rs
+    rw [fastDropRelocs_eq off rs]
+    by_cases h : r.offset < off
+    · have hble : Nat.ble (Nat.succ r.offset) off = true := Nat.ble_eq.mpr h
+      simp [hble, h]
+    · have hble : Nat.ble (Nat.succ r.offset) off = false := by
+        cases hb : Nat.ble (Nat.succ r.offset) off
+        · rfl
+        · exact absurd (Nat.ble_eq.mp hb) h
+      simp [hble, h]
+
+private theorem fastNoRelocAtHead_eq (off : Nat) :
+    ∀ rels, fastNoRelocAtHead off rels =
+      AtomSep.ObjLink.noRelocAtHeadFor AtomSep.ObjLink.arm64RelocArch off rels
+  | [] => rfl
+  | r0 :: rs => by
+    change Nat.ble (Nat.succ off) r0.offset = decide (off < r0.offset)
+    by_cases h : off < r0.offset
+    · rw [Nat.ble_eq.mpr h, decide_eq_true h]
+    · rw [decide_eq_false h]
+      cases hb : Nat.ble (Nat.succ off) r0.offset
+      · rfl
+      · exact absurd (Nat.ble_eq.mp hb) h
+
+private theorem shift8_or_eq_add (a b : Nat) (hb : b < 256) :
+    a <<< 8 ||| b = a * 256 + b := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [Nat.testBit_or, Nat.testBit_shiftLeft, show a * 256 + b = 2 ^ 8 * a + b by omega,
+      Nat.testBit_two_pow_mul_add a (show b < 2 ^ 8 by omega) i]
+  by_cases hi : i < 8
+  · have hge : ¬(i ≥ 8) := by omega
+    simp [hi, hge]
+  · have hge : i ≥ 8 := by omega
+    have hb0 : b.testBit i = false := Nat.testBit_lt_two_pow (by
+      have hpow : 2 ^ 8 ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) hge
+      omega)
+    simp [hi, hge, hb0]
+
+private theorem fastWordEq_eq (b0 b1 b2 b3 : BitVec 8) (w : BitVec 32) :
+    Nat.beq
+      (Nat.add b0.toFin.val
+        (Nat.mul 256 (Nat.add b1.toFin.val
+          (Nat.mul 256 (Nat.add b2.toFin.val (Nat.mul 256 b3.toFin.val))))))
+      w.toFin.val =
+    ((b3 ++ b2 ++ b1 ++ b0) == w) := by
+  have hval : (b3 ++ b2 ++ b1 ++ b0).toNat =
+      b0.toFin.val + 256 * (b1.toFin.val + 256 * (b2.toFin.val + 256 * b3.toFin.val)) := by
+    simp only [BitVec.toNat_append]
+    rw [shift8_or_eq_add _ _ b2.isLt, shift8_or_eq_add _ _ b1.isLt, shift8_or_eq_add _ _ b0.isLt]
+    change _ = b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat))
+    omega
+  change Nat.beq _ w.toNat = ((b3 ++ b2 ++ b1 ++ b0) == w)
+  have hbeq : ((b3 ++ b2 ++ b1 ++ b0) == w) = Nat.beq (b3 ++ b2 ++ b1 ++ b0).toNat w.toNat := by
+    cases h : ((b3 ++ b2 ++ b1 ++ b0) == w)
+    · symm; cases hb : Nat.beq (b3 ++ b2 ++ b1 ++ b0).toNat w.toNat
+      · rfl
+      · have heq := BitVec.eq_of_toNat_eq (Nat.eq_of_beq_eq_true hb)
+        subst heq; simp at h
+    · symm; rw [beq_iff_eq] at h; subst h; exact Nat.beq_refl _
+  rw [hbeq, hval]; rfl
+
+private theorem fastVerifyCodeWordTree_eq :
+    ∀ (t : AtomSep.ObjLink.CodeWordTree) (span off : Nat)
+      (bs : List (BitVec 8)) (rels : List AtomSep.ObjLink.RelocSite),
+      fastVerifyCodeWordTree t span off bs rels =
+      AtomSep.ObjLink.verifyCodeWordTreeFor AtomSep.ObjLink.arm64RelocArch t span off bs rels
+  | .empty, span, off, bs, rels => by
+    cases span with
+    | zero => rfl
+    | succ _ => rfl
+  | .leaf w?, span, off, bs, rels => by
+    cases span with
+    | zero => cases w? <;> rfl
+    | succ s =>
+      cases s with
+      | succ s' => cases w? <;> rfl
+      | zero =>
+        cases bs with
+        | nil => cases w? <;> rfl
+        | cons b0 bs1 => cases bs1 with
+          | nil => cases w? <;> rfl
+          | cons b1 bs2 => cases bs2 with
+            | nil => cases w? <;> rfl
+            | cons b2 bs3 => cases bs3 with
+              | nil => cases w? <;> rfl
+              | cons b3 bs' =>
+                cases w? with
+                | none => rfl
+                | some w =>
+                  change @Bool.rec (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite)) none
+                    (@Bool.rec (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite)) none
+                      (some (bs', fastDropRelocs off rels))
+                      (Nat.beq _ w.toFin.val))
+                    (fastNoRelocAtHead off (fastDropRelocs off rels)) = _
+                  rw [fastWordEq_eq, fastDropRelocs_eq, fastNoRelocAtHead_eq]
+                  unfold AtomSep.ObjLink.verifyCodeWordTreeFor
+                  simp only
+                  cases AtomSep.ObjLink.noRelocAtHeadFor AtomSep.ObjLink.arm64RelocArch off
+                    (AtomSep.ObjLink.dropRelocsLtFor AtomSep.ObjLink.arm64RelocArch off rels) <;>
+                  cases ((b3 ++ b2 ++ b1 ++ b0) == w) <;> simp
+  | .relocLeaf w, span, off, bs, rels => by
+    cases span with
+    | zero => rfl
+    | succ s =>
+      cases s with
+      | succ _ => rfl
+      | zero =>
+        cases bs with
+        | nil => rfl
+        | cons b0 bs1 => cases bs1 with
+          | nil => rfl
+          | cons b1 bs2 => cases bs2 with
+            | nil => rfl
+            | cons b2 bs3 => cases bs3 with
+              | nil => rfl
+              | cons b3 bs' =>
+                change @Bool.rec (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite))
+                  none (some (bs', rels)) (Nat.beq _ w.toFin.val) = _
+                rw [fastWordEq_eq]
+                unfold AtomSep.ObjLink.verifyCodeWordTreeFor
+                simp only
+                cases ((b3 ++ b2 ++ b1 ++ b0) == w) <;> simp
+  | .branch half l r, span, off, bs, rels => by
+    change @Bool.rec (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite)) none
+      (@Option.rec (List (BitVec 8) × List AtomSep.ObjLink.RelocSite)
+        (fun _ => Option (List (BitVec 8) × List AtomSep.ObjLink.RelocSite)) none
+        (fun p => fastVerifyCodeWordTree r (Nat.sub span half) (Nat.add off (Nat.mul 4 half)) p.1 p.2)
+        (fastVerifyCodeWordTree l half off bs rels))
+      (Nat.ble half span) = _
+    unfold AtomSep.ObjLink.verifyCodeWordTreeFor
+    by_cases hle : half ≤ span
+    · have hbt : Nat.ble half span = true := Nat.ble_eq.mpr hle
+      rw [hbt, fastVerifyCodeWordTree_eq l]
+      simp only [hle, ↓reduceIte]
+      cases AtomSep.ObjLink.verifyCodeWordTreeFor AtomSep.ObjLink.arm64RelocArch l half off bs rels with
+      | none => rfl
+      | some p => exact fastVerifyCodeWordTree_eq r (span - half) (off + 4 * half) p.1 p.2
+    · have hbf : Nat.ble half span = false := by
+        cases hb : Nat.ble half span
+        · rfl
+        · exact absurd (Nat.ble_eq.mp hb) hle
+      rw [hbf]
+      simp [hle]
+
+private theorem fastCodeWordTreeValid_sound
+    (tree : AtomSep.ObjLink.CodeWordTree) (atom : AtomSep.ObjLink.CodeAtom) (nWords : Nat)
+    (h : (Nat.max atom.align 4 % 4 == 0 &&
+          AtomSep.ObjLink.relocsSortedFromFor AtomSep.ObjLink.arm64RelocArch 0 atom.relocs &&
+          @Option.rec (List (BitVec 8) × List AtomSep.ObjLink.RelocSite) (fun _ => Bool)
+            false (fun _ => true)
+            (fastVerifyCodeWordTree tree nWords 0 atom.bytes atom.relocs)) = true) :
+    tree.Valid atom nWords = true := by
+  unfold AtomSep.ObjLink.CodeWordTree.Valid AtomSep.ObjLink.CodeWordTree.ValidFor
+  rw [← fastVerifyCodeWordTree_eq]
+  cases hv : fastVerifyCodeWordTree tree nWords 0 atom.bytes atom.relocs <;> simp_all
+
+local elab "#derive_code_word_tree_fast" id:ident : command => do
+  let atomDeclName ← Lean.Elab.Command.liftCoreM (Lean.Elab.realizeGlobalConstNoOverloadWithInfo id)
+  let atomExpr := Lean.mkConst atomDeclName
+  let (words, rawWords, tExpr, nWords) ← Lean.Elab.Command.liftCoreM do
+    Lean.withoutExporting do
+      Lean.Meta.MetaM.run' do
+        let some res ← AtomSep.SymExecImpl.computeAtomWordTreeFromAtom? atomExpr (minWords := 1)
+          | throwError "failed to compute CodeWordTree for `{atomDeclName}`"
+        return res
+  let curNs ← Lean.getCurrNamespace
+  let userDeclName := (Lean.privateToUserName? atomDeclName).getD atomDeclName
+  let baseFull := curNs ++ Lean.Name.mkSimple userDeclName.getString!
+  let defName := baseFull.appendAfter "_wtree"
+  let okName := baseFull.appendAfter "_wtree_ok"
+  let validCall := Lean.mkApp3 (Lean.mkConst ``AtomSep.ObjLink.CodeWordTree.Valid)
+    (Lean.mkConst defName) atomExpr (Lean.mkNatLit nWords)
+  let okTy := Lean.mkApp3 (Lean.mkConst ``Eq [Lean.Level.one])
+    (Lean.mkConst ``Bool) validCall (Lean.mkConst ``Bool.true)
+  let okPrf := Lean.mkAppN (Lean.mkConst ``fastCodeWordTreeValid_sound)
+    #[Lean.mkConst defName, atomExpr, Lean.mkNatLit nWords,
+      Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one])
+        (Lean.mkConst ``Bool) (Lean.mkConst ``Bool.true)]
+  Lean.Elab.Command.liftCoreM do
+    Lean.withExporting (isExporting := true) do
+      Lean.addDecl (.defnDecl (Lean.mkDefinitionValEx defName []
+        (Lean.mkConst ``AtomSep.ObjLink.CodeWordTree) tExpr (.regular 0) .safe [defName]))
+        (forceExpose := true)
+      Lean.enableRealizationsForConst defName
+      Lean.Meta.MetaM.run' (Lean.Meta.check okTy)
+      Lean.addDecl (.thmDecl {
+        name := okName
+        levelParams := []
+        type := okTy
+        value := okPrf
+      })
+      Lean.enableRealizationsForConst okName
+      AtomSep.registerCodeWordTreeDecl {
+        atomName := atomDeclName
+        treeDef := defName
+        treeOk := okName
+        nWords := nWords
+        isPublic := true
+      }
+    AtomSep.atomWordTreeDataCache.modify fun m =>
+      m.insert atomDeclName (some (words, tExpr, nWords))
+    AtomSep.SymExecImpl.atomRawWordsCache.modify fun m =>
+      m.insert atomDeclName (some rawWords)
+
+#derive_code_word_tree_fast kyberDecapsNeonAtom
 abbrev zetaAtom :=
   lanon_20fd3809e27370e8d94213001821c248_0Atom
-theorem kyberEncapsNeonAtom_bytes_len : kyberEncapsNeonAtom.bytes.length = 44356 := by decide +kernel
-theorem kyberDecapsNeonAtom_bytes_len : kyberDecapsNeonAtom.bytes.length = 59184 := by decide +kernel
+theorem kyberEncapsNeonAtom_bytes_len : kyberEncapsNeonAtom.bytes.length = 44356 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+theorem kyberDecapsNeonAtom_bytes_len : kyberDecapsNeonAtom.bytes.length = 59184 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 
 /-! ## 2. Relocation-Free Sub-Atom Slicing & Single-Step Pure Combinator -/
 

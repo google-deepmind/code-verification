@@ -300,6 +300,24 @@ theorem step_memcpy_simd_call {onExit : ProcessOutcome → Prop} {pl : LinkPlace
 section InitCompose
 attribute [local irreducible] Kyber1024LoadedCtx poly16Bytes
 
+private theorem fast_call26_word {off : Nat}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off kyberEncapsNeonAtom.bytes) &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    Arm64.word32OfBytesLE kyberEncapsNeonAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true := by rfl) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
 set_option maxHeartbeats 400000 in
 set_option maxRecDepth 500000 in
 /-- Steps `kyberEncapsNeonAtom` `+0x82f4 .. +0x839c`: copies `u0..u3` (`2048` B) from
@@ -349,7 +367,7 @@ theorem step_enc_ser11_init {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   dsimp only [Nat.reduceAdd, BitVec.ofNat_eq_ofNat]
   rw [show rb = { rb with sp := spF, x19 := spF + 0x2a30#64, x29 := spF + 0x8120#64 }
       by cases rb; simp_all]
-  refine enter_enc_subAtom 5301 0x82f4 0x24 encUCopyPrepBytes ?_; ntt768_chunk_steps to 0x24
+  refine enter_enc_subAtom 5301 0x82f4 0x24 encUCopyPrepBytes ?_ (hbs := fast_slice_eq); ntt768_chunk_steps to 0x24
   refine exit_enc_subAtom 5301 0x82f4 0x24 0x8318 encUCopyPrepBytes rfl ?_
   simp only [hadd_norm, BitVec.add_assoc]
   refine bind_regs_at fun rb0 hrb0 => ?_
@@ -364,6 +382,7 @@ theorem step_enc_ser11_init {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     (by rw [← hu_src]; sep_cancel; exact Entails.refl _) ?_
   refine step_memcpy_simd_call hpl 0x8318 0x831c 2048 rb0 hsp_al hsp_0 hx0_0 hx1_0 hx2_0
     (by decide) (by decide) huAll_len (spF_off_bnd hsp_va 0x3260 2048) (spF_off_bnd hsp_va 0x70e0 2048)
+    (hw0 := fast_call26_word)
     (hcont := fun rb1 hcs1 _ _ => ?_)
   have hsp1 : rb1.sp = spF := hcs1.sp_eq.trans hsp_0
   have hx19_1 : rb1.x19 = spF + 0x2a30#64 := hcs1.x19_eq.trans (by subst hrb0; rfl)

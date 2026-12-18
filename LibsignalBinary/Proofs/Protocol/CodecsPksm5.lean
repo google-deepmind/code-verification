@@ -32,6 +32,7 @@ import ProofLib.VDec.IR.Tactics
 import ProofLib.VDec.Lift.FnSound
 import ProofLib.VDec.Lift.AbiBridge
 import GeneratedLean.VDec.ProtoPksmNewDecomp
+meta import Lean
 
 /-!
 # `PreKeySignalMessage::new` End-to-End Verification (`P033`, `Protocol.CodecsPksm5`)
@@ -131,6 +132,123 @@ local macro "ir_blk" b:term : tactic => `(tactic| (
   dsimp only [VDec.IR.wpBlock, $b:term]
   ir_steps))
 
+private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin || h.isConstOf ``BitVec
+
+private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
+  let ty := ty.cleanupAnnotations
+  let h := ty.getAppFn
+  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
+     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
+    let args := ty.getAppArgs
+    args.size >= 1 && isNatLikeType args[0]!
+  else if h.isConstOf ``Not then
+    let args := ty.getAppArgs
+    args.size == 1 && isArithProp args[0]!
+  else if h.isConstOf ``And || h.isConstOf ``Or then
+    let args := ty.getAppArgs
+    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
+  else false
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  if (← Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.refl; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
+  let g ← if isFalseGoal then pure g else do
+    let some g' ← g.falseOrByContra | return
+    pure g'
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    let mut negFVar? : Option Lean.FVarId := none
+    if !isFalseGoal then
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        negFVar? := some decl.fvarId
+    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if some decl.fvarId == negFVar? then continue
+      let ty ← Lean.instantiateMVars decl.type
+      if !(← Lean.Meta.isProp ty) then continue
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      cands := cands.push (decl.toExpr, fvs, !isAnd)
+    if let some negFVar := negFVar? then
+      let negExpr := Lean.mkFVar negFVar
+      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+      if (← tryFacts [negExpr]) then return
+      let seed0 := (Lean.collectFVars {} negTy).fvarSet
+      let mut t1a : Array Lean.Expr := #[negExpr]
+      let mut t1b : Array Lean.Expr := #[negExpr]
+      let mut fvs1 := seed0
+      for (e, fvs, nonAnd) in cands do
+        if fvarsOverlap fvs seed0 then
+          t1b := t1b.push e
+          if nonAnd then t1a := t1a.push e
+          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
+      if t1a.size > 1 && (← tryFacts t1a.toList) then return
+      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+      let mut t2 : Array Lean.Expr := #[negExpr]
+      for (e, fvs, _) in cands do
+        if fvarsOverlap fvs fvs1 then
+          t2 := t2.push e
+      if t2.size > t1b.size && (← tryFacts t2.toList) then return
+      let mut t3 : Array Lean.Expr := #[negExpr]
+      for (e, _, _) in cands do
+        t3 := t3.push e
+      if (← tryFacts t3.toList) then return
+    else
+      let mut t3 : Array Lean.Expr := #[]
+      for (e, _, _) in cands do
+        t3 := t3.push e
+      if t3.size > 0 && (← tryFacts t3.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    let prf ← Lean.instantiateMVars g'
+    g.assign prf
+
+local elab "pm_omega" : tactic => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+
+private theorem bv_off_bnd {p : BitVec 64} {M len : Nat} {off : BitVec 64}
+    (hb : p.toNat + M ≤ 2 ^ 64) (ho : off.toNat + len ≤ M) :
+    (p + off).toNat + len ≤ 2 ^ 64 := by
+  by_cases hl : len = 0
+  · subst hl; have := (p + off).isLt; pm_omega
+  · rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by pm_omega : p.toNat + off.toNat < 2 ^ 64)]; pm_omega
+
+local macro "pm_bv_omega" : tactic => `(tactic| first
+  | (simp only [BitVec.add_assoc]; rfl)
+  | (apply bv_off_bnd; assumption; decide)
+  | (simp only [BitVec.add_assoc]; apply bv_off_bnd; assumption; decide)
+  | (simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; pm_omega)
+  | bv_omega)
+
 /-! ## 1. Pure & Spatial Helpers -/
 
 private def opkMatches (opkId : Option (BitVec 32)) (t v : BitVec 32) : Prop :=
@@ -146,18 +264,18 @@ private def optKyberBufOwn (block : BitVec 64 → Nat → SepProp) (kpClonePtr :
 
 private theorem ofNat64_bit63_false {n : Nat} (h : n < 2 ^ 63) :
     (BitVec.ofNat 64 n)[63] = false := by
-  rw [BitVec.getElem_eq_testBit_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  rw [BitVec.getElem_eq_testBit_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega)]
   exact Nat.testBit_lt_two_pow h
 
 private theorem trunc32_zext64 (w : BitVec 32) :
-    (w.zeroExtend 64).truncate 32 = w := by bv_omega
+    (w.zeroExtend 64).truncate 32 = w := BitVec.setWidth_setWidth_of_le w (by decide)
 
 private theorem sub1_slt_false (x : BitVec 64) (h1 : 1 ≤ x.toNat) (h2 : x.toNat < 2 ^ 63) :
     ((AtomSep.subPState x 1#64).n != (AtomSep.subPState x 1#64).v) = false := by
   have hlt : ((AtomSep.subPState x 1#64).n != (AtomSep.subPState x 1#64).v) = BitVec.slt x 1#64 :=
     AtomSep.conditionHolds_LT_sub x 1#64
   rw [hlt, BitVec.slt, BitVec.toInt_eq_toNat_cond, show (1#64 : BitVec 64).toInt = 1 from rfl]
-  simp only [show 2 * x.toNat < 2 ^ 64 by omega, ↓reduceIte, decide_eq_false_iff_not]; omega
+  simp only [show 2 * x.toNat < 2 ^ 64 by pm_omega, ↓reduceIte, decide_eq_false_iff_not]; pm_omega
 
 private theorem prostKey_eq {tag wt : Nat} {b : BitVec 8}
     (hlt : 8 * tag + wt < 128) (hb : BitVec.ofNat 8 (8 * tag + wt) = b) :
@@ -169,9 +287,9 @@ private theorem bv64_add_bound (p : BitVec 64) (a b cap : Nat)
     (h1 : p.toNat + cap ≤ 2 ^ 64) (h2 : a + b ≤ cap) :
     (p + BitVec.ofNat 64 a).toNat + b ≤ 2 ^ 64 := by
   by_cases hb : b = 0
-  · subst hb; have := (p + BitVec.ofNat 64 a).isLt; omega
-  · rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : a < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : p.toNat + a < 2 ^ 64)]; omega
+  · subst hb; have := (p + BitVec.ofNat 64 a).isLt; pm_omega
+  · rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega : a < 2 ^ 64),
+      Nat.mod_eq_of_lt (by pm_omega : p.toNat + a < 2 ^ 64)]; pm_omega
 
 private theorem abiCallPre_freeBlockNoRefund
     (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
@@ -208,9 +326,9 @@ private theorem ptsTo_split32_2Q (p : BitVec 64) (dq : Dfrac) (bs : List (BitVec
       (ptsToU128 p dq (word128OfBytesLE bs 0) ∗ ptsToU128 (p + 16#64) dq (word128OfBytesLE bs 16)) := by
   unfold ptsToU128
   conv_lhs => rw [← List.take_append_drop 16 bs]
-  rw [ptsTo_append (by simp [hl]), List.length_take_of_le (by omega),
-      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
-      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+  rw [ptsTo_append (by simp [hl]), List.length_take_of_le (by pm_omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by pm_omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by pm_omega),
       List.drop_zero, show (bs.drop 16).take 16 = bs.drop 16 from List.take_of_length_le (by simp [hl])]
 
 private theorem ptsTo_split24_QX (p : BitVec 64) (bs : List (BitVec 8)) (hl : bs.length = 24) :
@@ -218,9 +336,9 @@ private theorem ptsTo_split24_QX (p : BitVec 64) (bs : List (BitVec 8)) (hl : bs
       (ptsToU128 p .full (word128OfBytesLE bs 0) ∗ ptsToU64 (p + 16#64) .full (word64OfBytesLE bs 16)) := by
   unfold ptsToU128 ptsToU64
   conv_lhs => rw [← List.take_append_drop 16 bs]
-  rw [ptsTo_append (by simp [hl]), List.length_take_of_le (by omega),
-      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
-      AtomSep.Pure.leBytes64_word64OfBytesLE (by omega),
+  rw [ptsTo_append (by simp [hl]), List.length_take_of_le (by pm_omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by pm_omega),
+      AtomSep.Pure.leBytes64_word64OfBytesLE (by pm_omega),
       List.drop_zero, show (bs.drop 16).take 8 = bs.drop 16 from List.take_of_length_le (by simp [hl])]
 
 private theorem ptsTo_split120_qs (p : BitVec 64) (bs : List (BitVec 8)) (hl : bs.length = 120) :
@@ -234,47 +352,47 @@ private theorem ptsTo_split120_qs (p : BitVec 64) (bs : List (BitVec 8)) (hl : b
         (ptsToU128 q .full (word128OfBytesLE bs k) ∗ ptsTo (q + 16#64) .full (bs.drop (k + 16))) := by
     intro q k hk; unfold ptsToU128
     conv_lhs => rw [← List.take_append_drop 16 (bs.drop k)]
-    rw [ptsTo_append (by simp [List.length_take, List.length_drop]; omega),
-        List.length_take_of_le (by simp [List.length_drop]; omega),
-        List.drop_drop, AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]
+    rw [ptsTo_append (by simp [List.length_take, List.length_drop]; pm_omega),
+        List.length_take_of_le (by simp [List.length_drop]; pm_omega),
+        List.drop_drop, AtomSep.Pure.leBytes128_word128OfBytesLE (by pm_omega)]
   have h0 : bs = bs.drop 0 := by simp
   conv_lhs => rw [h0]
-  rw [step16 p 0 (by omega), step16 (p + 16#64) 16 (by omega),
-      step16 (p + 16#64 + 16#64) 32 (by omega), step16 (p + 16#64 + 16#64 + 16#64) 48 (by omega),
-      step16 (p + 16#64 + 16#64 + 16#64 + 16#64) 64 (by omega),
-      step16 (p + 16#64 + 16#64 + 16#64 + 16#64 + 16#64) 80 (by omega),
-      step16 (p + 16#64 + 16#64 + 16#64 + 16#64 + 16#64 + 16#64) 96 (by omega)]
+  rw [step16 p 0 (by pm_omega), step16 (p + 16#64) 16 (by pm_omega),
+      step16 (p + 16#64 + 16#64) 32 (by pm_omega), step16 (p + 16#64 + 16#64 + 16#64) 48 (by pm_omega),
+      step16 (p + 16#64 + 16#64 + 16#64 + 16#64) 64 (by pm_omega),
+      step16 (p + 16#64 + 16#64 + 16#64 + 16#64 + 16#64) 80 (by pm_omega),
+      step16 (p + 16#64 + 16#64 + 16#64 + 16#64 + 16#64 + 16#64) 96 (by pm_omega)]
   unfold ptsToU64
-  rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega),
+  rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by pm_omega),
       show (bs.drop 112).take 8 = bs.drop 112 from List.take_of_length_le (by simp [hl])]
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
 
 private theorem bv64_sub_ofNat (a b : Nat) (ha : a < 2 ^ 63) (hle : b ≤ a) :
     BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 (a - b) := by
   apply BitVec.eq_of_toNat_eq
-  have h1 : a % 2 ^ 64 = a := Nat.mod_eq_of_lt (by omega)
-  have h2 : b % 2 ^ 64 = b := Nat.mod_eq_of_lt (by omega)
-  have h3 : (a - b) % 2 ^ 64 = a - b := Nat.mod_eq_of_lt (by omega)
+  have h1 : a % 2 ^ 64 = a := Nat.mod_eq_of_lt (by pm_omega)
+  have h2 : b % 2 ^ 64 = b := Nat.mod_eq_of_lt (by pm_omega)
+  have h3 : (a - b) % 2 ^ 64 = a - b := Nat.mod_eq_of_lt (by pm_omega)
   rw [BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat, h1, h2, h3,
-      show (2 ^ 64 - b + a) % 2 ^ 64 = (2 ^ 64 + (a - b)) % 2 ^ 64 by congr 1; omega,
+      show (2 ^ 64 - b + a) % 2 ^ 64 = (2 ^ 64 + (a - b)) % 2 ^ 64 by congr 1; pm_omega,
       Nat.add_mod_left, h3]
 
 private theorem pksm_sub_ne_zero (cap len : Nat) (hcap : cap < 2 ^ 63) (hlt : len < cap) :
     (BitVec.ofNat 64 cap == BitVec.ofNat 64 len) = false := by
   rw [beq_eq_false_iff_ne]; intro h
   have ht := congrArg BitVec.toNat h
-  rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)] at ht; omega
+  rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega),
+      Nat.mod_eq_of_lt (by pm_omega)] at ht; pm_omega
 
 private theorem pksm_append_bytes_check (cap len n : Nat) (hcap : cap < 2 ^ 63) (hle : len + n ≤ cap) :
     ((AtomSep.subPState (BitVec.ofNat 64 n) (BitVec.ofNat 64 cap - BitVec.ofNat 64 len)).c &&
       !(BitVec.ofNat 64 n == BitVec.ofNat 64 cap - BitVec.ofNat 64 len)) = false := by
-  rw [bv64_sub_ofNat cap len hcap (by omega), VDec.IR.subPState_c_eq_decide,
+  rw [bv64_sub_ofNat cap len hcap (by pm_omega), VDec.IR.subPState_c_eq_decide,
       BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+      Nat.mod_eq_of_lt (by pm_omega), Nat.mod_eq_of_lt (by pm_omega)]
   by_cases heq : n = cap - len
   · simp [heq]
-  · simp [show ¬(cap - len ≤ n) by omega]
+  · simp [show ¬(cap - len ≤ n) by pm_omega]
 
 private theorem pksm_ls_equal_check (n : Nat) :
     ((AtomSep.subPState (BitVec.ofNat 64 n) (BitVec.ofNat 64 n)).c &&
@@ -333,7 +451,7 @@ private theorem pksm_new_callees_ok {onExit : ProcessOutcome → Prop} {pl : Lin
       r.kind = Arm64.Obj.RelocKind.call26 ∨ r.kind = Arm64.Obj.RelocKind.jump26 →
       pl.veneerAt pksmNewAtom.id r.offset = none :=
     fun r _ _ => hpl.no_veneers pksmNewAtom.id r.offset
-  have hleTail : subStack ≤ 368 + subStack := by omega
+  have hleTail : subStack ≤ 368 + subStack := by pm_omega
   simp only [Nat.max_le] at hsub
   have hshim := rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) hpl.runtime hrt
   have hmemcpy : ∀ dq srcBs, AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dq srcBs) :=
@@ -345,45 +463,45 @@ private theorem pksm_new_callees_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     exact (calleeEntryOk_abi rfl (fun r hr hk _ => hnoVen r hr hk)
       fun _ ⟨pa, sa, hs⟩ =>
         ⟨rdlAllocSpec m.Heap m.Block pa sa m.mallocStackNeed, hs, ⟨fun _ => rfl, fun _ _ => rfl⟩,
-          by dsimp [rdlAllocSpec]; omega, rust_alloc_in_runtime_ctx m pa sa hpl.runtime hrt hm⟩).toTail hleTail
+          by dsimp [rdlAllocSpec]; pm_omega, rust_alloc_in_runtime_ctx m pa sa hpl.runtime hrt hm⟩).toTail hleTail
   | 1 =>
     cases h
     exact (calleeEntryOk_abi rfl (fun r hr hk _ => hnoVen r hr hk)
       fun _ ⟨ptr, size, pa, sa, hs⟩ =>
         ⟨freeBlockNoRefundSpec m.Heap m.Block ptr size pa sa m.freeStackNeed, hs,
-          ⟨fun _ => rfl, fun _ _ => rfl⟩, by dsimp [freeBlockNoRefundSpec]; omega,
+          ⟨fun _ => rfl, fun _ _ => rfl⟩, by dsimp [freeBlockNoRefundSpec]; pm_omega,
           dealloc_no_refund_in_runtime_ctx m ptr size pa sa hpl hrt hm⟩).toTail hleTail
   | 2 => cases h; exact calleeEntryOkTail_data
   | 3 =>
     cases h
     exact (calleeEntryOk_abi rfl (fun r hr hk _ => hnoVen r hr hk)
       fun _ hs => ⟨rustNoAllocShimSpec, hs, ⟨fun _ => rfl, fun _ _ => rfl⟩,
-        by dsimp [rustNoAllocShimSpec]; omega, hshim⟩).toTail hleTail
+        by dsimp [rustNoAllocShimSpec]; pm_omega, hshim⟩).toTail hleTail
   | 4 =>
     cases h
     exact (calleeEntryOk_abi rfl (fun r hr hk _ => hnoVen r hr hk)
       fun _ ⟨pkPtr, dq, pk, pa, sa, hs⟩ =>
         ⟨publicKeySerializeSpec m pkPtr dq pk pa sa, hs, ⟨fun _ => rfl, fun _ _ => rfl⟩,
-          by dsimp [publicKeySerializeSpec]; omega,
+          by dsimp [publicKeySerializeSpec]; pm_omega,
           public_key_serialize_sym_ok m pkPtr dq pk pa sa hpl rt hcore hrt hm⟩).toTail hleTail
   | 5 =>
     cases h
     exact (calleeEntryOk_abi rfl (fun r hr hk _ => hnoVen r hr hk)
       fun _ ⟨dq, srcBs, hs⟩ =>
-        ⟨memcpyUninitSpec dq srcBs, hs, {}, by dsimp [memcpyUninitSpec]; omega, hmemcpy dq srcBs⟩).toTail hleTail
+        ⟨memcpyUninitSpec dq srcBs, hs, {}, by dsimp [memcpyUninitSpec]; pm_omega, hmemcpy dq srcBs⟩).toTail hleTail
   | 6 =>
     cases h
     exact (calleeEntryOk_abi_atom rfl (fun r hr hk _ => hnoVen r hr hk)
       fun _ ⟨val, vecPtr, bufPtr, cap, bs, hs⟩ =>
         ⟨prostEncodeVarintCapSpec val vecPtr bufPtr cap bs, hs, ⟨fun _ => rfl, fun _ _ => rfl⟩,
-          by dsimp [prostEncodeVarintCapSpec]; omega, prost.encode_varint_cap_ok val vecPtr bufPtr cap bs⟩).toTail hleTail
+          by dsimp [prostEncodeVarintCapSpec]; pm_omega, prost.encode_varint_cap_ok val vecPtr bufPtr cap bs⟩).toTail hleTail
   | 7 => cases h; exact calleeEntryOkTail_data
   | 8 =>
     cases h
     exact (calleeEntryOk_abi_atom rfl (fun r hr hk _ => hnoVen r hr hk)
       fun _ ⟨ptr, dq, hdr, hs⟩ =>
         ⟨wirePreKeySignalMessageEncodedLenSpec ptr dq hdr, hs, ⟨fun _ => rfl, fun _ _ => rfl⟩,
-          by dsimp [wirePreKeySignalMessageEncodedLenSpec]; omega,
+          by dsimp [wirePreKeySignalMessageEncodedLenSpec]; pm_omega,
           wire_prekey_signal_message_encoded_len_ctx_ok ptr dq hdr hcodecs⟩).toTail hleTail
   | _ + 9 => cases h
 
@@ -450,7 +568,7 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       (protoPksmNewHints.blockIns[0]'(by decide)) irSpec abiSpec := by
     refine fnAbiBridgeStack_of_fixed (retCount := 0) .full [smPtr] rfl
       (by simp only [List.length_cons, List.length_nil]; decide) rfl
-      (by dsimp only [abiSpec, pksmNewSpec, mcs, hintsMcs, protoPksmNewHints]; unfold pksmNewStackNeed at hstk; omega)
+      (by dsimp only [abiSpec, pksmNewSpec, mcs, hintsMcs, protoPksmNewHints]; unfold pksmNewStackNeed at hstk; pm_omega)
       (fun rb0 => ?_) (fun rb0 rb' _ => ?_)
     · dsimp only [abiSpec, pksmNewSpec, irSpec, VDec.Lift.readEntryLocValsStack, protoPksmNewHints]
       refine pure_sepConj_elim_left fun ⟨hx8, hx0, hx1, hopk, hx4, hx5, hx6, hx7, _hsp8, hsAl, hs248, hp, hs⟩ => ?_
@@ -478,7 +596,7 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (checkFnDecompiled_withMaxCalleeStack mcs protoPksmNew_decompiled)
     (allBlockIn64_withMaxCalleeStack mcs protoPksmNew_all64)
     hentryBin
-    (pksm_new_callees_ok m prost mcs (by unfold pksmNewStackNeed at hstk; omega) hpl rt hcore hcodecs hrt hm)
+    (pksm_new_callees_ok m prost mcs (by unfold pksmNewStackNeed at hstk; pm_omega) hpl rt hcore hcodecs hrt hm)
     hbridge ?_
   intro ab args
   dsimp only [irSpec]
@@ -491,22 +609,22 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       (Entails.of_eq (AtomSep.pers_and_eq_sepConj _ _)))
   ir_pure_left hab0_va
   have hab0_bd : (ab 0).toNat + 236 ≤ 2 ^ 64 := by
-    dsimp [Arm64.USER_VA_LIMIT] at hab0_va; omega
+    dsimp [Arm64.USER_VA_LIMIT] at hab0_va; pm_omega
   have hmax63 := max_malloc_req_lt_pow63
   let pm := pksmProtoMsg regId opkId spkId kyberOpt baseKey ik sm
   set wireLen := pm.encode.length
   set cap := 1 + wireLen
   have hcap_max : cap ≤ MAX_MALLOC_REQ := pksmProtoMsg_encode_len_bound regId opkId spkId kyberOpt baseKey ik sm hbnd
-  have hsm_max : sm.serialized.length ≤ MAX_MALLOC_REQ := by unfold PksmNewBounded at hbnd; omega
-  have hkp_max : optKyberLen kyberOpt ≤ MAX_MALLOC_REQ := by unfold PksmNewBounded at hbnd; omega
+  have hsm_max : sm.serialized.length ≤ MAX_MALLOC_REQ := by unfold PksmNewBounded at hbnd; pm_omega
+  have hkp_max : optKyberLen kyberOpt ≤ MAX_MALLOC_REQ := by unfold PksmNewBounded at hbnd; pm_omega
   set pa4 := physAvail - optKyberClonePhys kyberOpt - mallocPhysCost 33 - mallocPhysCost 33 -
     vecU8ClonePhysCost sm.serialized - mallocPhysCost cap
   set sa4 := slotsAvail - optKyberCloneSlots kyberOpt - mallocSlotsCost 33 - mallocSlotsCost 33 -
     vecU8CloneSlotsCost sm.serialized - mallocSlotsCost cap
   have hpa4_min : physAvail - physNeed ≤ pa4 := by
-    dsimp only [pa4, cap, wireLen, pm]; dsimp only [pksmNewPhysCost] at hphys_cost; omega
+    dsimp only [pa4, cap, wireLen, pm]; dsimp only [pksmNewPhysCost] at hphys_cost; pm_omega
   have hsa4_min : slotsAvail - slotsNeed ≤ sa4 := by
-    dsimp only [sa4, cap, wireLen, pm]; dsimp only [pksmNewSlotsCost] at hslots_cost; omega
+    dsimp only [sa4, cap, wireLen, pm]; dsimp only [pksmNewSlotsCost] at hslots_cost; pm_omega
   let postGoal : List Val → SepProp := fun rv =>
     (⌜rv = []⌝ ∗ ∃ₛ pa sa : Nat,
       ⌜physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa⌝ ∗
@@ -564,9 +682,9 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     intro bkSerPtr ikSerPtr smClonePtr kpClonePtr serPtr kybCapWord kpIdWord
       hbkNe hbkBd hikNe hikBd hsm0 hsmNz hkp0 hkpSome hserNe hserBd
     -- Relocate SignalMessageOwn (120B) smPtr -> sretPtr, OptKyberPayloadOwn (24B) kyberOptPtr -> sretPtr + 0x90
-    ir_sep_apply (reloc_signalMessage m.Block .full sm innerAddrs smPtr sretPtr (by omega))
+    ir_sep_apply (reloc_signalMessage m.Block .full sm innerAddrs smPtr sretPtr (by pm_omega))
     ir_exists rawSm; ir_pure_left hrawSm
-    ir_sep_apply (reloc_optKyberPayload m.Block .full kyberOpt kyberOptPtr (sretPtr + 0x90#64) (by bv_omega))
+    ir_sep_apply (reloc_optKyberPayload m.Block .full kyberOpt kyberOptPtr (sretPtr + 0x90#64) (by pm_bv_omega))
     ir_exists rawKyb; ir_pure_left hrawKyb
     ir_sep_rw [show PublicKeyAt baseKeyPtr dqBk baseKey = (⌜baseKeyPtr.toNat + 32 ≤ 2 ^ 64⌝ ∗ ptsTo baseKeyPtr dqBk baseKey.bytes.toList) from rfl]
     ir_pure_left hbkAtBd
@@ -588,17 +706,17 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     have hkyb_re : (ptsToU128 (sretPtr + 0x90#64) .full (word128OfBytesLE rawKyb 0) ∗
         ptsToU64 (sretPtr + 0xa0#64) .full (word64OfBytesLE rawKyb 16)) =
         ptsTo (sretPtr + 0x90#64) .full rawKyb := by
-      rw [ptsTo_split24_QX (sretPtr + 0x90#64) rawKyb hrawKyb, show (sretPtr + 0x90#64) + 16#64 = sretPtr + 0xa0#64 by bv_omega]
+      rw [ptsTo_split24_QX (sretPtr + 0x90#64) rawKyb hrawKyb, show (sretPtr + 0x90#64) + 16#64 = sretPtr + 0xa0#64 by pm_bv_omega]
     have hbk_re : (ptsToU128 (sretPtr + 0xa8#64) .full (word128OfBytesLE baseKey.bytes.toList 0) ∗
         ptsToU128 (sretPtr + 0xb8#64) .full (word128OfBytesLE baseKey.bytes.toList 16)) =
         ptsTo (sretPtr + 0xa8#64) .full baseKey.bytes.toList := by
       rw [ptsTo_split32_2Q (sretPtr + 0xa8#64) .full baseKey.bytes.toList baseKey.bytes.toList_length,
-        show (sretPtr + 0xa8#64) + 16#64 = sretPtr + 0xb8#64 by bv_omega]
+        show (sretPtr + 0xa8#64) + 16#64 = sretPtr + 0xb8#64 by pm_bv_omega]
     have hik_re : (ptsToU128 (sretPtr + 0xc8#64) .full (word128OfBytesLE ik.publicKey.bytes.toList 0) ∗
         ptsToU128 (sretPtr + 0xd8#64) .full (word128OfBytesLE ik.publicKey.bytes.toList 16)) =
         ptsTo (sretPtr + 0xc8#64) .full ik.publicKey.bytes.toList := by
       rw [ptsTo_split32_2Q (sretPtr + 0xc8#64) .full ik.publicKey.bytes.toList ik.publicKey.bytes.toList_length,
-        show (sretPtr + 0xc8#64) + 16#64 = sretPtr + 0xd8#64 by bv_omega]
+        show (sretPtr + 0xc8#64) + 16#64 = sretPtr + 0xd8#64 by pm_bv_omega]
     -- Helper: B57..B63 cleanup (free bkSerPtr, ikSerPtr, smClonePtr)
     have hb57_clean : IRReaches protoPksmNewIR (pksmNewCallees m) ab postGoal 57
         [.i64 33#64, .i64 33#64, .i64 bkSerPtr, .i64 (BitVec.ofNat 64 sm.serialized.length),
@@ -643,7 +761,7 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           · have hsm_nz : (BitVec.ofNat 64 sm.serialized.length == 0#64) = false := by
               rw [beq_eq_false_iff_ne]; intro h
               have ht := congrArg BitVec.toNat h
-              rw [BitVec.toNat_ofNat, show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mod_eq_of_lt (by omega)] at ht; omega
+              rw [BitVec.toNat_ofNat, show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mod_eq_of_lt (by pm_omega)] at ht; pm_omega
             simp only [hsm_0, ↓reduceIte]
             ir_branch hsm_br
             · exfalso; simp [hsm_nz] at hsm_br
@@ -694,8 +812,8 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       have hopk_own : ptsToU64 (sretPtr + 0x78#64) .full (opkTag32.zeroExtend 64 ||| (opkVal32.zeroExtend 64 <<< 32)) ⊢
           OptPreKeyIdAt (sretPtr + 0x78#64) .full opkId := by
         rw [u32_pair_of_pack, ptsToU32_pair_eq]
-        exact pack_optPreKeyId (sretPtr + 0x78#64) opkTag32 opkVal32 opkId (by bv_omega) (by cases opkId <;> exact hopk)
-      have hser_len : (versionByte ver :: pm.encode).length = cap := by simp [cap, wireLen]; omega
+        exact pack_optPreKeyId (sretPtr + 0x78#64) opkTag32 opkVal32 opkId (by pm_bv_omega) (by cases opkId <;> exact hopk)
+      have hser_len : (versionByte ver :: pm.encode).length = cap := by simp [cap, wireLen]; pm_omega
       have hser_own : (ptsToU64 (sretPtr + 0x80#64) .full serPtr ∗ ptsToU64 (sretPtr + 0x88#64) .full (BitVec.ofNat 64 cap) ∗
           ptsTo serPtr .full (versionByte ver :: pm.encode) ∗ m.Block serPtr cap) ⊢
           RustBoxSliceOwn m.Block (sretPtr + 0x80#64) .full (versionByte ver :: pm.encode) := by
@@ -703,16 +821,16 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         have hpair : (ptsToU64 (sretPtr + 0x80#64) .full serPtr ∗ ptsToU64 (sretPtr + 0x88#64) .full (BitVec.ofNat 64 (versionByte ver :: pm.encode).length)) =
             ptsTo (sretPtr + 0x80#64) .full (leBytes64 serPtr ++ leBytes64 (BitVec.ofNat 64 (versionByte ver :: pm.encode).length)) := by
           unfold ptsToU64; rw [ptsTo_append (by simp [AtomSep.Pure.leBytes64_length]), AtomSep.Pure.leBytes64_length,
-            show (sretPtr + 0x80#64) + 8#64 = sretPtr + 0x88#64 by bv_omega]
+            show (sretPtr + 0x80#64) + 8#64 = sretPtr + 0x88#64 by pm_bv_omega]
         rw [← AtomSep.sepConj_assoc, hpair]
-        exact pack_boxSlice_nonempty (sretPtr + 0x80#64) serPtr (versionByte ver :: pm.encode) (by bv_omega) (by simp) (by omega) hserNe (by rw [hser_len]; exact hserBd)
+        exact pack_boxSlice_nonempty (sretPtr + 0x80#64) serPtr (versionByte ver :: pm.encode) (by pm_bv_omega) (by simp) (by pm_omega) hserNe (by rw [hser_len]; exact hserBd)
       have hbk_own : ptsTo (sretPtr + 0xa8#64) .full baseKey.bytes.toList ⊢ PublicKeyAt (sretPtr + 0xa8#64) .full baseKey :=
-        pure_sepConj_intro_left (by bv_omega) Entails.rfl
+        pure_sepConj_intro_left (by pm_bv_omega) Entails.rfl
       have hik_own : ptsTo (sretPtr + 0xc8#64) .full ik.publicKey.bytes.toList ⊢ IdentityKeyAt (sretPtr + 0xc8#64) .full ik := by
-        unfold IdentityKeyAt PublicKeyAt; exact pure_sepConj_intro_left (by bv_omega) Entails.rfl
+        unfold IdentityKeyAt PublicKeyAt; exact pure_sepConj_intro_left (by pm_bv_omega) Entails.rfl
       have hreg_own : ptsToU64 (sretPtr + 0xe8#64) .full (regId.zeroExtend 64 ||| (spkId.zeroExtend 64 <<< 32)) =
           (ptsToU32 (sretPtr + 0xe8#64) .full regId ∗ ptsToU32 (sretPtr + 0xec#64) .full spkId) := by
-        rw [u32_pair_of_pack, show (sretPtr + 0xe8#64) + 4#64 = sretPtr + 0xec#64 by bv_omega]
+        rw [u32_pair_of_pack, show (sretPtr + 0xe8#64) + 4#64 = sretPtr + 0xec#64 by pm_bv_omega]
       sep_rw [hsm_mp, hkyb_mp, hopk_own, hser_own, hbk_own, hik_own, Entails.of_eq hreg_own]; sep_perm
     have hsm_un : ptsTo smPtr .full rawSm ⊢ |==> ptsToUninit smPtr 120 := by
       rw [← hrawSm]; exact ptsTo_uninit_of_full _ _
@@ -749,12 +867,12 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           ir_alloca_reclaim (ab 0), 236
           exact IRReaches.conseq (by simp only [optKyberBufOwn, hkp, hkl0, ↓reduceIte]; sep_cancel) hb57_clean
         · exfalso; revert hkp_free; decide
-      · have hkl63 : kp.ciphertext.length < 2 ^ 63 := by dsimp only [optKyberLen] at hkp_max; rw [hkp] at hkp_max; dsimp only at hkp_max; omega
+      · have hkl63 : kp.ciphertext.length < 2 ^ 63 := by dsimp only [optKyberLen] at hkp_max; rw [hkp] at hkp_max; dsimp only at hkp_max; pm_omega
         ir_branch hkp_free
         · exfalso
           have hv : (BitVec.ofNat 64 kp.ciphertext.length).toNat = kp.ciphertext.length := by
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-          rw [sub1_slt_false _ (by omega) (by omega)] at hkp_free; cases hkp_free
+            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega)]
+          rw [sub1_slt_false _ (by pm_omega) (by pm_omega)] at hkp_free; cases hkp_free
         · ir_sep_rw [← ptsTo_split32_2Q baseKeyPtr dqBk baseKey.bytes.toList baseKey.bytes.toList_length,
             ← ptsTo_split32_2Q ikPtr dqIk ik.publicKey.bytes.toList ik.publicKey.bytes.toList_length,
             ← ptsTo_split120_qs smPtr rawSm hrawSm, ← ptsTo_split24_QX kyberOptPtr rawKyb hrawKyb,
@@ -825,11 +943,11 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         (by simp [hdr, pm, pksmProtoMsg]) rfl rfl rfl (by cases kyberOpt <;> rfl)
         (fun v hv => by simp [pm, pksmProtoMsg] at hv; subst hv; rw [pubKey_serialize_len]; decide)
         (fun v hv => by simp [pm, pksmProtoMsg] at hv; subst hv; rw [idKey_serialize_len]; decide)
-        (fun v hv => by simp [pm, pksmProtoMsg] at hv; subst hv; omega)
+        (fun v hv => by simp [pm, pksmProtoMsg] at hv; subst hv; pm_omega)
         (fun v hv => by
           rcases Option.eq_none_or_eq_some kyberOpt with hkp | ⟨kp, hkp⟩
           · simp [pm, pksmProtoMsg, hkp] at hv
-          · simp [pm, pksmProtoMsg, hkp] at hv; subst hv; dsimp only [optKyberLen] at hkp_max; rw [hkp] at hkp_max; dsimp only at hkp_max; omega)
+          · simp [pm, pksmProtoMsg, hkp] at hv; subst hv; dsimp only [optKyberLen] at hkp_max; rw [hkp] at hkp_max; dsimp only at hkp_max; pm_omega)
     ir_alloca_split (ab 0 + 60#64), [16, 16, 16, 16, 16, 16, 8, 8, 8, 8, 48]
     ir_sep_rw [← u32_pair_of_pack (ab 0 + 36#64) kybFlagWord opkTag32]
     ir_blk protoPksmNew_ir_17
@@ -850,61 +968,61 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
          ptsToU64 (ab 0 + 60#64 + 120#64) .full (kybFlagWord.zeroExtend 64 ||| (kpIdWord.zeroExtend 64 <<< 32))) ⊢
         ProtoWirePreKeySignalMessageAt (ab 0 + 60#64) .full hdr := by
       unfold ProtoWirePreKeySignalMessageAt
-      refine pure_sepConj_intro_left (by bv_omega) ?_
+      refine pure_sepConj_intro_left (by pm_bv_omega) ?_
       have h1 : (ptsToU64 (ab 0 + 60#64) .full kybCapWord ∗ ptsToU64 (ab 0 + 60#64 + 8#64) .full kpClonePtr ∗
           ptsToU64 (ab 0 + 60#64 + 16#64) .full kybCapWord) ⊢
           OptWireVecSlotAt (ab 0 + 60#64) .full hdr.kyberCiphertext := by
         rcases Option.eq_none_or_eq_some kyberOpt with hkp | ⟨kp, hkp⟩
         · dsimp only [hdr]; rw [hkp, (hkp0 hkp).1]; dsimp only [Option.map, OptWireVecSlotAt]
           refine Entails.trans ?_ (sepExists_intro _ (leBytes64 kpClonePtr ++ leBytes64 vecNoneNicheWord))
-          refine pure_sepConj_intro_left ⟨by bv_omega, by simp [AtomSep.Pure.leBytes64_length]⟩ ?_
+          refine pure_sepConj_intro_left ⟨by pm_bv_omega, by simp [AtomSep.Pure.leBytes64_length]⟩ ?_
           unfold ptsToU64; rw [ptsTo_append (by simp [AtomSep.Pure.leBytes64_length]), AtomSep.Pure.leBytes64_length,
-            show (ab 0 + 60#64 + 8#64) + 8#64 = ab 0 + 60#64 + 16#64 by bv_omega]; sep_perm
+            show (ab 0 + 60#64 + 8#64) + 8#64 = ab 0 + 60#64 + 16#64 by pm_bv_omega]; sep_perm
         · dsimp only [hdr]; rw [hkp, (hkpSome kp hkp).1]; dsimp only [Option.map, OptWireVecSlotAt]
-          have hkl63 : kp.ciphertext.length < 2 ^ 63 := by dsimp only [optKyberLen] at hkp_max; rw [hkp] at hkp_max; dsimp only at hkp_max; omega
-          exact pure_sepConj_intro_left ⟨by bv_omega, hkl63, hkl63⟩ Entails.rfl
+          have hkl63 : kp.ciphertext.length < 2 ^ 63 := by dsimp only [optKyberLen] at hkp_max; rw [hkp] at hkp_max; dsimp only at hkp_max; pm_omega
+          exact pure_sepConj_intro_left ⟨by pm_bv_omega, hkl63, hkl63⟩ Entails.rfl
       have h2 : (ptsToU64 (ab 0 + 60#64 + 16#64 + 8#64) .full 33#64 ∗ ptsToU64 (ab 0 + 60#64 + 32#64) .full bkSerPtr ∗
           ptsToU64 (ab 0 + 60#64 + 32#64 + 8#64) .full 33#64) ⊢
           OptWireVecSlotAt (ab 0 + 60#64 + 0x18#64) .full hdr.baseKey := by
         dsimp only [hdr, OptWireVecSlotAt]
-        rw [show ab 0 + 60#64 + 0x18#64 = ab 0 + 60#64 + 16#64 + 8#64 by bv_omega,
-            show (ab 0 + 60#64 + 16#64 + 8#64) + 8#64 = ab 0 + 60#64 + 32#64 by bv_omega,
-            show (ab 0 + 60#64 + 16#64 + 8#64) + 16#64 = ab 0 + 60#64 + 32#64 + 8#64 by bv_omega]
-        exact pure_sepConj_intro_left ⟨by bv_omega, by decide, by decide⟩ Entails.rfl
+        rw [show ab 0 + 60#64 + 0x18#64 = ab 0 + 60#64 + 16#64 + 8#64 by pm_bv_omega,
+            show (ab 0 + 60#64 + 16#64 + 8#64) + 8#64 = ab 0 + 60#64 + 32#64 by pm_bv_omega,
+            show (ab 0 + 60#64 + 16#64 + 8#64) + 16#64 = ab 0 + 60#64 + 32#64 + 8#64 by pm_bv_omega]
+        exact pure_sepConj_intro_left ⟨by pm_bv_omega, by decide, by decide⟩ Entails.rfl
       have h3 : (ptsToU64 (ab 0 + 60#64 + 48#64) .full 33#64 ∗ ptsToU64 (ab 0 + 60#64 + 48#64 + 8#64) .full ikSerPtr ∗
           ptsToU64 (ab 0 + 60#64 + 64#64) .full 33#64) ⊢
           OptWireVecSlotAt (ab 0 + 60#64 + 0x30#64) .full hdr.identityKey := by
         dsimp only [hdr, OptWireVecSlotAt]
         rw [show (0x30#64 : BitVec 64) = 48#64 from rfl,
-            show (ab 0 + 60#64 + 48#64) + 16#64 = ab 0 + 60#64 + 64#64 by bv_omega]
-        exact pure_sepConj_intro_left ⟨by bv_omega, by decide, by decide⟩ Entails.rfl
+            show (ab 0 + 60#64 + 48#64) + 16#64 = ab 0 + 60#64 + 64#64 by pm_bv_omega]
+        exact pure_sepConj_intro_left ⟨by pm_bv_omega, by decide, by decide⟩ Entails.rfl
       have h4 : (ptsToU64 (ab 0 + 60#64 + 64#64 + 8#64) .full (BitVec.ofNat 64 sm.serialized.length) ∗
           ptsToU64 (ab 0 + 60#64 + 80#64) .full smClonePtr ∗
           ptsToU64 (ab 0 + 60#64 + 80#64 + 8#64) .full (BitVec.ofNat 64 sm.serialized.length)) ⊢
           OptWireVecSlotAt (ab 0 + 60#64 + 0x48#64) .full hdr.message := by
         dsimp only [hdr, OptWireVecSlotAt]
-        rw [show ab 0 + 60#64 + 0x48#64 = ab 0 + 60#64 + 64#64 + 8#64 by bv_omega,
-            show (ab 0 + 60#64 + 64#64 + 8#64) + 8#64 = ab 0 + 60#64 + 80#64 by bv_omega,
-            show (ab 0 + 60#64 + 64#64 + 8#64) + 16#64 = ab 0 + 60#64 + 80#64 + 8#64 by bv_omega]
-        exact pure_sepConj_intro_left ⟨by bv_omega, by omega, by omega⟩ Entails.rfl
+        rw [show ab 0 + 60#64 + 0x48#64 = ab 0 + 60#64 + 64#64 + 8#64 by pm_bv_omega,
+            show (ab 0 + 60#64 + 64#64 + 8#64) + 8#64 = ab 0 + 60#64 + 80#64 by pm_bv_omega,
+            show (ab 0 + 60#64 + 64#64 + 8#64) + 16#64 = ab 0 + 60#64 + 80#64 + 8#64 by pm_bv_omega]
+        exact pure_sepConj_intro_left ⟨by pm_bv_omega, by pm_omega, by pm_omega⟩ Entails.rfl
       have h5 : ptsToU64 (ab 0 + 60#64 + 96#64) .full (1#64 ||| (regId.zeroExtend 64 <<< 32)) ⊢
           OptU32WordAt (ab 0 + 60#64 + 0x60#64) .full hdr.registrationId := by
         rw [show (0x60#64 : BitVec 64) = 96#64 from rfl,
             show (1#64 : BitVec 64) = (1#32 : BitVec 32).zeroExtend 64 from rfl, u32_pair_of_pack, ptsToU32_pair_eq]
-        exact pack_optU32WordAt (ab 0 + 60#64 + 96#64) 1#32 regId (some regId) (by bv_omega) ⟨rfl, rfl⟩
+        exact pack_optU32WordAt (ab 0 + 60#64 + 96#64) 1#32 regId (some regId) (by pm_bv_omega) ⟨rfl, rfl⟩
       have h6 : ptsToU64 (ab 0 + 60#64 + 104#64) .full (opkTag32.zeroExtend 64 ||| (opkVal32.zeroExtend 64 <<< 32)) ⊢
           OptU32WordAt (ab 0 + 60#64 + 0x68#64) .full hdr.preKeyId := by
         rw [show (0x68#64 : BitVec 64) = 104#64 from rfl, u32_pair_of_pack, ptsToU32_pair_eq]
-        exact pack_optU32WordAt (ab 0 + 60#64 + 104#64) opkTag32 opkVal32 opkId (by bv_omega) (by cases opkId <;> exact hopk)
+        exact pack_optU32WordAt (ab 0 + 60#64 + 104#64) opkTag32 opkVal32 opkId (by pm_bv_omega) (by cases opkId <;> exact hopk)
       have h7 : ptsToU64 (ab 0 + 60#64 + 112#64) .full (1#64 ||| (spkId.zeroExtend 64 <<< 32)) ⊢
           OptU32WordAt (ab 0 + 60#64 + 0x70#64) .full hdr.signedPreKeyId := by
         rw [show (0x70#64 : BitVec 64) = 112#64 from rfl,
             show (1#64 : BitVec 64) = (1#32 : BitVec 32).zeroExtend 64 from rfl, u32_pair_of_pack, ptsToU32_pair_eq]
-        exact pack_optU32WordAt (ab 0 + 60#64 + 112#64) 1#32 spkId (some spkId) (by bv_omega) ⟨rfl, rfl⟩
+        exact pack_optU32WordAt (ab 0 + 60#64 + 112#64) 1#32 spkId (some spkId) (by pm_bv_omega) ⟨rfl, rfl⟩
       have h8 : ptsToU64 (ab 0 + 60#64 + 120#64) .full (kybFlagWord.zeroExtend 64 ||| (kpIdWord.zeroExtend 64 <<< 32)) ⊢
           OptU32WordAt (ab 0 + 60#64 + 0x78#64) .full hdr.kyberPreKeyId := by
         rw [show (0x78#64 : BitVec 64) = 120#64 from rfl, u32_pair_of_pack, ptsToU32_pair_eq]
-        refine pack_optU32WordAt (ab 0 + 60#64 + 120#64) kybFlagWord kpIdWord (kyberOpt.map (·.preKeyId)) (by bv_omega) ?_
+        refine pack_optU32WordAt (ab 0 + 60#64 + 120#64) kybFlagWord kpIdWord (kyberOpt.map (·.preKeyId)) (by pm_bv_omega) ?_
         rcases Option.eq_none_or_eq_some kyberOpt with hkp | ⟨kp, hkp⟩
         · rw [hkp]; exact (hkp0 hkp).2
         · rw [hkp]; exact ⟨(hkpSome kp hkp).2.1, (hkpSome kp hkp).2.2.1⟩
@@ -912,57 +1030,57 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     rw [trunc32_zext64, trunc32_zext64, show BitVec.zeroExtend 64 (1#32 : BitVec 32) = 1#64 from rfl]
     ir_sep_apply hhdr_at
     ir_call (wirePreKeySignalMessageEncodedLenSpec (ab 0 + 60#64) .full hdr) with wlen1
-    swap; · exact ⟨rfl, by omega⟩
+    swap; · exact ⟨rfl, by pm_omega⟩
     ir_pure_left hw1eq; subst wlen1; rw [hwire_eq]
     ir_steps
-    have hwl63 : wireLen < 2 ^ 63 := by dsimp only [cap] at hcap_max; omega
+    have hwl63 : wireLen < 2 ^ 63 := by dsimp only [cap] at hcap_max; pm_omega
     ir_branch hov1
     · exfalso
       rw [AtomSep.addPState_c, BitVec.toNat_ofNat (x := wireLen),
         show (1#64 : BitVec 64).toNat = 1 from rfl,
-        Nat.mod_eq_of_lt (by omega : wireLen < 2 ^ 64)] at hov1
-      simp at hov1; omega
+        Nat.mod_eq_of_lt (by pm_omega : wireLen < 2 ^ 64)] at hov1
+      simp at hov1; pm_omega
     · ir_blk protoPksmNew_ir_18
       have hcap_eq : BitVec.ofNat 64 wireLen + 1#64 = BitVec.ofNat 64 cap := by
         dsimp only [cap]; rw [Nat.add_comm 1 wireLen]; simp [BitVec.ofNat_add]
       rw [hcap_eq]
-      have hbit63 : (BitVec.ofNat 64 cap)[63] = false := ofNat64_bit63_false (by omega)
+      have hbit63 : (BitVec.ofNat 64 cap)[63] = false := ofNat64_bit63_false (by pm_omega)
       ir_branch hbit
       · ir_blk protoPksmNew_ir_21
         ir_call rustNoAllocShimSpec
         ir_steps
         have hcap_toNat : (BitVec.ofNat 64 cap).toNat = cap := by
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega)]
         ir_call (rdlAllocSpec m.Heap m.Block
           (physAvail - optKyberClonePhys kyberOpt - mallocPhysCost 33 - mallocPhysCost 33 - vecU8ClonePhysCost sm.serialized)
           (slotsAvail - optKyberCloneSlots kyberOpt - mallocSlotsCost 33 - mallocSlotsCost 33 - vecU8CloneSlotsCost sm.serialized)
           m.mallocStackNeed) with serPtr
-        swap; · exact ⟨by rw [hcap_toNat]; omega, by rw [hcap_toNat]; exact hcap_max,
-          by decide, by rw [hcap_toNat]; change 1 ≤ cap; omega,
-          by rw [hcap_toNat]; dsimp only [pksmNewPhysCost] at hphys_cost; dsimp only [cap, wireLen, pm] at *; omega,
-          by rw [hcap_toNat]; dsimp only [pksmNewSlotsCost] at hslots_cost; dsimp only [cap, wireLen, pm] at *; omega⟩
+        swap; · exact ⟨by rw [hcap_toNat]; pm_omega, by rw [hcap_toNat]; exact hcap_max,
+          by decide, by rw [hcap_toNat]; change 1 ≤ cap; pm_omega,
+          by rw [hcap_toNat]; dsimp only [pksmNewPhysCost] at hphys_cost; dsimp only [cap, wireLen, pm] at *; pm_omega,
+          by rw [hcap_toNat]; dsimp only [pksmNewSlotsCost] at hslots_cost; dsimp only [cap, wireLen, pm] at *; pm_omega⟩
         simp only [hcap_toNat]
         ir_pure_left ⟨hserNe, _, _, hserBd⟩
         ir_steps; ir_branch hoom_ser
         · exfalso; simp [hserNe] at hoom_ser
         · -- B22: init Vec header at ab 0 + 188..212, store version byte, call encoded_len again
           ir_alloca_split (ab 0 + 188#64), [16, 8, 24]
-          have hser_sp1 := ptsToUninit_add (addr := serPtr) (m := 1) (n := cap - 1) (by omega)
-          rw [show 1 + (cap - 1) = cap by omega] at hser_sp1
+          have hser_sp1 := ptsToUninit_add (addr := serPtr) (m := 1) (n := cap - 1) (by pm_omega)
+          rw [show 1 + (cap - 1) = cap by pm_omega] at hser_sp1
           ir_sep_rw [hser_sp1]
           ir_blk protoPksmNew_ir_22
-          rw [show ab 0 + BitVec.ofInt 64 236 + 18446744073709551568#64 = ab 0 + 188#64 by bv_omega,
-              show ab 0 + BitVec.ofInt 64 236 + 18446744073709551584#64 = ab 0 + 204#64 by bv_omega]
+          rw [show ab 0 + BitVec.ofInt 64 236 + 18446744073709551568#64 = ab 0 + 188#64 by pm_bv_omega,
+              show ab 0 + BitVec.ofInt 64 236 + 18446744073709551584#64 = ab 0 + 204#64 by pm_bv_omega]
           ir_call (wirePreKeySignalMessageEncodedLenSpec (ab 0 + 60#64) .full hdr) with wlen2
-          swap; · exact ⟨rfl, by omega⟩
+          swap; · exact ⟨rfl, by pm_omega⟩
           ir_pure_left hw2eq; subst wlen2; rw [hwire_eq]
           ir_steps
           ir_branch hhi
           · exfalso
             rw [VDec.IR.subPState_c_eq_decide, BitVec.toNat_ofNat (x := wireLen),
-              Nat.mod_eq_of_lt (by omega : wireLen < 2 ^ 64)] at hhi
+              Nat.mod_eq_of_lt (by pm_omega : wireLen < 2 ^ 64)] at hhi
             simp at hhi
-            exact hhi.2 (by rw [show wireLen = 9223372036854775806 by dsimp only [cap] at hcap_max; omega])
+            exact hhi.2 (by rw [show wireLen = 9223372036854775806 by dsimp only [cap] at hcap_max; pm_omega])
           · -- Reclaim ProtoWirePreKeySignalMessageAt (ab 0 + 60..188 -> ptsToUninit 128) & build VecU8CapOwn
             rw [pksm_ver_byte_trunc, hw0]
             have hvec0 : (ptsToU64 (ab 0 + 188#64) .full (BitVec.ofNat 64 cap) ∗
@@ -970,9 +1088,9 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
                 ptsToU8 serPtr .full (versionByte ver) ∗ ptsToUninit (serPtr + 1#64) (cap - 1)) ⊢
                 VecU8CapOwn (ab 0 + 188#64) serPtr cap [versionByte ver] := by
               unfold VecU8CapOwn ptsToU8
-              rw [show (ab 0 + 188#64) + 8#64 = ab 0 + 196#64 by bv_omega,
-                  show (ab 0 + 188#64) + 16#64 = ab 0 + 204#64 by bv_omega]
-              exact pure_sepConj_intro_left ⟨by bv_omega, by simp; omega, by omega, by omega, hserNe, hserBd⟩ Entails.rfl
+              rw [show (ab 0 + 188#64) + 8#64 = ab 0 + 196#64 by pm_bv_omega,
+                  show (ab 0 + 188#64) + 16#64 = ab 0 + 204#64 by pm_bv_omega]
+              exact pure_sepConj_intro_left ⟨by pm_bv_omega, by simp; pm_omega, by pm_omega, by pm_omega, hserNe, hserBd⟩ Entails.rfl
             ir_sep_apply hvec0
             have hopt24 : ∀ (p : BitVec 64) (s : Option WireVecSlot), OptWireVecSlotAt p .full s ⊢ |==> ptsToUninit p 24 := by
               intro p s; cases s with
@@ -1042,7 +1160,7 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
             have hbs8_eq : bs8 = versionByte ver :: pm.encode := by
               dsimp only [bs8, bs7, bs6, bs5, bs4, bs3, bs2, bs1, bs0, pm, pksmProtoMsg]
               unfold ProtoPreKeySignalMessage.encode; simp [List.append_assoc]
-            have hbs8_len : bs8.length = cap := by rw [hbs8_eq]; simp [cap, wireLen]; omega
+            have hbs8_len : bs8.length = cap := by rw [hbs8_eq]; simp [cap, wireLen]; pm_omega
             -- Helper: B50 -> B55 (after all 8 fields encoded!)
             have hb50_fin : IRReaches protoPksmNewIR (pksmNewCallees m) ab postGoal 50
                 [.i64 (BitVec.ofNat 64 cap), .i64 (BitVec.ofNat 64 cap), .i64 baseKeyPtr,
@@ -1104,42 +1222,42 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
                   [0x12#8] ++ encodeVarint 33#64 ++ baseKey.serialize := by
                 rw [prostBytesField_eq_spqr (prostKey_eq (by decide) rfl) (by rw [hbk33]; decide), hbk33]
               have hbs1_lt : bs1.length < cap := by
-                have : bs2.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6, bs5, bs4, bs3]; simp only [List.length_append]; omega
-                dsimp only [bs2] at this; rw [hf2_eq] at this; simp only [List.length_append, hbk33] at this; omega
-              ir_sep_apply (vecU8CapOwn_open_push1 (ab 0 + 188#64) serPtr cap bs1 (by omega))
+                have : bs2.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6, bs5, bs4, bs3]; simp only [List.length_append]; pm_omega
+                dsimp only [bs2] at this; rw [hf2_eq] at this; simp only [List.length_append, hbk33] at this; pm_omega
+              ir_sep_apply (vecU8CapOwn_open_push1 (ab 0 + 188#64) serPtr cap bs1 (by pm_omega))
               ir_pure_left _
               ir_blk protoPksmNew_ir_28
               ir_branch hb28_br
-              · exfalso; simp [pksm_sub_ne_zero cap bs1.length (by omega) hbs1_lt] at hb28_br
+              · exfalso; simp [pksm_sub_ne_zero cap bs1.length (by pm_omega) hbs1_lt] at hb28_br
               · ir_blk protoPksmNew_ir_29
                 rw [show BitVec.ofNat 64 bs1.length + 1#64 = BitVec.ofNat 64 (bs1.length + 1) by simp [BitVec.ofNat_add]]
-                ir_sep_apply (vecU8CapOwn_close_push1 (ab 0 + 188#64) serPtr cap bs1 0x12#8 (by bv_omega) (by omega) (by omega) hserNe hserBd)
+                ir_sep_apply (vecU8CapOwn_close_push1 (ab 0 + 188#64) serPtr cap bs1 0x12#8 (by pm_bv_omega) (by pm_omega) (by pm_omega) hserNe hserBd)
                 have hf2_len : (bs1 ++ [0x12#8]).length + (encodeVarint 33#64).length + 33 ≤ cap := by
-                  have : bs2.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6, bs5, bs4, bs3]; simp only [List.length_append]; omega
-                  dsimp only [bs2] at this; rw [hf2_eq] at this; simp only [List.length_append, hbk33] at this ⊢; omega
+                  have : bs2.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6, bs5, bs4, bs3]; simp only [List.length_append]; pm_omega
+                  dsimp only [bs2] at this; rw [hf2_eq] at this; simp only [List.length_append, hbk33] at this ⊢; pm_omega
                 ir_call (prostEncodeVarintCapSpec 33#64 (ab 0 + 188#64) serPtr cap (bs1 ++ [0x12#8])) with _ev2
-                swap; · exact ⟨rfl, rfl, by omega⟩
+                swap; · exact ⟨rfl, rfl, by pm_omega⟩
                 set bs1a := (bs1 ++ [0x12#8]) ++ encodeVarint 33#64
-                ir_sep_apply (vecU8CapOwn_open_copy (ab 0 + 188#64) serPtr cap 33 bs1a (by dsimp only [bs1a]; simp only [List.length_append] at hf2_len ⊢; omega))
+                ir_sep_apply (vecU8CapOwn_open_copy (ab 0 + 188#64) serPtr cap 33 bs1a (by dsimp only [bs1a]; simp only [List.length_append] at hf2_len ⊢; pm_omega))
                 ir_pure_left _
                 ir_steps
                 ir_branch hb29_br
                 · exfalso
-                  rw [pksm_append_bytes_check cap bs1a.length 33 (by omega) (by dsimp only [bs1a]; simp only [List.length_append] at hf2_len ⊢; omega)] at hb29_br
+                  rw [pksm_append_bytes_check cap bs1a.length 33 (by pm_omega) (by dsimp only [bs1a]; simp only [List.length_append] at hf2_len ⊢; pm_omega)] at hb29_br
                   exact Bool.noConfusion hb29_br
                 · ir_blk protoPksmNew_ir_30
                   ir_branch hb30_br
                   · exfalso; revert hb30_br; decide
                   · ir_blk protoPksmNew_ir_31
                     ir_call (memcpyUninitSpec .full baseKey.serialize) with _mc2
-                    swap; · exact ⟨by rw [hbk33]; rfl, bv64_add_bound serPtr bs1a.length 33 cap hserBd (by dsimp only [bs1a]; simp only [List.length_append] at hf2_len ⊢; omega), by exact hbkBd⟩
+                    swap; · exact ⟨by rw [hbk33]; rfl, bv64_add_bound serPtr bs1a.length 33 cap hserBd (by dsimp only [bs1a]; simp only [List.length_append] at hf2_len ⊢; pm_omega), by exact hbkBd⟩
                     ir_pure_left _
                     ir_steps
                     rw [show BitVec.ofNat 64 bs1a.length + 33#64 = BitVec.ofNat 64 (bs1a.length + baseKey.serialize.length) by rw [hbk33]; simp [BitVec.ofNat_add]]
                     ir_sep_rw [show ptsToUninit (serPtr + BitVec.ofNat 64 (bs1a.length + 33)) (cap - (bs1a.length + 33)) =
                         ptsToUninit (serPtr + BitVec.ofNat 64 (bs1a.length + baseKey.serialize.length)) (cap - (bs1a.length + baseKey.serialize.length)) by rw [hbk33]]
-                    ir_sep_apply (vecU8CapOwn_close_copy (ab 0 + 188#64) serPtr cap bs1a baseKey.serialize (by bv_omega)
-                      (by dsimp only [bs1a]; rw [hbk33]; simp only [List.length_append] at hf2_len ⊢; omega) (by omega) (by omega) hserNe hserBd)
+                    ir_sep_apply (vecU8CapOwn_close_copy (ab 0 + 188#64) serPtr cap bs1a baseKey.serialize (by pm_bv_omega)
+                      (by dsimp only [bs1a]; rw [hbk33]; simp only [List.length_append] at hf2_len ⊢; pm_omega) (by pm_omega) (by pm_omega) hserNe hserBd)
                     have hbs2_app : bs1a ++ baseKey.serialize = bs2 := by dsimp only [bs1a, bs2]; rw [hf2_eq]; simp [List.append_assoc]
                     rw [hbs2_app, show bs1a.length + baseKey.serialize.length = bs2.length by rw [← List.length_append, hbs2_app]]
                     -- Field 3: identityKey (tag 0x1a, 33B) B32 -> B33 -> B34 -> B35 -> B36
@@ -1147,73 +1265,73 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
                         [0x1a#8] ++ encodeVarint 33#64 ++ ik.serialize := by
                       rw [prostBytesField_eq_spqr (prostKey_eq (by decide) rfl) (by rw [hik33]; decide), hik33]
                     have hbs2_lt : bs2.length < cap := by
-                      have : bs3.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6, bs5, bs4]; simp only [List.length_append]; omega
-                      dsimp only [bs3] at this; rw [hf3_eq] at this; simp only [List.length_append, hik33] at this; omega
+                      have : bs3.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6, bs5, bs4]; simp only [List.length_append]; pm_omega
+                      dsimp only [bs3] at this; rw [hf3_eq] at this; simp only [List.length_append, hik33] at this; pm_omega
                     ir_blk protoPksmNew_ir_32
                     ir_branch hb32_br
-                    · exfalso; simp [pksm_sub_ne_zero cap bs2.length (by omega) hbs2_lt] at hb32_br
-                    · ir_sep_apply (vecU8CapOwn_open_push1 (ab 0 + 188#64) serPtr cap bs2 (by omega))
+                    · exfalso; simp [pksm_sub_ne_zero cap bs2.length (by pm_omega) hbs2_lt] at hb32_br
+                    · ir_sep_apply (vecU8CapOwn_open_push1 (ab 0 + 188#64) serPtr cap bs2 (by pm_omega))
                       ir_pure_left _
                       ir_blk protoPksmNew_ir_33
                       rw [show BitVec.ofNat 64 bs2.length + 1#64 = BitVec.ofNat 64 (bs2.length + 1) by simp [BitVec.ofNat_add]]
-                      ir_sep_apply (vecU8CapOwn_close_push1 (ab 0 + 188#64) serPtr cap bs2 0x1a#8 (by bv_omega) (by omega) (by omega) hserNe hserBd)
+                      ir_sep_apply (vecU8CapOwn_close_push1 (ab 0 + 188#64) serPtr cap bs2 0x1a#8 (by pm_bv_omega) (by pm_omega) (by pm_omega) hserNe hserBd)
                       have hf3_len : (bs2 ++ [0x1a#8]).length + (encodeVarint 33#64).length + 33 ≤ cap := by
-                        have : bs3.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6, bs5, bs4]; simp only [List.length_append]; omega
-                        dsimp only [bs3] at this; rw [hf3_eq] at this; simp only [List.length_append, hik33] at this ⊢; omega
+                        have : bs3.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6, bs5, bs4]; simp only [List.length_append]; pm_omega
+                        dsimp only [bs3] at this; rw [hf3_eq] at this; simp only [List.length_append, hik33] at this ⊢; pm_omega
                       ir_call (prostEncodeVarintCapSpec 33#64 (ab 0 + 188#64) serPtr cap (bs2 ++ [0x1a#8])) with _ev3
-                      swap; · exact ⟨rfl, rfl, by omega⟩
+                      swap; · exact ⟨rfl, rfl, by pm_omega⟩
                       set bs2a := (bs2 ++ [0x1a#8]) ++ encodeVarint 33#64
-                      ir_sep_apply (vecU8CapOwn_open_copy (ab 0 + 188#64) serPtr cap 33 bs2a (by dsimp only [bs2a]; simp only [List.length_append] at hf3_len ⊢; omega))
+                      ir_sep_apply (vecU8CapOwn_open_copy (ab 0 + 188#64) serPtr cap 33 bs2a (by dsimp only [bs2a]; simp only [List.length_append] at hf3_len ⊢; pm_omega))
                       ir_pure_left _
                       ir_steps
                       ir_branch hb33_br
                       · exfalso
-                        rw [pksm_append_bytes_check cap bs2a.length 33 (by omega) (by dsimp only [bs2a]; simp only [List.length_append] at hf3_len ⊢; omega)] at hb33_br
+                        rw [pksm_append_bytes_check cap bs2a.length 33 (by pm_omega) (by dsimp only [bs2a]; simp only [List.length_append] at hf3_len ⊢; pm_omega)] at hb33_br
                         exact Bool.noConfusion hb33_br
                       · ir_blk protoPksmNew_ir_34
                         ir_branch hb34_br
                         · exfalso; revert hb34_br; decide
                         · ir_blk protoPksmNew_ir_35
                           ir_call (memcpyUninitSpec .full ik.serialize) with _mc3
-                          swap; · exact ⟨by rw [hik33]; rfl, bv64_add_bound serPtr bs2a.length 33 cap hserBd (by dsimp only [bs2a]; simp only [List.length_append] at hf3_len ⊢; omega), by exact hikBd⟩
+                          swap; · exact ⟨by rw [hik33]; rfl, bv64_add_bound serPtr bs2a.length 33 cap hserBd (by dsimp only [bs2a]; simp only [List.length_append] at hf3_len ⊢; pm_omega), by exact hikBd⟩
                           ir_pure_left _
                           ir_steps
                           rw [show BitVec.ofNat 64 bs2a.length + 33#64 = BitVec.ofNat 64 (bs2a.length + ik.serialize.length) by rw [hik33]; simp [BitVec.ofNat_add]]
                           ir_sep_rw [show ptsToUninit (serPtr + BitVec.ofNat 64 (bs2a.length + 33)) (cap - (bs2a.length + 33)) =
                               ptsToUninit (serPtr + BitVec.ofNat 64 (bs2a.length + ik.serialize.length)) (cap - (bs2a.length + ik.serialize.length)) by rw [hik33]]
-                          ir_sep_apply (vecU8CapOwn_close_copy (ab 0 + 188#64) serPtr cap bs2a ik.serialize (by bv_omega)
-                            (by dsimp only [bs2a]; rw [hik33]; simp only [List.length_append] at hf3_len ⊢; omega) (by omega) (by omega) hserNe hserBd)
+                          ir_sep_apply (vecU8CapOwn_close_copy (ab 0 + 188#64) serPtr cap bs2a ik.serialize (by pm_bv_omega)
+                            (by dsimp only [bs2a]; rw [hik33]; simp only [List.length_append] at hf3_len ⊢; pm_omega) (by pm_omega) (by pm_omega) hserNe hserBd)
                           have hbs3_app : bs2a ++ ik.serialize = bs3 := by dsimp only [bs2a, bs3]; rw [hf3_eq]; simp [List.append_assoc]
                           rw [hbs3_app, show bs2a.length + ik.serialize.length = bs3.length by rw [← List.length_append, hbs3_app]]
                           -- Field 4: message (tag 0x22, sm.serialized) B36 -> B37 -> B38 (-> B39) -> B40
                           have hf4_eq : CryptoGames.LibsignalSessionApi.Prost.bytesField 4 (some sm.serialized) =
                               [0x22#8] ++ encodeVarint (BitVec.ofNat 64 sm.serialized.length) ++ sm.serialized :=
-                            prostBytesField_eq_spqr (prostKey_eq (by decide) rfl) (by omega)
+                            prostBytesField_eq_spqr (prostKey_eq (by decide) rfl) (by pm_omega)
                           have hbs3_lt : bs3.length < cap := by
-                            have : bs4.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6, bs5]; simp only [List.length_append]; omega
-                            dsimp only [bs4] at this; rw [hf4_eq] at this; simp only [List.length_append, List.length_cons, List.length_nil] at this; omega
+                            have : bs4.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6, bs5]; simp only [List.length_append]; pm_omega
+                            dsimp only [bs4] at this; rw [hf4_eq] at this; simp only [List.length_append, List.length_cons, List.length_nil] at this; pm_omega
                           ir_blk protoPksmNew_ir_36
                           ir_branch hb36_br
-                          · exfalso; simp [pksm_sub_ne_zero cap bs3.length (by omega) hbs3_lt] at hb36_br
-                          · ir_sep_apply (vecU8CapOwn_open_push1 (ab 0 + 188#64) serPtr cap bs3 (by omega))
+                          · exfalso; simp [pksm_sub_ne_zero cap bs3.length (by pm_omega) hbs3_lt] at hb36_br
+                          · ir_sep_apply (vecU8CapOwn_open_push1 (ab 0 + 188#64) serPtr cap bs3 (by pm_omega))
                             ir_pure_left _
                             ir_blk protoPksmNew_ir_37
                             rw [show BitVec.ofNat 64 bs3.length + 1#64 = BitVec.ofNat 64 (bs3.length + 1) by simp [BitVec.ofNat_add]]
-                            ir_sep_apply (vecU8CapOwn_close_push1 (ab 0 + 188#64) serPtr cap bs3 0x22#8 (by bv_omega) (by omega) (by omega) hserNe hserBd)
+                            ir_sep_apply (vecU8CapOwn_close_push1 (ab 0 + 188#64) serPtr cap bs3 0x22#8 (by pm_bv_omega) (by pm_omega) (by pm_omega) hserNe hserBd)
                             have hf4_len : (bs3 ++ [0x22#8]).length + (encodeVarint (BitVec.ofNat 64 sm.serialized.length)).length + sm.serialized.length ≤ cap := by
-                              have : bs4.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6, bs5]; simp only [List.length_append]; omega
-                              dsimp only [bs4] at this; rw [hf4_eq] at this; simp only [List.length_append] at this ⊢; omega
+                              have : bs4.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6, bs5]; simp only [List.length_append]; pm_omega
+                              dsimp only [bs4] at this; rw [hf4_eq] at this; simp only [List.length_append] at this ⊢; pm_omega
                             ir_call (prostEncodeVarintCapSpec (BitVec.ofNat 64 sm.serialized.length) (ab 0 + 188#64) serPtr cap (bs3 ++ [0x22#8])) with _ev4
-                            swap; · exact ⟨rfl, rfl, by omega⟩
+                            swap; · exact ⟨rfl, rfl, by pm_omega⟩
                             set bs3a := (bs3 ++ [0x22#8]) ++ encodeVarint (BitVec.ofNat 64 sm.serialized.length)
                             ir_sep_apply (vecU8CapOwn_open_copy (ab 0 + 188#64) serPtr cap sm.serialized.length bs3a
-                              (by dsimp only [bs3a]; simp only [List.length_append] at hf4_len ⊢; omega))
+                              (by dsimp only [bs3a]; simp only [List.length_append] at hf4_len ⊢; pm_omega))
                             ir_pure_left _
                             ir_steps
                             ir_branch hb37_br
                             · exfalso
-                              rw [pksm_append_bytes_check cap bs3a.length sm.serialized.length (by omega)
-                                (by dsimp only [bs3a]; simp only [List.length_append] at hf4_len ⊢; omega)] at hb37_br
+                              rw [pksm_append_bytes_check cap bs3a.length sm.serialized.length (by pm_omega)
+                                (by dsimp only [bs3a]; simp only [List.length_append] at hf4_len ⊢; pm_omega)] at hb37_br
                               exact Bool.noConfusion hb37_br
                             · -- Factor B40 (fields 5..8)
                               have hb40_rest : IRReaches protoPksmNewIR (pksmNewCallees m) ab postGoal 40
@@ -1243,41 +1361,41 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
                                 have hf5_eq : CryptoGames.LibsignalSessionApi.Prost.uint32Field 5 (some regId) =
                                     [0x28#8] ++ encodeVarint (regId.zeroExtend 64) := prostUint32Field_eq_spqr (prostKey_eq (by decide) rfl) regId
                                 have hbs4_lt : bs4.length < cap := by
-                                  have : bs5.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6]; simp only [List.length_append]; omega
-                                  dsimp only [bs5] at this; rw [hf5_eq] at this; simp only [List.length_append, List.length_cons, List.length_nil] at this; omega
+                                  have : bs5.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6]; simp only [List.length_append]; pm_omega
+                                  dsimp only [bs5] at this; rw [hf5_eq] at this; simp only [List.length_append, List.length_cons, List.length_nil] at this; pm_omega
                                 ir_blk protoPksmNew_ir_40
                                 ir_branch hb40_br
-                                · exfalso; simp [pksm_sub_ne_zero cap bs4.length (by omega) hbs4_lt] at hb40_br
-                                · ir_sep_apply (vecU8CapOwn_open_push1 (ab 0 + 188#64) serPtr cap bs4 (by omega))
+                                · exfalso; simp [pksm_sub_ne_zero cap bs4.length (by pm_omega) hbs4_lt] at hb40_br
+                                · ir_sep_apply (vecU8CapOwn_open_push1 (ab 0 + 188#64) serPtr cap bs4 (by pm_omega))
                                   ir_pure_left _
                                   ir_blk protoPksmNew_ir_41
                                   rw [show BitVec.ofNat 64 bs4.length + 1#64 = BitVec.ofNat 64 (bs4.length + 1) by simp [BitVec.ofNat_add]]
-                                  ir_sep_apply (vecU8CapOwn_close_push1 (ab 0 + 188#64) serPtr cap bs4 0x28#8 (by bv_omega) (by omega) (by omega) hserNe hserBd)
+                                  ir_sep_apply (vecU8CapOwn_close_push1 (ab 0 + 188#64) serPtr cap bs4 0x28#8 (by pm_bv_omega) (by pm_omega) (by pm_omega) hserNe hserBd)
                                   have hbs5_le : (bs4 ++ [0x28#8]).length + (encodeVarint (regId.zeroExtend 64)).length ≤ cap := by
-                                    have : bs5.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6]; simp only [List.length_append]; omega
-                                    dsimp only [bs5] at this; rw [hf5_eq] at this; simp only [List.length_append] at this ⊢; omega
+                                    have : bs5.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6]; simp only [List.length_append]; pm_omega
+                                    dsimp only [bs5] at this; rw [hf5_eq] at this; simp only [List.length_append] at this ⊢; pm_omega
                                   ir_call (prostEncodeVarintCapSpec (regId.zeroExtend 64) (ab 0 + 188#64) serPtr cap (bs4 ++ [0x28#8])) with _ev5
-                                  swap; · exact ⟨by bv_omega, rfl, hbs5_le⟩
+                                  swap; · exact ⟨by pm_bv_omega, rfl, hbs5_le⟩
                                   rw [show (bs4 ++ [0x28#8]) ++ encodeVarint (regId.zeroExtend 64) = bs5 by dsimp only [bs5]; rw [hf5_eq]; simp [List.append_assoc]]
                                   -- Field 6: signedPreKeyId (0x30) B41 -> B42
                                   have hf6_eq : CryptoGames.LibsignalSessionApi.Prost.uint32Field 6 (some spkId) =
                                       [0x30#8] ++ encodeVarint (spkId.zeroExtend 64) := prostUint32Field_eq_spqr (prostKey_eq (by decide) rfl) spkId
                                   have hbs5_lt : bs5.length < cap := by
-                                    have : bs6.length ≤ bs8.length := by dsimp only [bs8, bs7]; simp only [List.length_append]; omega
-                                    dsimp only [bs6] at this; rw [hf6_eq] at this; simp only [List.length_append, List.length_cons, List.length_nil] at this; omega
-                                  ir_sep_apply (vecU8CapOwn_open_push1 (ab 0 + 188#64) serPtr cap bs5 (by omega))
+                                    have : bs6.length ≤ bs8.length := by dsimp only [bs8, bs7]; simp only [List.length_append]; pm_omega
+                                    dsimp only [bs6] at this; rw [hf6_eq] at this; simp only [List.length_append, List.length_cons, List.length_nil] at this; pm_omega
+                                  ir_sep_apply (vecU8CapOwn_open_push1 (ab 0 + 188#64) serPtr cap bs5 (by pm_omega))
                                   ir_pure_left _
                                   ir_steps
                                   ir_branch hb41_br
-                                  · exfalso; simp [pksm_sub_ne_zero cap bs5.length (by omega) hbs5_lt] at hb41_br
+                                  · exfalso; simp [pksm_sub_ne_zero cap bs5.length (by pm_omega) hbs5_lt] at hb41_br
                                   · ir_blk protoPksmNew_ir_42
                                     rw [show BitVec.ofNat 64 bs5.length + 1#64 = BitVec.ofNat 64 (bs5.length + 1) by simp [BitVec.ofNat_add]]
-                                    ir_sep_apply (vecU8CapOwn_close_push1 (ab 0 + 188#64) serPtr cap bs5 0x30#8 (by bv_omega) (by omega) (by omega) hserNe hserBd)
+                                    ir_sep_apply (vecU8CapOwn_close_push1 (ab 0 + 188#64) serPtr cap bs5 0x30#8 (by pm_bv_omega) (by pm_omega) (by pm_omega) hserNe hserBd)
                                     have hbs6_le : (bs5 ++ [0x30#8]).length + (encodeVarint (spkId.zeroExtend 64)).length ≤ cap := by
-                                      have : bs6.length ≤ bs8.length := by dsimp only [bs8, bs7]; simp only [List.length_append]; omega
-                                      dsimp only [bs6] at this; rw [hf6_eq] at this; simp only [List.length_append] at this ⊢; omega
+                                      have : bs6.length ≤ bs8.length := by dsimp only [bs8, bs7]; simp only [List.length_append]; pm_omega
+                                      dsimp only [bs6] at this; rw [hf6_eq] at this; simp only [List.length_append] at this ⊢; pm_omega
                                     ir_call (prostEncodeVarintCapSpec (spkId.zeroExtend 64) (ab 0 + 188#64) serPtr cap (bs5 ++ [0x30#8])) with _ev6
-                                    swap; · exact ⟨by bv_omega, rfl, hbs6_le⟩
+                                    swap; · exact ⟨by pm_bv_omega, rfl, hbs6_le⟩
                                     rw [show (bs5 ++ [0x30#8]) ++ encodeVarint (spkId.zeroExtend 64) = bs6 by dsimp only [bs6]; rw [hf6_eq]; simp [List.append_assoc]]
                                     ir_steps
                                     -- Fields 7 & 8: kyberPreKeyId (0x38) & kyberCiphertext (0x42)
@@ -1294,11 +1412,11 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
                                           ptsTo serPtr .full bs6 ∗ ptsToUninit (serPtr + BitVec.ofNat 64 bs6.length) (cap - bs6.length)) from rfl]
                                         ir_pure_left _
                                         rw [show bs6 = versionByte ver :: pm.encode by rw [← hbs8_eq6, hbs8_eq],
-                                            show (versionByte ver :: pm.encode).length = cap by simp [cap, wireLen]; omega,
+                                            show (versionByte ver :: pm.encode).length = cap by simp [cap, wireLen]; pm_omega,
                                             Nat.sub_self, AtomSep.ptsToUninit_zero]
                                         ir_blk protoPksmNew_ir_45
                                         ir_branch hb45_br
-                                        · ir_sep_rw [show ptsToU64 (ab 0 + 188#64 + 8#64) .full serPtr = ptsToU64 (ab 0 + 196#64) .full serPtr by congr 1; bv_omega]
+                                        · ir_sep_rw [show ptsToU64 (ab 0 + 188#64 + 8#64) .full serPtr = ptsToU64 (ab 0 + 196#64) .full serPtr by congr 1; pm_bv_omega]
                                           ir_alloca_reclaim (ab 0 + 4#64), 8
                                           ir_alloca_reclaim (ab 0 + 20#64), 8
                                           ir_alloca_reclaim (ab 0 + 36#64), 8
@@ -1317,23 +1435,23 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
                                             [0x38#8] ++ encodeVarint (kp.preKeyId.zeroExtend 64) := prostUint32Field_eq_spqr (prostKey_eq (by decide) rfl) kp.preKeyId
                                         have hf8_eq : CryptoGames.LibsignalSessionApi.Prost.bytesField 8 (some kp.ciphertext) =
                                             [0x42#8] ++ encodeVarint (BitVec.ofNat 64 kp.ciphertext.length) ++ kp.ciphertext :=
-                                          prostBytesField_eq_spqr (prostKey_eq (by decide) rfl) (by dsimp only [optKyberLen] at hkp_max; rw [hkp] at hkp_max; dsimp only at hkp_max; omega)
+                                          prostBytesField_eq_spqr (prostKey_eq (by decide) rfl) (by dsimp only [optKyberLen] at hkp_max; rw [hkp] at hkp_max; dsimp only at hkp_max; pm_omega)
                                         have hbs6_lt : bs6.length < cap := by
-                                          have : bs7.length ≤ bs8.length := by dsimp only [bs8]; simp only [List.length_append]; omega
+                                          have : bs7.length ≤ bs8.length := by dsimp only [bs8]; simp only [List.length_append]; pm_omega
                                           dsimp only [bs7] at this; rw [hkp] at this; dsimp only [Option.map] at this
-                                          rw [hf7_eq] at this; simp only [List.length_append, List.length_cons, List.length_nil] at this; omega
-                                        ir_sep_apply (vecU8CapOwn_open_push1 (ab 0 + 188#64) serPtr cap bs6 (by omega))
+                                          rw [hf7_eq] at this; simp only [List.length_append, List.length_cons, List.length_nil] at this; pm_omega
+                                        ir_sep_apply (vecU8CapOwn_open_push1 (ab 0 + 188#64) serPtr cap bs6 (by pm_omega))
                                         ir_pure_left _
                                         ir_blk protoPksmNew_ir_43
                                         ir_branch hb43_br
-                                        · exfalso; simp [pksm_sub_ne_zero cap bs6.length (by omega) hbs6_lt] at hb43_br
+                                        · exfalso; simp [pksm_sub_ne_zero cap bs6.length (by pm_omega) hbs6_lt] at hb43_br
                                         · ir_blk protoPksmNew_ir_44
                                           rw [show BitVec.ofNat 64 bs6.length + 1#64 = BitVec.ofNat 64 (bs6.length + 1) by simp [BitVec.ofNat_add], hkpIdEq]
-                                          ir_sep_apply (vecU8CapOwn_close_push1 (ab 0 + 188#64) serPtr cap bs6 0x38#8 (by bv_omega) (by omega) (by omega) hserNe hserBd)
+                                          ir_sep_apply (vecU8CapOwn_close_push1 (ab 0 + 188#64) serPtr cap bs6 0x38#8 (by pm_bv_omega) (by pm_omega) (by pm_omega) hserNe hserBd)
                                           have hbs7_le : (bs6 ++ [0x38#8]).length + (encodeVarint (kp.preKeyId.zeroExtend 64)).length ≤ cap := by
-                                            have : bs7.length ≤ bs8.length := by dsimp only [bs8]; simp only [List.length_append]; omega
+                                            have : bs7.length ≤ bs8.length := by dsimp only [bs8]; simp only [List.length_append]; pm_omega
                                             dsimp only [bs7] at this; rw [hkp] at this; dsimp only [Option.map] at this
-                                            rw [hf7_eq] at this; simp only [List.length_append] at this ⊢; omega
+                                            rw [hf7_eq] at this; simp only [List.length_append] at this ⊢; pm_omega
                                           ir_call (prostEncodeVarintCapSpec (kp.preKeyId.zeroExtend 64) (ab 0 + 188#64) serPtr cap (bs6 ++ [0x38#8])) with _ev7
                                           swap; · exact ⟨rfl, rfl, hbs7_le⟩
                                           ir_steps
@@ -1343,34 +1461,34 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
                                           have hbs7_lt : bs7.length < cap := by
                                             have : bs8.length = bs7.length + (CryptoGames.LibsignalSessionApi.Prost.bytesField 8 (some kp.ciphertext)).length := by
                                               dsimp only [bs8]; rw [hkp]; dsimp only [Option.map]; rw [List.length_append]
-                                            rw [hf8_eq] at this; simp only [List.length_append, List.length_cons, List.length_nil] at this; omega
-                                          ir_sep_apply (vecU8CapOwn_open_push1 (ab 0 + 188#64) serPtr cap bs7 (by omega))
+                                            rw [hf8_eq] at this; simp only [List.length_append, List.length_cons, List.length_nil] at this; pm_omega
+                                          ir_sep_apply (vecU8CapOwn_open_push1 (ab 0 + 188#64) serPtr cap bs7 (by pm_omega))
                                           ir_pure_left _
                                           ir_blk protoPksmNew_ir_45
-                                          have hkl63 : kp.ciphertext.length < 2 ^ 63 := by dsimp only [optKyberLen] at hkp_max; rw [hkp] at hkp_max; dsimp only at hkp_max; omega
+                                          have hkl63 : kp.ciphertext.length < 2 ^ 63 := by dsimp only [optKyberLen] at hkp_max; rw [hkp] at hkp_max; dsimp only at hkp_max; pm_omega
                                           ir_branch hb45_br
                                           · exfalso; simp [cmn1_false_of_lt63 hkl63] at hb45_br
                                           · ir_blk protoPksmNew_ir_46
                                             ir_branch hb46_br
-                                            · exfalso; simp [pksm_sub_ne_zero cap bs7.length (by omega) hbs7_lt] at hb46_br
+                                            · exfalso; simp [pksm_sub_ne_zero cap bs7.length (by pm_omega) hbs7_lt] at hb46_br
                                             · ir_blk protoPksmNew_ir_47
                                               rw [show BitVec.ofNat 64 bs7.length + 1#64 = BitVec.ofNat 64 (bs7.length + 1) by simp [BitVec.ofNat_add]]
-                                              ir_sep_apply (vecU8CapOwn_close_push1 (ab 0 + 188#64) serPtr cap bs7 0x42#8 (by bv_omega) (by omega) (by omega) hserNe hserBd)
+                                              ir_sep_apply (vecU8CapOwn_close_push1 (ab 0 + 188#64) serPtr cap bs7 0x42#8 (by pm_bv_omega) (by pm_omega) (by pm_omega) hserNe hserBd)
                                               have hf8_len : (bs7 ++ [0x42#8]).length + (encodeVarint (BitVec.ofNat 64 kp.ciphertext.length)).length + kp.ciphertext.length ≤ cap := by
                                                 have : bs8.length = bs7.length + (CryptoGames.LibsignalSessionApi.Prost.bytesField 8 (some kp.ciphertext)).length := by
                                                   dsimp only [bs8]; rw [hkp]; dsimp only [Option.map]; rw [List.length_append]
-                                                rw [hf8_eq] at this; simp only [List.length_append] at this ⊢; omega
+                                                rw [hf8_eq] at this; simp only [List.length_append] at this ⊢; pm_omega
                                               ir_call (prostEncodeVarintCapSpec (BitVec.ofNat 64 kp.ciphertext.length) (ab 0 + 188#64) serPtr cap (bs7 ++ [0x42#8])) with _ev8
-                                              swap; · exact ⟨rfl, rfl, by omega⟩
+                                              swap; · exact ⟨rfl, rfl, by pm_omega⟩
                                               set bs7a := (bs7 ++ [0x42#8]) ++ encodeVarint (BitVec.ofNat 64 kp.ciphertext.length)
                                               ir_sep_apply (vecU8CapOwn_open_copy (ab 0 + 188#64) serPtr cap kp.ciphertext.length bs7a
-                                                (by dsimp only [bs7a]; simp only [List.length_append] at hf8_len ⊢; omega))
+                                                (by dsimp only [bs7a]; simp only [List.length_append] at hf8_len ⊢; pm_omega))
                                               ir_pure_left _
                                               ir_steps
                                               ir_branch hb47_br
                                               · exfalso
-                                                rw [pksm_append_bytes_check cap bs7a.length kp.ciphertext.length (by omega)
-                                                  (by dsimp only [bs7a]; simp only [List.length_append] at hf8_len ⊢; omega)] at hb47_br
+                                                rw [pksm_append_bytes_check cap bs7a.length kp.ciphertext.length (by pm_omega)
+                                                  (by dsimp only [bs7a]; simp only [List.length_append] at hf8_len ⊢; pm_omega)] at hb47_br
                                                 exact Bool.noConfusion hb47_br
                                               · ir_blk protoPksmNew_ir_48
                                                 by_cases hkl0 : kp.ciphertext.length = 0
@@ -1381,9 +1499,9 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
                                                       rw [hf8_eq, hkp_nil]; simp [List.append_assoc]
                                                     ir_sep_rw [show ptsToUninit (serPtr + BitVec.ofNat 64 bs7a.length) kp.ciphertext.length = emp by rw [hkl0, AtomSep.ptsToUninit_zero],
                                                         show ptsToUninit (serPtr + BitVec.ofNat 64 (bs7a.length + kp.ciphertext.length)) (cap - (bs7a.length + kp.ciphertext.length)) = emp by
-                                                          rw [hkl0, Nat.add_zero, hbs8_fin, show (versionByte ver :: pm.encode).length = cap by simp [cap, wireLen]; omega, Nat.sub_self, AtomSep.ptsToUninit_zero]]
-                                                    rw [hbs8_fin, show (versionByte ver :: pm.encode).length = cap by simp [cap, wireLen]; omega]
-                                                    ir_sep_rw [show ptsToU64 (ab 0 + 188#64 + 8#64) .full serPtr = ptsToU64 (ab 0 + 196#64) .full serPtr by congr 1; bv_omega]
+                                                          rw [hkl0, Nat.add_zero, hbs8_fin, show (versionByte ver :: pm.encode).length = cap by simp [cap, wireLen]; pm_omega, Nat.sub_self, AtomSep.ptsToUninit_zero]]
+                                                    rw [hbs8_fin, show (versionByte ver :: pm.encode).length = cap by simp [cap, wireLen]; pm_omega]
+                                                    ir_sep_rw [show ptsToU64 (ab 0 + 188#64 + 8#64) .full serPtr = ptsToU64 (ab 0 + 196#64) .full serPtr by congr 1; pm_bv_omega]
                                                     ir_alloca_reclaim (ab 0 + 4#64), 8
                                                     ir_alloca_reclaim (ab 0 + 20#64), 8
                                                     ir_alloca_reclaim (ab 0 + 36#64), 8
@@ -1395,28 +1513,28 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
                                                 · have hkp_nz : (BitVec.ofNat 64 kp.ciphertext.length == 0#64) = false := by
                                                     rw [beq_eq_false_iff_ne]; intro h
                                                     have ht := congrArg BitVec.toNat h
-                                                    rw [BitVec.toNat_ofNat, show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mod_eq_of_lt (by omega)] at ht; omega
+                                                    rw [BitVec.toNat_ofNat, show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mod_eq_of_lt (by pm_omega)] at ht; pm_omega
                                                   ir_branch hb48_br
                                                   · exfalso; simp [hkp_nz] at hb48_br
                                                   · ir_blk protoPksmNew_ir_49
                                                     have hkp_toNat : (BitVec.ofNat 64 kp.ciphertext.length).toNat = kp.ciphertext.length := by
-                                                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                                                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega)]
                                                     ir_sep_rw [show optKyberBufOwn m.Block kpClonePtr kyberOpt =
                                                         (ptsTo kpClonePtr .full kp.ciphertext ∗ m.Block kpClonePtr kp.ciphertext.length) by simp [optKyberBufOwn, hkp, hkl0]]
                                                     ir_sep_rw [show ptsToUninit (serPtr + BitVec.ofNat 64 bs7a.length) kp.ciphertext.length =
                                                         ptsToUninit (serPtr + BitVec.ofNat 64 bs7a.length) (BitVec.ofNat 64 kp.ciphertext.length).toNat by rw [hkp_toNat]]
                                                     ir_call (memcpyUninitSpec .full kp.ciphertext) with _mc8
-                                                    swap; · exact ⟨by rw [hkp_toNat], by rw [hkp_toNat]; exact bv64_add_bound serPtr bs7a.length kp.ciphertext.length cap hserBd (by dsimp only [bs7a]; simp only [List.length_append] at hf8_len ⊢; omega), by rw [hkp_toNat]; exact (hkpNz hkl0).2⟩
+                                                    swap; · exact ⟨by rw [hkp_toNat], by rw [hkp_toNat]; exact bv64_add_bound serPtr bs7a.length kp.ciphertext.length cap hserBd (by dsimp only [bs7a]; simp only [List.length_append] at hf8_len ⊢; pm_omega), by rw [hkp_toNat]; exact (hkpNz hkl0).2⟩
                                                     ir_pure_left _
                                                     ir_steps
                                                     rw [show BitVec.ofNat 64 bs7a.length + BitVec.ofNat 64 kp.ciphertext.length = BitVec.ofNat 64 (bs7a.length + kp.ciphertext.length) by simp [BitVec.ofNat_add]]
                                                     have hbs8_fin : bs7a ++ kp.ciphertext = versionByte ver :: pm.encode := by
                                                       rw [← hbs8_eq]; dsimp only [bs7a, bs8]; rw [hkp]; dsimp only [Option.map]; rw [hf8_eq]; simp [List.append_assoc]
                                                     have hlen_cap : bs7a.length + kp.ciphertext.length = cap := by
-                                                      rw [← List.length_append, hbs8_fin]; simp [cap, wireLen]; omega
+                                                      rw [← List.length_append, hbs8_fin]; simp [cap, wireLen]; pm_omega
                                                     ir_sep_rw [show (ptsTo serPtr .full bs7a ∗ ptsTo (serPtr + BitVec.ofNat 64 bs7a.length) .full kp.ciphertext) =
                                                         ptsTo serPtr .full (versionByte ver :: pm.encode) by
-                                                      conv_rhs => rw [← hbs8_fin, ptsTo_append (by omega)]]
+                                                      conv_rhs => rw [← hbs8_fin, ptsTo_append (by pm_omega)]]
                                                     rw [hlen_cap, Nat.sub_self, AtomSep.ptsToUninit_zero]
                                                     ir_alloca_reclaim (ab 0 + 4#64), 8
                                                     ir_alloca_reclaim (ab 0 + 20#64), 8
@@ -1442,29 +1560,29 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
                                       ptsToUninit (serPtr + BitVec.ofNat 64 bs4.length) (cap - bs4.length)) ⊢
                                       VecU8CapOwn (ab 0 + 188#64) serPtr cap bs4 by
                                     unfold VecU8CapOwn
-                                    exact pure_sepConj_intro_left ⟨by bv_omega, by rw [← hbs4_app0]; dsimp only [bs3a]; simp only [List.length_append] at hf4_len ⊢; omega, by omega, by omega, hserNe, hserBd⟩ Entails.rfl)
+                                    exact pure_sepConj_intro_left ⟨by pm_bv_omega, by rw [← hbs4_app0]; dsimp only [bs3a]; simp only [List.length_append] at hf4_len ⊢; pm_omega, by pm_omega, by pm_omega, hserNe, hserBd⟩ Entails.rfl)
                                   exact IRReaches.conseq (by sep_cancel) hb40_rest
                                 · exfalso; simp [hsm_0] at hb38_br
                               · have hsm_nz : (BitVec.ofNat 64 sm.serialized.length == 0#64) = false := by
                                   rw [beq_eq_false_iff_ne]; intro h
                                   have ht := congrArg BitVec.toNat h
-                                  rw [BitVec.toNat_ofNat, show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mod_eq_of_lt (by omega)] at ht; omega
+                                  rw [BitVec.toNat_ofNat, show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mod_eq_of_lt (by pm_omega)] at ht; pm_omega
                                 ir_branch hb38_br
                                 · exfalso; simp [hsm_nz] at hb38_br
                                 · ir_blk protoPksmNew_ir_39
                                   have hsm_toNat : (BitVec.ofNat 64 sm.serialized.length).toNat = sm.serialized.length := by
-                                    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                                    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega)]
                                   ir_sep_rw [show (if sm.serialized.length = 0 then emp else ptsTo smClonePtr .full sm.serialized ∗ m.Block smClonePtr sm.serialized.length) =
                                       (ptsTo smClonePtr .full sm.serialized ∗ m.Block smClonePtr sm.serialized.length) by simp [hsm_0]]
                                   ir_sep_rw [show ptsToUninit (serPtr + BitVec.ofNat 64 bs3a.length) sm.serialized.length =
                                       ptsToUninit (serPtr + BitVec.ofNat 64 bs3a.length) (BitVec.ofNat 64 sm.serialized.length).toNat by rw [hsm_toNat]]
                                   ir_call (memcpyUninitSpec .full sm.serialized) with _mc4
-                                  swap; · exact ⟨by rw [hsm_toNat], by rw [hsm_toNat]; exact bv64_add_bound serPtr bs3a.length sm.serialized.length cap hserBd (by dsimp only [bs3a]; simp only [List.length_append] at hf4_len ⊢; omega), by rw [hsm_toNat]; exact (hsmNz hsm_0).2⟩
+                                  swap; · exact ⟨by rw [hsm_toNat], by rw [hsm_toNat]; exact bv64_add_bound serPtr bs3a.length sm.serialized.length cap hserBd (by dsimp only [bs3a]; simp only [List.length_append] at hf4_len ⊢; pm_omega), by rw [hsm_toNat]; exact (hsmNz hsm_0).2⟩
                                   ir_pure_left _
                                   ir_steps
                                   rw [show BitVec.ofNat 64 bs3a.length + BitVec.ofNat 64 sm.serialized.length = BitVec.ofNat 64 (bs3a.length + sm.serialized.length) by simp [BitVec.ofNat_add]]
-                                  ir_sep_apply (vecU8CapOwn_close_copy (ab 0 + 188#64) serPtr cap bs3a sm.serialized (by bv_omega)
-                                    (by dsimp only [bs3a]; simp only [List.length_append] at hf4_len ⊢; omega) (by omega) (by omega) hserNe hserBd)
+                                  ir_sep_apply (vecU8CapOwn_close_copy (ab 0 + 188#64) serPtr cap bs3a sm.serialized (by pm_bv_omega)
+                                    (by dsimp only [bs3a]; simp only [List.length_append] at hf4_len ⊢; pm_omega) (by pm_omega) (by pm_omega) hserNe hserBd)
                                   have hbs4_app : bs3a ++ sm.serialized = bs4 := by dsimp only [bs3a, bs4]; rw [hf4_eq]; simp [List.append_assoc]
                                   rw [hbs4_app, show bs3a.length + sm.serialized.length = bs4.length by rw [← List.length_append, hbs4_app]]
                                   exact IRReaches.conseq (by simp [hsm_0]; sep_cancel) hb40_rest
@@ -1488,17 +1606,17 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
               have hf1_eq : CryptoGames.LibsignalSessionApi.Prost.uint32Field 1 (some id) =
                   [0x08#8] ++ encodeVarint (id.zeroExtend 64) := prostUint32Field_eq_spqr (prostKey_eq (by decide) rfl) id
               have hbs0_lt : bs0.length < cap := by
-                have : bs1.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6, bs5, bs4, bs3, bs2]; simp only [List.length_append]; omega
+                have : bs1.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6, bs5, bs4, bs3, bs2]; simp only [List.length_append]; pm_omega
                 dsimp only [bs1, bs0] at this; rw [hopkC, hf1_eq] at this
                 dsimp only [bs0]
-                simp only [List.length_append, List.length_cons, List.length_nil] at this ⊢; omega
+                simp only [List.length_append, List.length_cons, List.length_nil] at this ⊢; pm_omega
               ir_branch hb23_br
               · exfalso; revert hb23_br; decide
-              · ir_sep_apply (vecU8CapOwn_open_push1 (ab 0 + 188#64) serPtr cap bs0 (by omega))
+              · ir_sep_apply (vecU8CapOwn_open_push1 (ab 0 + 188#64) serPtr cap bs0 (by pm_omega))
                 ir_pure_left _
                 ir_blk protoPksmNew_ir_24
                 ir_branch hb24_br
-                · exfalso; simp [pksm_sub_ne_zero cap 1 (by omega) hbs0_lt] at hb24_br
+                · exfalso; simp [pksm_sub_ne_zero cap 1 (by pm_omega) hbs0_lt] at hb24_br
                 · ir_blk protoPksmNew_ir_25
                   rw [show bs0.length = 1 from rfl]
                   ir_blk protoPksmNew_ir_26
@@ -1506,10 +1624,10 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
                       show (1 + 1 : Nat) = bs0.length + 1 from rfl]
                   ir_sep_rw [show ptsToU8 (serPtr + 1#64) .full 0x08#8 =
                       ptsTo (serPtr + BitVec.ofNat 64 bs0.length) .full [0x08#8] from rfl]
-                  ir_sep_apply (vecU8CapOwn_close_push1 (ab 0 + 188#64) serPtr cap bs0 0x08#8 (by bv_omega) (by omega) (by omega) hserNe hserBd)
+                  ir_sep_apply (vecU8CapOwn_close_push1 (ab 0 + 188#64) serPtr cap bs0 0x08#8 (by pm_bv_omega) (by pm_omega) (by pm_omega) hserNe hserBd)
                   have hbs1_le : (bs0 ++ [0x08#8]).length + (encodeVarint (id.zeroExtend 64)).length ≤ cap := by
-                    have : bs1.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6, bs5, bs4, bs3, bs2]; simp only [List.length_append]; omega
-                    dsimp only [bs1] at this; rw [hopkC, hf1_eq] at this; simp only [List.length_append] at this ⊢; omega
+                    have : bs1.length ≤ bs8.length := by dsimp only [bs8, bs7, bs6, bs5, bs4, bs3, bs2]; simp only [List.length_append]; pm_omega
+                    dsimp only [bs1] at this; rw [hopkC, hf1_eq] at this; simp only [List.length_append] at this ⊢; pm_omega
                   ir_call (prostEncodeVarintCapSpec (id.zeroExtend 64) (ab 0 + 188#64) serPtr cap (bs0 ++ [0x08#8])) with _ev1
                   swap; · exact ⟨by dsimp only [opkVal32]; rw [trunc32_zext64, hval1], rfl, hbs1_le⟩
                   rw [show (bs0 ++ [0x08#8]) ++ encodeVarint (id.zeroExtend 64) = bs1 by
@@ -1519,13 +1637,13 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
                     ptsToU64 (ab 0 + 188#64) .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (ab 0 + 196#64) .full serPtr ∗
                     ptsToU64 (ab 0 + 204#64) .full (BitVec.ofNat 64 bs1.length) ∗
                     ptsTo serPtr .full bs1 ∗ ptsToUninit (serPtr + BitVec.ofNat 64 bs1.length) (cap - bs1.length)) by
-                    unfold VecU8CapOwn; rw [show (ab 0 + 188#64) + 8#64 = ab 0 + 196#64 by bv_omega, show (ab 0 + 188#64) + 16#64 = ab 0 + 204#64 by bv_omega]]
+                    unfold VecU8CapOwn; rw [show (ab 0 + 188#64) + 8#64 = ab 0 + 196#64 by pm_bv_omega, show (ab 0 + 188#64) + 16#64 = ab 0 + 204#64 by pm_bv_omega]]
                   ir_pure_left hvec1p
                   ir_steps
                   ir_sep_apply (show (ptsToU64 (ab 0 + 188#64) .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (ab 0 + 196#64) .full serPtr ∗
                       ptsToU64 (ab 0 + 204#64) .full (BitVec.ofNat 64 bs1.length) ∗ ptsTo serPtr .full bs1 ∗
                       ptsToUninit (serPtr + BitVec.ofNat 64 bs1.length) (cap - bs1.length)) ⊢ VecU8CapOwn (ab 0 + 188#64) serPtr cap bs1 by
-                    unfold VecU8CapOwn; rw [show (ab 0 + 188#64) + 8#64 = ab 0 + 196#64 by bv_omega, show (ab 0 + 188#64) + 16#64 = ab 0 + 204#64 by bv_omega]
+                    unfold VecU8CapOwn; rw [show (ab 0 + 188#64) + 8#64 = ab 0 + 196#64 by pm_bv_omega, show (ab 0 + 188#64) + 16#64 = ab 0 + 204#64 by pm_bv_omega]
                     exact pure_sepConj_intro_left hvec1p Entails.rfl)
                   exact IRReaches.conseq (by sep_cancel) hb28_rest
       · exfalso; simp [hbit63] at hbit
@@ -1571,10 +1689,10 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         unfold RustBoxSliceOwn; simp only [↓reduceIte]]
     ir_exists smBufPtr; ir_pure_left ⟨hsmSerHdr, hsmSer63, hsmBufNe, hsmBufBd⟩
     ir_sep_rw [show ptsToU64 (smPtr + 0x28#64 + 8#64) .full (BitVec.ofNat 64 sm.serialized.length) =
-        ptsToU64 (smPtr + 0x30#64) .full (BitVec.ofNat 64 sm.serialized.length) by rw [show (smPtr + 0x28#64) + 8#64 = smPtr + 0x30#64 by bv_omega]]
+        ptsToU64 (smPtr + 0x30#64) .full (BitVec.ofNat 64 sm.serialized.length) by rw [show (smPtr + 0x28#64) + 8#64 = smPtr + 0x30#64 by pm_bv_omega]]
     ir_blk protoPksmNew_ir_10
     ir_call (publicKeySerializeSpec m baseKeyPtr dqBk baseKey (physAvail - optKyberClonePhys kyberOpt) (slotsAvail - optKyberCloneSlots kyberOpt)) with bkSerPtr bkSerLen
-    swap; · exact ⟨rfl, by dsimp only [pksmNewPhysCost] at hphys_cost; omega, by dsimp only [pksmNewSlotsCost] at hslots_cost; omega⟩
+    swap; · exact ⟨rfl, by dsimp only [pksmNewPhysCost] at hphys_cost; pm_omega, by dsimp only [pksmNewSlotsCost] at hslots_cost; pm_omega⟩
     ir_sep_rw [show BoxSliceRegsOwn m.Block bkSerPtr bkSerLen baseKey.serialize =
       (⌜baseKey.serialize.length < 2 ^ 63 ∧ bkSerPtr ≠ 0#64 ∧ bkSerPtr.toNat + baseKey.serialize.length ≤ 2 ^ 64 ∧
         bkSerLen = BitVec.ofNat 64 baseKey.serialize.length⌝ ∗
@@ -1585,7 +1703,7 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     ir_sep_rw [show IdentityKeyAt ikPtr dqIk ik = PublicKeyAt ikPtr dqIk ik.publicKey from rfl]
     ir_call (publicKeySerializeSpec m ikPtr dqIk ik.publicKey
       (physAvail - optKyberClonePhys kyberOpt - mallocPhysCost 33) (slotsAvail - optKyberCloneSlots kyberOpt - mallocSlotsCost 33)) with ikSerPtr ikSerLen
-    swap; · exact ⟨rfl, by dsimp only [pksmNewPhysCost] at hphys_cost; omega, by dsimp only [pksmNewSlotsCost] at hslots_cost; omega⟩
+    swap; · exact ⟨rfl, by dsimp only [pksmNewPhysCost] at hphys_cost; pm_omega, by dsimp only [pksmNewSlotsCost] at hslots_cost; pm_omega⟩
     ir_sep_rw [show BoxSliceRegsOwn m.Block ikSerPtr ikSerLen ik.publicKey.serialize =
       (⌜ik.publicKey.serialize.length < 2 ^ 63 ∧ ikSerPtr ≠ 0#64 ∧ ikSerPtr.toNat + ik.publicKey.serialize.length ≤ 2 ^ 64 ∧
         ikSerLen = BitVec.ofNat 64 ik.publicKey.serialize.length⌝ ∗
@@ -1593,7 +1711,7 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     ir_pure_left ⟨_, hikNe, hikBd, hikLen⟩
     rw [pubKey_serialize_len ik.publicKey] at hikBd hikLen ⊢; subst hikLen; simp only [show (33 : Nat) ≠ 0 by decide, ↓reduceIte]
     ir_steps
-    have hsm_bit63 : (BitVec.ofNat 64 sm.serialized.length)[63] = false := ofNat64_bit63_false (by omega)
+    have hsm_bit63 : (BitVec.ofNat 64 sm.serialized.length)[63] = false := ofNat64_bit63_false (by pm_omega)
     ir_branch hsm63
     · ir_blk protoPksmNew_ir_13
       rw [trunc32_zext64, trunc32_zext64]
@@ -1617,7 +1735,7 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
               ptsToU64 (smPtr + 0x28#64) .full b ∗ ptsToU64 (smPtr + 0x28#64 + 8#64) .full (BitVec.ofNat 64 sm.serialized.length) ∗
               (if sm.serialized.length = 0 then emp else ptsTo b .full sm.serialized ∗ (if (Dfrac.full : Dfrac) = .full then m.Block b sm.serialized.length else emp))) := by
           refine Entails.trans ?_ (sepExists_intro _ smBufPtr)
-          rw [show (smPtr + 0x28#64) + 8#64 = smPtr + 0x30#64 by bv_omega]
+          rw [show (smPtr + 0x28#64) + 8#64 = smPtr + 0x30#64 by pm_bv_omega]
           simp only [↓reduceIte]
           exact pure_sepConj_intro_left ⟨hsmSerHdr, hsmSer63, hsmBufNe, hsmBufBd⟩ Entails.rfl
         sep_rw [hbox]; sep_perm
@@ -1636,7 +1754,7 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       · have hsm_nz : (BitVec.ofNat 64 sm.serialized.length == 0#64) = false := by
           rw [beq_eq_false_iff_ne]; intro h
           have ht := congrArg BitVec.toNat h
-          rw [BitVec.toNat_ofNat, show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mod_eq_of_lt (by omega)] at ht; omega
+          rw [BitVec.toNat_ofNat, show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mod_eq_of_lt (by pm_omega)] at ht; pm_omega
         ir_branch hsm_br
         · exfalso; simp [hsm_nz] at hsm_br
         · ir_sep_rw [u32_pair_of_pack (ab 0) ver32 spkId]
@@ -1644,7 +1762,7 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           ir_call rustNoAllocShimSpec
           ir_steps
           have hsm_toNat : (BitVec.ofNat 64 sm.serialized.length).toNat = sm.serialized.length := by
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega)]
           have hcostNz : vecU8ClonePhysCost sm.serialized = mallocPhysCost sm.serialized.length ∧
               vecU8CloneSlotsCost sm.serialized = mallocSlotsCost sm.serialized.length := by
             simp [vecU8ClonePhysCost, vecU8CloneSlotsCost, hsm_0]
@@ -1652,10 +1770,10 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
             (physAvail - optKyberClonePhys kyberOpt - mallocPhysCost 33 - mallocPhysCost 33)
             (slotsAvail - optKyberCloneSlots kyberOpt - mallocSlotsCost 33 - mallocSlotsCost 33)
             m.mallocStackNeed) with smClonePtr
-          swap; · exact ⟨by rw [hsm_toNat]; omega, by rw [hsm_toNat]; exact hsm_max,
-            by decide, by rw [hsm_toNat]; change 1 ≤ sm.serialized.length; omega,
-            by rw [hsm_toNat]; dsimp only [pksmNewPhysCost] at hphys_cost; rw [hcostNz.1] at hphys_cost; omega,
-            by rw [hsm_toNat]; dsimp only [pksmNewSlotsCost] at hslots_cost; rw [hcostNz.2] at hslots_cost; omega⟩
+          swap; · exact ⟨by rw [hsm_toNat]; pm_omega, by rw [hsm_toNat]; exact hsm_max,
+            by decide, by rw [hsm_toNat]; change 1 ≤ sm.serialized.length; pm_omega,
+            by rw [hsm_toNat]; dsimp only [pksmNewPhysCost] at hphys_cost; rw [hcostNz.1] at hphys_cost; pm_omega,
+            by rw [hsm_toNat]; dsimp only [pksmNewSlotsCost] at hslots_cost; rw [hcostNz.2] at hslots_cost; pm_omega⟩
           simp only [hsm_toNat]
           ir_pure_left ⟨hsmClNe, _, _, hsmClBd⟩
           ir_steps; ir_branch hoom_sm
@@ -1690,9 +1808,9 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     · ir_materialize_uninit (ab 0 + 8#64), padKpId, hpadKpId
       ir_materialize_uninit (ab 0 + 12#64), padKpPtr, hpadKpPtr
       ir_sep_rw [show ptsTo (ab 0 + 8#64) .full padKpId = ptsToU32 (ab 0 + 8#64) .full (word32OfBytesLE padKpId 0) by
-        unfold ptsToU32; rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]]
+        unfold ptsToU32; rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by pm_omega), List.drop_zero, List.take_of_length_le (by pm_omega)]]
       ir_sep_rw [show ptsTo (ab 0 + 12#64) .full padKpPtr = ptsToU64 (ab 0 + 12#64) .full (word64OfBytesLE padKpPtr 0) by
-        unfold ptsToU64; rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]]
+        unfold ptsToU64; rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by pm_omega), List.drop_zero, List.take_of_length_le (by pm_omega)]]
       ir_blk protoPksmNew_ir_4
       have hrepack_kp : (ptsToU64 kyberOptPtr .full 0#64 ∗ ptsTo (kyberOptPtr + 8#64) .full t16) ⊢
           OptKyberPayloadOwn m.Block kyberOptPtr .full kyberOpt := by
@@ -1721,7 +1839,7 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     ir_branch hb0_kp
     · exfalso; simp [beq_iff_eq] at hb0_kp; exact hkpBufNe hb0_kp
     · ir_blk protoPksmNew_ir_1
-      have hkp_bit63 : (BitVec.ofNat 64 kp.ciphertext.length)[63] = false := ofNat64_bit63_false (by omega)
+      have hkp_bit63 : (BitVec.ofNat 64 kp.ciphertext.length)[63] = false := ofNat64_bit63_false (by pm_omega)
       ir_branch hb1_63
       · ir_blk protoPksmNew_ir_5
         have hrepack_kp : (ptsToU64 kyberOptPtr .full kpBufPtr ∗ ptsToU64 (kyberOptPtr + 8#64) .full (BitVec.ofNat 64 kp.ciphertext.length) ∗
@@ -1755,22 +1873,22 @@ theorem pksm_new_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         · have hkp_nz : (BitVec.ofNat 64 kp.ciphertext.length == 0#64) = false := by
             rw [beq_eq_false_iff_ne]; intro h
             have ht := congrArg BitVec.toNat h
-            rw [BitVec.toNat_ofNat, show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mod_eq_of_lt (by omega)] at ht; omega
+            rw [BitVec.toNat_ofNat, show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mod_eq_of_lt (by pm_omega)] at ht; pm_omega
           ir_branch hb5_kp
           · exfalso; simp [hkp_nz] at hb5_kp
           · ir_blk protoPksmNew_ir_6
             ir_call rustNoAllocShimSpec
             ir_steps
             have hkp_toNat : (BitVec.ofNat 64 kp.ciphertext.length).toNat = kp.ciphertext.length := by
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega)]
             have hcNz : optKyberClonePhys (some kp) = mallocPhysCost kp.ciphertext.length ∧
                 optKyberCloneSlots (some kp) = mallocSlotsCost kp.ciphertext.length := by
               simp [optKyberClonePhys, optKyberCloneSlots, vecU8ClonePhysCost, vecU8CloneSlotsCost, hkl0]
             ir_call (rdlAllocSpec m.Heap m.Block physAvail slotsAvail m.mallocStackNeed) with kpClonePtr
-            swap; · exact ⟨by rw [hkp_toNat]; omega, by rw [hkp_toNat]; dsimp only [optKyberLen] at hkp_max; rw [hkp] at hkp_max; exact hkp_max,
-              by decide, by rw [hkp_toNat]; change 1 ≤ kp.ciphertext.length; omega,
-              by rw [hkp_toNat]; dsimp only [pksmNewPhysCost] at hphys_cost; rw [hkp, hcNz.1] at hphys_cost; omega,
-              by rw [hkp_toNat]; dsimp only [pksmNewSlotsCost] at hslots_cost; rw [hkp, hcNz.2] at hslots_cost; omega⟩
+            swap; · exact ⟨by rw [hkp_toNat]; pm_omega, by rw [hkp_toNat]; dsimp only [optKyberLen] at hkp_max; rw [hkp] at hkp_max; exact hkp_max,
+              by decide, by rw [hkp_toNat]; change 1 ≤ kp.ciphertext.length; pm_omega,
+              by rw [hkp_toNat]; dsimp only [pksmNewPhysCost] at hphys_cost; rw [hkp, hcNz.1] at hphys_cost; pm_omega,
+              by rw [hkp_toNat]; dsimp only [pksmNewSlotsCost] at hslots_cost; rw [hkp, hcNz.2] at hslots_cost; pm_omega⟩
             simp only [hkp_toNat]
             ir_pure_left ⟨hkpClNe, _, _, hkpClBd⟩
             ir_steps; ir_branch hoom_kp

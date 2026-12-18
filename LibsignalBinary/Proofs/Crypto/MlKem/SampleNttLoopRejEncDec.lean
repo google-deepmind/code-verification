@@ -77,33 +77,49 @@ abbrev decapsulateNeonAtom : CodeAtom :=
 
 /-- Relocation-free `772`-byte `rej_uniform` sub-atom (`idx = 101`). -/
 @[expose] def rejEncDecSubAtom : CodeAtom := subAtom 101 rejEncDecBytes
+#derive_code_word_tree rejEncDecSubAtom
 
-theorem rejEncDecSubAtom_bytes_len : rejEncDecSubAtom.bytes.length = 772 := by decide +kernel
-private theorem e1_len : encapsulate1SerializedAtom.bytes.length = 31732 := by decide +kernel
-private theorem dec_len : decapsulateNeonAtom.bytes.length = 56724 := by decide +kernel
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true := by rfl) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+theorem rejEncDecSubAtom_bytes_len : rejEncDecSubAtom.bytes.length = 772 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+private theorem e1_len : encapsulate1SerializedAtom.bytes.length = 31732 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+private theorem dec_len : decapsulateNeonAtom.bytes.length = 56724 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 
 theorem codeAtomLoaded_rejE1_init (pl : LinkPlacement) :
     CodeAtomLoaded encapsulate1SerializedAtom pl ⊢
       CodeAtomLoaded rejEncDecSubAtom (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x21fc#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x304) (by decide +kernel) (by decide) (by decide) (by decide)
+  codeAtomLoaded_subslice_noRelocs (len := 0x304) fast_slice_eq (by decide) (by decide) (by decide)
     (by rw [e1_len]; omega) (by decide +kernel)
 
 theorem codeAtomLoaded_rejE1_extra (pl : LinkPlacement) :
     CodeAtomLoaded encapsulate1SerializedAtom pl ⊢
       CodeAtomLoaded rejEncDecSubAtom (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2eb4#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x304) (by decide +kernel) (by decide) (by decide) (by decide)
+  codeAtomLoaded_subslice_noRelocs (len := 0x304) fast_slice_eq (by decide) (by decide) (by decide)
     (by rw [e1_len]; omega) (by decide +kernel)
 
 theorem codeAtomLoaded_rejDec_init (pl : LinkPlacement) :
     CodeAtomLoaded decapsulateNeonAtom pl ⊢
       CodeAtomLoaded rejEncDecSubAtom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x6014#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x304) (by decide +kernel) (by decide) (by decide) (by decide)
+  codeAtomLoaded_subslice_noRelocs (len := 0x304) fast_slice_eq (by decide) (by decide) (by decide)
     (by rw [dec_len]; omega) (by decide +kernel)
 
 theorem codeAtomLoaded_rejDec_extra (pl : LinkPlacement) :
     CodeAtomLoaded decapsulateNeonAtom pl ⊢
       CodeAtomLoaded rejEncDecSubAtom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x6ce4#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x304) (by decide +kernel) (by decide) (by decide) (by decide)
+  codeAtomLoaded_subslice_noRelocs (len := 0x304) fast_slice_eq (by decide) (by decide) (by decide)
     (by rw [dec_len]; omega) (by decide +kernel)
 
 /-- Register state inside `rejEncDecSubAtom`, preserving `x2..x11`, `x19..x30`, `sp`, `fpsr`, `simd`. -/

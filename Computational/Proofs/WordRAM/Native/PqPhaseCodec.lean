@@ -1067,6 +1067,14 @@ theorem natInitPC_len_le_12000 (FB HB room xMax lB tD tS dst : Nat) {Xt At : Ty 
   pc_len_le_12000 hw LX hLX hnX SA [.const regHp HB] (stStoreCode FB) (pairLoadCode dst) 1 _ hd hs
     (by simp only [stStoreCode, pairLoadCode, List.length_cons, List.length_nil]; omega)
 
+private theorem natHandlePC_len_le_12000 (FB room xMax lB tD tS dst : Nat) {Qt Rt : Ty S} (LQ : Lay Qt)
+    (hLQ : LayW w LQ) (hnQ : NoListLay LQ = true) (SR : NSerI w enc regLen Rt [])
+    (hd : layPhaseDesLen LQ ≤ 5000) (hs : SR.len ≤ 5000) :
+    (natHandlePC hw FB room xMax lB tD tS LQ hLQ SR dst).pre.length +
+      (natHandlePC hw FB room xMax lB tD tS LQ hLQ SR dst).suf.length ≤ 12000 := by
+  simp only [natHandlePC, List.length_append, ndesPhaseCode_len_eq enc hw LQ hLQ hnQ,
+    natSerSuf_length, stStoreCode, pairLoadCode, List.length_cons, List.length_nil]; omega
+
 theorem natFinishPC_len_le_12000 (FB room xMax lB tD tS dst : Nat) {Bt Ot : Ty S} (LB : Lay Bt)
     (hLB : LayW w LB) (hnB : NoListLay LB = true) (SO : NSerI w enc regLen Ot [])
     (hd : layPhaseDesLen LB ≤ 5000) (hs : SO.len ≤ 5000) :
@@ -1136,9 +1144,9 @@ end SmallPSer
 theorem auth_handlePC_len_le_12000 {w : Nat} (hw64 : 64 ≤ w) (FB room xMax lB tD tS dst : Nat) :
     let pc := natHandlePC (by omega) FB room xMax lB tD tS authQLay (layW_authQ hw64) (authRSer w []) dst
     pc.pre.length + pc.suf.length ≤ 12000 :=
-  pc_len_le_12000 (by omega) authQLay (layW_authQ hw64) authQLay_noList (authRSer w []) []
-    (stStoreCode FB) (pairLoadCode dst) 0 _ authQLay_phaseDesLen_le (le_trans (authRSer_root_len_le w) (by decide))
-    (by simp only [stStoreCode, pairLoadCode, List.length_cons, List.length_nil]; omega)
+  natHandlePC_len_le_12000 (by omega) FB room xMax lB tD tS dst authQLay (layW_authQ hw64)
+    authQLay_noList (authRSer w []) authQLay_phaseDesLen_le
+    (le_trans (authRSer_root_len_le w) (by decide))
 
 private theorem auth_prePC_len_le_12000 {w : Nat} (hw64 : 64 ≤ w) {ct : Ty pqAtomicSig}
     (chSer : NSerI w sEnc regLen ct [true]) (hch : chSer.len ≤ 200) (FB room xMax lB tD tS dst : Nat) :

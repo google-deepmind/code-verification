@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+meta import Lean
 -- proof-setup: allow-public-import
 public import ProofLib
 -- proof-setup: allow-public-import
@@ -141,6 +142,645 @@ open LibsignalBinary.Proofs.Cli.SmallDeserPool0 (gib2IfacePred_slot_bound gib2If
 
 attribute [local simp] syscallRetSpec_frameX16 syscallRetSpec_frameX30
 
+
+private meta def isArithProp (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``LE.le || h.isConstOf ``LT.lt || h.isConstOf ``GE.ge ||
+  h.isConstOf ``GT.gt || h.isConstOf ``Eq || h.isConstOf ``Ne ||
+  h.isConstOf ``Not || h.isConstOf ``And || h.isConstOf ``Or
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+
+private meta partial def pmNatVal? (e : Lean.Expr) : Option Nat :=
+  let e := e.cleanupAnnotations
+  if let some n := e.rawNatLit? then some n
+  else if e.isAppOfArity ``OfNat.ofNat 3 then (e.getArg! 1).rawNatLit?
+  else if e.isAppOfArity ``HAdd.hAdd 6 then
+    match pmNatVal? (e.getArg! 4), pmNatVal? (e.getArg! 5) with
+    | some a, some b => some (a + b) | _, _ => none
+  else if e.isAppOfArity ``HSub.hSub 6 then
+    match pmNatVal? (e.getArg! 4), pmNatVal? (e.getArg! 5) with
+    | some a, some b => some (a - b) | _, _ => none
+  else if e.isAppOfArity ``HMul.hMul 6 then
+    match pmNatVal? (e.getArg! 4), pmNatVal? (e.getArg! 5) with
+    | some a, some b => some (a * b) | _, _ => none
+  else if e.isAppOfArity ``Min.min 4 then
+    match pmNatVal? (e.getArg! 2), pmNatVal? (e.getArg! 3) with
+    | some a, some b => some (min a b) | _, _ => none
+  else if e.isAppOfArity ``Max.max 4 then
+    match pmNatVal? (e.getArg! 2), pmNatVal? (e.getArg! 3) with
+    | some a, some b => some (max a b) | _, _ => none
+  else none
+
+private meta def tryClosedNat (g : Lean.MVarId) : Lean.MetaM Bool := g.withContext do
+  let ty := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations
+  let tryClose (prf : Lean.Expr) : Lean.MetaM Bool := do
+    let saved ← Lean.saveState
+    try
+      if ← Lean.Meta.isDefEq (← Lean.Meta.inferType prf) ty then
+        g.assign prf; return true
+      else Lean.restoreState saved; return false
+    catch _ => Lean.restoreState saved; return false
+  let rflTrue ← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true)
+  if ty.isAppOfArity ``LE.le 4 then
+    if let (some a, some b) := (pmNatVal? (ty.getArg! 2), pmNatVal? (ty.getArg! 3)) then
+      if a ≤ b then
+        let prf := Lean.mkApp3 (Lean.mkConst ``Nat.le_of_ble_eq_true) (ty.getArg! 2) (ty.getArg! 3) rflTrue
+        if (← tryClose prf) then return true
+  else if ty.isAppOfArity ``LT.lt 4 then
+    if let (some a, some b) := (pmNatVal? (ty.getArg! 2), pmNatVal? (ty.getArg! 3)) then
+      if a < b then
+        let prf := Lean.mkApp3 (Lean.mkConst ``Nat.le_of_ble_eq_true) (Lean.mkApp (Lean.mkConst ``Nat.succ) (ty.getArg! 2)) (ty.getArg! 3) rflTrue
+        if (← tryClose prf) then return true
+  else if let some (_, l, r) := ty.eq? then
+    if let (some a, some b) := (pmNatVal? l, pmNatVal? r) then
+      if a == b then
+        if (← tryClose (← Lean.Meta.mkEqRefl l)) then return true
+  return false
+
+private meta def tryRewriteEqAndClose (g : Lean.MVarId) : Lean.MetaM Bool := g.withContext do
+  if (← tryClosedNat g) then return true
+  let ty := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations
+  let seed := (Lean.collectFVars {} ty).fvarSet
+  if seed.isEmpty then return false
+  let lctx ← Lean.getLCtx
+  let mut eqs : Array Lean.Expr := #[]
+  for decl in lctx do
+    if decl.isImplementationDetail then continue
+    let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+    if let some (_, dl, dr) := dty.eq? then
+      if (pmNatVal? dr).isSome then
+        let dfvs := (Lean.collectFVars {} dl).fvarSet
+        if fvarsOverlap dfvs seed then
+          eqs := eqs.push decl.toExpr
+  if eqs.isEmpty then return false
+  let saved ← Lean.saveState
+  try
+    let mut curG := g
+    for heq in eqs do
+      let res? ← curG.withContext do
+        try
+          let res ← curG.rewrite (← curG.getType) heq false
+          let g' ← curG.replaceTargetEq res.eNew res.eqProof
+          return some g'
+        catch _ => return none
+      if let some g' := res? then
+        curG := g'
+        if (← tryClosedNat curG) then return true
+    Lean.restoreState saved
+    return false
+  catch _ =>
+    Lean.restoreState saved
+    return false
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← tryRewriteEqAndClose g) then return
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let some g ← g.falseOrByContra | return
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let mut negFVar? : Option Lean.FVarId := none
+    let mut cands : Array (Lean.Expr × Lean.Expr × Lean.FVarIdSet × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      negFVar? := some decl.fvarId
+    let some negFVar := negFVar? | throwError "pm_omega: empty context"
+    let negExpr := Lean.mkFVar negFVar
+    let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+    let seed0 := (Lean.collectFVars {} negTy).fvarSet
+    let mut ignoreSet : Lean.FVarIdSet := {}
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      let s := decl.userName.toString
+      if s == "onExit" || s == "pl" || s == "ctx" || s == "m" || s == "vg" || s == "st" || s == "st'" || s == "g" || s == "g0" || s == "gs" || s == "R" || s == "Frame" || s == "post" || s == "ab" || s == "hinv" || s == "hpl" || s == "hctx" || s == "hm" || s == "deps" || s == "P" || s == "Q" then
+        ignoreSet := ignoreSet.insert decl.fvarId
+    let seedTight := seed0.foldl (init := ({} : Lean.FVarIdSet)) fun acc fv =>
+      if ignoreSet.contains fv then acc else acc.insert fv
+    for decl in lctx do
+      if decl.isImplementationDetail || decl.fvarId == negFVar then continue
+      let nmStr := decl.userName.toString
+      if nmStr.startsWith "hcb_sc" then continue
+      let ty ← Lean.instantiateMVars decl.type
+      if !(← Lean.Meta.isProp ty) then continue
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      cands := cands.push (decl.toExpr, ty, fvs, !isAnd)
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    if (← tryFacts [negExpr]) then return
+    let mut t1aRaw : Array (Lean.Expr × Lean.FVarIdSet × Nat) := #[]
+    let mut t1b : Array Lean.Expr := #[negExpr]
+    let mut fvs1 := seedTight
+    for (e, ty, fvs, nonAnd) in cands do
+      if fvarsOverlap fvs seedTight then
+        t1b := t1b.push e
+        if nonAnd then t1aRaw := t1aRaw.push (e, fvs, ty.approxDepth.toNat)
+        fvs1 := fvs.foldl (init := fvs1) fun acc fv => if ignoreSet.contains fv then acc else acc.insert fv
+    let t1aSorted := t1aRaw.qsort (fun a b => a.2.2 < b.2.2)
+    -- Tier 0.5: single-fact omega (minimal kernel certificate!)
+    for (e, _, _) in t1aSorted do
+      if (← tryFacts [negExpr, e]) then return
+    -- Tier 0.6: facts whose non-ignored fvars are a subset of seedTight
+    let mut tSub : Array Lean.Expr := #[negExpr]
+    for (e, fvs, _) in t1aSorted do
+      let allIn := fvs.all fun fv => ignoreSet.contains fv || seedTight.contains fv
+      if allIn then tSub := tSub.push e
+    if tSub.size > 2 && tSub.size ≤ t1aSorted.size && (← tryFacts tSub.toList) then return
+    -- Tier 0.75: 2-fact omega (bounded to first 10 simplest facts -> at most 45 pairs)
+    let lim := min t1aSorted.size 10
+    for i in [:lim] do
+      for j in [i+1:lim] do
+        if (← tryFacts [negExpr, t1aSorted[i]!.1, t1aSorted[j]!.1]) then return
+    let t1a := #[negExpr] ++ t1aSorted.map (·.1)
+    if t1a.size > 1 && (← tryFacts t1a.toList) then return
+    if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+    let mut t2 : Array Lean.Expr := #[negExpr]
+    for (e, _, fvs, _) in cands do
+      if fvarsOverlap fvs fvs1 then
+        t2 := t2.push e
+    if t2.size > t1b.size && (← tryFacts t2.toList) then return
+    let mut t3 : Array Lean.Expr := #[negExpr]
+    for (e, _, fvs, _) in cands do
+      if fvarsOverlap fvs seed0 || fvarsOverlap fvs fvs1 then
+        t3 := t3.push e
+    if t3.size > 1 && (← tryFacts t3.toList) then return
+    let allFacts := #[negExpr] ++ cands.map (·.1)
+    if (← tryFacts allFacts.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    g.assign (← Lean.instantiateMVars g')
+
+local elab "pm_omega" : tactic => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+
+private theorem bv_add_assoc_eq (x a b c : BitVec 64) (h : a + b = c) : (x + a) + b = x + c := by
+  rw [BitVec.add_assoc, h]
+
+private theorem bv_add3_eq (x a b d c : BitVec 64) (h : a + b + d = c) :
+    ((x + a) + b) + d = x + c := by
+  rw [BitVec.add_assoc, BitVec.add_assoc, ← BitVec.add_assoc a b d, h]
+
+private theorem bv_add2_eq_add2 (x a b c d e : BitVec 64) (h1 : a + b = e) (h2 : c + d = e) :
+    (x + a) + b = (x + c) + d := by
+  rw [BitVec.add_assoc, h1, BitVec.add_assoc, h2]
+
+private theorem bv_add_sub_eq (x a b c : BitVec 64) (h : a - b = c) : (x + a) - b = x + c := by
+  subst h; bv_omega
+
+private theorem bv_sub_eq_sub_add (x a b c : BitVec 64) (h : b - c = a) : x - a = (x - b) + c := by
+  subst h; bv_omega
+
+private theorem nat_add_le_of_assoc {a b c d : Nat} (h : a + (b + c) ≤ d) : a + b + c ≤ d := by
+  rw [Nat.add_assoc]; exact h
+
+private theorem ab_bnd0 {x : BitVec 64} {bound sz : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hle : Nat.ble sz bound = true) :
+    x.toNat + sz ≤ 2 ^ 64 := by
+  have h := Nat.le_of_ble_eq_true hle; omega
+
+private theorem ab_bnd {x : BitVec 64} {bound off sz : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hle : Nat.ble (off + sz) bound = true) :
+    (x + BitVec.ofNat 64 off).toNat + sz ≤ 2 ^ 64 := by
+  have h := Nat.le_of_ble_eq_true hle
+  have hxlt := x.isLt
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat]
+  by_cases h1 : off < 2 ^ 64
+  · rw [Nat.mod_eq_of_lt h1]
+    by_cases h2 : x.toNat + off < 2 ^ 64
+    · rw [Nat.mod_eq_of_lt h2]; omega
+    · have : sz = 0 := by omega
+      subst this; exact Nat.le_of_lt (Nat.mod_lt _ (by decide))
+  · have : sz = 0 := by omega
+    subst this; exact Nat.le_of_lt (Nat.mod_lt _ (by decide))
+
+private theorem ab_bnd2 {x : BitVec 64} {bound a b sz : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hle : Nat.ble (a + b + sz) bound = true) :
+    (x + BitVec.ofNat 64 a + BitVec.ofNat 64 b).toNat + sz ≤ 2 ^ 64 := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact ab_bnd hx hle
+
+private theorem ab_bnd3 {x : BitVec 64} {bound a b c sz : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hle : Nat.ble (a + b + c + sz) bound = true) :
+    (x + BitVec.ofNat 64 a + BitVec.ofNat 64 b + BitVec.ofNat 64 c).toNat + sz ≤ 2 ^ 64 := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add, BitVec.add_assoc, ← BitVec.ofNat_add]
+  have h := Nat.le_of_ble_eq_true hle
+  exact ab_bnd hx (Nat.ble_eq.mpr (by omega))
+
+private theorem ab_bnd_sub {x : BitVec 64} {bound d sz : Nat}
+    (hle : bound ≤ x.toNat) (h1 : Nat.ble d bound = true) (h2 : Nat.ble sz d = true)
+    (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    (x - BitVec.ofNat 64 d).toNat + sz ≤ 2 ^ 64 := by
+  have hd_le := Nat.le_of_ble_eq_true h1
+  have hsz := Nat.le_of_ble_eq_true h2
+  have hd64 : d < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_of_ble_eq_true h3) (by decide)
+  have hxlt := x.isLt
+  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]; omega),
+      BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]
+  omega
+
+private theorem ab_bnd_sub_add {x : BitVec 64} {bound d k sz : Nat}
+    (hle : bound ≤ x.toNat) (h1 : Nat.ble d bound = true) (h2 : Nat.ble (k + sz) d = true)
+    (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    ((x - BitVec.ofNat 64 d) + BitVec.ofNat 64 k).toNat + sz ≤ 2 ^ 64 := by
+  have hsub := ab_bnd_sub hle h1 (Nat.ble_eq.mpr (Nat.le_refl d)) h3
+  exact ab_bnd hsub h2
+
+private theorem ab_bnd_sub_add2 {x : BitVec 64} {bound d k1 k2 sz : Nat}
+    (hle : bound ≤ x.toNat) (h1 : Nat.ble d bound = true) (h2 : Nat.ble (k1 + k2 + sz) d = true)
+    (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    (((x - BitVec.ofNat 64 d) + BitVec.ofNat 64 k1) + BitVec.ofNat 64 k2).toNat + sz ≤ 2 ^ 64 := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact ab_bnd_sub_add hle h1 h2 h3
+
+private theorem ab_al {x : BitVec 64} {m k bound off : Nat}
+    (hal : x.toNat % m = 0) (hx : x.toNat + bound ≤ 2 ^ 64)
+    (hkm : Nat.beq (m % k) 0 = true) (hkoff : Nat.beq (off % k) 0 = true)
+    (hlt : Nat.ble (off + 1) bound = true) :
+    (x + BitVec.ofNat 64 off).toNat % k = 0 := by
+  have h1 := Nat.eq_of_beq_eq_true hkm
+  have h2 := Nat.eq_of_beq_eq_true hkoff
+  have h3 := Nat.le_of_ble_eq_true hlt
+  have hxlt := x.isLt
+  have hoff64 : off < 2 ^ 64 := by omega
+  have hsum : x.toNat + off < 2 ^ 64 := by omega
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hoff64, Nat.mod_eq_of_lt hsum]
+  have hxk : x.toNat % k = 0 :=
+    Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (Nat.dvd_of_mod_eq_zero h1) (Nat.dvd_of_mod_eq_zero hal))
+  rw [Nat.add_mod, hxk, h2, Nat.zero_mod]
+
+private theorem ab_al2 {x : BitVec 64} {m k bound a b : Nat}
+    (hal : x.toNat % m = 0) (hx : x.toNat + bound ≤ 2 ^ 64)
+    (hkm : Nat.beq (m % k) 0 = true) (hkoff : Nat.beq ((a + b) % k) 0 = true)
+    (hlt : Nat.ble (a + b + 1) bound = true) :
+    (x + BitVec.ofNat 64 a + BitVec.ofNat 64 b).toNat % k = 0 := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact ab_al hal hx hkm hkoff hlt
+
+private theorem ab_al_sub {x : BitVec 64} {m k bound d : Nat}
+    (hal : x.toNat % m = 0) (hle : bound ≤ x.toNat)
+    (hkm : Nat.beq (m % k) 0 = true) (hkd : Nat.beq (d % k) 0 = true)
+    (h1 : Nat.ble d bound = true) (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    (x - BitVec.ofNat 64 d).toNat % k = 0 := by
+  have h1' := Nat.le_of_ble_eq_true h1
+  have hd64 : d < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_of_ble_eq_true h3) (by decide)
+  have hm := Nat.eq_of_beq_eq_true hkm
+  have hd := Nat.eq_of_beq_eq_true hkd
+  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]; omega),
+      BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]
+  have hxk : k ∣ x.toNat := Nat.dvd_trans (Nat.dvd_of_mod_eq_zero hm) (Nat.dvd_of_mod_eq_zero hal)
+  exact Nat.mod_eq_zero_of_dvd (Nat.dvd_sub hxk (Nat.dvd_of_mod_eq_zero hd))
+
+private theorem ab_al_sub_add {x : BitVec 64} {m k bound d off : Nat}
+    (hal : x.toNat % m = 0) (hle : bound ≤ x.toNat)
+    (hkm : Nat.beq (m % k) 0 = true) (hkd : Nat.beq (d % k) 0 = true)
+    (hkoff : Nat.beq (off % k) 0 = true)
+    (h1 : Nat.ble d bound = true) (h2 : Nat.ble (off + 1) d = true)
+    (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    ((x - BitVec.ofNat 64 d) + BitVec.ofNat 64 off).toNat % k = 0 := by
+  have hsub_al := ab_al_sub hal hle hkm hkd h1 h3
+  have hsub_bnd := ab_bnd_sub hle h1 (Nat.ble_eq.mpr (Nat.le_refl d)) h3
+  exact ab_al hsub_al hsub_bnd (Nat.beq_eq.mpr (Nat.mod_self k)) hkoff h2
+
+private theorem ab_ne0 {x : BitVec 64} {bound off : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hpos : Nat.ble 1 off = true) (hlt : Nat.ble (off + 1) bound = true) :
+    x + BitVec.ofNat 64 off ≠ 0#64 := by
+  have h1 := Nat.le_of_ble_eq_true hpos
+  have h2 := Nat.le_of_ble_eq_true hlt
+  intro heq; have h0 := congrArg BitVec.toNat heq
+  have hxlt := x.isLt
+  have hoff64 : off < 2 ^ 64 := by omega
+  have hsum : x.toNat + off < 2 ^ 64 := by omega
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hoff64, Nat.mod_eq_of_lt hsum] at h0
+  change _ = 0 at h0; omega
+
+private theorem ab_ne0_2 {x : BitVec 64} {bound a b : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hpos : Nat.ble 1 (a + b) = true) (hlt : Nat.ble (a + b + 1) bound = true) :
+    x + BitVec.ofNat 64 a + BitVec.ofNat 64 b ≠ 0#64 := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact ab_ne0 hx hpos hlt
+
+private theorem ab_ne0_sub_add {x : BitVec 64} {bound d off : Nat}
+    (hle : bound ≤ x.toNat) (hpos : Nat.ble 1 off = true) (hoff : Nat.ble (off + 1) d = true)
+    (h1 : Nat.ble d bound = true) (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    (x - BitVec.ofNat 64 d) + BitVec.ofNat 64 off ≠ 0#64 := by
+  have hsub_bnd := ab_bnd_sub hle h1 (Nat.ble_eq.mpr (Nat.le_refl d)) h3
+  exact ab_ne0 hsub_bnd hpos hoff
+
+private meta partial def natLit? (e : Lean.Expr) : Option Nat :=
+  let e := e.cleanupAnnotations
+  if let some n := e.rawNatLit? then some n
+  else if e.isAppOfArity ``OfNat.ofNat 3 then
+    (e.getArg! 1).rawNatLit?
+  else if e.isAppOfArity ``BitVec.ofNat 2 then
+    natLit? (e.getArg! 1)
+  else if e.isAppOfArity ``HAdd.hAdd 6 then
+    match natLit? (e.getArg! 4), natLit? (e.getArg! 5) with
+    | some a, some b => some (a + b)
+    | _, _ => none
+  else if e.isAppOfArity ``HSub.hSub 6 then
+    match natLit? (e.getArg! 4), natLit? (e.getArg! 5) with
+    | some a, some b => some (a - b)
+    | _, _ => none
+  else if e.isAppOfArity ``HMul.hMul 6 then
+    match natLit? (e.getArg! 4), natLit? (e.getArg! 5) with
+    | some a, some b => some (a * b)
+    | _, _ => none
+  else if e.isAppOfArity ``HPow.hPow 6 then
+    match natLit? (e.getArg! 4), natLit? (e.getArg! 5) with
+    | some a, some b => if b ≤ 64 then some (a ^ b) else none
+    | _, _ => none
+  else none
+
+private meta partial def peelBvAdd (e : Lean.Expr) : Lean.Expr × List Nat :=
+  let e := e.cleanupAnnotations
+  if e.isAppOfArity ``HAdd.hAdd 6 then
+    match natLit? (e.getArg! 5) with
+    | some k =>
+      let (base, offs) := peelBvAdd (e.getArg! 4)
+      (base, offs ++ [k])
+    | none => (e, [])
+  else (e, [])
+
+private meta def peelBvSub (e : Lean.Expr) : Option (Lean.Expr × Nat) :=
+  let e := e.cleanupAnnotations
+  if e.isAppOfArity ``HSub.hSub 6 then
+    match natLit? (e.getArg! 5) with
+    | some d => some (e.getArg! 4, d)
+    | none => none
+  else none
+
+private meta def tryFastBv (g : Lean.MVarId) : Lean.MetaM Bool := g.withContext do
+  let ty ← Lean.instantiateMVars (← g.getType)
+  let ty := ty.cleanupAnnotations
+  let tryClose (prf : Lean.Expr) : Lean.MetaM Bool := do
+    let saved ← Lean.saveState
+    try
+      let pty ← Lean.Meta.inferType prf
+      if ← Lean.Meta.isDefEq pty ty then
+        g.assign prf
+        return true
+      else
+        Lean.restoreState saved; return false
+    catch _ =>
+      Lean.restoreState saved; return false
+  let rflTrue ← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true)
+  let mkBv (n : Nat) := Lean.mkApp2 (Lean.mkConst ``BitVec.ofNat) (Lean.mkRawNatLit 64) (Lean.mkRawNatLit n)
+  -- 1. Equality
+  if let some (eqTy, lhs, rhs) := ty.eq? then
+    let eqTy := eqTy.cleanupAnnotations
+    if eqTy.isAppOfArity ``BitVec 1 then
+      -- 1a. x + a + ... = x + c + ...
+      let (lb, loffs) := peelBvAdd lhs
+      let (rb, roffs) := peelBvAdd rhs
+      if lb == rb then
+        let lsum := loffs.foldl (· + ·) 0
+        let rsum := roffs.foldl (· + ·) 0
+        if lsum % (2 ^ 64) == rsum % (2 ^ 64) then
+          if loffs.length == 2 && roffs.length == 1 then
+            let prf := Lean.mkApp5 (Lean.mkConst ``bv_add_assoc_eq) lb (mkBv loffs[0]!) (mkBv loffs[1]!) (mkBv roffs[0]!)
+              (← Lean.Meta.mkEqRefl (mkBv roffs[0]!))
+            if (← tryClose prf) then return true
+          else if loffs.length == 1 && roffs.length == 2 then
+            let prf0 := Lean.mkApp5 (Lean.mkConst ``bv_add_assoc_eq) rb (mkBv roffs[0]!) (mkBv roffs[1]!) (mkBv loffs[0]!)
+              (← Lean.Meta.mkEqRefl (mkBv loffs[0]!))
+            let prf ← Lean.Meta.mkEqSymm prf0
+            if (← tryClose prf) then return true
+          else if loffs.length == 3 && roffs.length == 1 then
+            let prf := Lean.mkApp6 (Lean.mkConst ``bv_add3_eq) lb (mkBv loffs[0]!) (mkBv loffs[1]!) (mkBv loffs[2]!) (mkBv roffs[0]!)
+              (← Lean.Meta.mkEqRefl (mkBv roffs[0]!))
+            if (← tryClose prf) then return true
+          else if loffs.length == 2 && roffs.length == 2 then
+            let e := lsum % (2 ^ 64)
+            let prf := Lean.mkAppN (Lean.mkConst ``bv_add2_eq_add2)
+              #[lb, mkBv loffs[0]!, mkBv loffs[1]!, mkBv roffs[0]!, mkBv roffs[1]!, mkBv e,
+                ← Lean.Meta.mkEqRefl (mkBv e), ← Lean.Meta.mkEqRefl (mkBv e)]
+            if (← tryClose prf) then return true
+      -- 1b. (x + a) - b = x + c
+      if let some (lsubL, b) := peelBvSub lhs then
+        let (xL, xOffs) := peelBvAdd lsubL
+        if xOffs.length == 1 && xL == rb && roffs.length == 1 then
+          let a := xOffs[0]!; let c := roffs[0]!
+          if a ≥ b && (a - b) % (2 ^ 64) == c % (2 ^ 64) then
+            let prf := Lean.mkApp5 (Lean.mkConst ``bv_add_sub_eq) xL (mkBv a) (mkBv b) (mkBv c)
+              (← Lean.Meta.mkEqRefl (mkBv c))
+            if (← tryClose prf) then return true
+      -- 1c. x - a = (x - b) + c
+      if let some (xL, a) := peelBvSub lhs then
+        if roffs.length == 1 then
+          if let some (xR, b) := peelBvSub rb then
+            let c := roffs[0]!
+            if xL == xR && b ≥ c && (b - c) % (2 ^ 64) == a % (2 ^ 64) then
+              let prf := Lean.mkApp5 (Lean.mkConst ``bv_sub_eq_sub_add) xL (mkBv a) (mkBv b) (mkBv c)
+                (← Lean.Meta.mkEqRefl (mkBv a))
+              if (← tryClose prf) then return true
+    -- 2. Alignment: p.toNat % k = 0
+    if lhs.isAppOfArity ``HMod.hMod 6 && natLit? rhs == some 0 then
+      if let some k := natLit? (lhs.getArg! 5) then
+        if k > 0 then
+          let arg := (lhs.getArg! 4).cleanupAnnotations
+          if arg.isAppOfArity ``BitVec.toNat 2 then
+            let (base, offs) := peelBvAdd (arg.getArg! 1)
+            let offSum := offs.foldl (· + ·) 0
+            if offSum % k == 0 then
+              let lctx ← Lean.getLCtx
+              -- 2a. base + offs
+              if offs.length == 1 || offs.length == 2 then
+                let mut alHyps : Array (Lean.Expr × Nat) := #[]
+                let mut bndHyps : Array (Lean.Expr × Nat) := #[]
+                for decl in lctx do
+                  if decl.isImplementationDetail then continue
+                  let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+                  if let some (_, dl, dr) := dty.eq? then
+                    if dl.isAppOfArity ``HMod.hMod 6 && natLit? dr == some 0 then
+                      if let some m := natLit? (dl.getArg! 5) then
+                        if m % k == 0 then
+                          let da := (dl.getArg! 4).cleanupAnnotations
+                          if da.isAppOfArity ``BitVec.toNat 2 && da.getArg! 1 == base then
+                            alHyps := alHyps.push (decl.toExpr, m)
+                  else if dty.isAppOfArity ``LE.le 4 && natLit? (dty.getArg! 3) == some (2 ^ 64) then
+                    let dl := (dty.getArg! 2).cleanupAnnotations
+                    if dl.isAppOfArity ``HAdd.hAdd 6 then
+                      let da := (dl.getArg! 4).cleanupAnnotations
+                      if da.isAppOfArity ``BitVec.toNat 2 && da.getArg! 1 == base then
+                        if let some b := natLit? (dl.getArg! 5) then
+                          if offSum < b then bndHyps := bndHyps.push (decl.toExpr, b)
+                for (hal, m) in alHyps do
+                  for (hb, b) in bndHyps do
+                    let prf := match offs with
+                      | [o0] => Lean.mkAppN (Lean.mkConst ``ab_al)
+                          #[base, Lean.mkRawNatLit m, Lean.mkRawNatLit k, Lean.mkRawNatLit b,
+                            Lean.mkRawNatLit o0, hal, hb, rflTrue, rflTrue, rflTrue]
+                      | [o0, o1] => Lean.mkAppN (Lean.mkConst ``ab_al2)
+                          #[base, Lean.mkRawNatLit m, Lean.mkRawNatLit k, Lean.mkRawNatLit b,
+                            Lean.mkRawNatLit o0, Lean.mkRawNatLit o1, hal, hb, rflTrue, rflTrue, rflTrue]
+                      | _ => hb
+                    if (← tryClose prf) then return true
+              -- 2b. (x - d) or (x - d) + off
+              if let some (xBase, d) := peelBvSub base then
+                if d % k == 0 && d < 2 ^ 64 && offs.length ≤ 1 then
+                  let mut alHyps : Array (Lean.Expr × Nat) := #[]
+                  let mut leHyps : Array (Lean.Expr × Nat) := #[]
+                  for decl in lctx do
+                    if decl.isImplementationDetail then continue
+                    let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+                    if let some (_, dl, dr) := dty.eq? then
+                      if dl.isAppOfArity ``HMod.hMod 6 && natLit? dr == some 0 then
+                        if let some m := natLit? (dl.getArg! 5) then
+                          if m % k == 0 then
+                            let da := (dl.getArg! 4).cleanupAnnotations
+                            if da.isAppOfArity ``BitVec.toNat 2 && da.getArg! 1 == xBase then
+                              alHyps := alHyps.push (decl.toExpr, m)
+                    else if dty.isAppOfArity ``LE.le 4 then
+                      let dr := (dty.getArg! 3).cleanupAnnotations
+                      if dr.isAppOfArity ``BitVec.toNat 2 && dr.getArg! 1 == xBase then
+                        if let some b := natLit? (dty.getArg! 2) then
+                          if d ≤ b then leHyps := leHyps.push (decl.toExpr, b)
+                  for (hal, m) in alHyps do
+                    for (hle, b) in leHyps do
+                      if offs.isEmpty then
+                        let prf := Lean.mkAppN (Lean.mkConst ``ab_al_sub)
+                          #[xBase, Lean.mkRawNatLit m, Lean.mkRawNatLit k, Lean.mkRawNatLit b,
+                            Lean.mkRawNatLit d, hal, hle, rflTrue, rflTrue, rflTrue, rflTrue]
+                        if (← tryClose prf) then return true
+                      else if offs.length == 1 && offs[0]! < d then
+                        let prf := Lean.mkAppN (Lean.mkConst ``ab_al_sub_add)
+                          #[xBase, Lean.mkRawNatLit m, Lean.mkRawNatLit k, Lean.mkRawNatLit b,
+                            Lean.mkRawNatLit d, Lean.mkRawNatLit offs[0]!, hal, hle,
+                            rflTrue, rflTrue, rflTrue, rflTrue, rflTrue, rflTrue]
+                        if (← tryClose prf) then return true
+  -- 3. Upper bound: p.toNat + sz ≤ 2 ^ 64 or p.toNat + sz1 + sz2 ≤ 2 ^ 64
+  if ty.isAppOfArity ``LE.le 4 && natLit? (ty.getArg! 3) == some (2 ^ 64) then
+    let lhs := (ty.getArg! 2).cleanupAnnotations
+    if lhs.isAppOfArity ``HAdd.hAdd 6 then
+      let (pExpr?, sz?, wrapAssoc) :=
+        let a := (lhs.getArg! 4).cleanupAnnotations
+        match natLit? (lhs.getArg! 5) with
+        | some s2 =>
+          if a.isAppOfArity ``BitVec.toNat 2 then (some (a.getArg! 1), some s2, none)
+          else if a.isAppOfArity ``HAdd.hAdd 6 then
+            let aa := (a.getArg! 4).cleanupAnnotations
+            match natLit? (a.getArg! 5) with
+            | some s1 =>
+              if aa.isAppOfArity ``BitVec.toNat 2 then
+                (some (aa.getArg! 1), some (s1 + s2), some (aa, a.getArg! 5, lhs.getArg! 5))
+              else (none, none, none)
+            | none => (none, none, none)
+          else (none, none, none)
+        | none => (none, none, none)
+      if let (some pExpr, some sz) := (pExpr?, sz?) then
+        let finish (prf : Lean.Expr) : Lean.MetaM Bool := do
+          let prf' := match wrapAssoc with
+            | none => prf
+            | some (aa, s1e, s2e) =>
+              Lean.mkAppN (Lean.mkConst ``nat_add_le_of_assoc) #[aa, s1e, s2e, ty.getArg! 3, prf]
+          tryClose prf'
+        let (base, offs) := peelBvAdd pExpr
+        let totalOff := offs.foldl (· + ·) 0
+        let lctx ← Lean.getLCtx
+        -- 3a. base has bound hyp: base.toNat + b ≤ 2 ^ 64
+        for decl in lctx do
+          if decl.isImplementationDetail then continue
+          let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+          if dty.isAppOfArity ``LE.le 4 && natLit? (dty.getArg! 3) == some (2 ^ 64) then
+            let dl := (dty.getArg! 2).cleanupAnnotations
+            if dl.isAppOfArity ``HAdd.hAdd 6 then
+              let da := (dl.getArg! 4).cleanupAnnotations
+              if da.isAppOfArity ``BitVec.toNat 2 && da.getArg! 1 == base then
+                if let some b := natLit? (dl.getArg! 5) then
+                  if totalOff + sz ≤ b then
+                    let prf? := match offs with
+                      | [] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd0)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit sz, decl.toExpr, rflTrue]
+                      | [o0] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit o0, Lean.mkRawNatLit sz, decl.toExpr, rflTrue]
+                      | [o0, o1] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd2)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit o0, Lean.mkRawNatLit o1, Lean.mkRawNatLit sz, decl.toExpr, rflTrue]
+                      | [o0, o1, o2] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd3)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit o0, Lean.mkRawNatLit o1, Lean.mkRawNatLit o2, Lean.mkRawNatLit sz, decl.toExpr, rflTrue]
+                      | _ => none
+                    if let some prf := prf? then
+                      if (← finish prf) then return true
+        -- 3b. base = xBase - d, with hyp b ≤ xBase.toNat
+        if let some (xBase, d) := peelBvSub base then
+          if totalOff + sz ≤ d && d < 2 ^ 64 then
+            for decl in lctx do
+              if decl.isImplementationDetail then continue
+              let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+              if dty.isAppOfArity ``LE.le 4 then
+                let dr := (dty.getArg! 3).cleanupAnnotations
+                if dr.isAppOfArity ``BitVec.toNat 2 && dr.getArg! 1 == xBase then
+                  if let some b := natLit? (dty.getArg! 2) then
+                    if d ≤ b then
+                      let prf? := match offs with
+                        | [] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd_sub)
+                            #[xBase, Lean.mkRawNatLit b, Lean.mkRawNatLit d, Lean.mkRawNatLit sz, decl.toExpr, rflTrue, rflTrue, rflTrue]
+                        | [o0] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd_sub_add)
+                            #[xBase, Lean.mkRawNatLit b, Lean.mkRawNatLit d, Lean.mkRawNatLit o0, Lean.mkRawNatLit sz, decl.toExpr, rflTrue, rflTrue, rflTrue]
+                        | [o0, o1] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd_sub_add2)
+                            #[xBase, Lean.mkRawNatLit b, Lean.mkRawNatLit d, Lean.mkRawNatLit o0, Lean.mkRawNatLit o1, Lean.mkRawNatLit sz, decl.toExpr, rflTrue, rflTrue, rflTrue]
+                        | _ => none
+                      if let some prf := prf? then
+                        if (← finish prf) then return true
+  -- 4. Non-zero: p ≠ 0#64
+  if ty.isAppOfArity ``Ne 3 && natLit? (ty.getArg! 2) == some 0 then
+    let (base, offs) := peelBvAdd (ty.getArg! 1)
+    let offSum := offs.foldl (· + ·) 0
+    if offSum > 0 then
+      let lctx ← Lean.getLCtx
+      if offs.length == 1 || offs.length == 2 then
+        for decl in lctx do
+          if decl.isImplementationDetail then continue
+          let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+          if dty.isAppOfArity ``LE.le 4 && natLit? (dty.getArg! 3) == some (2 ^ 64) then
+            let dl := (dty.getArg! 2).cleanupAnnotations
+            if dl.isAppOfArity ``HAdd.hAdd 6 then
+              let da := (dl.getArg! 4).cleanupAnnotations
+              if da.isAppOfArity ``BitVec.toNat 2 && da.getArg! 1 == base then
+                if let some b := natLit? (dl.getArg! 5) then
+                  if offSum < b then
+                    let prf := match offs with
+                      | [o0] => Lean.mkAppN (Lean.mkConst ``ab_ne0)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit o0, decl.toExpr, rflTrue, rflTrue]
+                      | [o0, o1] => Lean.mkAppN (Lean.mkConst ``ab_ne0_2)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit o0, Lean.mkRawNatLit o1, decl.toExpr, rflTrue, rflTrue]
+                      | _ => decl.toExpr
+                    if (← tryClose prf) then return true
+      if let some (xBase, d) := peelBvSub base then
+        if offs.length == 1 && offSum < d && d < 2 ^ 64 then
+          for decl in lctx do
+            if decl.isImplementationDetail then continue
+            let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+            if dty.isAppOfArity ``LE.le 4 then
+              let dr := (dty.getArg! 3).cleanupAnnotations
+              if dr.isAppOfArity ``BitVec.toNat 2 && dr.getArg! 1 == xBase then
+                if let some b := natLit? (dty.getArg! 2) then
+                  if d ≤ b then
+                    let prf := Lean.mkAppN (Lean.mkConst ``ab_ne0_sub_add)
+                      #[xBase, Lean.mkRawNatLit b, Lean.mkRawNatLit d, Lean.mkRawNatLit offs[0]!,
+                        decl.toExpr, rflTrue, rflTrue, rflTrue, rflTrue]
+                    if (← tryClose prf) then return true
+  return false
+
+local elab "fast_bv" : tactic => do
+  let g ← Lean.Elab.Tactic.getMainGoal
+  if (← tryFastBv g) then
+    Lean.Elab.Tactic.replaceMainGoal []
+  else
+    Lean.Elab.Tactic.evalTactic (← `(tactic| bv_omega))
+
 /-! ## 1. Shared Local Helpers & `SYS_mremap` Shrinking VMA Leaf -/
 
 private theorem take_append_of_le {α : Type} {xs ys : List α} {n : Nat} (hle : xs.length ≤ n) :
@@ -152,10 +792,10 @@ private theorem take_append_of_le {α : Type} {xs ys : List α} {n : Nat} (hle :
     | zero => simp at hle
     | succ k =>
       simp only [List.cons_append, List.take_succ_cons, List.length_cons] at hle ⊢
-      rw [ih (by omega), Nat.succ_sub_succ]
+      rw [ih (by pm_omega), Nat.succ_sub_succ]
 
 private theorem length_take_of_le {α : Type} {xs : List α} {n : Nat} (hle : n ≤ xs.length) :
-    (xs.take n).length = n := by rw [List.length_take]; omega
+    (xs.take n).length = n := by rw [List.length_take]; pm_omega
 
 /-- Shrinking `mremap(oldAddr, oldLen, newLen, MREMAP_MAYMOVE = 1)` (`stackNeed := 144`) over
 `vmaTokenAt vg`. -/
@@ -212,8 +852,8 @@ private theorem mremap_shrink_vma_at_sym_ok (vg : VaGranularity) {onExit : Proce
   sym_branch hcond
   · exfalso; simp only [decide_eq_true_eq] at hcond
     have hvg : vg.slotBytes ≤ 2 ^ 36 := by cases vg <;> decide
-    have hx_le : rb.x2.toNat ≤ Arm64.pageAlignUp rb.x2.toNat := by unfold Arm64.pageAlignUp PAGE_SIZE; omega
-    have hlt := BitVec.lt_def.mp hcond; change 0x7ffffffffffffffe < rb.x2.toNat at hlt; omega
+    have hx_le : rb.x2.toNat ≤ Arm64.pageAlignUp rb.x2.toNat := by unfold Arm64.pageAlignUp PAGE_SIZE; pm_omega
+    have hlt := BitVec.lt_def.mp hcond; change 0x7ffffffffffffffe < rb.x2.toNat at hlt; pm_omega
   sym_steps; sym_bind_regs rSvc
   have hw0 := codeAtomLoaded_word_noReloc (atom := mremapAtom) (pl := pl)
     (off := 0x30) (by decide) (by decide) (by decide) (by decide)
@@ -351,20 +991,20 @@ private theorem zext32_ofNat64 {n : Nat} (hn : n < 2 ^ 32) :
     BitVec.zeroExtend W.w64.bits (BitVec.ofNat 32 n) = BitVec.ofNat 64 n := by
   apply BitVec.eq_of_toNat_eq
   simp [BitVec.zeroExtend, BitVec.toNat_setWidth, W.bits]
-  omega
+  pm_omega
 
-private theorem add_neg3_64 (a : BitVec 64) : a + 0xfffffffffffffffd#64 = a - 3#64 := by bv_omega
-private theorem add_neg4_64 (a : BitVec 64) : a + 0xfffffffffffffffc#64 = a - 4#64 := by bv_omega
-private theorem add_neg5_64 (a : BitVec 64) : a + 0xfffffffffffffffb#64 = a - 5#64 := by bv_omega
-private theorem bv32_add_sub_cancel_l (a b : BitVec 32) : (a + b) - a = b := by bv_omega
-private theorem bv32_eq_zero_of_add_eq (a b : BitVec 32) (h : a + b = a) : b = 0#32 := by bv_omega
+private theorem add_neg3_64 (a : BitVec 64) : a + 0xfffffffffffffffd#64 = a - 3#64 := by fast_bv
+private theorem add_neg4_64 (a : BitVec 64) : a + 0xfffffffffffffffc#64 = a - 4#64 := by fast_bv
+private theorem add_neg5_64 (a : BitVec 64) : a + 0xfffffffffffffffb#64 = a - 5#64 := by fast_bv
+private theorem bv32_add_sub_cancel_l (a b : BitVec 32) : (a + b) - a = b := by fast_bv
+private theorem bv32_eq_zero_of_add_eq (a b : BitVec 32) (h : a + b = a) : b = 0#32 := by fast_bv
 
 private theorem lshr64_12_ofNat {n : Nat} (hn : n < 2 ^ 64) :
     BitVec.ofNat 64 n >>> ((12#64 : BitVec 64).toNat % W.w64.bits) = BitVec.ofNat 64 (n / 4096) := by
   apply BitVec.eq_of_toNat_eq
   have hm : (12#64 : BitVec 64).toNat % W.w64.bits = 12 := by decide
   rw [hm, BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (by omega : n / 4096 < 2 ^ 64),
+    Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (by pm_omega : n / 4096 < 2 ^ 64),
     Nat.shiftRight_eq_div_pow]
 
 private theorem shl32_5_mod (v : BitVec 32) :
@@ -385,7 +1025,7 @@ private theorem ibHdrByte_le4_v4 {idx s : Nat} (hidx : idx < 32) (hs1 : 1 ≤ s)
   have hsh : BitVec.ofNat 32 s <<< 5 = BitVec.ofNat 32 (32 * s) := by
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
-    omega
+    pm_omega
   rw [hsh]
   have hadd : BitVec.ofNat 32 idx + BitVec.ofNat 32 (32 * s) = BitVec.ofNat 32 (idx + 32 * s) := by
     apply BitVec.eq_of_toNat_eq
@@ -395,14 +1035,14 @@ private theorem ibHdrByte_le4_v4 {idx s : Nat} (hidx : idx < 32) (hs1 : 1 ≤ s)
     apply BitVec.eq_of_toNat_eq
     change (BitVec.ofNat 32 (idx + 32 * s)).toNat &&& (2 ^ 8 - 1) = (BitVec.ofNat 32 (idx + 32 * s)).toNat
     rw [Nat.and_two_pow_sub_one_eq_mod]
-    simp; omega
-  rw [hand, zext32_ofNat64 (by omega : idx + 32 * s < 2 ^ 32)]
+    simp; pm_omega
+  rw [hand, zext32_ofNat64 (by pm_omega : idx + 32 * s < 2 ^ 32)]
   unfold ibHdrByte ibHdrTag5
-  simp only [beq_false_of_ne (by omega : s ≠ 0), hs4, Bool.false_eq_true, ↓reduceIte,
+  simp only [beq_false_of_ne (by pm_omega : s ≠ 0), hs4, Bool.false_eq_true, ↓reduceIte,
     Nat.mod_eq_of_lt hidx]
   have hor : (idx ||| (s <<< 5)) = idx + 32 * s := by
     have : ∀ (a : Fin 32) (b : Fin 5), (a.val ||| (b.val <<< 5)) = a.val + 32 * b.val := by decide
-    exact this ⟨idx, hidx⟩ ⟨s, by omega⟩
+    exact this ⟨idx, hidx⟩ ⟨s, by pm_omega⟩
   rw [hor]; change BitVec.truncate 8 (BitVec.ofNat 64 (idx + 32 * s)) = BitVec.ofNat 8 (idx + 32 * s)
   apply BitVec.eq_of_toNat_eq; simp [BitVec.truncate]
 
@@ -417,11 +1057,11 @@ private theorem ibHdrByte_ge5_v4 {idx s : Nat} (hidx : idx < 32) (hs5 : 5 ≤ s)
       change ((BitVec.ofNat 32 a.val - 0x60#32).toNat &&& (2 ^ 8 - 1)) = (BitVec.ofNat 32 (a.val + 160)).toNat
       rw [Nat.and_two_pow_sub_one_eq_mod]
       have ha := a.isLt
-      simp [BitVec.toNat_sub]; omega
+      simp [BitVec.toNat_sub]; pm_omega
     exact hfin ⟨idx, hidx⟩
-  rw [hsub, zext32_ofNat64 (by omega : idx + 160 < 2 ^ 32)]
+  rw [hsub, zext32_ofNat64 (by pm_omega : idx + 160 < 2 ^ 32)]
   unfold ibHdrByte ibHdrTag5
-  simp only [beq_false_of_ne (by omega : s ≠ 0), show ¬(s ≤ 4) by omega,
+  simp only [beq_false_of_ne (by pm_omega : s ≠ 0), show ¬(s ≤ 4) by pm_omega,
     Bool.false_eq_true, ↓reduceIte, Nat.mod_eq_of_lt hidx]
   have hor : (idx ||| (5 <<< 5)) = idx + 160 := by
     have : ∀ a : Fin 32, (a.val ||| (5 <<< 5)) = a.val + 160 := by decide
@@ -441,10 +1081,10 @@ private theorem eval_mremap_blk45_cond {sc newReq : Nat} (hnew_max : newReq ≤ 
   rw [trunc32_ofNat64 sc]
   have hlt_sc : (0x2f#32 : BitVec 32).ult (BitVec.ofNat 32 sc) = decide (sc = MMAP_SC) := by
     rcases hsc_cases with h48 | h63
-    · have hne : sc ≠ MMAP_SC := by unfold MMAP_SC; omega
+    · have hne : sc ≠ MMAP_SC := by unfold MMAP_SC; pm_omega
       rw [decide_eq_false hne]
-      simp only [BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : sc < 2 ^ 32)]
-      exact decide_eq_false (by omega)
+      simp only [BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega : sc < 2 ^ 32)]
+      exact decide_eq_false (by pm_omega)
     · rw [h63]; decide
   rw [hlt_sc]
   by_cases h63 : sc = MMAP_SC
@@ -454,19 +1094,19 @@ private theorem eval_mremap_blk45_cond {sc newReq : Nat} (hnew_max : newReq ≤ 
       cases h : decide (newReq = 131051)
       · rw [beq_eq_false_iff_ne]; intro hb
         have htn := congrArg BitVec.toNat hb
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at htn
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega)] at htn
         exact (decide_eq_false_iff_not.mp h) htn
       · rw [decide_eq_true_iff.mp h]; exact beq_self_eq_true _
     have huge : (131051#64 : BitVec 64).ule (BitVec.ofNat 64 newReq) = decide (131051 ≤ newReq) := by
-      simp only [BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : newReq < 2 ^ 64)]
+      simp only [BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega : newReq < 2 ^ 64)]
     rw [heq, huge, hthr]
     by_cases h1 : 131052 ≤ newReq
-    · have h2 : 131051 ≤ newReq := by omega
-      have h3 : newReq ≠ 131051 := by omega
+    · have h2 : 131051 ≤ newReq := by pm_omega
+      have h3 : newReq ≠ 131051 := by pm_omega
       simp [h1, h2, h3]
     · by_cases h2 : newReq = 131051
       · simp [h2]
-      · have h3 : ¬(131051 ≤ newReq) := by omega
+      · have h3 : ¬(131051 ≤ newReq) := by pm_omega
         simp [h1, h3]
   · simp [h63]
 
@@ -511,7 +1151,7 @@ private theorem mremap_tag0_tr8 :
 private theorem mremap_tag_ge5_tr8 {newRemSlack : Nat} (hge5 : 5 ≤ newRemSlack) :
     BitVec.truncate 8 (BitVec.truncate W.w32.bits 0xa0#64) = ibHdrByte 0 newRemSlack := by
   unfold ibHdrByte ibHdrTag5
-  simp only [beq_false_of_ne (by omega : newRemSlack ≠ 0), show ¬(newRemSlack ≤ 4) by omega,
+  simp only [beq_false_of_ne (by pm_omega : newRemSlack ≠ 0), show ¬(newRemSlack ≤ 4) by pm_omega,
     Bool.false_eq_true, ↓reduceIte]
   decide
 
@@ -524,18 +1164,18 @@ private theorem mremap_tag_le4_tr8 {newRemSlack : Nat} (hpos : 1 ≤ newRemSlack
   rw [trunc32_ofNat64 newRemSlack, shl32_5_mod, BitVec.add_zero] at h1
   exact h1
 
-private theorem neg1_add1_eq_zero : (-1#64 : BitVec 64) + 1#64 = 0#64 := by bv_omega
+private theorem neg1_add1_eq_zero : (-1#64 : BitVec 64) + 1#64 = 0#64 := by fast_bv
 
 private theorem add1_eq_zero_iff_neg1 (a : BitVec 64) : (a + 1#64 == 0#64) = (a == -1#64) := by
   cases h : (a == -1#64)
-  · rw [beq_eq_false_iff_ne] at h ⊢; intro h0; apply h; bv_omega
+  · rw [beq_eq_false_iff_ne] at h ⊢; intro h0; apply h; fast_bv
   · rw [beq_iff_eq] at h; rw [h, neg1_add1_eq_zero]; rfl
 
 private theorem sle32_4_ofNat {n : Nat} (hn : n < 4096) :
     (BitVec.ofNat 32 n).sle 4#32 = decide (n ≤ 4) := by
   rw [BitVec.sle_eq_decide]
   have htoInt : (BitVec.ofNat 32 n).toInt = ((n : Nat) : Int) := by
-    rw [BitVec.toInt_eq_toNat_cond]; simp; omega
+    rw [BitVec.toInt_eq_toNat_cond]; simp; pm_omega
   rw [htoInt]
   change decide (((n : Nat) : Int) ≤ 4) = decide (n ≤ 4)
   by_cases h : n ≤ 4 <;> simp [h]
@@ -602,29 +1242,29 @@ private theorem relocatable_append {onExit : ProcessOutcome → Prop}
     (h1 : RelocatableSlice onExit P1 n1) (h2 : RelocatableSlice onExit P2 n2) :
     RelocatableSlice onExit (fun b => P1 b ∗ P2 (b + BitVec.ofNat 64 n1)) (n1 + n2) := by
   constructor; intro pc R post base hbase hk
-  have hb1 : base.toNat + n1 ≤ 2 ^ 64 := by omega
+  have hb1 : base.toNat + n1 ≤ 2 ^ 64 := by pm_omega
   have hb2 : (base + BitVec.ofNat 64 n1).toNat + n2 ≤ 2 ^ 64 := by
     by_cases hn2 : n2 = 0
-    · subst hn2; have := (base + BitVec.ofNat 64 n1).isLt; omega
-    · rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : n1 < 2 ^ 64),
-        Nat.mod_eq_of_lt (by omega : base.toNat + n1 < 2 ^ 64)]; omega
+    · subst hn2; have := (base + BitVec.ofNat 64 n1).isLt; pm_omega
+    · rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega : n1 < 2 ^ 64),
+        Nat.mod_eq_of_lt (by pm_omega : base.toNat + n1 < 2 ^ 64)]; pm_omega
   refine Reaches.mono_pre (show (P1 base ∗ P2 (base + BitVec.ofNat 64 n1)) ∗ R ⊢
     P1 base ∗ (P2 (base + BitVec.ofNat 64 n1) ∗ R) by sep_frame) ?_
   refine h1.run base hb1 fun bs1 hbs1 hrec1 => ?_
   refine Reaches.mono_pre (show ptsTo base .full bs1 ∗ (P2 (base + BitVec.ofNat 64 n1) ∗ R) ⊢
     P2 (base + BitVec.ofNat 64 n1) ∗ (ptsTo base .full bs1 ∗ R) by sep_frame) ?_
   refine h2.run (base + BitVec.ofNat 64 n1) hb2 fun bs2 hbs2 hrec2 => ?_
-  have hap : bs1.length + bs2.length ≤ 2 ^ 64 := by omega
+  have hap : bs1.length + bs2.length ≤ 2 ^ 64 := by pm_omega
   have hjoin : ptsTo (base + BitVec.ofNat 64 n1) .full bs2 ∗ (ptsTo base .full bs1 ∗ R) ⊢
       ptsTo base .full (bs1 ++ bs2) ∗ R := by
     rw [ptsTo_append hap, hbs1]; sep_frame
   refine Reaches.mono_pre hjoin (hk (bs1 ++ bs2) (by simp [hbs1, hbs2]) fun b' hb' => ?_)
-  have hb'1 : b'.toNat + n1 ≤ 2 ^ 64 := by omega
+  have hb'1 : b'.toNat + n1 ≤ 2 ^ 64 := by pm_omega
   have hb'2 : (b' + BitVec.ofNat 64 n1).toNat + n2 ≤ 2 ^ 64 := by
     by_cases hn2 : n2 = 0
-    · subst hn2; have := (b' + BitVec.ofNat 64 n1).isLt; omega
-    · rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : n1 < 2 ^ 64),
-        Nat.mod_eq_of_lt (by omega : b'.toNat + n1 < 2 ^ 64)]; omega
+    · subst hn2; have := (b' + BitVec.ofNat 64 n1).isLt; pm_omega
+    · rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega : n1 < 2 ^ 64),
+        Nat.mod_eq_of_lt (by pm_omega : b'.toNat + n1 < 2 ^ 64)]; pm_omega
   rw [ptsTo_append hap, hbs1]
   exact bupd_both_mr (hrec1 b' hb'1) (hrec2 (b' + BitVec.ofNat 64 n1) hb'2)
 
@@ -657,11 +1297,11 @@ private theorem relocatable_mmapPrefixAt {onExit : ProcessOutcome → Prop}
           (relocatable_ptsTo ([0#8, 0xe0#8] ++ leBytes16 (BitVec.ofNat 16 off)))
           (relocatable_uninit (16 * off - 4))
         simpa only [hlen4] using this
-      rw [show 16 * off = 4 + (16 * off - 4) by omega]
+      rw [show 16 * off = 4 + (16 * off - 4) by pm_omega]
       refine relocatable_congr h1 fun b12 _ => ?_
       unfold activeSlotOuterPrefixSep
       simp only [beq_false_of_ne hoff0, Bool.false_eq_true, ↓reduceIte]
-      have : (b12 + 4#64) - 4#64 = b12 := by bv_omega
+      have : (b12 + 4#64) - 4#64 = b12 := by fast_bv
       rw [this]
   have hib : RelocatableSlice onExit
       (fun bIb => ptsTo bIb .full (ibHeaderBytes 0 remSlack off) ∗
@@ -673,14 +1313,14 @@ private theorem relocatable_mmapPrefixAt {onExit : ProcessOutcome → Prop}
       (relocatable_ptsTo bs)
     simpa only [hlen_ib] using this
   have htot := relocatable_append (relocatable_append hhdr houter) hib
-  rw [show 16 + 16 * off + bs.length = (12 + 16 * off) + (4 + bs.length) by omega]
+  rw [show 16 + 16 * off + bs.length = (12 + 16 * off) + (4 + bs.length) by pm_omega]
   refine relocatable_congr htot fun b _ => ?_
   unfold mmapPrefixAt
-  have ha1 : (b + 12#64) + 4#64 = b + 16#64 := by bv_omega
+  have ha1 : (b + 12#64) + 4#64 = b + 16#64 := by fast_bv
   have ha2 : b + BitVec.ofNat 64 (12 + 16 * off) = (b + 16#64 + BitVec.ofNat 64 (16 * off)) - 4#64 := by
-    rw [BitVec.ofNat_add]; bv_omega
+    rw [BitVec.ofNat_add]; fast_bv
   have ha3 : ((b + 16#64 + BitVec.ofNat 64 (16 * off)) - 4#64) + 4#64 =
-      b + 16#64 + BitVec.ofNat 64 (16 * off) := by bv_omega
+      b + 16#64 + BitVec.ofNat 64 (16 * off) := by fast_bv
   change ((ptsToU64 b .full metaAddr ∗ ptsTo (b + 8#64) .full [activeByte] ∗ ptsToUninit (b + 9#64) 3) ∗
     activeSlotOuterPrefixSep ((b + 12#64) + 4#64) off) ∗
     (ptsTo (b + BitVec.ofNat 64 (12 + 16 * off)) .full (ibHeaderBytes 0 remSlack off) ∗
@@ -697,24 +1337,24 @@ private theorem relocatable_activeSlotSuffix {onExit : ProcessOutcome → Prop} 
   · by_cases hr4 : remSlack ≤ 4
     · have h1 := relocatable_append (onExit := onExit)
         (relocatable_ptsTo [0#8]) (relocatable_uninit (remSlack - 1))
-      rw [show remSlack = 1 + (remSlack - 1) by omega]
+      rw [show remSlack = 1 + (remSlack - 1) by pm_omega]
       refine relocatable_congr h1 fun pEnd _ => ?_
       unfold activeSlotSuffixSep
       have : ¬(1 + (remSlack - 1) == 0) = true := by simp
-      have hle : 1 + (remSlack - 1) ≤ 4 := by omega
+      have hle : 1 + (remSlack - 1) ≤ 4 := by pm_omega
       simp [this, hle]
     · by_cases hr5 : remSlack = 5
       · subst hr5
         have hlen5 : ([0#8] ++ leBytes32 5#32).length = 5 := by simp [leBytes32]
         have h5 := hlen5 ▸ relocatable_ptsTo (onExit := onExit) ([0#8] ++ leBytes32 5#32)
         refine relocatable_congr h5 fun pEnd _ => ?_
-        have hp5 : pEnd + 5#64 - 5#64 = pEnd := by bv_omega
+        have hp5 : pEnd + 5#64 - 5#64 = pEnd := by fast_bv
         unfold activeSlotSuffixSep; simp [hp5]
       · have hlen5 : ([0#8] ++ leBytes32 (BitVec.ofNat 32 remSlack)).length = 5 := by simp [leBytes32]
         have h6 := relocatable_append (onExit := onExit)
           (relocatable_append (onExit := onExit) (relocatable_ptsTo [0#8]) (relocatable_uninit (remSlack - 6)))
           (hlen5 ▸ relocatable_ptsTo (onExit := onExit) ([0#8] ++ leBytes32 (BitVec.ofNat 32 remSlack)))
-        have hlen_eq : (1 + (remSlack - 6)) + 5 = remSlack := by omega
+        have hlen_eq : (1 + (remSlack - 6)) + 5 = remSlack := by pm_omega
         rw [← hlen_eq]
         refine relocatable_congr h6 fun pEnd _ => ?_
         rw [hlen_eq]; unfold activeSlotSuffixSep
@@ -722,9 +1362,9 @@ private theorem relocatable_activeSlotSuffix {onExit : ProcessOutcome → Prop} 
           List.length_singleton]
         have ha : pEnd + BitVec.ofNat 64 (1 + (remSlack - 6)) =
             (pEnd + BitVec.ofNat 64 remSlack) - 5#64 := by
-          have hsub : 1 + (remSlack - 6) + 5 = remSlack := by omega
+          have hsub : 1 + (remSlack - 6) + 5 = remSlack := by pm_omega
           conv => rhs; rw [← hsub, BitVec.ofNat_add]
-          bv_omega
+          fast_bv
         rw [ha]; exact Entails.antisymm (by sep_frame) (by sep_frame)
 
 private theorem relocatable_mmapOldSuffixAt {onExit : ProcessOutcome → Prop} (uninitReq remSlack : Nat) :
@@ -792,10 +1432,10 @@ private theorem mremapShrinkPrefix_ok_at {vg : VaGranularity} {onExit : ProcessO
     (by sep_frame) ?_
   rintro ⟨hbase_pg, hx1_pos, hx2_pos, hshrink, hnew_slot, hpref_le, hbase_va, hlen_tot, hx3_1⟩
   have hva_lt64 : USER_VA_LIMIT < 2 ^ 64 := by decide
-  have hbase_pref : rb.x0.toNat + prefLen ≤ 2 ^ 64 := by omega
+  have hbase_pref : rb.x0.toNat + prefLen ≤ 2 ^ 64 := by pm_omega
   have hbSuf_bnd : (rb.x0 + BitVec.ofNat 64 prefLen).toNat + sufLen ≤ 2 ^ 64 := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : prefLen < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : rb.x0.toNat + prefLen < 2 ^ 64)]; omega
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega : prefLen < 2 ^ 64),
+      Nat.mod_eq_of_lt (by pm_omega : rb.x0.toNat + prefLen < 2 ^ 64)]; pm_omega
   refine Reaches.mono_pre (show _ ⊢ mmapPrefixAt metaAddr activeByte remSlack off bs rb.x0 ∗
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp 144 ∗
         mmapOldSuffixAt uninitReq remSlack (rb.x0 + BitVec.ofNat 64 prefLen) ∗
@@ -809,7 +1449,7 @@ private theorem mremapShrinkPrefix_ok_at {vg : VaGranularity} {onExit : ProcessO
     fun bsSuf hbsSuf hrecSuf => ?_
   let fullBs := bsPref ++ bsSuf
   have hfull_len : fullBs.length = oldPg := by simp [fullBs, hbsPref, hbsSuf]; exact hlen_tot
-  have hap_full : bsPref.length + bsSuf.length ≤ 2 ^ 64 := by omega
+  have hap_full : bsPref.length + bsSuf.length ≤ 2 ^ 64 := by pm_omega
   have hjoin_full : (ptsTo rb.x0 .full bsPref ∗ ptsTo (rb.x0 + BitVec.ofNat 64 prefLen) .full bsSuf) =
       ptsTo rb.x0 .full fullBs := by
     dsimp only [fullBs]; rw [ptsTo_append hap_full, hbsPref]
@@ -851,16 +1491,16 @@ private theorem mremapShrinkPrefix_ok_at {vg : VaGranularity} {onExit : ProcessO
           anonRange rb'_reg.x0 newPg ∗ vmaTokenAt vg rb'_reg.x0 newPg ∗
           physMem (oldPg - newPg) ∗ vaSlotsAt vg 2)) by sep_frame) ?_
       refine pure_sepConj_elim_left fun ⟨hne1, hmin, hpg, hva⟩ => ?_
-      have hnb_pref : rb'_reg.x0.toNat + prefLen ≤ 2 ^ 64 := by omega
+      have hnb_pref : rb'_reg.x0.toNat + prefLen ≤ 2 ^ 64 := by pm_omega
       have htake_eq : fullBs.take newPg = bsPref ++ bsSuf.take (newPg - prefLen) := by
         dsimp only [fullBs]
         rw [take_append_of_le (by rw [hbsPref]; exact hpref_le), hbsPref]
       have hsuf_take_len : (bsSuf.take (newPg - prefLen)).length = newPg - prefLen :=
-        length_take_of_le (by rw [hbsSuf]; omega)
+        length_take_of_le (by rw [hbsSuf]; pm_omega)
       have hsplit_nb : ptsTo rb'_reg.x0 .full (fullBs.take newPg) =
           (ptsTo rb'_reg.x0 .full bsPref ∗
            ptsTo (rb'_reg.x0 + BitVec.ofNat 64 prefLen) .full (bsSuf.take (newPg - prefLen))) := by
-        rw [htake_eq, ptsTo_append (by rw [hbsPref, hsuf_take_len]; omega), hbsPref]
+        rw [htake_eq, ptsTo_append (by rw [hbsPref, hsuf_take_len]; pm_omega), hbsPref]
       have hdemote :
           ptsTo (rb'_reg.x0 + BitVec.ofNat 64 prefLen) .full (bsSuf.take (newPg - prefLen)) ⊢
           |==> ptsToUninit (rb'_reg.x0 + BitVec.ofNat 64 prefLen) (newPg - prefLen) := by
@@ -978,13 +1618,13 @@ private theorem wp_realloc_shrink_fallback_34_at
   refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ hreas)) ?_
   have hmax_lt64 : MAX_MALLOC_REQ < 2 ^ 64 := by decide
   have hptr_pos : 0 < ptr.toNat := by
-    by_contra h0; exact hptr_nz (BitVec.eq_of_toNat_eq (by simp; omega))
+    by_contra h0; exact hptr_nz (BitVec.eq_of_toNat_eq (by simp; pm_omega))
   have ⟨hm_phys, hm_slots, hfb_phys, hfb_slots⟩ :=
     realloc_fallback_budget_bounds (oldReq := oldReq) hphys_avail hslots_avail
   have hbs_toNat : (BitVec.ofNat 64 bs.length).toNat = bs.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega)]
   have hold_toNat : (BitVec.ofNat 64 oldReq).toNat = oldReq := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega)]
   refine wpBlockTerm_step_v4 (blkId := 34) (by rfl) ?_
   apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased
   let malSpec := v4SpecOfAbiSpec1 ccMallocImpl cc1_1
@@ -1054,9 +1694,9 @@ private theorem wp_realloc_shrink_fallback_34_at
   apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased
   apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased; apply wpOps_cons_pure_erased
   apply wpOps_cons_pure_erased
-  have hsub_old : (ptr + BitVec.ofNat 64 oldReq) - ptr = BitVec.ofNat 64 oldReq := by bv_omega
+  have hsub_old : (ptr + BitVec.ofNat 64 oldReq) - ptr = BitVec.ofNat 64 oldReq := by fast_bv
   have hule_old : (BitVec.ofNat 64 oldReq).ule (BitVec.ofNat 64 bs.length) = false := by
-    simp only [BitVec.ule, hold_toNat, hbs_toNat, decide_eq_false_iff_not]; omega
+    simp only [BitVec.ule, hold_toNat, hbs_toNat, decide_eq_false_iff_not]; pm_omega
   let cpSpec := v4SpecOfAbiSpec1 ccMemcpy cc3_1 (memcpyVecPrefixSpec bs bs.length)
   refine wpOps_call_erased_1 (spec := cpSpec)
     (F := ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (oldReq - bs.length) ∗
@@ -1078,7 +1718,7 @@ private theorem wp_realloc_shrink_fallback_34_at
     rw [hPreEq, hbs_toNat, Nat.sub_self, ptsToUninit_zero]
     have hp : bs.length ≤ bs.length ∧ bs.length = bs.length ∧
         newPtr.toNat + bs.length ≤ 2 ^ 64 ∧ ptr.toNat + bs.length ≤ 2 ^ 64 :=
-      ⟨Nat.le_refl _, rfl, hnp_64, by omega⟩
+      ⟨Nat.le_refl _, rfl, hnp_64, by pm_omega⟩
     sep_frame
   · intro rv
     simp only [evalCorePureOp, evalBinOp, evalCmpPred, evalOvfPred, ProofLib.V4.L2.cmpPredInvert,
@@ -1122,7 +1762,7 @@ private theorem wp_realloc_shrink_fallback_34_at
             (slotsAvail - mallocSlotsCost bs.length)) := rfl
     rw [hPreEq]
     have hp : ptr = ptr ∧ ptr ≠ 0#64 ∧ bs.length ≤ oldReq ∧ oldReq ≤ 2 ^ 64 :=
-      ⟨rfl, hptr_nz, Nat.le_of_lt hlt_shrink, by omega⟩
+      ⟨rfl, hptr_nz, Nat.le_of_lt hlt_shrink, by pm_omega⟩
     sep_frame
   · simp only [evalCorePureOp, evalBinOp, envGetList_cons_v4, envGetList_nil_v4,
       envGet_zero_v4, envGet_succ_v4, val_asInt_self_v4, List.reverse, List.reverseAux, BitVec.zero_or]
@@ -1142,7 +1782,7 @@ private theorem wp_realloc_shrink_fallback_34_at
   refine Entails.trans ?_ (sepExists_intro _ newPtr)
   refine Entails.trans ?_ (sepExists_intro _ (physAvail - mallocPhysCost bs.length + freePhysRefund oldReq))
   refine Entails.trans ?_ (sepExists_intro _ (slotsAvail - mallocSlotsCost bs.length))
-  exact pure_sepConj_intro_left ⟨rfl, hnp_nz, hnp_64, by omega, hfb_slots⟩ (by sep_frame)
+  exact pure_sepConj_intro_left ⟨rfl, hnp_nz, hnp_64, by pm_omega, hfb_slots⟩ (by sep_frame)
 
 private theorem step_blk43_to_36 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {ab : AllocaId → BitVec 64} {onExitV4 : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
@@ -1180,7 +1820,7 @@ private theorem step_blk41_slack {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     change slotEnd + ((0#32 - BitVec.ofNat 32 newRemSlack).signExtend 64) = pEndNew
     rw [neg32_sxtw_add hnr_pos hnr_lt, hpEndNew_sub]
   have htoInt_nr : (BitVec.ofNat 32 newRemSlack).toInt = ((newRemSlack : Nat) : Int) := by
-    rw [BitVec.toInt_eq_toNat_cond]; simp; omega
+    rw [BitVec.toInt_eq_toNat_cond]; simp; pm_omega
   have hsplit5_join : ∀ v : BitVec 32,
       (ptsToU8 (slotEnd - 5#64) .full 0#8 ∗ ptsToU32 (slotEnd - 4#64) .full v) =
       ptsTo (slotEnd - 5#64) .full ([0#8] ++ leBytes32 v) := by
@@ -1192,8 +1832,8 @@ private theorem step_blk41_slack {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
   v4_pures
   have hu_split : ptsToUninit pEndNew newRemSlack =
       (ptsToUninit pEndNew 1 ∗ ptsToUninit (pEndNew + 1#64) (newRemSlack - 1)) := by
-    conv => lhs; rw [show newRemSlack = 1 + (newRemSlack - 1) by omega]
-    rw [ptsToUninit_add (by omega)]
+    conv => lhs; rw [show newRemSlack = 1 + (newRemSlack - 1) by pm_omega]
+    rw [ptsToUninit_add (by pm_omega)]
   refine wpOps_store_uninit_w8_bupd (addr := pEndNew) (newV := 0#8)
     (F := ptsToUninit (pEndNew + 1#64) (newRemSlack - 1) ∗
       ptsToU8 (ptr - 3#64) .full (ibHdrByte idx remSlack) ∗ F)
@@ -1204,12 +1844,12 @@ private theorem step_blk41_slack {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
   by_cases hnr4 : newRemSlack ≤ 4
   · have hsle_t : BitVec.sle (BitVec.truncate W.w32.bits (BitVec.ofNat 64 newRemSlack)) 4#32 = true := by
       rw [trunc32_ofNat64 newRemSlack, BitVec.sle_eq_decide, decide_eq_true_iff, htoInt_nr]
-      change (((newRemSlack : Nat) : Int) ≤ 4); omega
+      change (((newRemSlack : Nat) : Int) ≤ 4); pm_omega
     refine realloc_wpTerm_condBr_true (by v4_cond; exact hsle_t) (by v4_args) ?_
     have hsuf_eq : (ptsToU8 pEndNew .full 0#8 ∗ ptsToUninit (pEndNew + 1#64) (newRemSlack - 1)) =
         activeSlotSuffixSep pEndNew slotEnd newRemSlack := by
       unfold activeSlotSuffixSep ptsToU8
-      simp [beq_false_of_ne (by omega : newRemSlack ≠ 0), hnr4]
+      simp [beq_false_of_ne (by pm_omega : newRemSlack ≠ 0), hnr4]
     refine wpBlockTerm_step_erased_env (blkId := 44) (by rfl) (by v4_rev) ?_
     v4_pures
     refine wpOps_load_w8_keep (addr := ptr - 3#64) (dq := .full) (v := ibHdrByte idx remSlack)
@@ -1221,10 +1861,10 @@ private theorem step_blk41_slack {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       (step_blk43_to_36 (oldB3 := ibHdrByte idx remSlack) (newB3 := ibHdrByte idx newRemSlack)
         (F := activeSlotSuffixSep pEndNew slotEnd newRemSlack ∗ F)
         (ibHdrByte_le4_v4 hidx_lt32 hnr_pos hnr4) hpost)
-  · have hnr5_ge : 5 ≤ newRemSlack := by omega
+  · have hnr5_ge : 5 ≤ newRemSlack := by pm_omega
     have hsle_f : BitVec.sle (BitVec.truncate W.w32.bits (BitVec.ofNat 64 newRemSlack)) 4#32 = false := by
       rw [trunc32_ofNat64 newRemSlack, BitVec.sle_eq_decide, decide_eq_false_iff_not, htoInt_nr]
-      change ¬(((newRemSlack : Nat) : Int) ≤ 4); omega
+      change ¬(((newRemSlack : Nat) : Int) ≤ 4); pm_omega
     refine realloc_wpTerm_condBr_false (by v4_cond; exact hsle_f) (by v4_args) ?_
     refine wpBlockTerm_step_erased_env (blkId := 42) (by rfl) (by v4_rev) ?_
     v4_pures
@@ -1256,14 +1896,14 @@ private theorem step_blk41_slack {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
         (step_blk43_to_36 (oldB3 := ibHdrByte idx remSlack) (newB3 := ibHdrByte idx newRemSlack)
           (F := activeSlotSuffixSep pEndNew slotEnd newRemSlack ∗ F)
           (ibHdrByte_ge5_v4 hidx_lt32 hnr5_ge) hpost)
-    · have hnr6 : 6 ≤ newRemSlack := by omega
+    · have hnr6 : 6 ≤ newRemSlack := by pm_omega
       have hu6 : ptsToUninit (pEndNew + 1#64) (newRemSlack - 1) =
           (ptsToUninit (pEndNew + 1#64) (newRemSlack - 6) ∗
             ptsToUninit (slotEnd - 5#64) 1 ∗ ptsToUninit (slotEnd - 4#64) 4) := by
-        have h1 : newRemSlack - 1 = (newRemSlack - 6) + 5 := by omega
+        have h1 : newRemSlack - 1 = (newRemSlack - 6) + 5 := by pm_omega
         have h2 : (pEndNew + 1#64) + BitVec.ofNat 64 (newRemSlack - 6) = slotEnd - 5#64 := by
           rw [← hpEndNew_sub]; exact sub_add1_add_sub6_eq_sub5 hnr6
-        rw [h1, ptsToUninit_add (by omega), h2, show (5 : Nat) = 1 + 4 from rfl,
+        rw [h1, ptsToUninit_add (by pm_omega), h2, show (5 : Nat) = 1 + 4 from rfl,
           ptsToUninit_add (by decide), sub5_add1_eq_sub4 slotEnd]
       rw [hu6]
       refine Entails.trans (by sep_frame)
@@ -1293,8 +1933,8 @@ private theorem step_blk41_slack {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
             ptsToU32 (slotEnd - 4#64) .full (BitVec.ofNat 32 newRemSlack)) =
           activeSlotSuffixSep pEndNew slotEnd newRemSlack := by
         unfold activeSlotSuffixSep
-        simp only [beq_false_of_ne (by omega : newRemSlack ≠ 0), show ¬(newRemSlack ≤ 4) by omega,
-          beq_false_of_ne (by omega : newRemSlack ≠ 5), Bool.false_eq_true, ↓reduceIte]
+        simp only [beq_false_of_ne (by pm_omega : newRemSlack ≠ 0), show ¬(newRemSlack ≤ 4) by pm_omega,
+          beq_false_of_ne (by pm_omega : newRemSlack ≠ 5), Bool.false_eq_true, ↓reduceIte]
         rw [← hsplit5_join]; dsimp only [ptsToU8]
       refine Entails.trans (by rw [← hsuf6]; sep_frame)
         (step_blk43_to_36 (oldB3 := ibHdrByte idx remSlack) (newB3 := ibHdrByte idx newRemSlack)
@@ -1362,10 +2002,10 @@ private theorem wp_realloc_shrink_inplace_40_at
   have hfit_old : 16 * off + oldReq + 4 ≤ g.stride := hsf.fit_stride
   have hfit_max_g : bs.length ≤ (g.stride - 4) - 16 * off := hfit_max
   have hnewRem_eq : newRemSlack = (g.stride - 4) - (16 * off + bs.length) := by
-    dsimp only [newRemSlack, maxReq]; omega
-  have hnr_pos : 1 ≤ newRemSlack := by dsimp only [newRemSlack, maxReq]; omega
-  have hmax_lt : maxReq < 2 ^ 31 := by dsimp only [maxReq]; omega
-  have hnewRem_lt : newRemSlack < 2 ^ 31 := by dsimp only [newRemSlack]; omega
+    dsimp only [newRemSlack, maxReq]; pm_omega
+  have hnr_pos : 1 ≤ newRemSlack := by dsimp only [newRemSlack, maxReq]; pm_omega
+  have hmax_lt : maxReq < 2 ^ 31 := by dsimp only [maxReq]; pm_omega
+  have hnewRem_lt : newRemSlack < 2 ^ 31 := by dsimp only [newRemSlack]; pm_omega
   let slotEnd := g.slotEndAddr idx
   let pEndOld := ptr + BitVec.ofNat 64 oldReq
   let pEndNew := ptr + BitVec.ofNat 64 bs.length
@@ -1373,7 +2013,7 @@ private theorem wp_realloc_shrink_inplace_40_at
   have hva_end : g.groupAddr.toNat + 12 + (g.lastIdx + 1) * g.stride + 1 ≤ USER_VA_LIMIT := by
     rw [← hva_lim_eq]; exact hsf.va_end_le
   have hcnt_pos : idx + 1 ≤ g.lastIdx + 1 := by
-    have := hsf.idx_le_act; have := hsf.act_le_last; omega
+    have := hsf.idx_le_act; have := hsf.act_le_last; pm_omega
   have hmul_le : (idx + 1) * g.stride ≤ (g.lastIdx + 1) * g.stride := Nat.mul_le_mul_right _ hcnt_pos
   have hidx_mul_le : idx * g.stride + g.stride ≤ (g.lastIdx + 1) * g.stride := by
     rw [← Nat.succ_mul idx g.stride]; exact hmul_le
@@ -1383,20 +2023,20 @@ private theorem wp_realloc_shrink_inplace_40_at
     rw [hptr]; dsimp only [GroupDesc.slotAddr]; rw [BitVec.add_assoc, ← BitVec.ofNat_add]
   have hptr_tn : ptr.toNat = g.groupAddr.toNat + 16 + idx * g.stride + 16 * off := by
     rw [hptr_g, BitVec.toNat_add, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : 16 + idx * g.stride + 16 * off < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : g.groupAddr.toNat + (16 + idx * g.stride + 16 * off) < 2 ^ 64)]; omega
-  have hptr_64 : ptr.toNat + bs.length ≤ 2 ^ 64 := by omega
+      Nat.mod_eq_of_lt (by pm_omega : 16 + idx * g.stride + 16 * off < 2 ^ 64),
+      Nat.mod_eq_of_lt (by pm_omega : g.groupAddr.toNat + (16 + idx * g.stride + 16 * off) < 2 ^ 64)]; pm_omega
+  have hptr_64 : ptr.toNat + bs.length ≤ 2 ^ 64 := by pm_omega
   have hpEndOld_add : pEndOld + BitVec.ofNat 64 remSlack = slotEnd := by
     dsimp only [pEndOld, slotEnd]
     rw [hptr_g]; unfold GroupDesc.slotEndAddr
     rw [BitVec.add_assoc, ← BitVec.ofNat_add, BitVec.add_assoc, ← BitVec.ofNat_add]
-    congr 2; dsimp only [remSlack]; rw [Nat.succ_mul idx g.stride]; omega
+    congr 2; dsimp only [remSlack]; rw [Nat.succ_mul idx g.stride]; pm_omega
   have hpEndNew_eq_sub : slotEnd - BitVec.ofNat 64 newRemSlack = pEndNew := by
     have hadd : pEndNew + BitVec.ofNat 64 newRemSlack = slotEnd := by
       dsimp only [pEndNew, slotEnd]
       rw [hptr_g]; unfold GroupDesc.slotEndAddr
       rw [BitVec.add_assoc, ← BitVec.ofNat_add, BitVec.add_assoc, ← BitVec.ofNat_add]
-      congr 2; rw [hnewRem_eq, Nat.succ_mul idx g.stride]; omega
+      congr 2; rw [hnewRem_eq, Nat.succ_mul idx g.stride]; pm_omega
     rw [← hadd, BitVec.add_sub_cancel]
   let st' := inPlaceResizeState st gPos idx allocId bs.length off
   let newInfo : BlockInfo := {
@@ -1410,17 +2050,17 @@ private theorem wp_realloc_shrink_inplace_40_at
   }
   have ⟨hinv', htbl', hma_len', hphys_sum'⟩ :=
     inPlaceResize_inv (newReq := bs.length) hinv hgPos hidx hsl hsc48
-      (by change bs.length < 131052; omega) (by dsimp only [g] at *; omega)
-  have hrem_collapse := activeSlotSuffixSep_to_uninit pEndOld slotEnd (by dsimp only [remSlack]; omega) hpEndOld_add
+      (by change bs.length < 131052; pm_omega) (by dsimp only [g] at *; pm_omega)
+  have hrem_collapse := activeSlotSuffixSep_to_uninit pEndOld slotEnd (by dsimp only [remSlack]; pm_omega) hpEndOld_add
   have huninit_merge :
       (ptsToUninit pEndNew (oldReq - bs.length) ∗ ptsToUninit pEndOld remSlack) =
       ptsToUninit pEndNew newRemSlack := by
     have ha1 : pEndNew + BitVec.ofNat 64 (oldReq - bs.length) = pEndOld := by
       dsimp only [pEndNew, pEndOld]
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add, show bs.length + (oldReq - bs.length) = oldReq by omega]
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add, show bs.length + (oldReq - bs.length) = oldReq by pm_omega]
     have hlen_eq : (oldReq - bs.length) + remSlack = newRemSlack := by
-      dsimp only [remSlack, newRemSlack, maxReq]; omega
-    rw [← ha1, ← ptsToUninit_add (by omega), hlen_eq]
+      dsimp only [remSlack, newRemSlack, maxReq]; pm_omega
+    rw [← ha1, ← ptsToUninit_add (by pm_omega), hlen_eq]
   have hghost_upd :
       (ghostNatMapAuth γ st.allocTable ∗ ghostNatMapFrag γ allocId .full (encodeBlockInfo info)) ⊢
         |==> (ghostNatMapAuth γ st'.allocTable ∗ ghostNatMapFrag γ allocId .full (encodeBlockInfo newInfo)) := by
@@ -1566,7 +2206,7 @@ private theorem wp_realloc_shrink_inplace_40_at
       refine Entails.trans ?_ (sepExists_intro _ retiredIds)
       have hcap' : 4096 * st'.metaAreas.length + (st'.groups.map GroupDesc.physBytes).sum +
           physAvail + physExtra ≤ maxHeapPhysInit vg := by
-        rw [hma_len', hphys_sum']; omega
+        rw [hma_len', hphys_sum']; pm_omega
       refine pure_sepConj_intro_left ⟨hinv', hcap', hP_next⟩ ?_
       rw [hst'_eq]; dsimp only; exact Entails.rfl
     dsimp only [RestInv]; rw [hctx_eq]
@@ -1643,16 +2283,16 @@ private theorem wp_realloc_shrink_inplace_40_at
     rw [trunc32_ofNat64 maxReq, trunc32_ofNat64 bs.length]
     have hsub32 : BitVec.ofNat 32 maxReq - BitVec.ofNat 32 bs.length = BitVec.ofNat 32 newRemSlack := by
       apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by simp; omega))]
-      simp [newRemSlack]; omega
-    rw [hsub32]; exact zext32_ofNat64 (by omega)
+      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by simp; pm_omega))]
+      simp [newRemSlack]; pm_omega
+    rw [hsub32]; exact zext32_ofNat64 (by pm_omega)
   refine wpBlockTerm_step_erased_env (blkId := 40) (by rfl) (by v4_rev) ?_
   v4_pures; apply wpOps_nil_erased
   have hneq_f : (BitVec.truncate W.w32.bits (BitVec.ofNat 64 maxReq) ==
       BitVec.truncate W.w32.bits (BitVec.ofNat 64 bs.length)) = false := by
     rw [trunc32_ofNat64 maxReq, trunc32_ofNat64 bs.length, beq_eq_false_iff_ne]
     intro h; have htn := congrArg BitVec.toNat h
-    simp at htn; omega
+    simp at htn; pm_omega
   refine realloc_wpTerm_condBr_false (by v4_cond; exact hneq_f)
     (by v4_args_norm; rw [hsub_nr]) ?_
   exact step_blk41_slack hidx_lt32 hnr_pos hnewRem_lt hpEndNew_eq_sub hBupd_prep hpost_reasm
@@ -1699,8 +2339,8 @@ private theorem step_mremap_slack_50_to_36 {envCtx : Arm64EnvCtx} {cfg : Arm64Ca
       [.int .w64 (BitVec.ofNat 64 newRemSlack), .int .w64 newPtr, .int .w64 newEndAll] := by
   have hu_split : ptsToUninit pEndNew newRemSlack =
       (ptsToUninit pEndNew 1 ∗ ptsToUninit (pEndNew + 1#64) (newRemSlack - 1)) := by
-    conv => lhs; rw [show newRemSlack = 1 + (newRemSlack - 1) by omega]
-    rw [ptsToUninit_add (by omega)]
+    conv => lhs; rw [show newRemSlack = 1 + (newRemSlack - 1) by pm_omega]
+    rw [ptsToUninit_add (by pm_omega)]
   have haddr_strb : newEndAll +
       BitVec.signExtend W.w64.bits (0#32 - BitVec.truncate W.w32.bits (BitVec.ofNat 64 newRemSlack)) =
       pEndNew := by
@@ -1724,11 +2364,11 @@ private theorem step_mremap_slack_50_to_36 {envCtx : Arm64EnvCtx} {cfg : Arm64Ca
     have hsuf_eq : (ptsToU8 pEndNew .full 0#8 ∗ ptsToUninit (pEndNew + 1#64) (newRemSlack - 1)) =
         activeSlotSuffixSep pEndNew newEndAll newRemSlack := by
       unfold activeSlotSuffixSep ptsToU8
-      simp [beq_false_of_ne (by omega : newRemSlack ≠ 0), hnr4]
+      simp [beq_false_of_ne (by pm_omega : newRemSlack ≠ 0), hnr4]
     refine Entails.trans (by rw [← hsuf_eq]; sep_frame)
       (step_mremap_blk52_to_36 (F := activeSlotSuffixSep pEndNew newEndAll newRemSlack ∗ F)
         (mremap_tag_le4_tr8 hnr_pos hnr4) hpost)
-  · have hnr5_ge : 5 ≤ newRemSlack := by omega
+  · have hnr5_ge : 5 ≤ newRemSlack := by pm_omega
     refine realloc_wpTerm_condBr_false
       (by v4_cond; rw [trunc32_ofNat64 newRemSlack, sle32_4_ofNat hnr_lt, decide_eq_false hnr4])
       (by v4_args) ?_
@@ -1766,14 +2406,14 @@ private theorem step_mremap_slack_50_to_36 {envCtx : Arm64EnvCtx} {cfg : Arm64Ca
       refine Entails.trans (by rw [hnr5, ← hsuf5]; sep_frame)
         (step_mremap_blk52_to_36 (F := activeSlotSuffixSep pEndNew newEndAll newRemSlack ∗ F)
           (mremap_tag_ge5_tr8 hnr5_ge) hpost)
-    · have hnr6 : 6 ≤ newRemSlack := by omega
+    · have hnr6 : 6 ≤ newRemSlack := by pm_omega
       have hu6 : ptsToUninit (pEndNew + 1#64) (newRemSlack - 1) =
           (ptsToUninit (pEndNew + 1#64) (newRemSlack - 6) ∗
             ptsToUninit (newEndAll - 5#64) 1 ∗ ptsToUninit (newEndAll - 4#64) 4) := by
-        have h1 : newRemSlack - 1 = (newRemSlack - 6) + 5 := by omega
+        have h1 : newRemSlack - 1 = (newRemSlack - 6) + 5 := by pm_omega
         have h2 : (pEndNew + 1#64) + BitVec.ofNat 64 (newRemSlack - 6) = newEndAll - 5#64 := by
           rw [← hpEndNew_sub]; exact sub_add1_add_sub6_eq_sub5 hnr6
-        rw [h1, ptsToUninit_add (by omega), h2, show (5 : Nat) = 1 + 4 from rfl,
+        rw [h1, ptsToUninit_add (by pm_omega), h2, show (5 : Nat) = 1 + 4 from rfl,
           ptsToUninit_add (by decide), sub5_add1_eq_sub4 newEndAll]
       rw [hu6]
       refine Entails.trans (by sep_frame)
@@ -1799,8 +2439,8 @@ private theorem step_mremap_slack_50_to_36 {envCtx : Arm64EnvCtx} {cfg : Arm64Ca
             ptsToU32 (newEndAll - 4#64) .full (BitVec.ofNat 32 newRemSlack)) =
           activeSlotSuffixSep pEndNew newEndAll newRemSlack := by
         unfold activeSlotSuffixSep
-        simp only [beq_false_of_ne (by omega : newRemSlack ≠ 0), show ¬(newRemSlack ≤ 4) by omega,
-          beq_false_of_ne (by omega : newRemSlack ≠ 5), Bool.false_eq_true, ↓reduceIte]
+        simp only [beq_false_of_ne (by pm_omega : newRemSlack ≠ 0), show ¬(newRemSlack ≤ 4) by pm_omega,
+          beq_false_of_ne (by pm_omega : newRemSlack ≠ 5), Bool.false_eq_true, ↓reduceIte]
         rw [← hsplit5_join]; dsimp only [ptsToU8]
       refine Entails.trans (by rw [← hsuf6]; sep_frame)
         (step_mremap_blk52_to_36 (F := activeSlotSuffixSep pEndNew newEndAll newRemSlack ∗ F)
@@ -1853,6 +2493,7 @@ private theorem mremapHeapTail_intro_heap {st : MallocngState}
   rw [hctx_eq, hst'_eq]
   sep_frame
 
+set_option maxHeartbeats 400000 in
 private theorem step_shrink_mremap_commit_49_at
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExitV4 : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
@@ -1910,13 +2551,13 @@ private theorem step_shrink_mremap_commit_49_at
   have hnewLen_ge := mmapAllocPageBytes_ge bs.length (16 * off)
   have hnewLen_sl := mmapAllocPageBytes_slack_lt_page bs.length (16 * off)
   rw [← hnew_pg] at hnewLen_ge hnewLen_sl
-  have hnp_pos : 0 < newPages := by omega
-  have hnp_lt52 : newPages < 2 ^ 52 := by omega
+  have hnp_pos : 0 < newPages := by pm_omega
+  have hnp_lt52 : newPages < 2 ^ 52 := by pm_omega
   have hcap0 : 4096 * st.metaAreas.length +
       ((st.groups.map GroupDesc.physBytes).sum + newPages * 4096 - g.mapPages * 4096) ≤
         MAX_HEAP_PHYS_INIT := by
     have hvg_le : maxHeapPhysInit vg ≤ MAX_HEAP_PHYS_INIT := by cases vg <;> decide
-    dsimp only [g]; omega
+    dsimp only [g]; pm_omega
   have ⟨hinv', htbl', hma_len', hphys_sum'⟩ :=
     mremapResize_inv hinv hgPos hidx0 hsl hsc63 hnew_pg haddr_min haddr_pg haddr_va hcap0
   let g' := mremapResizeGroup g newBase newPages allocId bs.length off
@@ -1938,38 +2579,38 @@ private theorem step_shrink_mremap_commit_49_at
     rw [hsc63]; exact groupStride_mmap
   let newMaxReq := (newLen - 20) - 16 * off
   let newRemSlack := newMaxReq - bs.length
-  have hnr_eq : newRemSlack = (g'.stride - 4) - (16 * off + bs.length) := by omega
-  have hnr_lt : newRemSlack < 4096 := by omega
+  have hnr_eq : newRemSlack = (g'.stride - 4) - (16 * off + bs.length) := by pm_omega
+  have hnr_lt : newRemSlack < 4096 := by pm_omega
   let newEndAll := newBase + BitVec.ofNat 64 (newLen - 4)
   let pEndNew := newPtr + BitVec.ofNat 64 bs.length
   have hslotEnd_eq : g'.slotEndAddr 0 = newEndAll := by
     unfold GroupDesc.slotEndAddr
-    rw [hstr_new]; dsimp only [g', mremapResizeGroup, newEndAll]; congr 2; omega
+    rw [hstr_new]; dsimp only [g', mremapResizeGroup, newEndAll]; congr 2; pm_omega
   have hpEndNew_add : pEndNew + BitVec.ofNat 64 newRemSlack = newEndAll := by
     dsimp only [pEndNew, newPtr, newEndAll]
-    simp only [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
+    simp only [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; pm_omega
   have hpEndNew_sub : newEndAll - BitVec.ofNat 64 newRemSlack = pEndNew := by
     rw [← hpEndNew_add, BitVec.add_sub_cancel]
   have hnewPtr_tn : newPtr.toNat = newBase.toNat + 16 + 16 * off := by
     dsimp only [newPtr]; rw [BitVec.add_assoc, ← BitVec.ofNat_add, BitVec.toNat_add, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : 16 + 16 * off < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : newBase.toNat + (16 + 16 * off) < 2 ^ 64)]; omega
+      Nat.mod_eq_of_lt (by pm_omega : 16 + 16 * off < 2 ^ 64),
+      Nat.mod_eq_of_lt (by pm_omega : newBase.toNat + (16 + 16 * off) < 2 ^ 64)]; pm_omega
   have hnewPtr_nz : newPtr ≠ 0#64 := by
     intro h0; have := congrArg BitVec.toNat h0
     have hmin_v : PURE_MMAP_MIN_ADDR = 65536 := rfl
     rw [hnewPtr_tn] at this
-    change newBase.toNat + 16 + 16 * off = 0 at this; omega
-  have hnewPtr_al : newPtr.toNat % 16 = 0 := by rw [hnewPtr_tn]; omega
+    change newBase.toNat + 16 + 16 * off = 0 at this; pm_omega
+  have hnewPtr_al : newPtr.toNat % 16 = 0 := by rw [hnewPtr_tn]; pm_omega
   have hnewPtr_64 : newPtr.toNat + bs.length ≤ 2 ^ 64 := by
     have : USER_VA_LIMIT < 2 ^ 64 := by decide
     have : PURE_USER_VA_LIMIT = USER_VA_LIMIT := rfl
-    rw [hnewPtr_tn]; omega
+    rw [hnewPtr_tn]; pm_omega
   have huninit_split :
       ptsToUninit pEndNew (newLen - (16 + 16 * off + bs.length)) =
       (ptsToUninit pEndNew newRemSlack ∗ ptsToUninit newEndAll 1 ∗ ptsToUninit (newEndAll + 1#64) 3) := by
-    have hlen_sum : newLen - (16 + 16 * off + bs.length) = newRemSlack + (1 + 3) := by omega
+    have hlen_sum : newLen - (16 + 16 * off + bs.length) = newRemSlack + (1 + 3) := by pm_omega
     conv => lhs; rw [hlen_sum]
-    rw [ptsToUninit_add (by omega), hpEndNew_add, ptsToUninit_add (by decide)]
+    rw [ptsToUninit_add (by pm_omega), hpEndNew_add, ptsToUninit_add (by decide)]
   let flags := packMetaFlags g.lastIdx g.freeable g.sc g.mapPages
   let newFlags := packMetaFlags g.lastIdx g.freeable g.sc newPages
   let MetaOther : SepProp :=
@@ -2020,7 +2661,7 @@ private theorem step_shrink_mremap_commit_49_at
         rw [← hslotEnd_eq]; unfold GroupDesc.slotEndAddr; rw [hgl']
       have hrem3 : g'.mapPages * 4096 - (13 + (g'.lastIdx + 1) * g'.stride) = 3 := by
         have hmp_val : g'.mapPages = newPages := rfl
-        rw [hgl', Nat.zero_add, Nat.one_mul, hstr_new, hmp_val]; omega
+        rw [hgl', Nat.zero_add, Nat.one_mul, hstr_new, hmp_val]; pm_omega
       simp only [hmp', ↓reduceIte, hend', hrem3]
       dsimp only [g', mremapResizeGroup, newLen]
     have hslots'_in :
@@ -2057,7 +2698,7 @@ private theorem step_shrink_mremap_commit_49_at
       have hg_phys : g.physBytes = g.mapPages * 4096 := rfl
       have hg_le_sum : g.mapPages * 4096 ≤ (st.groups.map GroupDesc.physBytes).sum := by
         rw [← hg_phys]; exact nat_le_sum_of_mem (List.mem_map_of_mem hg_mem)
-      dsimp only [st']; rw [hma_len']; omega
+      dsimp only [st']; rw [hma_len']; pm_omega
     have hheap_in := mremapHeapTail_intro_heap (vg := vg) (P := P) (γ := γ) (pl := pl)
       (st := st) (gPos := gPos) (allocId := allocId) (newReq := bs.length) (off := off)
       (newPages := newPages) (newBase := newBase) (retiredIds := retiredIds)
@@ -2107,27 +2748,27 @@ private theorem step_shrink_mremap_commit_49_at
   have hlen_sub20 : BitVec.ofNat 64 newLen - 0x14#64 = BitVec.ofNat 64 (newLen - 20) := by
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-      rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : newLen < 2 ^ 64)]; omega)),
+      rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega : newLen < 2 ^ 64)]; pm_omega)),
       BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : newLen < 2 ^ 64), Nat.mod_eq_of_lt (by omega : newLen - 20 < 2 ^ 64)]
+      Nat.mod_eq_of_lt (by pm_omega : newLen < 2 ^ 64), Nat.mod_eq_of_lt (by pm_omega : newLen - 20 < 2 ^ 64)]
   have hmaxReq_sub : BitVec.ofNat 64 newLen - 0x14#64 - BitVec.ofNat 64 (16 * off) =
       BitVec.ofNat 64 newMaxReq := by
     rw [hlen_sub20]; apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
       rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega : 16 * off < 2 ^ 64),
-        Nat.mod_eq_of_lt (by omega : newLen - 20 < 2 ^ 64)]; omega)),
+        Nat.mod_eq_of_lt (by pm_omega : 16 * off < 2 ^ 64),
+        Nat.mod_eq_of_lt (by pm_omega : newLen - 20 < 2 ^ 64)]; pm_omega)),
       BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : newLen - 20 < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : 16 * off < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : newMaxReq < 2 ^ 64)]
+      Nat.mod_eq_of_lt (by pm_omega : newLen - 20 < 2 ^ 64),
+      Nat.mod_eq_of_lt (by pm_omega : 16 * off < 2 ^ 64),
+      Nat.mod_eq_of_lt (by pm_omega : newMaxReq < 2 ^ 64)]
   have hnewEnd_eq : (newBase + 0x10#64) + (BitVec.ofNat 64 newLen - 0x14#64) = newEndAll := by
     rw [hlen_sub20]; dsimp only [newEndAll]
-    rw [BitVec.add_assoc, ← BitVec.ofNat_add, show 16 + (newLen - 20) = newLen - 4 by omega]
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add, show 16 + (newLen - 20) = newLen - 4 by pm_omega]
   have hlshr_np : BitVec.ofNat 64 (bs.length + 4115 + 16 * off) >>> ((0xc#64 : BitVec 64).toNat % W.w64.bits) =
       BitVec.ofNat 64 newPages := by
-    rw [lshr64_12_ofNat (by omega)]
-    congr 1; have hp := page_align_4115 bs.length off; rw [← hnew_pg] at hp; omega
+    rw [lshr64_12_ofNat (by pm_omega)]
+    congr 1; have hp := page_align_4115 bs.length off; rw [← hnew_pg] at hp; pm_omega
   have hsub_nr : BitVec.zeroExtend W.w64.bits
       (BitVec.truncate W.w32.bits (BitVec.ofNat 64 newMaxReq) -
        BitVec.truncate W.w32.bits (BitVec.ofNat 64 bs.length)) =
@@ -2135,9 +2776,9 @@ private theorem step_shrink_mremap_commit_49_at
     rw [trunc32_ofNat64 newMaxReq, trunc32_ofNat64 bs.length]
     have hsub32 : BitVec.ofNat 32 newMaxReq - BitVec.ofNat 32 bs.length = BitVec.ofNat 32 newRemSlack := by
       have h1 : BitVec.ofNat 32 newMaxReq = BitVec.ofNat 32 bs.length + BitVec.ofNat 32 newRemSlack := by
-        rw [← BitVec.ofNat_add, show bs.length + newRemSlack = newMaxReq by omega]
+        rw [← BitVec.ofNat_add, show bs.length + newRemSlack = newMaxReq by pm_omega]
       rw [h1]; exact bv32_add_sub_cancel_l _ _
-    rw [hsub32]; exact zext32_ofNat64 (by omega)
+    rw [hsub32]; exact zext32_ofNat64 (by pm_omega)
   have hBupd49 :
       (mmapPrefixAt g.metaAddr activeByte remSlack off bs newBase ∗
         P_suf ∗ anonRange newBase newLen ∗ vmaTokenAt vg newBase newLen ∗
@@ -2205,7 +2846,7 @@ private theorem step_shrink_mremap_commit_49_at
       (by rw [envGet_zero_v4]; rfl) ?_)
   v4_pures; apply wpOps_nil_erased
   by_cases hnr0 : newRemSlack = 0
-  · have hmax_eq_new : newMaxReq = bs.length := by dsimp only [newRemSlack] at hnr0; omega
+  · have hmax_eq_new : newMaxReq = bs.length := by dsimp only [newRemSlack] at hnr0; pm_omega
     refine realloc_wpTerm_condBr_true
       (by v4_cond; rw [hmaxReq_sub, hmax_eq_new, beq_self_eq_true])
       (by v4_args) ?_
@@ -2218,18 +2859,18 @@ private theorem step_shrink_mremap_commit_49_at
           ptsToU64 (g.metaAddr + 32#64) .full newFlags ∗
           ptsToU8 newEndAll .full 0#8 ∗ RestM)
         (by rw [hnr0]; exact mremap_tag0_tr8) hpost_reasm)
-  · have hnr_pos : 1 ≤ newRemSlack := by omega
+  · have hnr_pos : 1 ≤ newRemSlack := by pm_omega
     have hneq_f : (BitVec.truncate W.w32.bits (BitVec.ofNat 64 newMaxReq) ==
         BitVec.truncate W.w32.bits (BitVec.ofNat 64 bs.length)) = false := by
       rw [trunc32_ofNat64 newMaxReq, trunc32_ofNat64 bs.length, beq_eq_false_iff_ne]
       intro h
       have h2 : BitVec.ofNat 32 newMaxReq = BitVec.ofNat 32 bs.length + BitVec.ofNat 32 newRemSlack := by
-        rw [← BitVec.ofNat_add, show bs.length + newRemSlack = newMaxReq by omega]
+        rw [← BitVec.ofNat_add, show bs.length + newRemSlack = newMaxReq by pm_omega]
       have h3 : BitVec.ofNat 32 newRemSlack = 0#32 :=
         bv32_eq_zero_of_add_eq (BitVec.ofNat 32 bs.length) (BitVec.ofNat 32 newRemSlack) (h2.symm.trans h)
       have htn := congrArg BitVec.toNat h3
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : newRemSlack < 2 ^ 32)] at htn
-      change newRemSlack = 0 at htn; omega
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega : newRemSlack < 2 ^ 32)] at htn
+      change newRemSlack = 0 at htn; pm_omega
     refine realloc_wpTerm_condBr_false
       (by v4_cond; rw [hmaxReq_sub]; exact hneq_f)
       (by v4_args_norm; rw [hmaxReq_sub, hsub_nr, hnewEnd_eq]) ?_
@@ -2337,7 +2978,7 @@ private theorem wp_realloc_shrink_mremap_45_at
       (by v4_cond; dsimp only [flags]; rw [hsc63]; exact packMetaFlags_lo16_and_fc0_ne_false)
       (by v4_args) ?_
     obtain ⟨hlast0, hmp_pos, _⟩ := hgw.2.2.2.2.2.2.2.2.2.1 hsc63
-    have hidx_eq0 : idx = 0 := by have := hsf.slots_len; dsimp only [g] at *; omega
+    have hidx_eq0 : idx = 0 := by have := hsf.slots_len; dsimp only [g] at *; pm_omega
     subst hidx_eq0
     obtain ⟨_, hbase_min, hbase_pg, _, hbase_va⟩ := hgw.2.2.2.2.2.2.2.2.2.2.2.1 hmp_pos
     have hva_val : PURE_USER_VA_LIMIT = 2 ^ 48 := rfl
@@ -2351,16 +2992,16 @@ private theorem wp_realloc_shrink_mremap_45_at
       Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero (mmapAllocPageBytes_mod_page bs.length (16 * off)))
     have hnewLen_ge := mmapAllocPageBytes_ge bs.length (16 * off)
     have hnewLen_sl := mmapAllocPageBytes_slack_lt_page bs.length (16 * off)
-    have hmp_lt52 : g.mapPages < 2 ^ 52 := by omega
+    have hmp_lt52 : g.mapPages < 2 ^ 52 := by pm_omega
     have hshrink_len : newLen ≤ oldLen := by
       have hfit0 := hsf.fit_stride; rw [hstr_old] at hfit0
-      dsimp only [newLen, oldLen]; unfold mmapAllocPageBytes Arm64.Process.pageAlignUp Arm64.Obj.pageSize; omega
+      dsimp only [newLen, oldLen]; unfold mmapAllocPageBytes Arm64.Process.pageAlignUp Arm64.Obj.pageSize; pm_omega
     have hg_le_sum : oldLen ≤ (st.groups.map GroupDesc.physBytes).sum := by
       have hg_phys : g.physBytes = oldLen := rfl; rw [← hg_phys]; exact nat_le_sum_of_mem (List.mem_map_of_mem hg_mem)
     have ⟨_, _, _, hnew_le_cost, _, hslots_ge2⟩ :=
       realloc_mremap_budget_bounds (mapPages := newPages) (Nat.le_refl bs.length) hnew_max hnew_thr (hsf.off_ok.1 hsc63)
-        (by rw [hnew_pg]; omega) (by rw [hnew_pg]; omega)
-    have hnew_le_slot : newLen ≤ vg.slotBytes := by omega
+        (by rw [hnew_pg]; pm_omega) (by rw [hnew_pg]; pm_omega)
+    have hnew_le_slot : newLen ≤ vg.slotBytes := by pm_omega
     have hsub_off : ptr - g.slotAddr 0 = BitVec.ofNat 64 (16 * off) := by rw [hptr, add_sub_cancel_left64]
     have hadd_4115 : BitVec.ofNat 64 bs.length + 0x1013#64 + BitVec.ofNat 64 (16 * off) =
         BitVec.ofNat 64 (bs.length + 4115 + 16 * off) := by
@@ -2369,7 +3010,7 @@ private theorem wp_realloc_shrink_mremap_45_at
         BitVec.ofNat 64 newLen := by
       have := (hsf.off_ok.1 hsc63)
       rw [realloc_and_page_mask, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega : bs.length + 4115 + 16 * off < 2 ^ 64), page_align_4115]
+        Nat.mod_eq_of_lt (by pm_omega : bs.length + 4115 + 16 * off < 2 ^ 64), page_align_4115]
     have holdLen_bv : flags &&& 0xfffffffffffff000#64 = BitVec.ofNat 64 oldLen :=
       realloc_packMetaFlags_and_hi52 hmp_lt52
     have hslot0_eq : g.slotAddr 0 = g.groupAddr + 16#64 := by unfold GroupDesc.slotAddr; simp
@@ -2392,18 +3033,18 @@ private theorem wp_realloc_shrink_mremap_45_at
       unfold groupTailSepAt
       simp only [hmp_pos, ↓reduceIte, hendAll_eq]
       have : oldLen - (13 + (g.lastIdx + 1) * g.stride) = 3 := by
-        rw [hlast0, Nat.zero_add, Nat.one_mul, hstr_old]; omega
+        rw [hlast0, Nat.zero_add, Nat.one_mul, hstr_old]; pm_omega
       rw [this]
     have hpEnd_add : (ptr + BitVec.ofNat 64 oldReq) + BitVec.ofNat 64 remSlack = g.slotEndAddr 0 := by
       have hfit0 := hsf.fit_stride
       unfold GroupDesc.slotEndAddr; rw [hptr, hslot0_eq]
       dsimp only [remSlack, g] at *
       simp only [Nat.zero_add, Nat.one_mul, BitVec.add_assoc, ← BitVec.ofNat_add]
-      congr 2; omega
+      congr 2; pm_omega
     let prefLen := 16 + 16 * off + bs.length
     let sufLen := (oldReq - bs.length) + remSlack + 4
     have hlen_tot : prefLen + sufLen = oldLen := by
-      have := hsf.fit_stride; dsimp only [prefLen, sufLen, remSlack]; rw [hstr_old]; omega
+      have := hsf.fit_stride; dsimp only [prefLen, sufLen, remSlack]; rw [hstr_old]; pm_omega
     have hbSuf_eq : g.groupAddr + BitVec.ofNat 64 prefLen = ptr + BitVec.ofNat 64 bs.length := by
       dsimp only [prefLen]; rw [hptr, hslot0_eq]; simp only [BitVec.add_assoc, ← BitVec.ofNat_add]
     have hsuf_assemble :
@@ -2416,7 +3057,7 @@ private theorem wp_realloc_shrink_mremap_45_at
       have ha1 : (g.groupAddr + BitVec.ofNat 64 prefLen) + BitVec.ofNat 64 (oldReq - bs.length) =
           ptr + BitVec.ofNat 64 oldReq := by
         rw [hbSuf_eq, BitVec.add_assoc, ← BitVec.ofNat_add,
-          show bs.length + (oldReq - bs.length) = oldReq by omega]
+          show bs.length + (oldReq - bs.length) = oldReq by pm_omega]
       have ha2 : (g.groupAddr + BitVec.ofNat 64 prefLen) + BitVec.ofNat 64 ((oldReq - bs.length) + remSlack) =
           g.slotEndAddr 0 := by
         rw [show BitVec.ofNat 64 ((oldReq - bs.length) + remSlack) =
@@ -2476,12 +3117,12 @@ private theorem wp_realloc_shrink_mremap_45_at
     · refine realloc_wpTerm_condBr_false
         (by v4_cond; rw [holdLen_bv, hsub_off, hadd_4115, hnewLen_bv, heq_len]; exact bne_self_eq_false _)
         (by v4_args_norm; rw [hsub_off, hadd_4115, hnewLen_bv]) ?_
-      have hnp_eq_mp : newPages = g.mapPages := by dsimp only [oldLen] at heq_len; omega
+      have hnp_eq_mp : newPages = g.mapPages := by dsimp only [oldLen] at heq_len; pm_omega
       have hgrp_ne_neg1 : g.groupAddr ≠ -1#64 := by
         intro hneg
         have htn := congrArg BitVec.toNat hneg
         have : (-1#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
-        rw [this] at htn; omega
+        rw [this] at htn; pm_omega
       refine wpBlockTerm_step_erased_env (blkId := 48) (by rfl) (by v4_rev) ?_
       v4_pures; apply wpOps_nil_erased
       refine realloc_wpTerm_condBr_false
@@ -2506,8 +3147,8 @@ private theorem wp_realloc_shrink_mremap_45_at
           rw [hptr, hslot0_eq]]
         have hlen_eq : (oldReq - bs.length) + (remSlack + (1 + 3)) =
             g.mapPages * 4096 - (16 + 16 * off + bs.length) := by
-          have := hsf.fit_stride; dsimp only [remSlack]; rw [hstr_old]; omega
-        exact mmapSame_collapse_uninit (Nat.le_of_lt hlt_shrink) (by omega) (by omega) hlen_eq hpEnd_add
+          have := hsf.fit_stride; dsimp only [remSlack]; rw [hstr_old]; pm_omega
+        exact mmapSame_collapse_uninit (Nat.le_of_lt hlt_shrink) (by pm_omega) (by pm_omega) hlen_eq hpEnd_add
       refine Entails.trans ?_
         (step_shrink_mremap_commit_49_at (vg := vg) (newBase := g.groupAddr) (newPages := newPages)
           (physRem := physAvail) (slotsRem := slotsAvail) (slotsExtra := slotsExtra)
@@ -2521,8 +3162,8 @@ private theorem wp_realloc_shrink_mremap_45_at
         rw [bne_iff_ne]; intro hb
         have htn := congrArg BitVec.toNat hb
         rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega : oldLen < 2 ^ 64),
-          Nat.mod_eq_of_lt (by omega : newLen < 2 ^ 64)] at htn
+          Nat.mod_eq_of_lt (by pm_omega : oldLen < 2 ^ 64),
+          Nat.mod_eq_of_lt (by pm_omega : newLen < 2 ^ 64)] at htn
         exact heq_len htn
       refine realloc_wpTerm_condBr_true
         (by v4_cond; rw [holdLen_bv, hsub_off, hadd_4115, hnewLen_bv]; exact hne_bv)
@@ -2530,11 +3171,11 @@ private theorem wp_realloc_shrink_mremap_45_at
       let dRefund := oldLen - newLen
       have hva_split : vaSlotsAt vg (slotsAvail + slotsExtra) =
           (vaSlotsAt vg 2 ∗ vaSlotsAt vg (slotsAvail + slotsExtra - 2)) := by
-        rw [← vaSlotsAt_add, show 2 + (slotsAvail + slotsExtra - 2) = slotsAvail + slotsExtra by omega]
+        rw [← vaSlotsAt_add, show 2 + (slotsAvail + slotsExtra - 2) = slotsAvail + slotsExtra by pm_omega]
       have hold_tn : (BitVec.ofNat 64 oldLen).toNat = oldLen := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega)]
       have hnew_tn : (BitVec.ofNat 64 newLen).toNat = newLen := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega)]
       have hold_pg_eq : Arm64.pageAlignUp (BitVec.ofNat 64 oldLen).toNat = oldLen := by
         rw [hold_tn]; exact pageAlignUp_mul_4096 g.mapPages
       have hnew_pg_eq : Arm64.pageAlignUp (BitVec.ofNat 64 newLen).toNat = newLen := by
@@ -2585,7 +3226,7 @@ private theorem wp_realloc_shrink_mremap_45_at
             g.groupAddr.toNat + oldLen ≤ USER_VA_LIMIT ∧
             prefLen + ((oldReq - bs.length) + remSlack + 4) = oldLen ∧
             (1#64 : BitVec 64).truncate 32 = 1#32 :=
-          ⟨hbase_pg, by omega, by omega, hshrink_len, hnew_le_slot, by dsimp only [prefLen]; omega,
+          ⟨hbase_pg, by pm_omega, by pm_omega, hshrink_len, hnew_le_slot, by dsimp only [prefLen]; pm_omega,
            hbase_va, hlen_tot, rfl⟩
         sep_frame
       · intro newBase
@@ -2657,11 +3298,11 @@ private theorem wp_realloc_shrink_mremap_45_at
         have hcap_mr : 4096 * st.metaAreas.length +
             ((st.groups.map GroupDesc.physBytes).sum + newPages * 4096 - g.mapPages * 4096) +
             (physAvail + dRefund) + physExtra ≤ maxHeapPhysInit vg := by
-          dsimp only [dRefund, oldLen]; rw [hnew_pg]; omega
+          dsimp only [dRefund, oldLen]; rw [hnew_pg]; pm_omega
         have hP_mr : P (mremapResizeState st gPos newBase newPages allocId bs.length off)
             (physAvail + dRefund) physExtra slotsAvail slotsExtra := by
           have hnp_le_mp : newPages ≤ g.mapPages := by
-            have := Nat.le_trans (Nat.le_of_eq hnew_pg) hshrink_len; omega
+            have := Nat.le_trans (Nat.le_of_eq hnew_pg) hshrink_len; pm_omega
           have hd_eq : dRefund = g.mapPages * 4096 - newPages * 4096 := by
             dsimp only [dRefund, oldLen]; rw [hnew_pg]
           rw [hd_eq]
@@ -2677,14 +3318,14 @@ private theorem wp_realloc_shrink_mremap_45_at
           rw [hnewPtr_bs, hnew_pg]; exact bupd_intro _
         have hphys_join : (physMem dRefund ∗ physMem (physAvail + physExtra)) =
             physMem ((physAvail + dRefund) + physExtra) := by
-          rw [← physMem_add, show dRefund + (physAvail + physExtra) = (physAvail + dRefund) + physExtra by omega]
+          rw [← physMem_add, show dRefund + (physAvail + physExtra) = (physAvail + dRefund) + physExtra by pm_omega]
         refine Entails.trans ?_
           (step_shrink_mremap_commit_49_at (vg := vg) (newBase := newBase) (newPages := newPages)
             (physRem := physAvail + dRefund) (slotsRem := slotsAvail) (slotsExtra := slotsExtra)
             (retiredIds := retiredIds) (info := info)
             hinv hgPos hidx hsl hsc63 hact_byte hnew_pg hnb_min hnb_pg
             (by rw [hnew_pg]; exact hnb_va) hcap_mr hP_mr
-            (by omega) (Nat.sub_le _ _) hnew_max hSufMr)
+            (by pm_omega) (Nat.sub_le _ _) hnew_max hSufMr)
         rw [hnew_pg]
         dsimp only [StaticGrp, HeapCoreNoBudget]; unfold mremapHeapTail
         rw [← hphys_join, hva_split]; sep_frame
@@ -2936,7 +3577,7 @@ private theorem realloc_shrink_sym_ok_at (hpl : MallocngPlacement pl)
             (wp_realloc_shrink_inplace_40_at (vg := vg) (P := P) (γ := γ) (pl := pl)
               (retiredIds := retiredIds) (info := info) hinv hcap
               (hP_inplace st physExtra slotsExtra allocId gPos idx off hgPos hidx hinv hcap hP hsl hsc48
-                hnew_thr (by have := hsf.fit_stride; omega))
+                hnew_thr (by have := hsf.fit_stride; pm_omega))
               hgPos hidx hsl hsc48 hptr hptr_nz hptr_al hlt_shrink hfit_max hnew_thr)
         · exact Entails.trans (by dsimp only [Rest29]; sep_frame)
             (wp_realloc_shrink_fallback_34_at (vg := vg) (P := P) (γ := γ) (pl := pl)
@@ -2987,7 +3628,7 @@ theorem rdl_realloc_shrink_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
   sym_stack_alloc 64; sym_steps; sym_branch hbr
   · exfalso; rw [hx2] at hbr; simp [BitVec.lt_def] at hbr
   · sym_steps; sym_branch hbr2
-    · exfalso; rw [hx2, hx3] at hbr2; simp [BitVec.lt_def] at hbr2; omega
+    · exfalso; rw [hx2, hx3] at hbr2; simp [BitVec.lt_def] at hbr2; pm_omega
     · sym_steps; sym_stack_free
       have hx19_restore :
           word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 rb.x20 ++ leBytes64 rb.x19) 0 16) 8 = rb.x19 := by
@@ -3058,17 +3699,17 @@ theorem rdlReallocShrinkOk_mkMallocngIfaceGib2 {onExit : ProcessOutcome → Prop
       oldPtr bs oldCap pa sa (fun _ _ _ _ _ hP => gib2IfacePred_slot_bound hP)
       (fun st pe se allocId gPos idx off hgPos hidx hinv _ hP hsl hsc48 hthr hfit => by
         have ⟨_, _, hma_len', hphys_sum'⟩ :=
-          inPlaceResize_inv (newReq := bs.length) hinv hgPos hidx hsl hsc48 (by change bs.length < 131052; omega) hfit
+          inPlaceResize_inv (newReq := bs.length) hinv hgPos hidx hsl hsc48 (by change bs.length < 131052; pm_omega) hfit
         dsimp only [Gib2IfacePred] at hP ⊢; rw [hma_len', hphys_sum']; exact hP)
       (fun st pe se allocId gPos off hgPos hidx0 newBase newPages hinv hcap hP hsl hsc63 hle_pg hnew_pg hmin hpg hva => by
         have hcap0 : 4096 * st.metaAreas.length +
             ((st.groups.map GroupDesc.physBytes).sum + newPages * 4096 -
               (st.groups[gPos]'hgPos).mapPages * 4096) ≤ MAX_HEAP_PHYS_INIT := by
           have : maxHeapPhysInit .gib2 ≤ MAX_HEAP_PHYS_INIT := by decide
-          omega
+          pm_omega
         have ⟨_, _, hma_len', hphys_sum'⟩ :=
           mremapResize_inv (newReq := bs.length) hinv hgPos hidx0 hsl hsc63 hnew_pg hmin hpg hva hcap0
-        dsimp only [Gib2IfacePred] at hma_len' hphys_sum' hP ⊢; rw [hma_len']; omega)
+        dsimp only [Gib2IfacePred] at hma_len' hphys_sum' hP ⊢; rw [hma_len']; pm_omega)
   exact rust_alloc_shim_tail_jump26_sym_ok hplR.sym_rust_realloc hshim_code
     (by decide) (by decide) (by decide) hplR.ven_rust_realloc
     (AbiCallOk.mono_ctx hctx_rdl

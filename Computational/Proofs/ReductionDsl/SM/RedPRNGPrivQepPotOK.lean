@@ -207,19 +207,43 @@ private theorem prngGsInv_ite {c : Prop} [Decidable c] {g₁ g₂ : (cGsTy vpTyP
     (h₁ : prngGsInv g₁) (h₂ : prngGsInv g₂) : prngGsInv (if c then g₁ else g₂) := by
   by_cases hc : c <;> simp [hc, h₁, h₂]
 
+private theorem cLeakE_fields {O' : Ops S} {Γ' : List (Ty S)}
+    (s : Expr O' Γ' (cGsTy vpTyP)) (l : Expr O' Γ' .nat) (ρ : Env Γ') :
+    ((cLeakE s l).eval ρ).1 = (s.eval ρ).1 ∧
+    ((cLeakE s l).eval ρ).2.2.2.1 = (s.eval ρ).2.2.2.1 ∧
+    ((cLeakE s l).eval ρ).2.2.2.2.2.2.1 = (s.eval ρ).2.2.2.2.2.2.1 := by
+  unfold cLeakE; rw [letE_eval]; exact ⟨rfl, rfl, rfl⟩
+
 private theorem cGsSetWin_gsInv {O' : Ops S} {Γ' : List (Ty S)}
     (s : Expr O' Γ' (cGsTy vpTyP)) (w : Expr O' Γ' .bool) (ρ : Env Γ')
     (hg : prngGsInv (s.eval ρ)) : prngGsInv ((cGsSetWin s w).eval ρ) :=
-  prngGsInv_of_fields_eq (by simp [cGsSetWin, letE_eval, cGsMk, cGsSt, Expr.eval, Expr.v0])
-    (by simp [cGsSetWin, letE_eval, cGsMk, cGsEpoch, Expr.eval, Expr.v0])
-    (fun _ hr => by simpa [cGsSetWin, letE_eval, cGsMk, cGsTrans, Expr.eval, Expr.v0] using hr) hg
+  prngGsInv_of_fields_eq
+    (by unfold cGsSetWin; rw [letE_eval]; rfl)
+    (by unfold cGsSetWin; rw [letE_eval]; rfl)
+    (fun _ hr => by unfold cGsSetWin at hr; rw [letE_eval] at hr; exact hr) hg
+
+private theorem cGsMk_eval_st {O' : Ops S} {Γ' : List (Ty S)}
+    {st b win ep idx tL tr ch co ma lk cr} (ρ : Env Γ') :
+    ((cGsMk (O' := O') (vpT := vpTyP) st b win ep idx tL tr ch co ma lk cr).eval ρ).1 = st.eval ρ := rfl
+
+private theorem cGsMk_eval_epoch {O' : Ops S} {Γ' : List (Ty S)}
+    {st b win ep idx tL tr ch co ma lk cr} (ρ : Env Γ') :
+    ((cGsMk (O' := O') (vpT := vpTyP) st b win ep idx tL tr ch co ma lk cr).eval ρ).2.2.2.1 = ep.eval ρ := rfl
+
+private theorem cGsMk_eval_trans {O' : Ops S} {Γ' : List (Ty S)}
+    {st b win ep idx tL tr ch co ma lk cr} (ρ : Env Γ') :
+    ((cGsMk (O' := O') (vpT := vpTyP) st b win ep idx tL tr ch co ma lk cr).eval ρ).2.2.2.2.2.2.1 = tr.eval ρ := rfl
 
 private theorem cAfterCorrE_gsInv {O' : Ops S} {Γ' : List (Ty S)} (L : ℕ)
     (s : Expr O' Γ' (cGsTy vpTyP)) (p : Expr O' Γ' .bool) (ρ : Env Γ')
-    (hg : prngGsInv (s.eval ρ)) : prngGsInv ((cAfterCorrE L s p).eval ρ) :=
-  prngGsInv_of_fields_eq (by simp [cAfterCorrE, letE_eval, cGsMk, cGsSt, cLeakE_st, Expr.eval, Expr.v0])
-    (by simp [cAfterCorrE, letE_eval, cGsMk, cGsEpoch, cLeakE, Expr.eval, Expr.v0])
-    (fun _ hr => by simpa [cAfterCorrE, letE_eval, cGsMk, cGsTrans, cLeakE, Expr.eval, Expr.v0] using hr) hg
+    (hg : prngGsInv (s.eval ρ)) : prngGsInv ((cAfterCorrE L s p).eval ρ) := by
+  unfold cAfterCorrE; rw [letE_eval]
+  refine prngGsInv_of_fields_eq ?_ ?_ ?_ hg
+  · rw [cGsMk_eval_st]; exact (cLeakE_fields _ _ _).1.trans (cGsMk_eval_st _)
+  · rw [cGsMk_eval_epoch]; exact (cLeakE_fields _ _ _).2.1.trans (cGsMk_eval_epoch _)
+  · intro r hr; rw [cGsMk_eval_trans] at hr
+    have hr1 : r ∈ ((cLeakE _ _).eval _).2.2.2.2.2.2.1 := hr
+    rw [(cLeakE_fields _ _ _).2.2, cGsMk_eval_trans] at hr1; exact hr1
 
 private theorem cEpMgmtE_some_priv {O' : Ops S} {Γ' : List (Ty S)} (Δ qep : ℕ)
     (s : Expr O' Γ' (cGsTy vpTyP)) (p bad : Expr O' Γ' .bool) (ρ : Env Γ')
@@ -466,6 +490,49 @@ private theorem vRecvC_priv_potOKInv (B qep : ℕ) (tL : Option ℕ) (t : ℕ)
                 (by simp [prngVRecvPrivPost, hS, hIS, prngPrivVpPot, vpSetVR, letE_eval,
                       vpMk, vpId, vpTcurNat, vpEp, Expr.eval, Expr.v0, Expr.v4])
 
+private theorem cDeleteE_epoch {O' : Ops S} {Γ' : List (Ty S)} (L : ℕ)
+    (s : Expr O' Γ' (cGsTy vpTyP)) (pos : Expr O' Γ' posTy) (ρ : Env Γ') :
+    ((cDeleteE L s pos).eval ρ).2.2.2.1 = (s.eval ρ).2.2.2.1 := by
+  unfold cDeleteE; rw [letE_eval]; rfl
+
+private theorem cAcceptE_gsInv {O' : Ops S} {Γ' : List (Ty S)} (L : ℕ)
+    (sE : Expr O' Γ' (cGsTy vpTyP)) (pE : Expr O' Γ' .bool)
+    (newE : Expr O' Γ' vpTyP) (posE : Expr O' Γ' posTy) (ρ : Env Γ')
+    (hg : prngGsInv (sE.eval ρ)) (hNewId : (newE.eval ρ).1 = pE.eval ρ)
+    (hNewEp : vpEp (newE.eval ρ) ≤ max (gsEp (sE.eval ρ) (pE.eval ρ)) (posE.eval ρ).2.1) :
+    prngGsInv ((cAcceptE L sE pE newE posE).eval ρ) ∧
+    gsEp ((cAcceptE L sE pE newE posE).eval ρ) (pE.eval ρ) =
+      max (gsEp (sE.eval ρ) (pE.eval ρ)) (posE.eval ρ).2.1 := by
+  have hDelEp : ((cDeleteE L sE posE).eval ρ).2.2.2.1 = (sE.eval ρ).2.2.2.1 :=
+    cDeleteE_epoch L sE posE ρ
+  have hAccEp : ((cAcceptE L sE pE newE posE).eval ρ).2.2.2.1 =
+      ((if (pE.eval ρ : Bool) then (sE.eval ρ).2.2.2.1.1 else max (sE.eval ρ).2.2.2.1.1 (posE.eval ρ).2.1),
+       (if (pE.eval ρ : Bool) then max (sE.eval ρ).2.2.2.1.2 (posE.eval ρ).2.1 else (sE.eval ρ).2.2.2.1.2)) := by
+    unfold cAcceptE; rw [letE_eval, cGsMk_eval_epoch, pSet_eval_st]
+    dsimp only [cGsEpoch, Expr.eval, Expr.v0, Env.get_cons_zero]
+    rw [hDelEp, maxN_eval, pGet_eval_st]
+    dsimp only [cGsEpoch, _root_.CryptoGames.SM.posEpoch, Expr.eval, Expr.v0, Env.get_cons_zero]
+    rw [hDelEp]; rcases Bool.eq_false_or_eq_true (pE.eval ρ) with hp | hp <;> simp only [hp, Bool.false_eq_true, ↓reduceIte]
+  have hAccTr : ((cAcceptE L sE pE newE posE).eval ρ).2.2.2.2.2.2.1 =
+      ((cDeleteE L sE posE).eval ρ).2.2.2.2.2.2.1 := by
+    unfold cAcceptE; rw [letE_eval, cGsMk_eval_trans]; rfl
+  refine ⟨prngGsInv_pSet_ep hg (cAcceptE_st L sE pE newE posE ρ) hAccEp hNewId
+    (by cases hp : pE.eval ρ <;> simp only [hp, gsEp, Bool.false_eq_true, ↓reduceIte] at hNewEp ⊢ <;> [exact hNewEp; exact le_rfl])
+    (by cases hp : pE.eval ρ <;> simp only [hp, gsEp, Bool.false_eq_true, ↓reduceIte] at hNewEp ⊢ <;> [exact le_rfl; exact hNewEp])
+    (fun r hr => hg.2.2.2.2 r (cDeleteE_trans_mem L sE posE ρ (hAccTr ▸ hr))), ?_⟩
+  rw [gsEp, hAccEp]; cases pE.eval ρ <;> simp only [gsEp, Bool.false_eq_true, ↓reduceIte]
+
+private theorem cGsSetStP_gsInv {O' : Ops S} {Γ' : List (Ty S)}
+    (sE : Expr O' Γ' (cGsTy vpTyP)) (pE : Expr O' Γ' .bool) (newE : Expr O' Γ' vpTyP) (ρ : Env Γ')
+    (hg : prngGsInv (sE.eval ρ)) (hNewId : (newE.eval ρ).1 = pE.eval ρ)
+    (hNewEp : vpEp (newE.eval ρ) ≤ gsEp (sE.eval ρ) (pE.eval ρ)) :
+    prngGsInv ((cGsSetStP sE pE newE).eval ρ) :=
+  prngGsInv_pSet_ep hg (cGsSetStP_st sE pE newE ρ)
+    (by unfold cGsSetStP; rw [letE_eval, cGsMk_eval_epoch]) hNewId
+    (by cases hp : pE.eval ρ <;> simp only [hp, gsEp, Bool.false_eq_true, ↓reduceIte] at hNewEp ⊢ <;> [exact hNewEp; exact le_rfl])
+    (by cases hp : pE.eval ρ <;> simp only [hp, gsEp, Bool.false_eq_true, ↓reduceIte] at hNewEp ⊢ <;> [exact le_rfl; exact hNewEp])
+    (fun r hr => hg.2.2.2.2 r (by unfold cGsSetStP at hr; rw [letE_eval, cGsMk_eval_trans] at hr; exact hr))
+
 private theorem commitEC_priv_potOKInv (L B qep : ℕ) (tL : Option ℕ) (t : ℕ) {Γ' : List (Ty S)}
     (esE : Expr OO Γ' esTyP) (sE : Expr OO Γ' (cGsTy vpTyP)) (pE : Expr OO Γ' .bool)
     (oldE newE : Expr OO Γ' vpTyP) (posE : Expr OO Γ' posTy) (ρ : Env Γ')
@@ -478,38 +545,24 @@ private theorem commitEC_priv_potOKInv (L B qep : ℕ) (tL : Option ℕ) (t : �
         | none => prngPrivPot qep res.2 | some s_acc => prngPrivPot qep (s_acc, res.2.2.1, res.2.2.2))
       ((commitEC (prngs! hooksPRNGC B ⟨false, tL, t⟩) L esE sE pE oldE newE posE).eval ρ)
       (prngPrivOtherPot qep (sE.eval ρ).1 (pE.eval ρ) + prngPrivVpPot qep (newE.eval ρ)) := by
-  have hsAccInv : prngGsInv ((cGsSetStP (cAcceptE L sE pE newE posE) pE newE).eval ρ) :=
-    prngGsInv_pSet_ep hg
-      (by cases hp : pE.eval ρ <;> simp [hp, cGsSetStP_st, cAcceptE_st])
-      (show ((cGsSetStP (cAcceptE L sE pE newE posE) pE newE).eval ρ).2.2.2.1 =
-          ((if (pE.eval ρ : Bool) then (sE.eval ρ).2.2.2.1.1 else max (sE.eval ρ).2.2.2.1.1 (posE.eval ρ).2.1),
-           (if (pE.eval ρ : Bool) then max (sE.eval ρ).2.2.2.1.2 (posE.eval ρ).2.1 else (sE.eval ρ).2.2.2.1.2)) by
-        cases hp : pE.eval ρ <;>
-          simp [hp, cGsSetStP, cAcceptE, cDeleteE, letE_eval, cGsMk, cGsEpoch,
-            pSet_eval_st, pGet_eval_st, posEpoch, maxN_eval, Expr.eval, Expr.v0])
-      hNewId (by cases hp : pE.eval ρ <;> simp_all [gsEp]) (by cases hp : pE.eval ρ <;> simp_all [gsEp])
-      (fun r hr => hg.2.2.2.2 r (cDeleteE_trans_mem L sE posE ρ
-        (by simpa [cGsSetStP, cAcceptE, letE_eval, cGsMk, cGsTrans, Expr.eval, Expr.v0] using hr)))
+  obtain ⟨hAccInv, hAccEp⟩ := cAcceptE_gsInv L sE pE newE posE ρ hg hNewId hNewEp
   unfold commitEC; rw [eval_bind_ret, eval_bind]; dsimp only [hooksPRNGC, prngCommitC]
   rw [eval_ret, pure_bind]
   refine potInv_caseOpt (fun h => by simp [Expr.eval, Expr.v0] at h) fun _ hS => by
     simp only [Expr.eval, Expr.v0, Env.get_cons_zero, Option.some.injEq] at hS; subst hS
     refine potInv_ret ⟨by simp [esMk, esAbort, Expr.eval, Expr.v2, hNoAbort],
       by simp [Expr.eval], fun s_acc hEq => by
-        simp only [Expr.eval, Expr.v0, Expr.v2, Env.get_cons_zero, Option.some.injEq] at hEq
-        have hEq' : s_acc = (cGsSetStP (cAcceptE L sE pE newE posE) pE newE).eval ρ := by
-          rw [← hEq]; simp only [cGsSetStP, letE_eval, cGsMk, cGsSt, cGsB, cGsWin,
-            cGsEpoch, CryptoGames.SM.Engine.cGsIdx, CryptoGames.SM.Engine.cGsTL, cGsTrans,
-            CryptoGames.SM.Engine.cGsChall, CryptoGames.SM.Engine.cGsComp,
-            CryptoGames.SM.Engine.cGsMaxAcc, CryptoGames.SM.Engine.cGsLeaks,
-            CryptoGames.SM.Engine.cGsCorrs, pSet_eval_st, Expr.eval, Expr.v0,
-            Env.get_cons_zero, Env.get_cons_succ]
-          cases pE.eval ρ <;> rfl
-        exact hEq' ▸ hsAccInv⟩ ?_
-    simp only [prngPrivPot, esVpPot, esMk, esAbort, cGsSetStP_st, cAcceptE_st,
-      Expr.eval, Expr.v0, Expr.v2, Env.get_cons_zero, Env.get_cons_succ, hNoAbort, Bool.false_eq_true, ↓reduceIte]
-    cases _ : (pE.eval ρ : Bool) <;>
-      simp only [otherVpPot, Bool.false_eq_true, ↓reduceIte] <;> [exact (Nat.add_comm _ _).le; exact le_rfl]
+        simp only [Expr.eval, Option.some.injEq] at hEq
+        rw [← hEq]
+        exact cGsSetStP_gsInv (.fst (.snd .v2)) (.fst (.snd (.snd .v2))) .v0 _
+          hAccInv hNewId (hAccEp.symm ▸ hNewEp)⟩ ?_
+    change prngPrivPot qep ((cGsSetStP (.fst (.snd (Expr.v2 (O := OO)))) (.fst (.snd (.snd .v2))) .v0).eval _, _, (esE.eval ρ).2.2) ≤ _
+    dsimp only [prngPrivPot, esVpPot]
+    rw [hNoAbort, cGsSetStP_st]
+    dsimp only [Bool.false_eq_true, ↓reduceIte, Expr.eval, Expr.v0, Expr.v2, Env.get_cons_zero, Env.get_cons_succ]
+    rw [cAcceptE_st]
+    rcases Bool.eq_false_or_eq_true (pE.eval ρ) with hp | hp <;>
+      simp only [hp, otherVpPot, Bool.false_eq_true, ↓reduceIte] <;> [exact le_rfl; exact (Nat.add_comm _ _).le]
 
 local macro "solve_send_record_priv" L:ident "," B:ident "," Δcka:ident "," qep:ident "," tL:ident "," t:ident ","
     esE:ident "," argE:ident "," s1:ident "," hs1:ident "," ρ:ident "," hab:ident "," hInv:ident "," badE:term : tactic =>

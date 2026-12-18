@@ -517,6 +517,43 @@ private theorem eval_letE_any {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} 
     (e : Expr O Γ a) (k : Expr O (a :: Γ) b) (ρ : Env Γ) :
     (Expr.letE e k).eval ρ = k.eval (.cons (e.eval ρ) ρ) := rfl
 
+private theorem eval_ite_any {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {a : Ty S₀}
+    (c : Expr O Γ .bool) (t e : Expr O Γ a) (ρ : Env Γ) :
+    (Expr.ite c t e).eval ρ = if c.eval ρ = true then t.eval ρ else e.eval ρ := rfl
+
+private theorem eval_caseOpt_any {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {a b : Ty S₀}
+    (e : Expr O Γ (.opt a)) (n : Expr O Γ b) (s : Expr O (a :: Γ) b) (ρ : Env Γ) :
+    (Expr.caseOpt e n s).eval ρ = match e.eval ρ with | none => n.eval ρ | some x => s.eval (.cons x ρ) := rfl
+
+private theorem eval_pair_fst_any {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {a b : Ty S₀}
+    (e1 : Expr O Γ a) (e2 : Expr O Γ b) (ρ : Env Γ) :
+    ((Expr.pair e1 e2).eval ρ).1 = e1.eval ρ := rfl
+
+private theorem eval_pair_snd_any {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {a b : Ty S₀}
+    (e1 : Expr O Γ a) (e2 : Expr O Γ b) (ρ : Env Γ) :
+    ((Expr.pair e1 e2).eval ρ).2 = e2.eval ρ := rfl
+
+private theorem eval_inr_ne_inl {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {a b : Ty S₀}
+    {e : Expr O Γ b} {ρ : Env Γ} {x : a.denote}
+    (h : (Expr.inr e : Expr O Γ (.sum a b)).eval ρ = .inl x) : False := by
+  cases h
+
+private theorem eval_inl_pair_eq_snd {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {a b c : Ty S₀}
+    {e1 : Expr O Γ a} {e2 : Expr O Γ b} {ρ : Env Γ} {r0 : a.denote} {s' : b.denote}
+    (h : (Expr.inl (.pair e1 e2) : Expr O Γ (.sum (.prod a b) c)).eval ρ = .inl (r0, s')) :
+    s' = e2.eval ρ := by
+  injection h with h'; injection h' with _ hs; exact hs.symm
+
+private theorem drvSetInstsAndMetaE_insts {Γ : List (Ty (e2eSig ℓ))}
+    (σ : Expr (e2eOps ℓ P C K decT encT) Γ (e2eDrvStateTy S ℓ))
+    (insts metaL) (ρ : Env Γ) :
+    ((drvSetInstsAndMetaE σ insts metaL).eval ρ).2.2.2.1 = insts.eval ρ := rfl
+
+private theorem listSnocE_eval_len_le (k : ℕ) {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
+    (xs : Expr (e2eOps ℓ P C K decT encT) Γ (.list t)) (x : Expr (e2eOps ℓ P C K decT encT) Γ t) (ρ : Env Γ) :
+    ((Computational.Proofs.E2E.Dsl.StartAndExtSmAux.listSnocE k xs x).eval ρ).length ≤ k + 1 :=
+  List.length_take_le (k + 1) _
+
 private theorem ite_eq_of_branches {α : Type} {P : Prop} [inst : Decidable P] {a b c : α} (h1 : a = c) (h2 : b = c) :
     (if P then a else b) = c := by cases inst; exact h2; exact h1
 
@@ -531,8 +568,10 @@ private theorem prepLocalSmE2EE_eval_of_ge (qStart nCorr nPrins : ℕ)
     (hle : s0.2.2.2.1.length ≤ ix0) :
     (prepLocalSmE2EE (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) qStart nCorr nPrins).eval (.cons (s0, (ix0, sq0)) .nil) =
       .inl ((none, (none, none)), s0) := by
-  unfold prepLocalSmE2EE Computational.Proofs.E2E.Dsl.LocalSessionStepAux.emptySmRespE; dsimp only [Expr.eval]
+  unfold prepLocalSmE2EE
+  rw [eval_ite_any]
   refine ite_eq_of_branches rfl ?_
+  rw [eval_caseOpt_any]
   have hNone : (Computational.Proofs.E2E.Dsl.LocalSessionStepAux.listGetOptE (O := e2eOps ℓ P C K decT encT) qStart
       (.fst (.snd (.snd (.snd (.fst .v0))))) (.fst (.snd .v0))).eval (.cons (s0, (ix0, sq0)) .nil) = none := by
     unfold Computational.Proofs.E2E.Dsl.LocalSessionStepAux.listGetOptE
@@ -545,14 +584,14 @@ private theorem prepLocalSmE2EE_inl_insts_eq (qStart nCorr nPrins : ℕ) (x : (p
     (h : (prepLocalSmE2EE (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) qStart nCorr nPrins).eval (.cons x .nil) = .inl (r0, s')) :
     s'.2.2.2.1 = x.1.2.2.2.1 := by
   unfold prepLocalSmE2EE at h; dsimp only at h
-  refine of_ite_eval_eq h (fun h => by dsimp only [Expr.eval] at h; injection h with h'; injection h' with _ hs; rw [← hs]; rfl) (fun h => ?_)
-  refine of_caseOpt_eval_eq h (fun h => by dsimp only [Expr.eval] at h; injection h with h'; injection h' with _ hs; rw [← hs]; rfl) (fun _ h => ?_)
-  refine of_caseOpt_eval_eq h (fun h => by dsimp only [Expr.eval] at h; injection h with h'; injection h' with _ hs; rw [← hs]; rfl) (fun _ h => ?_)
-  change Expr.eval _ (.cons _ _) = _ at h
-  refine of_ite_eval_eq h (fun h => by dsimp only [Expr.eval] at h; injection h with h'; injection h' with _ hs; rw [← hs]; rfl) (fun h => ?_)
-  refine of_caseOpt_eval_eq h (fun h => by dsimp only [Expr.eval] at h; injection h with h'; injection h' with _ hs; rw [← hs]; rfl) (fun _ h => ?_)
-  exact of_caseOpt_eval_eq h (fun h => by dsimp only [Expr.eval] at h; injection h with h'; injection h' with _ hs; rw [← hs]; rfl)
-    (fun _ h => by dsimp only [Expr.eval] at h; cases h)
+  refine of_ite_eval_eq h (fun h => congrArg (fun d => d.2.2.2.1) (eval_inl_pair_eq_snd h)) (fun h => ?_)
+  refine of_caseOpt_eval_eq h (fun h => congrArg (fun d => d.2.2.2.1) (eval_inl_pair_eq_snd h)) (fun _ h => ?_)
+  refine of_caseOpt_eval_eq h (fun h => congrArg (fun d => d.2.2.2.1) (eval_inl_pair_eq_snd h)) (fun _ h => ?_)
+  rw [eval_letE_any] at h
+  refine of_ite_eval_eq h (fun h => by rw [eval_inl_pair_eq_snd h]; rfl) (fun h => ?_)
+  refine of_caseOpt_eval_eq h (fun h => congrArg (fun d => d.2.2.2.1) (eval_inl_pair_eq_snd h)) (fun _ h => ?_)
+  exact of_caseOpt_eval_eq h (fun h => congrArg (fun d => d.2.2.2.1) (eval_inl_pair_eq_snd h))
+    (fun _ h => (eval_inr_ne_inl h).elim)
 
 private theorem prepLocalSmApp_setup (ops : HaltedDrStepOps ℓ Pt P C K decT encT)
     (nInst nCorr nPrins : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
@@ -640,10 +679,15 @@ private theorem finishStartSpkGenE_insts_len_le (nInst nPrins nBundles nOpks nSe
       (.prod CryptoVerification.E2E.Costed.keyIndRT (.prod CryptoVerification.E2E.Costed.keyIndRT CryptoVerification.E2E.Costed.BV256))))
     (ρ : Env Γ) {N : ℕ} (hN : nInst + 1 ≤ N) (hOld : (σE.eval ρ).2.2.2.1.length ≤ N) :
     ((finishStartSpkGenE nInst nPrins nBundles nOpks nSends bModeE σE argsE).eval ρ).2.2.2.2.1.length ≤ N := by
-  unfold finishStartSpkGenE eLet eCaseOpt v; dsimp only [Expr.eval, Ext.wk, env_get_zero, env_get_succ]
-  split; exact hOld; split; exact hOld
-  unfold drvSetInstsAndMetaE eLet v drvInsts Computational.Proofs.E2E.Dsl.StartAndExtSmAux.listSnocE
-  dsimp only [Expr.eval, Ext.wk, env_get_zero, env_get_succ]; exact (List.length_take_le (nInst + 1) _).trans hN
+  unfold finishStartSpkGenE eLet eCaseOpt v
+  rw [eval_letE_any, eval_caseOpt_any]
+  split
+  · rw [eval_pair_snd_any]; exact hOld
+  · rw [eval_caseOpt_any]
+    split
+    · rw [eval_pair_snd_any]; exact hOld
+    · rw [eval_pair_snd_any, drvSetInstsAndMetaE_insts]
+      exact (listSnocE_eval_len_le nInst _ _ _).trans hN
 
 private theorem finishStartSpkHaltedClampedC_insts_len_le (b₀ : SignalPqxdh.QueryBudget) (qStart : ℕ)
     {Γ : List (Ty (atomicSig ℓ Pt))} (bmE : Expr (atomicE2EOps ℓ P C K decT encT) Γ (.opt .bool))
@@ -665,18 +709,51 @@ private theorem finishStartSpkHaltedClampedC_insts_len_le (b₀ : SignalPqxdh.Qu
   let xArg := unliftVal (Pt := Pt) (t := spkArgTy) (pairE.eval ρ1)
   have hFst : xArg.2.1.2.2.2.1.length = (σHE.eval ρ).1.2.2.2.1.length := by
     dsimp only [xArg, spkArgTy, pairE, ρ1, Expr.eval, env_get_zero_any]; rw [unliftVal_prod_snd, unliftVal_prod_fst, unliftVal_drvInsts_length]
-  have hBodyLen : ((finishSpkWithPqrClampedBodyE (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) b₀ qStart).eval (.cons xArg .nil)).1.2.2.2.2.1.length ≤ nInst + 1 :=
-    finishStartSpkGenE_insts_len_le nInst b₀.q_total (min b₀.q_total S.N_spk_tot) (min b₀.q_total S.N_opk_tot) (min b₀.q_total S.N_send_tot)
+  have hBodyLen : ((finishSpkWithPqrClampedBodyE (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) b₀ qStart).eval (.cons xArg .nil)).1.2.2.2.2.1.length ≤ nInst + 1 := by
+    unfold finishSpkWithPqrClampedBodyE
+    rw [eval_pair_fst_any]
+    exact finishStartSpkGenE_insts_len_le nInst b₀.q_total (min b₀.q_total S.N_spk_tot) (min b₀.q_total S.N_opk_tot) (min b₀.q_total S.N_send_tot)
       _ _ _ (.cons xArg .nil) le_rfl (by dsimp only [Expr.eval, env_get_zero]; rw [hFst]; exact hOld)
   have hLetEval := liftLet1E_eval_eq pairE (finishSpkWithPqrClampedBodyE (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) b₀ qStart) ρ1 xArg (liftVal_unliftVal (t := spkArgTy) _).symm
   rcases hOut : (finishSpkWithPqrClampedBodyE (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) b₀ qStart).eval (.cons xArg .nil) with ⟨⟨idx?, d'⟩, pqr?⟩
   rw [hOut] at hBodyLen hLetEval
   unfold finishStartSpkHaltedClampedE; dsimp only [InstsLenLe]
-  change ((Expr.caseOpt _ _ _ : Expr (atomicE2EOps ℓ P C K decT encT) _ (.prod (.opt .nat) τσH)).eval (.cons ((liftLet1E pairE (finishSpkWithPqrClampedBodyE b₀ qStart)).eval ρ1) ρ1)).2.1.2.2.2.1.length ≤ nInst + 1
-  rw [hLetEval]
-  cases idx? with
-  | none => change (liftVal (Pt := Pt) (t := e2eDrvStateTy S ℓ) d').2.2.2.1.length ≤ nInst + 1; rw [liftVal_drvInsts_length]; exact hBodyLen
-  | some _ => cases pqr? <;> (change (liftVal (Pt := Pt) (t := e2eDrvStateTy S ℓ) d').2.2.2.1.length ≤ nInst + 1; rw [liftVal_drvInsts_length]; exact hBodyLen)
+  rw [eval_letE_any, eval_letE_any, hLetEval, eval_caseOpt_any]
+  have hff0 : ∀ {S₀ : Sig} {O : Ops S₀} {Δ : List (Ty S₀)} {a b c : Ty S₀}
+      (x : (Ty.prod (.prod a b) c).denote) (ρ' : Env Δ),
+      (Expr.fst (.fst (.var .zero)) : Expr O (.prod (.prod a b) c :: Δ) a).eval (.cons x ρ') = x.1.1 := fun _ _ => rfl
+  have hs1 : ∀ {S₀ : Sig} {O : Ops S₀} {Δ : List (Ty S₀)} {u a b : Ty S₀}
+      (y : u.denote) (x : (Ty.prod a b).denote) (ρ' : Env Δ),
+      (Expr.snd (.var (.succ .zero)) : Expr O (u :: .prod a b :: Δ) b).eval (.cons y (.cons x ρ')) = x.2 := fun _ _ _ => rfl
+  have hfs0 : ∀ {S₀ : Sig} {O : Ops S₀} {Δ : List (Ty S₀)} {a b c : Ty S₀}
+      (x : (Ty.prod (.prod a b) c).denote) (ρ' : Env Δ),
+      (Expr.snd (.fst (.var .zero)) : Expr O (.prod (.prod a b) c :: Δ) b).eval (.cons x ρ') = x.1.2 := fun _ _ => rfl
+  have hfs1 : ∀ {S₀ : Sig} {O : Ops S₀} {Δ : List (Ty S₀)} {u a b c : Ty S₀}
+      (y : u.denote) (x : (Ty.prod (.prod a b) c).denote) (ρ' : Env Δ),
+      (Expr.snd (.fst (.var (.succ .zero))) : Expr O (u :: .prod (.prod a b) c :: Δ) b).eval (.cons y (.cons x ρ')) = x.1.2 := fun _ _ _ => rfl
+  have hfs2 : ∀ {S₀ : Sig} {O : Ops S₀} {Δ : List (Ty S₀)} {u v a b c : Ty S₀}
+      (z : v.denote) (y : u.denote) (x : (Ty.prod (.prod a b) c).denote) (ρ' : Env Δ),
+      (Expr.snd (.fst (.var (.succ (.succ .zero)))) : Expr O (v :: u :: .prod (.prod a b) c :: Δ) b).eval (.cons z (.cons y (.cons x ρ'))) = x.1.2 := fun _ _ _ _ => rfl
+  set lv := liftVal (Pt := Pt) (t := .prod (.prod (.opt .nat) (e2eDrvStateTy S ℓ)) (.opt CryptoVerification.E2E.Costed.BV256)) ((idx?, d'), pqr?)
+  have hlv12 : lv.1.2 = liftVal (Pt := Pt) (t := e2eDrvStateTy S ℓ) d' := rfl
+  rw [hff0]
+  cases lv.1.1 with
+  | none =>
+    dsimp only
+    rw [eval_pair_snd_any, eval_pair_fst_any, hfs0, hlv12, liftVal_drvInsts_length]
+    exact hBodyLen
+  | some idx =>
+    dsimp only
+    rw [eval_caseOpt_any, hs1]
+    cases lv.2 with
+    | none =>
+      dsimp only
+      rw [eval_pair_snd_any, eval_pair_fst_any, hfs1, hlv12, liftVal_drvInsts_length]
+      exact hBodyLen
+    | some pqr =>
+      dsimp only
+      rw [eval_pair_snd_any, eval_pair_fst_any, hfs2, hlv12, liftVal_drvInsts_length]
+      exact hBodyLen
 
 private theorem reSampC_haltedStepLocalSm_sat_eq {ι : Type} {T : OracleSpec ι} (I₀ : Iface (atomicSig ℓ Pt) T)
     (hsmp : I₀.smp = _root_.ReductionDsl.atomicBaseSamplers ℓ Pt) (fI : SampFn I₀)
@@ -895,14 +972,39 @@ private theorem bhE2ECostBudget_le_sq_min (S : SignalPqxdh.Setup) (b : SignalPqx
         qInst + Nat.log 2 qep +
         10 * (min b.q_total S.N_id + min b.q_total S.N_spk_tot + min b.q_total S.N_send_tot + min b.q_total S.N_recv_tot) +
         _root_.CryptoGames.LibsignalSession.maxForwardJumps + ℓ + 1 ≤ 43 * Q + R := by
-      clear hle hB_ge_R hR_ge hB_ge_Q B; dsimp only [Q, R]; omega
+      have hm1 : min b.q_total S.N_opk_tot ≤ b.q_total := Nat.min_le_left _ _
+      have hm2 : min qStart (min b.q_total S.N_send_tot) ≤ qStart := Nat.min_le_left _ _
+      have hm3 : min b.q_total S.N_id ≤ b.q_total := Nat.min_le_left _ _
+      have hm4 : min b.q_total S.N_spk_tot ≤ b.q_total := Nat.min_le_left _ _
+      have hm5 : min b.q_total S.N_send_tot ≤ b.q_total := Nat.min_le_left _ _
+      have hm6 : min b.q_total S.N_recv_tot ≤ b.q_total := Nat.min_le_left _ _
+      have hQ1 : b.q_total ≤ Q := by dsimp only [Q]; omega
+      have hQ2 : qStart ≤ Q := by dsimp only [Q]; omega
+      clear hle hB_ge_R hR_ge hB_ge_Q B
+      generalize min b.q_total S.N_opk_tot = a1 at hm1 ⊢
+      generalize min qStart (min b.q_total S.N_send_tot) = a2 at hm2 ⊢
+      generalize min b.q_total S.N_id = a3 at hm3 ⊢
+      generalize min b.q_total S.N_spk_tot = a4 at hm4 ⊢
+      generalize min b.q_total S.N_send_tot = a5 at hm5 ⊢
+      generalize min b.q_total S.N_recv_tot = a6 at hm6 ⊢
+      dsimp only [R]; omega
     have hT1 : 2 ^ 10 * Q * (43 * Q + R) ≤ 44032 * Q * Q + B :=
       (show 2 ^ 10 * Q * (43 * Q + R) = 44032 * Q * Q + 2 ^ 10 * Q * R by ring).trans_le
         (Nat.add_le_add_left ((Nat.mul_le_mul_right R (Nat.mul_le_mul_right Q (by decide))).trans hB_ge_R) _)
     have hT2 : 2 ^ 13 * min qStart (min b.q_total S.N_send_tot) *
         (min b.q_total S.N_id + min b.q_total S.N_spk_tot + min b.q_total S.N_recv_tot + 1) ≤ 32768 * Q * Q :=
-      (Nat.mul_le_mul (Nat.mul_le_mul_left (2 ^ 13) (by clear hle hB_ge_R hR_ge hB_ge_Q hInner hT1 B R; dsimp only [Q]; omega : _ ≤ Q))
-        (by clear hle hB_ge_R hR_ge hB_ge_Q hInner hT1 B R; dsimp only [Q]; omega : _ ≤ 4 * Q)).trans_eq
+      (Nat.mul_le_mul (Nat.mul_le_mul_left (2 ^ 13)
+          ((Nat.min_le_left _ _).trans (by dsimp only [Q]; omega) : _ ≤ Q))
+        (by
+          have h1 : min b.q_total S.N_id ≤ Q := (Nat.min_le_left _ _).trans (by dsimp only [Q]; omega)
+          have h2 : min b.q_total S.N_spk_tot ≤ Q := (Nat.min_le_left _ _).trans (by dsimp only [Q]; omega)
+          have h3 : min b.q_total S.N_recv_tot ≤ Q := (Nat.min_le_left _ _).trans (by dsimp only [Q]; omega)
+          have h4 : 1 ≤ Q := Nat.succ_le_succ (Nat.zero_le _)
+          clear hle hB_ge_R hR_ge hB_ge_Q hInner hT1 B R
+          generalize min b.q_total S.N_id = a1 at h1 ⊢
+          generalize min b.q_total S.N_spk_tot = a2 at h2 ⊢
+          generalize min b.q_total S.N_recv_tot = a3 at h3 ⊢
+          omega : _ ≤ 4 * Q)).trans_eq
         (show 2 ^ 13 * Q * (4 * Q) = 32768 * Q * Q by ring)
     have hUnif : bhE2ECostBudget S b qStart qDR qInst qep ℓ ≤ 76800 * Q * Q + B := by
       dsimp only [bhE2ECostBudget]

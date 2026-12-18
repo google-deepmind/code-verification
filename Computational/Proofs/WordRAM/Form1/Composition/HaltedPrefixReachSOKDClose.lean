@@ -479,19 +479,47 @@ private theorem satG_sessHStepShp_of_walk {ℓ u : ℕ} {sh : (sessHTy ℓ Pt).d
   have hv1Sat : ∀ v : Bytes, v.length ≤ 2 ^ 17 → SG (Pt := Pt) ℓ (.base (.bytes 32)) (7737, 2 ^ 21) v := fun v hv =>
     ⟨by show (v.length + 31) / 32 ≤ 7737; omega,
      by show (AE (Pt := Pt) ℓ (.bytes 32) v).length ≤ 2 ^ 21; rw [AE, aEnc_bytes_length]; omega⟩
-  dsimp only [prefixSessHWalkShp, sessHTy, kemSessionTrackT, kemTrackT] at hss
-  dsimp only [sessHStepShp, sessHTy, kemSessionTrackT, kemTrackT]
-  obtain ⟨⟨heS, hkcS, _, hsbS, hscS, hcdS⟩, hwS⟩ := hss
-  refine ⟨⟨sgBase .u64 heS, ?_, ⟨hv1Sat _ hv1L, hv1Sat _ hv1R⟩,
-    ⟨hsbS.1, fun se hse => let ⟨⟨s11, s12⟩, s2⟩ := hsbS.2 se hse
-      ⟨⟨sgBase .u64 s11, sgBase (.bytes 64) s12⟩, sgBase .u32 s2⟩⟩, hscS, ?_⟩, hwS⟩
-  · rcases hkc : sh.1.2.1 with _ | _ | ⟨_, _⟩ <;> try rw [hkc] at hkcS
+  have h1 : Sat (AE ℓ) (kemTrackT ℓ Pt)
+      (UShp (2 * ℓ + 130000) (18 * ℓ + 2 ^ 21) (2 * u) (2 * u + 2 ^ 32) (kemTrackT ℓ Pt)) sh.1 := hss.1
+  have hwS : Sat (AE ℓ) (.list (.prod (.base (.bytes 32)) .bool))
+      (2 * u, ((2 * ℓ + 130000, 9 * (2 * ℓ + 130000) + 1), ())) sh.2 := hss.2
+  have p0 : Sat (AE ℓ) (.base .u64) (2 * ℓ + 130000, 18 * ℓ + 2 ^ 21) sh.1.1 ∧
+      Sat (AE ℓ) (.prod (Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase.kemCoinsT ℓ Pt)
+        (.prod (.prod (.base (.bytes 32)) (.base (.bytes 32)))
+        (.prod (.list (Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase.kemSentEntryT ℓ Pt))
+          (.prod (.prod (.tbl .nat) (.tbl .nat)) (.opt (.prod (.base .bv512) (.base .bv256)))))))
+        (UShp (2 * ℓ + 130000) (18 * ℓ + 2 ^ 21) (2 * u) (2 * u + 2 ^ 32) _) sh.1.2 := h1
+  have p1 : Sat (AE ℓ) (Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase.kemCoinsT ℓ Pt)
+        (UShp (2 * ℓ + 130000) (18 * ℓ + 2 ^ 21) (2 * u) (2 * u + 2 ^ 32) _) sh.1.2.1 ∧
+      Sat (AE ℓ) (.prod (.prod (.base (.bytes 32)) (.base (.bytes 32)))
+        (.prod (.list (Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase.kemSentEntryT ℓ Pt))
+          (.prod (.prod (.tbl .nat) (.tbl .nat)) (.opt (.prod (.base .bv512) (.base .bv256))))))
+        (UShp (2 * ℓ + 130000) (18 * ℓ + 2 ^ 21) (2 * u) (2 * u + 2 ^ 32) _) sh.1.2.2 := p0.2
+  have p2 := p1.2.2
+  have hsbS : sh.1.2.2.2.1.length ≤ 2 * u ∧ ∀ se ∈ sh.1.2.2.2.1,
+      Sat (AE ℓ) (Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase.kemSentEntryT ℓ Pt)
+        (UShp (2 * ℓ + 130000) (18 * ℓ + 2 ^ 21) (2 * u) (2 * u + 2 ^ 32) _) se := p2.1
+  have hscS : (∀ i, sh.1.2.2.2.2.1.1 i ≤ 2 * u + 2 ^ 32) ∧ ∀ i, sh.1.2.2.2.2.1.2 i ≤ 2 * u + 2 ^ 32 := p2.2.1
+  have hcdS : Sat (AE ℓ) (.opt (.prod (.base .bv512) (.base .bv256)))
+      ((2 * ℓ + 130000, 18 * ℓ + 2 ^ 21), (2 * ℓ + 130000, 18 * ℓ + 2 ^ 21)) sh.1.2.2.2.2.2 := p2.2.2
+  have hkcG : SG ℓ (Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase.kemCoinsT ℓ Pt)
+      ((), ((2, 512), ((2, 512), (1, 256)))) sh.1.2.1 := by
+    have hkcS := p1.1
+    rcases hkc : sh.1.2.1 with _ | _ | ⟨_, _⟩ <;> rw [hkc] at hkcS
     · trivial
     · exact sgBase .bv512 hkcS
     · exact ⟨sgBase .bv512 hkcS.1, sgBase .bv256 hkcS.2⟩
-  · rcases hcd : sh.1.2.2.2.2.2 with _ | ⟨_, _⟩
+  have hcdG : SG ℓ (.opt (.prod (.base .bv512) (.base .bv256)))
+      ((2, 512), (1, 256)) sh.1.2.2.2.2.2 := by
+    rcases hcd : sh.1.2.2.2.2.2 with _ | ⟨_, _⟩
     · trivial
     · rw [hcd] at hcdS; exact ⟨sgBase .bv512 hcdS.1, sgBase .bv256 hcdS.2⟩
+  have hsbG : SG ℓ (.list (Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase.kemSentEntryT ℓ Pt))
+      (2 * u, (((1, 64), wireTightBaseShp ℓ (18 * ℓ + 2 ^ 21) (.bytes 64)), (1, 32))) sh.1.2.2.2.1 :=
+    ⟨hsbS.1, fun se hse =>
+      let ⟨⟨s11, s12⟩, s2⟩ := hsbS.2 se hse
+      ⟨⟨sgBase .u64 s11, sgBase (.bytes 64) s12⟩, sgBase .u32 s2⟩⟩
+  exact ⟨⟨sgBase .u64 p0.1, hkcG, ⟨hv1Sat _ hv1L, hv1Sat _ hv1R⟩, hsbG, hscS, hcdG⟩, hwS⟩
 
 /-- **Forward Bridge (`PrefixReach → SatG prefixStepShp`)**. -/
 public theorem satG_prefixStepShp_of_reach {S : Setup} {ℓ nIO : ℕ} {b : QueryBudget} {qStart u : ℕ}
@@ -604,7 +632,7 @@ private theorem sat_sessHWalk_of_satG {ℓ u : ℕ} {sh : (sessHTy ℓ Pt).denot
   refine ⟨⟨tr heG, ?_, ⟨tr hv1G.1, tr hv1G.2⟩,
     ⟨hsbG.1, fun se hse => let ⟨⟨s11, s12⟩, s2⟩ := hsbG.2 se hse
       ⟨⟨tr s11, tr s12 (hw := by change _ / 64 + 1 ≤ _; omega) (hb := le_rfl)⟩, tr s2⟩⟩, hscG, ?_⟩, hwG⟩
-  · rcases hkc : sh.1.2.1 with _ | _ | ⟨_, _⟩ <;> try rw [hkc] at hkcG
+  · rcases hkc : sh.1.2.1 with _ | _ | ⟨_, _⟩ <;> rw [hkc] at hkcG
     · trivial
     · exact tr hkcG
     · exact ⟨tr hkcG.1, tr hkcG.2⟩
@@ -1279,15 +1307,15 @@ private abbrev SmCtx (c : TightStepCtx Pt) : List (Ty (atomicSig c.ℓ Pt)) :=
   stepCtx c.S c.ℓ Pt [QT c]
 
 private abbrev KiShp (c : TightStepCtx Pt) (u : ℕ) : AEnv (KiCtx c) :=
-  .cons (wireTightShp c.ℓ (2 ^ 32) 0 c.nIO (keyIndQT (ℓ := c.ℓ) (Pt := Pt) c.S))
-    (.cons (wireTightShp c.ℓ (2 ^ 32) 0 c.nIO (keyIndQT (ℓ := c.ℓ) (Pt := Pt) c.S),
-      wireTightShp c.ℓ (2 ^ 32) 0 (2 ^ 17) (sidT (ℓ := c.ℓ) (Pt := Pt) c.S))
+  .cons (wireTightShp c.ℓ (2 ^ 32) 0 c.nIO (liftTy (Pt := Pt) (CryptoVerification.E2E.Costed.keyIndQT c.S)))
+    (.cons (wireTightShp c.ℓ (2 ^ 32) 0 c.nIO (liftTy (Pt := Pt) (CryptoVerification.E2E.Costed.keyIndQT c.S)),
+      wireTightShp c.ℓ (2 ^ 32) 0 (2 ^ 17) (liftTy (Pt := Pt) (CryptoVerification.E2E.Costed.sidT c.S)))
       (.cons (c.stepShp u) (.cons (qencTightShp c.S c.ℓ c.w c.nIO Pt) .nil)))
 
 private abbrev StShp (c : TightStepCtx Pt) (u : ℕ) : AEnv (StCtx c) :=
-  .cons (wireTightShp c.ℓ (2 ^ 32) 0 (2 ^ 17) (sidT (ℓ := c.ℓ) (Pt := Pt) c.S))
-    (.cons (wireTightShp c.ℓ (2 ^ 32) 0 c.nIO (keyIndQT (ℓ := c.ℓ) (Pt := Pt) c.S),
-      wireTightShp c.ℓ (2 ^ 32) 0 (2 ^ 17) (sidT (ℓ := c.ℓ) (Pt := Pt) c.S))
+  .cons (wireTightShp c.ℓ (2 ^ 32) 0 (2 ^ 17) (liftTy (Pt := Pt) (CryptoVerification.E2E.Costed.sidT c.S)))
+    (.cons (wireTightShp c.ℓ (2 ^ 32) 0 c.nIO (liftTy (Pt := Pt) (CryptoVerification.E2E.Costed.keyIndQT c.S)),
+      wireTightShp c.ℓ (2 ^ 32) 0 (2 ^ 17) (liftTy (Pt := Pt) (CryptoVerification.E2E.Costed.sidT c.S)))
       (.cons (c.stepShp u) (.cons (qencTightShp c.S c.ℓ c.w c.nIO Pt) .nil)))
 
 private abbrev SmShp (c : TightStepCtx Pt) (u : ℕ) : AEnv (SmCtx c) :=
@@ -1432,6 +1460,43 @@ private theorem sat_handle_dispatch {u : ℕ} (huBound : u ≤ 2 * c.qTot + 2)
 section
 attribute [local irreducible] wireEval gsupp compFitsW lowerPrefixOpC SOKPre haltedStepLocalSmGenC
 
+private theorem sokPre_lower_conj_c {Γ : List (Ty (atomicSig c.ℓ Pt))} {τ : Ty (atomicSig c.ℓ Pt)}
+    {ε : AEnv Γ} {c₁ c₂ : Comp c.ko I0 Γ τ} {U : Shp τ} {P : τ.denote → Prop} {ρ : Env Γ}
+    (hSOK : c.sp ε c₁ U)
+    (hEnv : EnvFitsW c.w AE ρ) (hSat : EnvSatG c.ℓ Pt ε ρ)
+    (hc : c₁ = c₂) (hPost : ∀ v, SatG c.ℓ Pt τ U v → P v) :
+    c.fitsG (c.lp c₂) ρ P :=
+  sokPre_lower_conj c.hA hSOK hEnv hSat hc hPost
+
+private theorem fitsG_lp_bind_ret {Γ : List (Ty (atomicSig c.ℓ Pt))} {a τOut : Ty (atomicSig c.ℓ Pt)}
+    {c0 c0' : Comp c.ko I0 Γ a} {eRet : Expr c.ko (a :: Γ) τOut}
+    {ρ : Env Γ} {P : τOut.denote → Prop} {Inv : Env Γ → Prop} {Q : Env Γ → a.denote → Prop}
+    (h0 : c0 = c0')
+    (hqf : qFree (modelRawTbl c.ℓ Pt (SessG c.ℓ) c.MP) eRet = true)
+    (hEnv : EnvFitsW c.w SE0 ρ)
+    (hCF : compFitsW c.w SE0 (AnsPred.inl c.A) (lowerPrefixOpC c.ℓ Pt c.MP c.w (hwPos c.hWin) c0') ρ)
+    (hInv : Inv ρ)
+    (hPS : PSuppNF c.ℓ Pt c.MP c.w (hwPos c.hWin) c.A Inv c0' Q)
+    (he : ∀ x ρ', exprFitsW c.w SE0 eRet (.cons x ρ'))
+    (hPost : ∀ x, Q ρ x → P (eRet.eval (.cons x ρ))) :
+    c.fitsG (c.lp (.bind c0 (.ret eRet))) ρ P := by
+  subst h0; dsimp only [TightStepCtx.lp, LP]
+  rw [lowerPrefixOpC_bind, lowerPrefixOpC_ret_of_qFree c.ℓ Pt c.MP c.w c.hw0 _ hqf]
+  exact fitsG_bind_ret_psupp hEnv hCF hInv hPS (fun x _ _ => he x _) hPost
+
+private theorem fitsG_lp_ite {Γ : List (Ty (atomicSig c.ℓ Pt))} {τOut : Ty (atomicSig c.ℓ Pt)}
+    {condE : Expr c.ko Γ .bool} {c1 c2 cBody : Comp c.ko I0 Γ τOut}
+    {ρ : Env Γ} {P : τOut.denote → Prop}
+    (hBody : cBody = .ite condE c1 c2)
+    (hqf : qFree (modelRawTbl c.ℓ Pt (SessG c.ℓ) c.MP) condE = true)
+    (hc : exprFitsW c.w SE0 condE ρ)
+    (hT : condE.eval ρ = true → c.fitsG (c.lp c1) ρ P)
+    (hF : condE.eval ρ = false → c.fitsG (c.lp c2) ρ P) :
+    c.fitsG (c.lp cBody) ρ P := by
+  subst hBody; dsimp only [TightStepCtx.lp, LP]
+  rw [lowerPrefixOpC_ite_of_qFree c.ℓ Pt c.MP c.w c.hw0 condE c1 c2 hqf]
+  exact fitsG_ite hc hT hF
+
 private theorem sat_localSm_arm {u : ℕ} (huBound : u ≤ 2 * c.qTot + 2)
     {s : c.sigT.denote} {t : (BhG c.S c.ℓ).Domain}
     (hShp : Sat AE _ (c.reachShp u) s) (hSem : PSem u s) (hGs : KindGsInv c.S c.ℓ s)
@@ -1439,22 +1504,24 @@ private theorem sat_localSm_arm {u : ℕ} (huBound : u ≤ 2 * c.qTot + 2)
     {v : (Ty.prod .nat (smQT (ℓ := c.ℓ) (Pt := Pt))).denote} (hqEq : c.cd.qenc t = .inr v)
     (hEnv1 : EnvFitsW c.w SE0 (.cons v (.cons s (.cons (.inr v) .nil)) : Env (SmCtx c)))
     {τOut : Ty (atomicSig c.ℓ Pt)} {P : τOut.denote → Prop}
+    {cArm : Comp c.ko I0 (SmCtx c) τOut}
     (eRet : Expr c.ko ((.prod (smRT (ℓ := c.ℓ) (Pt := Pt) GhostStT) c.sigT) :: SmCtx c) τOut)
+    (hArm : cArm = .bind (c.subsC.haltedStepLocalSmC c.bOn c.qStart c.qInst c.qep .v1 (.fst .v0) (.snd .v0)) (.ret eRet))
     (hqf : qFree (modelRawTbl c.ℓ Pt (SessG c.ℓ) c.MP) eRet = true)
     (he : ∀ x ρ', exprFitsW c.w SE0 eRet (.cons x ρ'))
     (hPost : ∀ x, Sat AE _ (c.reachShp (u + 1)) x.2 →
       P (eRet.eval (.cons x (.cons v (.cons s (.cons (.inr v) .nil)))))) :
-    let cLoc := haltedStepLocalSmGenC (stOps c.ℓ c.MP) I0 rfl
-      c.bOn c.qStart c.qInst c.qep (Γ := SmCtx c) .v1 (.fst .v0) (.snd .v0)
-    c.fitsG (c.lp (.bind cLoc (.ret eRet))) (.cons v (.cons s (.cons (.inr v) .nil)) : Env (SmCtx c)) P := by
-  intro cLoc; dsimp only [TightStepCtx.lp, LP]
-  rw [lowerPrefixOpC_bind, lowerPrefixOpC_ret_of_qFree c.ℓ Pt c.MP c.w c.hw0 _ hqf]
-  exact fitsG_bind_ret_psupp hEnv1
+    c.fitsG (c.lp cArm)
+      (.cons v (.cons s (.cons (.inr v) .nil)) : Env (SmCtx c)) P := by
+  subst hArm
+  exact fitsG_lp_bind_ret c (c0' := haltedStepLocalSmGenC (stOps c.ℓ c.MP) (e2eSessionTargetIface c.ℓ Pt) rfl
+      (onlineClampedBudget c.b) c.qStart c.qInst c.qep (Γ := SmCtx c) .v1 (.fst .v0) (.snd .v0))
+    rfl hqf hEnv1
     (haltedStepLocalSmGenC_prefix_compFitsW_tight c.MP c.hWin c.H c.hℓ c.hMPrim huBound
       (Γ' := [c.cd.Q]) _ hEnv1 hShp hSem hGs hTight ⟨t, ht, hqEq⟩)
     ⟨hShp, hSem, hGs, hTight⟩
     (haltedStepLocalSmGenC_prefixReachShp_tight c.MP c.hWin c.H c.hMPrim huBound (Γ' := [c.cd.Q]))
-    (fun x _ _ => he x _) (fun x hy => hPost x hy.1)
+    he (fun x hy => hPost x hy.1)
 
 /-- Tight Stage-1 `Rp.handlePre` step closer (0 `maxHeartbeats`). -/
 private theorem sat_handlePre_tight_step {m : ℕ} (hm : m < c.qTot)
@@ -1482,12 +1549,11 @@ private theorem sat_handlePre_tight_step {m : ℕ} (hm : m < c.qTot)
   have hcEq : prefixHandlePreHalted c.subsC c.bOn c.qStart c.qInst c.qep (min c.k c.nInst) = c.R0.handlePre := rfl
   rw [← hcEq]; dsimp only [prefixHandlePreHalted, Expr.v0, Expr.v1, Expr.v2]
   refine sat_handle_dispatch c huBound hShp hSem ht _ _ _ ?_ ?_ ?_
-  · exact fun _ hEnv2 hSatEnv2 => sokPre_lower_conj c.hA (U := UPre)
+  · exact fun _ hEnv2 hSatEnv2 => sokPre_lower_conj_c c (U := UPre)
       (sokPre_bind (sokPre_prefixKiStepHaltedC c huBound (c.sv _ (.succ (.succ .zero))) (c.sv _ .zero))
         (rInl (c.sv _ .zero))) hEnv2 hSatEnv2 rfl hOut
-  · refine fun _ hEnv2 hSatEnv2 => sokPre_lower_conj c.hA (U := UPre) (?_ : c.sp _ _ _) hEnv2 hSatEnv2
-      (by dsimp only [TightStepCtx.subsC, prefixSubsClamped, TightStepCtx.subs0, TightStepCtx.bOn,
-            TightStepCtx.nInst, onlineClampedBudget]; rfl) hOut
+  · refine fun _ hEnv2 hSatEnv2 => sokPre_lower_conj_c c (U := UPre) (?_ : c.sp _ _ _) hEnv2 hSatEnv2
+      (congrArg₂ Comp.bind rfl (congrArg₂ Comp.bind rfl rfl)) hOut
     refine sokPre_bind ((sokP sokPre_localStartHaltedClampedC) true c.hbOn (c.sv _ (.succ (.succ .zero))) (c.sv _ .zero))
       (sokPre_bind (sokPre_promoteSlotKC_clamped c (sokPre_of_qFree_ret rfl fun _ _ _ => ⟨c.hFitKMin, le_rfl⟩)
           (rFst (c.sv _ .zero)) (rFst (rSnd (c.sv _ .zero)))) ?_)
@@ -1499,7 +1565,7 @@ private theorem sat_handlePre_tight_step {m : ℕ} (hm : m < c.qTot)
         (rPair (rFst (rSnd (c.sv _ .zero)))
           (rPair (rSnd (rSnd (c.sv _ .zero))) (rSnd (rSnd (c.sv _ (.succ (.succ .zero)))))))))
   · exact fun v hqEq hEnv1 _ => sat_localSm_arm c huBound hShp hSem hGs hTight ht hqEq hEnv1
-      (.inl (.pair (.inr (.fst (.var .zero))) (.snd (.var .zero))))
+      (.inl (.pair (.inr (.fst (.var .zero))) (.snd (.var .zero)))) rfl
       (by simp [qFree]) (fun _ _ => ⟨trivial, trivial⟩) (fun _ h => hu1 ▸ h)
 
 /-- Tight Stage-2 `Rp.handlePost` step closer (0 `maxHeartbeats`). -/
@@ -1519,32 +1585,27 @@ private theorem sat_handlePost_tight_step {m : ℕ} (hm : m < c.qTot)
       Comp c.ko I0 [c.sigT, c.cd.Q] (PostOutT c)) = c.R0.handlePost := rfl
   rw [← hcEq]; dsimp only [prefixHandlePostHalted, Expr.v0, Expr.v1, Expr.v2]
   refine sat_handle_dispatch c huBound hShp hSem ht (τOut := PostOutT c) _ _ _ ?_ ?_ ?_
-  · exact fun _ hEnv2 hSatEnv2 => sokPre_lower_conj c.hA (U := UPost)
+  · exact fun _ hEnv2 hSatEnv2 => sokPre_lower_conj_c c (U := UPost)
       (sokPre_prefixKiStepHaltedC c huBound (c.sv _ (.succ (.succ .zero))) (c.sv _ .zero))
       hEnv2 hSatEnv2 rfl fun _ hSatRes => hu1 ▸ sat_prefixReachShp_of_satG hE191 hSatRes.2
-  · refine fun _ hEnv2 hSatEnv2 => sokPre_lower_conj c.hA (U := UPost) (?_ : c.sp _ _ _) hEnv2 hSatEnv2
-      (by dsimp only [TightStepCtx.subsC, prefixSubsClamped, TightStepCtx.subs0, TightStepCtx.bOn,
-            onlineClampedBudget]; rfl)
+  · refine fun _ hEnv2 hSatEnv2 => sokPre_lower_conj_c c (U := UPost) (?_ : c.sp _ _ _) hEnv2 hSatEnv2
+      (congrArg (Comp.bind · _) rfl)
       fun _ hSatRes => hu1 ▸ sat_prefixReachShp_of_satG hE191 hSatRes.2
     refine sokPre_bind ((sokP sokPre_localStartHaltedClampedC) false c.hbOn (c.sv _ (.succ (.succ .zero))) (c.sv _ .zero)) ?_
     dsimp only [UPost, prefixRespShp]
     exact rPair (rInl (rInr (rFst (c.sv _ .zero)))) (rSnd (c.sv _ .zero))
   · intro v hqEq hEnv1 hSatEnv1
-    change c.fitsG (c.lp
-      (.ite (.eqN (.fst .v0) (.nat (min c.k c.nInst)))
-        (.bind (c.subs0.extSmStepC c.bOn c.qStart (.nat (min c.k c.nInst)) (.fst .v1) (.snd .v0))
-          (.ret (.pair (.inr (.fst .v0)) (.pair (.snd .v0) (.snd .v2)))))
-        (.bind (c.subs0.haltedStepLocalSmC c.bOn c.qStart c.qInst c.qep .v1 (.fst .v0) (.snd .v0))
-          (.ret (.pair (.inr (.fst .v0)) (.snd .v0)))))) _ _
-    dsimp only [TightStepCtx.lp, LP]
-    rw [lowerPrefixOpC_ite_of_qFree c.ℓ Pt c.MP c.w c.hw0 (.eqN (.fst .v0) (.nat (min c.k c.nInst))) _ _ rfl]
-    refine fitsG_ite ⟨trivial, c.hFitKMin⟩ (fun _ => ?_)
+    refine fitsG_lp_ite c
+      (c1 := .bind (c.subsC.extSmStepC c.bOn c.qStart (.nat (min c.k c.nInst)) (.fst .v1) (.snd .v0))
+        (.ret (.pair (.inr (.fst .v0)) (.pair (.snd .v0) (.snd .v2)))))
+      (c2 := .bind (c.subsC.haltedStepLocalSmC c.bOn c.qStart c.qInst c.qep .v1 (.fst .v0) (.snd .v0))
+        (.ret (.pair (.inr (.fst .v0)) (.snd .v0))))
+      rfl rfl ⟨trivial, c.hFitKMin⟩ (fun _ => ?_)
       (fun _ => sat_localSm_arm c huBound hShp hSem hGs hTight ht hqEq hEnv1
-        (.pair (.inr (.fst (.var .zero))) (.snd (.var .zero)))
+        (.pair (.inr (.fst (.var .zero))) (.snd (.var .zero))) rfl
         (by simp [qFree]) (fun _ _ => ⟨trivial, trivial⟩) (fun _ h => hu1 ▸ h))
-    refine sokPre_lower_conj c.hA (U := UPost) (?_ : c.sp _ _ _) hEnv1 hSatEnv1
-      (by dsimp only [TightStepCtx.subsC, prefixSubsClamped, TightStepCtx.subs0, TightStepCtx.bOn,
-            TightStepCtx.nInst, onlineClampedBudget]; rfl)
+    refine sokPre_lower_conj_c c (U := UPost) (?_ : c.sp _ _ _) hEnv1 hSatEnv1
+      (congrArg (Comp.bind · _) rfl)
       fun _ hSatRes => hu1 ▸ sat_prefixReachShp_of_satG hE191 hSatRes.2
     refine sokPre_bind ((sokP sokPre_extSmStepHaltedC) c.hbOn c.hnInstLe c.hkMinLe
       (sokPre_of_qFree_ret rfl fun _ _ _ => ⟨c.hFitKMin, le_rfl⟩)

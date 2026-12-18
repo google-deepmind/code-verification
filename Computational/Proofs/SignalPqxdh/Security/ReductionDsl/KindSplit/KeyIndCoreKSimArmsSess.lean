@@ -971,6 +971,58 @@ private theorem accPayToNatE_eval (N_o : ℕ) (S : Setup)
   rw [he]
   rcases hdr with ⟨_, _, _, _ | _, _, _⟩ <;> rfl
 
+private theorem compRename_acceptKeysC {Γ Δ : List PT} (r : ∀ {a}, Var Γ a → Var Δ a)
+    (inp : Expr pqxdhOps Γ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.accInpTy) :
+    compRename r (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.acceptKeysC inp) =
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.acceptKeysC
+      (Computational.Proofs.SignalPqxdh.AtomicLift.exprRename r inp) := rfl
+
+private theorem compRename_recordRespC (S : Setup) (K : ℕ) {Γ Δ : List PT}
+    (r : ∀ {a}, Var Γ a → Var Δ a)
+    (pE : Expr pqxdhOps Γ (.prod _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndRespEntryTy keyIndStateTy)) :
+    compRename r (recordRespC S K pE) =
+      recordRespC S K (Computational.Proofs.SignalPqxdh.AtomicLift.exprRename r pE) := rfl
+
+private theorem compRename_bindV {Γ Δ : List PT} {a b : PT} (r : ∀ {t}, Var Γ t → Var Δ t)
+    {c₁ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Γ a}
+    {c₂ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Δ a}
+    {k₁ : Var (a :: Γ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (a :: Γ) b}
+    {k₂ : Var (a :: Δ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (a :: Δ) b}
+    (hc : compRename r c₁ = c₂)
+    (hk : compRename (Computational.Proofs.SignalPqxdh.AtomicLift.liftRen r) (k₁ .zero) = k₂ .zero) :
+    compRename r (bindV c₁ k₁) = bindV c₂ k₂ := by
+  dsimp only [bindV, compRename]; rw [hc, hk]
+
+private theorem compRename_letV {Γ Δ : List PT} {a b : PT} (r : ∀ {t}, Var Γ t → Var Δ t)
+    {e₁ : Expr pqxdhOps Γ a} {e₂ : Expr pqxdhOps Δ a}
+    {k₁ : Var (a :: Γ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (a :: Γ) b}
+    {k₂ : Var (a :: Δ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (a :: Δ) b}
+    (he : Computational.Proofs.SignalPqxdh.AtomicLift.exprRename r e₁ = e₂)
+    (hk : compRename (Computational.Proofs.SignalPqxdh.AtomicLift.liftRen r) (k₁ .zero) = k₂ .zero) :
+    compRename r (letV e₁ k₁) = letV e₂ k₂ := by
+  dsimp only [letV, compRename]; rw [he, hk]
+
+private theorem compRename_ite {Γ Δ : List PT} {a : PT} (r : ∀ {t}, Var Γ t → Var Δ t)
+    {e₁ : Expr pqxdhOps Γ .bool} {e₂ : Expr pqxdhOps Δ .bool}
+    {t₁ f₁ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Γ a}
+    {t₂ f₂ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Δ a}
+    (he : Computational.Proofs.SignalPqxdh.AtomicLift.exprRename r e₁ = e₂)
+    (ht : compRename r t₁ = t₂) (hf : compRename r f₁ = f₂) :
+    compRename r (.ite e₁ t₁ f₁) = .ite e₂ t₂ f₂ := by
+  dsimp only [compRename]; rw [he, ht, hf]
+
+private theorem compRename_caseOptV {Γ Δ : List PT} {a b : PT} (r : ∀ {t}, Var Γ t → Var Δ t)
+    {e₁ : Expr pqxdhOps Γ (.opt a)} {e₂ : Expr pqxdhOps Δ (.opt a)}
+    {n₁ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Γ b}
+    {n₂ : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Δ b}
+    {s₁ : Var (a :: Γ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (a :: Γ) b}
+    {s₂ : Var (a :: Δ) a → Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (a :: Δ) b}
+    (he : Computational.Proofs.SignalPqxdh.AtomicLift.exprRename r e₁ = e₂) (hn : compRename r n₁ = n₂)
+    (hs : compRename (Computational.Proofs.SignalPqxdh.AtomicLift.liftRen r) (s₁ .zero) = s₂ .zero) :
+    compRename r (caseOptV e₁ n₁ s₁) = caseOptV e₂ n₂ s₂ := by
+  dsimp only [caseOptV, compRename]; rw [he, hn, hs]
+
+attribute [local irreducible] _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.acceptKeysC recordRespC in
 private theorem shcrAcceptB_eval_congr (S : Setup) (K : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Δ : List PT} (sV : Var Γ₁ shcrStTy) (xV : Var Γ₂ accQTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] (env : Env Δ) :
@@ -984,10 +1036,35 @@ private theorem shcrAcceptB_eval_congr (S : Setup) (K : ℕ) (opk : Bool)
         (Γ₁ := [shcrStTy, accQTy]) (Γ₂ := [shcrStTy, accQTy]) (Δ := [shcrStTy, accQTy])
         .zero (.succ .zero)) =
       shcrAcceptB S K opk (Δ := Δ) sV xV := by
-    cases opk <;> rfl
+    dsimp only [shcrAcceptB, onBase]
+    refine compRename_bindV _ (compRename_bindV _ (compRename_letV _ rfl ?_) rfl) rfl
+    cases opk with
+    | true =>
+      dsimp only [acceptOpkB]
+      refine compRename_ite _ rfl rfl (compRename_ite _ rfl rfl ?_)
+      refine compRename_bindV _ rfl (compRename_ite _ rfl rfl ?_)
+      refine compRename_caseOptV _ rfl rfl (compRename_caseOptV _ rfl rfl (compRename_caseOptV _ rfl rfl ?_))
+      refine compRename_ite _ rfl rfl (compRename_letV _ rfl ?_)
+      refine compRename_bindV _ (compRename_acceptKeysC _ _) (compRename_caseOptV _ rfl rfl ?_)
+      refine compRename_bindV _ rfl (compRename_caseOptV _ rfl rfl ?_)
+      refine compRename_bindV _ rfl (compRename_bindV _ rfl (compRename_bindV _ rfl (compRename_bindV _ rfl ?_)))
+      refine compRename_bindV _ rfl (compRename_letV _ rfl (compRename_bindV _ rfl ?_))
+      exact compRename_bindV _ (compRename_recordRespC S K _ _) rfl
+    | false =>
+      dsimp only [acceptNoOpkB]
+      refine compRename_ite _ rfl rfl (compRename_ite _ rfl rfl ?_)
+      refine compRename_bindV _ rfl (compRename_ite _ rfl rfl ?_)
+      refine compRename_caseOptV _ rfl rfl (compRename_caseOptV _ rfl rfl ?_)
+      refine compRename_letV _ rfl ?_
+      refine compRename_bindV _ (compRename_acceptKeysC _ _) (compRename_caseOptV _ rfl rfl ?_)
+      refine compRename_bindV _ rfl (compRename_caseOptV _ rfl rfl ?_)
+      refine compRename_bindV _ rfl (compRename_bindV _ rfl (compRename_bindV _ rfl ?_))
+      refine compRename_bindV _ rfl (compRename_letV _ rfl (compRename_bindV _ rfl ?_))
+      exact compRename_bindV _ (compRename_recordRespC S K _ _) rfl
   rw [← hRen]
   exact compRename_eval _ (ren2Var (Δ := Δ) sV xV) _ env (ren2Var_env_get sV xV env)
 
+attribute [local irreducible] _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.acceptKeysC in
 private theorem coreAcceptPreRoC_eval_congr (S : Setup) (K : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Δ : List PT} (stV : Var Γ₁ keyIndStateTy) (xV : Var Γ₂ accQTy)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] (env : Env Δ) :
@@ -1001,7 +1078,21 @@ private theorem coreAcceptPreRoC_eval_congr (S : Setup) (K : ℕ) (opk : Bool)
         (Γ₁ := [keyIndStateTy, accQTy]) (Γ₂ := [keyIndStateTy, accQTy])
         (Δ := [keyIndStateTy, accQTy]) .zero (.succ .zero)) =
       coreAcceptPreRoC S K opk (Δ := Δ) stV xV := by
-    cases opk <;> rfl
+    cases opk with
+    | true =>
+      dsimp only [coreAcceptPreRoC, ↓reduceIte]
+      refine compRename_ite _ rfl rfl (compRename_ite _ rfl rfl ?_)
+      refine compRename_bindV _ rfl (compRename_ite _ rfl rfl ?_)
+      refine compRename_caseOptV _ rfl rfl (compRename_caseOptV _ rfl rfl (compRename_caseOptV _ rfl rfl ?_))
+      refine compRename_ite _ rfl rfl (compRename_letV _ rfl ?_)
+      exact compRename_bindV _ (compRename_acceptKeysC _ _) rfl
+    | false =>
+      dsimp only [coreAcceptPreRoC, Bool.false_eq_true, ↓reduceIte]
+      refine compRename_ite _ rfl rfl (compRename_ite _ rfl rfl ?_)
+      refine compRename_bindV _ rfl (compRename_ite _ rfl rfl ?_)
+      refine compRename_caseOptV _ rfl rfl (compRename_caseOptV _ rfl rfl ?_)
+      refine compRename_letV _ rfl ?_
+      exact compRename_bindV _ (compRename_acceptKeysC _ _) rfl
   rw [← hRen]
   exact compRename_eval _ (ren2Var (Δ := Δ) stV xV) _ env (ren2Var_env_get stV xV env)
 
@@ -1096,6 +1187,50 @@ private theorem eMap_len_le {Γ : List PT} {τ₁ τ₂ : PT} (K : ℕ)
     ((eMap K xs f).eval env).length ≤ (xs.eval env).length := by
   simp only [eMap, Expr.eval, List.length_map, List.length_take, Nat.min_le_right]
 
+private theorem mem_support_letV_eval {ι : Type} {T : OracleSpec ι}
+    {I : _root_.ReductionDsl.Iface pqSig T} {Γ : List PT} {A B : PT}
+    {e : Expr pqxdhOps Γ A} {k : Var (A :: Γ) A → Comp pqxdhOps I (A :: Γ) B}
+    {ρ : Env Γ} {y : B.denote}
+    (h : y ∈ support ((letV e k).eval ρ)) :
+    y ∈ support ((k .zero).eval (.cons (e.eval ρ) ρ)) := by
+  simpa only [letV, Comp.eval, pure_bind] using h
+
+private theorem mem_support_bindV_eval {ι : Type} {T : OracleSpec ι}
+    {I : _root_.ReductionDsl.Iface pqSig T} {Γ : List PT} {A B : PT}
+    {c : Comp pqxdhOps I Γ A} {k : Var (A :: Γ) A → Comp pqxdhOps I (A :: Γ) B}
+    {ρ : Env Γ} {y : B.denote}
+    (h : y ∈ support ((bindV c k).eval ρ)) :
+    ∃ x ∈ support (c.eval ρ), y ∈ support ((k .zero).eval (.cons x ρ)) := by
+  simpa only [bindV, Comp.eval, mem_support_bind_iff] using h
+
+private theorem mem_support_ret_eval {ι : Type} {T : OracleSpec ι}
+    {I : _root_.ReductionDsl.Iface pqSig T} {Γ : List PT} {A : PT}
+    {e : Expr pqxdhOps Γ A} {ρ : Env Γ} {y : A.denote}
+    (h : y ∈ support ((Comp.ret (I := I) e).eval ρ)) : y = e.eval ρ :=
+  (Set.mem_singleton_iff.mp (by simpa only [Comp.eval, support_pure] using h))
+
+private theorem mem_support_ite_none_eval {ι : Type} {T : OracleSpec ι}
+    {I : _root_.ReductionDsl.Iface pqSig T} {Γ : List PT} {A : PT}
+    {c : Expr pqxdhOps Γ .bool} {k : Comp pqxdhOps I Γ (.opt A)}
+    {ρ : Env Γ} {y : A.denote}
+    (h : some y ∈ support ((Comp.ite c (Comp.ret .none) k).eval ρ)) :
+    some y ∈ support (k.eval ρ) := by
+  rw [Comp.eval] at h
+  split_ifs at h
+  · simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at h; exact nomatch h
+  · exact h
+
+private theorem mem_support_caseOptV_none_eval {ι : Type} {T : OracleSpec ι}
+    {I : _root_.ReductionDsl.Iface pqSig T} {Γ : List PT} {A B : PT}
+    {o : Expr pqxdhOps Γ (.opt A)} {k : Var (A :: Γ) A → Comp pqxdhOps I (A :: Γ) (.opt B)}
+    {ρ : Env Γ} {y : B.denote}
+    (h : some y ∈ support ((caseOptV o (Comp.ret .none) k).eval ρ)) :
+    ∃ a, o.eval ρ = some a ∧ some y ∈ support ((k .zero).eval (.cons a ρ)) := by
+  simp only [caseOptV, Comp.eval] at h
+  cases ho : o.eval ρ with
+  | none => rw [ho] at h; simp only [Expr.eval, support_pure, Set.mem_singleton_iff] at h; exact nomatch h
+  | some a => rw [ho] at h; exact ⟨a, rfl, h⟩
+
 private theorem recordRespC_mem_support (S : Setup) (K : ℕ) {Δ : List PT}
     (pE : Expr pqxdhOps Δ respPairTy) (env : Env Δ) {st2 : keyIndStateTy.denote}
     (hMem : st2 ∈ support ((recordRespC S K pE).eval env)) :
@@ -1107,10 +1242,15 @@ private theorem recordRespC_mem_support (S : Setup) (K : ℕ) {Δ : List PT}
     stKybList st2 = stKybList st1 ∧ stRoList st2 = stRoList st1 ∧
     stAdvList st2 = stAdvList st1 := by
   dsimp only
-  simp only [recordRespC, letV, bindV, Comp.eval, pure_bind,
-    mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hMem
-  rcases hMem with ⟨_, _, _, _, rfl⟩
-  rcases pE.eval env with ⟨_, _, _, _, _, _, _, _, _, _, _, _⟩
+  have h1 := mem_support_letV_eval (mem_support_letV_eval hMem)
+  obtain ⟨_, _, h2⟩ := mem_support_bindV_eval h1
+  obtain ⟨_, _, h3⟩ := mem_support_bindV_eval h2
+  have hEq := mem_support_ret_eval h3
+  clear hMem h1 h2 h3
+  dsimp only [stUpd, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.stSecb, stPrin, stSpks, stOpks,
+    stSess, stResps, stUsedO, stUsedN, stKyb, stRo, stAdv, v, Ext.wk, Expr.eval] at hEq
+  simp only [Env.get] at hEq
+  rw [hEq]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem caseOpt_v0_none {A R : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
@@ -1286,93 +1426,70 @@ private theorem shcrAcceptPreRoC_some_mem (S : Setup) (K : ℕ) (opk : Bool)
     (stKybList mid.2.1).length ≤ (stKybList sL.1).length + 1 ∧
     stAdvList mid.2.1 = stAdvList sL.1 := by
   cases opk
-  all_goals
-    simp only [shcrAcceptPreRoC, coreAcceptPreRoC, Bool.false_eq_true, ↓reduceIte] at hMem
-    rw [letV_eval_step, ite_eval] at hMem
-    split_ifs at hMem with hHdr
-    · simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
-    rw [ite_eval] at hMem
-    split_ifs at hMem with hAny
-    · simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
-    rw [bindV_eval, mem_support_bind_iff] at hMem; rcases hMem with ⟨ok, _, hMem⟩
-    rw [ite_eval] at hMem
-    split_ifs at hMem with hOk
-    · simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
-    rw [caseOptV_eval] at hMem
-    cases hK : (eFind K _ _).eval _ with
-    | none => rw [hK] at hMem; simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
-    | some kE =>
-      rw [hK] at hMem; dsimp only at hMem; rw [caseOptV_eval] at hMem
-      cases hB : (eFind K _ _).eval _ with
-      | none => rw [hB] at hMem; simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
-      | some bE =>
-        rw [hB] at hMem; dsimp only at hMem
-        first
-        | (rw [letV_eval_step, bindV_eval, mem_support_bind_iff] at hMem; rcases hMem with ⟨acc, _, hMem⟩
-           cases acc with
-           | none => rw [caseOptV_v0_none] at hMem; simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
-           | some aVal =>
-             rw [caseOptV_v0_some, bindV_eval, mem_support_bind_iff] at hMem; rcases hMem with ⟨ss?, _, hMem⟩
-             cases ss? with
-             | none => rw [caseOptV_v0_none] at hMem; simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
-             | some ss =>
-               rw [caseOptV_v0_some] at hMem
-               simp only [bindV_eval, Comp.eval, expr_some_eval, mem_support_bind_iff,
-                 support_pure, Set.mem_singleton_iff, Option.some.injEq] at hMem
-               rcases hMem with ⟨_, _, _, _, _, _, rfl⟩
-               have hKyb := kyberCheckE_snd_len_le K
-                 (stKyb (v (.zero : Var [keyIndStateTy, shcrStTy, accQTy] keyIndStateTy)))
-                 (.pair (qK (v (.succ .zero : Var [shcrStTy, accQTy] accQTy)))
-                   (.pair (hdPqspkId (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
-                     (.pair (hdSpkId (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
-                       (hdEkAPk (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy)))))))
-                 (.cons bE (.cons kE (.cons ok
-                   (.cons ((scBase (v (.zero : Var [shcrStTy, accQTy] shcrStTy))).eval (.cons sL (.cons p .nil)))
-                     (.cons sL (.cons p .nil))))))
-               simp only [stPrinList, stSpksList, stOpksList, stSessList, stRespsList,
-                 stUsedOList, stUsedNList, stKybList, stAdvList, stKyb,
-                 Expr.eval, v_eval_cons, v_zero_eval, List.length_cons] at hKyb ⊢
-               exact ⟨trivial, trivial, Nat.le_refl _, trivial, trivial, Nat.le_succ _, Nat.le_refl _, hKyb, trivial⟩)
-        | (rw [caseOptV_eval] at hMem
-           cases hO : (eFind K _ _).eval _ with
-           | none => rw [hO] at hMem; simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
-           | some oE =>
-             rw [hO] at hMem; dsimp only at hMem; rw [ite_eval] at hMem
-             split_ifs at hMem with hCons
-             · simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
-             rw [letV_eval_step, bindV_eval, mem_support_bind_iff] at hMem; rcases hMem with ⟨acc, _, hMem⟩
-             cases acc with
-             | none => rw [caseOptV_v0_none] at hMem; simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
-             | some aVal =>
-               rw [caseOptV_v0_some, bindV_eval, mem_support_bind_iff] at hMem; rcases hMem with ⟨ss?, _, hMem⟩
-               cases ss? with
-               | none => rw [caseOptV_v0_none] at hMem; simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
-               | some ss =>
-                 rw [caseOptV_v0_some] at hMem
-                 simp only [bindV_eval, Comp.eval, expr_some_eval, mem_support_bind_iff,
-                   support_pure, Set.mem_singleton_iff, Option.some.injEq] at hMem
-                 rcases hMem with ⟨_, _, _, _, _, _, _, _, rfl⟩
-                 have hKyb := kyberCheckE_snd_len_le K
-                   (stKyb (v (.zero : Var [keyIndStateTy, shcrStTy, accQTy] keyIndStateTy)))
-                   (.pair (qK (v (.succ .zero : Var [shcrStTy, accQTy] accQTy)))
-                     (.pair (hdPqspkId (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
-                       (.pair (hdSpkId (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
-                         (hdEkAPk (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy)))))))
-                   (.cons oE (.cons bE (.cons kE (.cons ok
-                     (.cons ((scBase (v (.zero : Var [shcrStTy, accQTy] shcrStTy))).eval (.cons sL (.cons p .nil)))
-                       (.cons sL (.cons p .nil)))))))
-                 have hOpks := eMap_len_le K
-                   (stOpks (v (.zero : Var [keyIndStateTy, shcrStTy, accQTy] keyIndStateTy)))
-                   (fun entry => .ite (nat3Eq (.fst (v entry)) (qKJO (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
-                     (.pair (.fst (v entry)) (oeUpd (.snd (v entry)) (consumed := .bool true)))
-                     (v entry))
-                   (.cons oE (.cons bE (.cons kE (.cons ok
-                     (.cons ((scBase (v (.zero : Var [shcrStTy, accQTy] shcrStTy))).eval (.cons sL (.cons p .nil)))
-                       (.cons sL (.cons p .nil)))))))
-                 simp only [stPrinList, stSpksList, stOpksList, stSessList, stRespsList,
-                   stUsedOList, stUsedNList, stKybList, stAdvList, stOpks, stKyb,
-                   Expr.eval, v_eval_cons, v_zero_eval, List.length_cons] at hKyb hOpks ⊢
-                 exact ⟨trivial, trivial, hOpks, trivial, trivial, Nat.le_refl _, Nat.le_succ _, hKyb, trivial⟩)
+  · dsimp only [shcrAcceptPreRoC, coreAcceptPreRoC, Bool.false_eq_true, ↓reduceIte] at hMem
+    have h1 := mem_support_ite_none_eval (mem_support_ite_none_eval (mem_support_letV_eval hMem))
+    obtain ⟨ok, _, h2⟩ := mem_support_bindV_eval h1
+    obtain ⟨kE, _, h3⟩ := mem_support_caseOptV_none_eval (mem_support_ite_none_eval h2)
+    obtain ⟨bE, _, h4⟩ := mem_support_caseOptV_none_eval h3
+    obtain ⟨acc, _, h5⟩ := mem_support_bindV_eval (mem_support_letV_eval h4)
+    obtain ⟨aVal, _, h6⟩ := mem_support_caseOptV_none_eval h5
+    obtain ⟨ss?, _, h7⟩ := mem_support_bindV_eval h6
+    obtain ⟨ss, _, h8⟩ := mem_support_caseOptV_none_eval h7
+    obtain ⟨_, _, h9⟩ := mem_support_bindV_eval h8
+    obtain ⟨_, _, h10⟩ := mem_support_bindV_eval h9
+    obtain ⟨_, _, h11⟩ := mem_support_bindV_eval h10
+    have hEq := Option.some.inj (mem_support_ret_eval h11)
+    rw [hEq]
+    have hKyb := kyberCheckE_snd_len_le K
+      (stKyb (v (.zero : Var [keyIndStateTy, shcrStTy, accQTy] keyIndStateTy)))
+      (.pair (qK (v (.succ .zero : Var [shcrStTy, accQTy] accQTy)))
+        (.pair (hdPqspkId (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
+          (.pair (hdSpkId (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
+            (hdEkAPk (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy)))))))
+      (.cons bE (.cons kE (.cons ok
+        (.cons ((scBase (v (.zero : Var [shcrStTy, accQTy] shcrStTy))).eval (.cons sL (.cons p .nil)))
+          (.cons sL (.cons p .nil))))))
+    simp only [stPrinList, stSpksList, stOpksList, stSessList, stRespsList,
+      stUsedOList, stUsedNList, stKybList, stAdvList, stKyb,
+      Expr.eval, v_eval_cons, v_zero_eval, List.length_cons] at hKyb ⊢
+    exact ⟨trivial, trivial, Nat.le_refl _, trivial, trivial, Nat.le_succ _, Nat.le_refl _, hKyb, trivial⟩
+  · dsimp only [shcrAcceptPreRoC, coreAcceptPreRoC, ↓reduceIte] at hMem
+    have h1 := mem_support_ite_none_eval (mem_support_ite_none_eval (mem_support_letV_eval hMem))
+    obtain ⟨ok, _, h2⟩ := mem_support_bindV_eval h1
+    obtain ⟨kE, _, h3⟩ := mem_support_caseOptV_none_eval (mem_support_ite_none_eval h2)
+    obtain ⟨bE, _, h4⟩ := mem_support_caseOptV_none_eval h3
+    obtain ⟨oE, _, h4'⟩ := mem_support_caseOptV_none_eval h4
+    obtain ⟨acc, _, h5⟩ := mem_support_bindV_eval (mem_support_letV_eval (mem_support_ite_none_eval h4'))
+    obtain ⟨aVal, _, h6⟩ := mem_support_caseOptV_none_eval h5
+    obtain ⟨ss?, _, h7⟩ := mem_support_bindV_eval h6
+    obtain ⟨ss, _, h8⟩ := mem_support_caseOptV_none_eval h7
+    obtain ⟨_, _, h9⟩ := mem_support_bindV_eval h8
+    obtain ⟨_, _, h10⟩ := mem_support_bindV_eval h9
+    obtain ⟨_, _, h11⟩ := mem_support_bindV_eval h10
+    obtain ⟨_, _, h12⟩ := mem_support_bindV_eval h11
+    have hEq := Option.some.inj (mem_support_ret_eval h12)
+    rw [hEq]
+    have hKyb := kyberCheckE_snd_len_le K
+      (stKyb (v (.zero : Var [keyIndStateTy, shcrStTy, accQTy] keyIndStateTy)))
+      (.pair (qK (v (.succ .zero : Var [shcrStTy, accQTy] accQTy)))
+        (.pair (hdPqspkId (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
+          (.pair (hdSpkId (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
+            (hdEkAPk (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy)))))))
+      (.cons oE (.cons bE (.cons kE (.cons ok
+        (.cons ((scBase (v (.zero : Var [shcrStTy, accQTy] shcrStTy))).eval (.cons sL (.cons p .nil)))
+          (.cons sL (.cons p .nil)))))))
+    have hOpks := eMap_len_le K
+      (stOpks (v (.zero : Var [keyIndStateTy, shcrStTy, accQTy] keyIndStateTy)))
+      (fun entry => .ite (nat3Eq (.fst (v entry)) (qKJO (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
+        (.pair (.fst (v entry)) (oeUpd (.snd (v entry)) (consumed := .bool true)))
+        (v entry))
+      (.cons oE (.cons bE (.cons kE (.cons ok
+        (.cons ((scBase (v (.zero : Var [shcrStTy, accQTy] shcrStTy))).eval (.cons sL (.cons p .nil)))
+          (.cons sL (.cons p .nil)))))))
+    simp only [stPrinList, stSpksList, stOpksList, stSessList, stRespsList,
+      stUsedOList, stUsedNList, stKybList, stAdvList, stOpks, stKyb,
+      Expr.eval, v_eval_cons, v_zero_eval, List.length_cons] at hKyb hOpks ⊢
+    exact ⟨trivial, trivial, hOpks, trivial, trivial, Nat.le_refl _, Nat.le_succ _, hKyb, trivial⟩
 
 private theorem shcrAcceptPostRoC_fuel_eq (S : Setup) {K₁ K₂ : ℕ} (opk : Bool)
     (dk : _root_.SignalPqxdh.LegacyCosted.drKeyT.denote) (roNew : roListLegacyTy.denote)
@@ -1416,43 +1533,90 @@ private theorem shcrAcceptPostRoC_fixSent_comm (S : Setup) (b : QueryBudget) (K 
       e₁.eval ρ₁ = e₂.eval ρ₂ → (qKemDecaps e₁).eval ρ₁ = (qKemDecaps e₂).eval ρ₂ :=
     fun _ _ _ _ h => congrArg (fun x => (qKemDecaps (Γ := [_]) (.var .zero)).eval (.cons x .nil)) h
   dsimp only [shcrAcceptPostRoC, fixShcrLegacySent]
-  simp only [map_eq_bind_pure_comp, Function.comp_def, letV_eval_step, bindV_eval, bind_assoc]
+  rw [letV_eval_step, letV_eval_step, letV_eval_step, letV_eval_step, letV_eval_step]
+  conv_rhs => rw [letV_eval_step, letV_eval_step, letV_eval_step, letV_eval_step, letV_eval_step]
+  let st1Val : keyIndStateTy.denote := (b0, b1, b2, b3, b4, b5, b6, b7, b8, roNew, b10)
+  let eL : Env _ := .cons opkPk? (.cons bE (.cons kE (.cons st1Val (.cons bSt
+    (.cons dk (.cons roNew (.cons (t := shcrAccMidTy) (m0, (b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10), kE, bE, opkPk?)
+      (.cons (t := shcrStTy) (bSt, tb, tpk, tsk, cnt, ir, rr, sidx, ch) (.cons p .nil)))))))))
+  let eR : Env _ := .cons opkPk? (.cons bE (.cons kE (.cons st1Val (.cons bSt
+    (.cons dk (.cons roNew (.cons (t := shcrAccMidTy) (m0, (b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10), kE, bE, opkPk?)
+      (.cons (t := shcrStTy) (bSt, tb, tpk, tsk, cnt, ir, rr, fixSent S b sidx, ch) (.cons p .nil)))))))))
+  change Prod.map id (fixShcrLegacySent S b) <$> (Comp.eval (t := SCS) _ eL) =
+      Comp.eval (t := SCS) _ eR
+  rw [bindV_eval, bindV_eval, map_bind]
   refine congrArg₂ Bind.bind ?_ (funext fun sh => ?_)
   · rw [findHonestC_qHdr_eval S K, eq_comm, findHonestC_qHdr_eval S K]
-    simp only [v, Ext.wk, Expr.eval, Env.get]
-  · refine congrArg₂ Bind.bind ?_ (funext fun st2 => ?_)
+    exact congrArg ((findHonestC S K _ _).eval) (by dsimp only [v, Ext.wk, Expr.eval, eL, eR]; simp only [Env.get])
+  · rw [bindV_eval, bindV_eval, map_bind]
+    refine congrArg₂ Bind.bind ?_ (funext fun st2 => ?_)
     · rw [recordRespC_eval_congr S K, eq_comm, recordRespC_eval_congr S K]
+      refine congrArg ((recordRespC S K _).eval) ?_
       cases opk <;>
-        simp only [Bool.false_eq_true, ↓reduceIte, qKJO, qK, qJ, qO, qHdr, isSomeE,
-          v, Ext.wk, Expr.eval, Env.get]
-    · refine congrArg₂ Bind.bind ?_ (funext fun sh2 => ?_)
+        (dsimp only [qKJO, qK, qJ, qO, qHdr, isSomeE, v, Ext.wk, Expr.eval, eL, eR];
+         simp only [Bool.false_eq_true, ↓reduceIte, Expr.eval, Env.get])
+    · rw [bindV_eval, bindV_eval, map_bind]
+      refine congrArg₂ Bind.bind ?_ (funext fun sh2 => ?_)
       · rw [findHonestC_qHdr_eval S K, eq_comm, findHonestC_qHdr_eval S K]
-        simp only [v, Ext.wk, Expr.eval, Env.get]
-      · cases sh2 <;>
-        · simp only [ite_eval, isNoneRespE,
-            _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseSum,
-            _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseOpt,
-            rDrKey, rAccFresh, v, Ext.wk, Expr.eval, Env.get,
-            Bool.false_eq_true, ↓reduceIte]
+        exact congrArg ((findHonestC S K _ _).eval) (by dsimp only [v, Ext.wk, Expr.eval, eL, eR]; simp only [Env.get])
+      · rw [letV_eval_step, letV_eval_step]
+        let respVal : _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndRespTy.denote :=
+          match sh2 with
+          | none => (rDrKey (Γ := [_root_.SignalPqxdh.LegacyCosted.drKeyT]) (.var .zero)).eval (.cons dk .nil)
+          | some _ => (rAccFresh (Γ := [])).eval .nil
+        let rL : SCS.denote := (respVal, (st2, tb, tpk, tsk, cnt, ir, rr, sidx, ch))
+        let rR : SCS.denote := (respVal, (st2, tb, tpk, tsk, cnt, ir, rr, fixSent S b sidx, ch))
+        have hSet : ∀ {Γ : List PT} {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (SCS :: Γ) SCS}
+            {x y : SCS.denote} {ρ : Env Γ}, x = y → c.eval (.cons x ρ) = c.eval (.cons y ρ) :=
+          fun h => h ▸ rfl
+        conv_lhs => arg 2; rw [hSet (y := rL) (by cases sh2 <;> dsimp only [rL, respVal, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseOpt, rDrKey, rAccFresh, scUpd, scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scChosen, v, Ext.wk, Expr.eval, eL] <;> simp only [Env.get])]
+        conv_rhs => rw [hSet (y := rR) (by cases sh2 <;> dsimp only [rR, respVal, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseOpt, rDrKey, rAccFresh, scUpd, scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scChosen, v, Ext.wk, Expr.eval, eR] <;> simp only [Env.get])]
+        rw [ite_eval, ite_eval]
+        have hCond : ∀ {ι : Type} {T : OracleSpec ι} {Γ} (e : Expr pqxdhOps Γ .bool) (ρ₁ ρ₂ : Env Γ)
+            {c₁ c₂ d₁ d₂ : OracleComp T SCS.denote},
+            e.eval ρ₁ = e.eval ρ₂ →
+            (Prod.map id (fixShcrLegacySent S b) <$> c₁ = c₂) →
+            (Prod.map id (fixShcrLegacySent S b) <$> d₁ = d₂) →
+            Prod.map id (fixShcrLegacySent S b) <$> (if e.eval ρ₁ = true then c₁ else d₁) =
+              if e.eval ρ₂ = true then c₂ else d₂ := by
+          intro _ _ _ e ρ₁ ρ₂ _ _ _ _ he hc hd; rw [he]; split_ifs <;> assumption
+        refine hCond _ _ _
+          (by dsimp only [isNoneRespE, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseSum, v, Ext.wk, Expr.eval, rL, rR]; simp only [Env.get])
+          (by simp only [Comp.eval, map_pure]; refine congrArg pure ?_; dsimp only [v, Ext.wk, Expr.eval, rL, rR]; simp only [Env.get]; rfl) ?_
+        rw [caseOptV_eval, caseOptV_eval]
+        have hOpt : ∀ {ι : Type} {T : OracleSpec ι} {A : PT} {Γ} (e : Expr pqxdhOps Γ (.opt A)) (ρ₁ ρ₂ : Env Γ)
+            {n₁ n₂ : OracleComp T SCS.denote}
+            {s₁ s₂ : A.denote → OracleComp T SCS.denote},
+            e.eval ρ₁ = e.eval ρ₂ →
+            (Prod.map id (fixShcrLegacySent S b) <$> n₁ = n₂) →
+            (∀ a, Prod.map id (fixShcrLegacySent S b) <$> s₁ a = s₂ a) →
+            Prod.map id (fixShcrLegacySent S b) <$> (match e.eval ρ₁ with | none => n₁ | some a => s₁ a) =
+              match e.eval ρ₂ with | none => n₂ | some a => s₂ a := by
+          intro _ _ _ _ e ρ₁ ρ₂ _ _ _ _ he hn hs; rw [he]; cases e.eval ρ₂ with
+          | none => exact hn | some a => exact hs a
+        refine hOpt _ _ _
+          (by dsimp only [eFind, stSpks, scBase, nat2Eq, natEq, qK, qJ, v, Ext.wk, Expr.eval, rL, rR, eL, eR]; simp only [Env.get])
+          (by simp only [Comp.eval, map_pure]; refine congrArg pure ?_; dsimp only [v, Ext.wk, Expr.eval, rL, rR]; simp only [Env.get]; rfl)
+          (fun bE2 => ?_)
+        rw [bindV_eval, bindV_eval, map_bind]
+        refine congrArg₂ Bind.bind
+          (hKemDec _ _ _ _ (by dsimp only [sbPqspkSk, hdKemCt, qHdr, v, Ext.wk, Expr.eval, eL, eR]; simp only [Env.get]))
+          (funext fun ss? => ?_)
+        cases ss? with
+        | none =>
           rw [caseOptV_eval, caseOptV_eval]
-          simp only [eFind, stSpks, scBase, nat2Eq, natEq, qK, qJ, Expr.eval, Env.get]
-          cases List.find? _ (List.take K st2.2.2.1) with
-          | none => simp only [Comp.eval, pure_bind, Expr.eval, Env.get]; rfl
-          | some bE2 =>
-            dsimp only
-            simp only [bindV_eval, bind_assoc]
-            refine congrArg₂ Bind.bind
-              (hKemDec _ _ _ _ (by simp only [qHdr, Expr.eval, Env.get]))
-              (funext fun ss? => ?_)
-            cases ss? with
-            | none =>
-              rw [caseOptV_eval, caseOptV_eval]
-              simp only [Comp.eval, pure_bind, Expr.eval, Env.get]; rfl
-            | some ss =>
-              rw [caseOptV_eval, caseOptV_eval]
-              dsimp only [scUpd, scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scChosen,
-                qK, qJ, qHdr, sbPqspkPk, sbPqspkSk, hdKemCt]
-              simp only [Comp.eval, pure_bind, Expr.eval, Env.get]; rfl
+          change Prod.map id (fixShcrLegacySent S b) <$> pure _ = pure _
+          rw [map_pure]; refine congrArg pure ?_
+          dsimp only [v, Ext.wk, Expr.eval, rL, rR]
+          simp only [Env.get]; rfl
+        | some ss =>
+          rw [caseOptV_eval, caseOptV_eval]
+          change Prod.map id (fixShcrLegacySent S b) <$> pure _ = pure _
+          rw [map_pure]
+          refine congrArg pure ?_
+          dsimp only [scUpd, scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scChosen,
+            qK, qJ, qHdr, sbPqspkPk, sbPqspkSk, hdKemCt, v, Ext.wk, Expr.eval, rL, rR, eL, eR]
+          simp only [Env.get]; rfl
 
 private theorem shcrAcceptPostRoC_mem_support (S : Setup) (K : ℕ) (opk : Bool)
     (dk : _root_.SignalPqxdh.LegacyCosted.drKeyT.denote) (roNew : roListLegacyTy.denote)
@@ -1471,37 +1635,54 @@ private theorem shcrAcceptPostRoC_mem_support (S : Setup) (K : ℕ) (opk : Bool)
   rcases sL with ⟨bSt, tb, tpk, tsk, cnt, ir, rr, sidx, ch⟩
   rcases mid with ⟨m0, ⟨b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10⟩, kE, bE, opkPk?⟩
   dsimp only [shcrAcceptPostRoC] at hMem
-  simp only [letV_eval_step, bindV_eval, mem_support_bind_iff, v, Ext.wk, Expr.eval, Env.get] at hMem
-  rcases hMem with ⟨sh, _, st2, hst2Mem, sh2, _, hMem⟩
+  have h1 := mem_support_letV_eval (mem_support_letV_eval (mem_support_letV_eval
+    (mem_support_letV_eval (mem_support_letV_eval hMem))))
+  let st1Val : keyIndStateTy.denote := (b0, b1, b2, b3, b4, b5, b6, b7, b8, roNew, b10)
+  let eL : Env _ := .cons opkPk? (.cons bE (.cons kE (.cons st1Val (.cons bSt
+    (.cons dk (.cons roNew (.cons (t := shcrAccMidTy) (m0, (b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10), kE, bE, opkPk?)
+      (.cons (t := shcrStTy) (bSt, tb, tpk, tsk, cnt, ir, rr, sidx, ch) (.cons p .nil)))))))))
+  change rsOut ∈ support (Comp.eval (t := SCS) _ eL) at h1
+  obtain ⟨sh, _, h2⟩ := mem_support_bindV_eval h1
+  obtain ⟨st2, hst2Mem, h3⟩ := mem_support_bindV_eval h2
+  obtain ⟨sh2, _, h4⟩ := mem_support_bindV_eval h3
+  have h5 := mem_support_letV_eval h4
   obtain ⟨hP, hSp, hOp, hSe, hRe, hUO, hUN, hKy, hRo, hAd⟩ :=
     recordRespC_mem_support S K _ _ hst2Mem
-  simp only [Expr.eval, Env.get] at hP hSp hOp hSe hRe hUO hUN hKy hRo hAd
+  dsimp only [v, Ext.wk, Expr.eval, eL, st1Val] at hP hSp hOp hSe hRe hUO hUN hKy hRo hAd
+  simp only [Env.get] at hP hSp hOp hSe hRe hUO hUN hKy hRo hAd
+  let respVal : _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndRespTy.denote :=
+    Option.casesOn sh2
+      ((rDrKey (Γ := [_root_.SignalPqxdh.LegacyCosted.drKeyT]) (.var .zero)).eval (.cons dk .nil))
+      (fun _ => (rAccFresh (Γ := [])).eval .nil)
+  let rL : SCS.denote := (respVal, (st2, tb, tpk, tsk, cnt, ir, rr, sidx, ch))
+  have hSet : ∀ {Γ : List PT} {c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (SCS :: Γ) SCS}
+      {x y : SCS.denote} {ρ : Env Γ}, x = y → rsOut ∈ support (c.eval (.cons x ρ)) →
+      rsOut ∈ support (c.eval (.cons y ρ)) := fun h => h ▸ id
+  have h5' := hSet (y := rL) (by cases sh2 <;> dsimp only [rL, respVal, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseOpt, rDrKey, rAccFresh, scUpd, scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scChosen, v, Ext.wk, Expr.eval, eL] <;> simp only [Env.get]) h5
+  clear hMem h1 h2 h3 h4 h5 hst2Mem hSet
   have hEnd : rsOut.2.1 = st2 ∧ rsOut.2.2.2.2.2.1 = cnt ∧
       rsOut.2.2.2.2.2.2.1 = ir ∧
       rsOut.2.2.2.2.2.2.2.1.length ≤ rr.length + 1 := by
-    rw [ite_eval] at hMem
-    split_ifs at hMem with hN
-    · simp only [Comp.eval, support_pure, Set.mem_singleton_iff, Expr.eval, Env.get] at hMem
-      rw [hMem]; exact ⟨rfl, rfl, rfl, Nat.le_succ _⟩
-    · rw [caseOptV_eval] at hMem
+    rw [ite_eval] at h5'
+    split_ifs at h5' with hN
+    · rw [mem_support_ret_eval h5']; exact ⟨rfl, rfl, rfl, Nat.le_succ _⟩
+    · rw [caseOptV_eval] at h5'
       cases hF : (eFind K _ _).eval _ with
       | none =>
-        rw [hF] at hMem
-        simp only [Comp.eval, support_pure, Set.mem_singleton_iff, Expr.eval, Env.get] at hMem
-        rw [hMem]; exact ⟨rfl, rfl, rfl, Nat.le_succ _⟩
+        rw [hF] at h5'; rw [mem_support_ret_eval h5']; exact ⟨rfl, rfl, rfl, Nat.le_succ _⟩
       | some bE2 =>
-        rw [hF] at hMem; dsimp only at hMem
-        rw [bindV_eval, mem_support_bind_iff] at hMem
-        rcases hMem with ⟨ss?, _, hMem⟩
+        rw [hF] at h5'; dsimp only at h5'
+        obtain ⟨ss?, _, h6⟩ := mem_support_bindV_eval h5'
         cases ss? with
         | none =>
-          rw [caseOptV_eval] at hMem
-          simp only [Comp.eval, support_pure, Set.mem_singleton_iff, Expr.eval, Env.get] at hMem
-          rw [hMem]; exact ⟨rfl, rfl, rfl, Nat.le_succ _⟩
+          rw [caseOptV_eval] at h6; rw [mem_support_ret_eval h6]; exact ⟨rfl, rfl, rfl, Nat.le_succ _⟩
         | some ss =>
-          rw [caseOptV_eval] at hMem
-          simp only [Comp.eval, support_pure, Set.mem_singleton_iff, Expr.eval, Env.get] at hMem
-          rw [hMem]; exact ⟨rfl, rfl, rfl, Nat.le_refl _⟩
+          rw [caseOptV_eval] at h6
+          have hEq := mem_support_ret_eval h6
+          dsimp only [scUpd, scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scChosen,
+            v, Ext.wk, Expr.eval, rL] at hEq
+          simp only [Env.get] at hEq
+          rw [hEq]; exact ⟨rfl, rfl, rfl, Nat.le_refl _⟩
   obtain ⟨hRBase, hRCnt, hRIr, hRRr⟩ := hEnd
   rw [hRBase]
   exact ⟨hP, hSp, hOp, hSe, hRe, hUO, hUN, hKy, hRo, hAd, hRCnt, hRIr, hRRr⟩
@@ -2063,6 +2244,17 @@ private theorem revealB_eval_congr (K : ℕ) {Γ₁ Γ₂ Δ : List PT}
 
 private abbrev shcrSidCtx : List PT := [shcrStTy, _root_.SignalPqxdh.LegacyCosted.sidT]
 
+private theorem eval_onBase_of_inner {Γ₁ Δ : List PT} [Ext Γ₁ Δ] (s : Var Γ₁ shcrStTy)
+    (f : Var (keyIndStateTy :: Δ) keyIndStateTy →
+      Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (keyIndStateTy :: Δ) RS)
+    (env : Env Δ) :
+    (onBase (Δ := Δ) s f).eval env =
+      (f .zero).eval (.cons (env.get (Ext.wk s)).1 env) >>= fun r =>
+        pure (r.1, (r.2, (env.get (Ext.wk s)).2)) := by
+  dsimp only [onBase, bindV, letV, Comp.eval, scBase, scUpd, scTB, scTPk, scTSk, scCnt, scIR,
+    scRR, scSIdx, scChosen, Expr.eval, v]
+  simp only [pure_bind, Ext.wk, Env.get]
+
 private theorem onBaseTestB_eval_congr (K : ℕ) {Γ₁ Γ₂ Δ : List PT}
     (s : Var Γ₁ shcrStTy) (sid : Var Γ₂ _root_.SignalPqxdh.LegacyCosted.sidT)
     [Ext Γ₁ Δ] [Ext Γ₂ Δ] (env : Env Δ) :
@@ -2071,12 +2263,8 @@ private theorem onBaseTestB_eval_congr (K : ℕ) {Γ₁ Γ₂ Δ : List PT}
         fun g => testB K g
           (.succ (.succ .zero) : Var [keyIndStateTy, shcrStTy, _root_.SignalPqxdh.LegacyCosted.sidT] _)).eval
         (.cons ((v s).eval env) (.cons ((v sid).eval env) .nil)) := by
-  let c := onBase (Γ₁ := shcrSidCtx) (Δ := shcrSidCtx) .zero
-    fun g => testB K g
-      (.succ (.succ .zero) : Var [keyIndStateTy, shcrStTy, _root_.SignalPqxdh.LegacyCosted.sidT] _)
-  have hRen : compRename (ren2Var (Δ := Δ) s sid) c = (onBase (Δ := Δ) s fun g => testB K g sid) := rfl
-  rw [← hRen]
-  exact compRename_eval c (ren2Var (Δ := Δ) s sid) _ env (ren2Var_env_get s sid env)
+  rw [eval_onBase_of_inner, eval_onBase_of_inner, testB_eval_congr K, eq_comm, testB_eval_congr K]
+  simp only [v, Ext.wk, Expr.eval, Env.get]
 
 private theorem onBaseRevealB_eval_congr (K : ℕ) {Γ₁ Γ₂ Δ : List PT}
     (s : Var Γ₁ shcrStTy) (sid : Var Γ₂ _root_.SignalPqxdh.LegacyCosted.sidT)
@@ -2086,12 +2274,8 @@ private theorem onBaseRevealB_eval_congr (K : ℕ) {Γ₁ Γ₂ Δ : List PT}
         fun g => revealB K g
           (.succ (.succ .zero) : Var [keyIndStateTy, shcrStTy, _root_.SignalPqxdh.LegacyCosted.sidT] _)).eval
         (.cons ((v s).eval env) (.cons ((v sid).eval env) .nil)) := by
-  let c := onBase (Γ₁ := shcrSidCtx) (Δ := shcrSidCtx) .zero
-    fun g => revealB K g
-      (.succ (.succ .zero) : Var [keyIndStateTy, shcrStTy, _root_.SignalPqxdh.LegacyCosted.sidT] _)
-  have hRen : compRename (ren2Var (Δ := Δ) s sid) c = (onBase (Δ := Δ) s fun g => revealB K g sid) := rfl
-  rw [← hRen]
-  exact compRename_eval c (ren2Var (Δ := Δ) s sid) _ env (ren2Var_env_get s sid env)
+  rw [eval_onBase_of_inner, eval_onBase_of_inner, revealB_eval_congr K, eq_comm, revealB_eval_congr K]
+  simp only [v, Ext.wk, Expr.eval, Env.get]
 
 private theorem baseOnlineLenInv_of_le_sess_resps {S : Setup} {c : Fin 3 → ℕ} {t : KeyIndQuery S}
     (hOn : isKeyIndOnlineQuery (.inr t) = true) {bSt bSt' : keyIndStateTy.denote}

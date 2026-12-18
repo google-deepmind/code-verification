@@ -199,25 +199,25 @@ theorem fromCompletePoints_enumeratePts_eq_ok {ys : List GF16}
   unfold Poly.fromCompletePoints fromCompletePointsVal completeBasisPolys
   simp only [hchk, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   by_cases h0 : (PolyEncoder.enumeratePts 0 ys).length == 0
-  · simp [h0, bind, Except.bind, pure, Except.pure]
+  · simp only [h0, ↓reduceIte]; rfl
   · simp only [h0, Bool.false_eq_true, ↓reduceIte]
     by_cases h1 : (PolyEncoder.enumeratePts 0 ys).length == 1
-    · simp [h1, completePointsPolys1_eq, bind, Except.bind, pure, Except.pure]
+    · simp only [h1, ↓reduceIte]; rw [completePointsPolys1_eq]; rfl
     · simp only [h1, Bool.false_eq_true, ↓reduceIte]
       by_cases h3 : (PolyEncoder.enumeratePts 0 ys).length == 3
-      · simp [h3, completePointsPolys3_eq, bind, Except.bind, pure, Except.pure]
+      · simp only [h3, ↓reduceIte]; rw [completePointsPolys3_eq]; rfl
       · simp only [h3, Bool.false_eq_true, ↓reduceIte]
         by_cases h5 : (PolyEncoder.enumeratePts 0 ys).length == 5
-        · simp [h5, completePointsPolys5_eq, bind, Except.bind, pure, Except.pure]
+        · simp only [h5, ↓reduceIte]; rw [completePointsPolys5_eq]; rfl
         · simp only [h5, Bool.false_eq_true, ↓reduceIte]
           by_cases h30 : (PolyEncoder.enumeratePts 0 ys).length == 30
-          · simp [h30, completePointsPolys30_eq, bind, Except.bind, pure, Except.pure]
+          · simp only [h30, ↓reduceIte]; rw [completePointsPolys30_eq]; rfl
           · simp only [h30, Bool.false_eq_true, ↓reduceIte]
             by_cases h34 : (PolyEncoder.enumeratePts 0 ys).length == 34
-            · simp [h34, completePointsPolys34_eq, bind, Except.bind, pure, Except.pure]
+            · simp only [h34, ↓reduceIte]; rw [completePointsPolys34_eq]; rfl
             · simp only [h34, Bool.false_eq_true, ↓reduceIte]
               by_cases h36 : (PolyEncoder.enumeratePts 0 ys).length == 36
-              · simp [h36, completePointsPolys36_eq, bind, Except.bind, pure, Except.pure]
+              · simp only [h36, ↓reduceIte]; rw [completePointsPolys36_eq]; rfl
               · simp only [h36, Bool.false_eq_true, ↓reduceIte]
                 have hn_pos : 1 ≤ (PolyEncoder.enumeratePts 0 ys).length := by
                   rcases Nat.eq_zero_or_pos (PolyEncoder.enumeratePts 0 ys).length with hz | hp

@@ -98,7 +98,7 @@ private theorem EncBinomConsts.of_post {rb rb' : MachineRegs} {a b c : BitVec 64
     p24.trans c18, p25.trans c19, p27.trans c20⟩
 
 private theorem enc_w5714 : word32OfBytesLE kyberEncapsNeonAtom.bytes 0x5714 = 0x54ff5201#32 := by
-  decide +kernel
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]; rfl
 
 private theorem enc_rel5714 : relocSiteAt kyberEncapsNeonAtom.relocs 0x5714 = none := by
   decide +kernel
@@ -374,6 +374,18 @@ private theorem ptsTo_append_512 {base : BitVec 64} {off : Nat} {dq : Dfrac}
        ptsTo (base + BitVec.ofNat 64 (off + 512)) dq rest) := by
   rw [ptsTo_append (by omega), hbs, BitVec.add_assoc, ← BitVec.ofNat_add]
 
+private theorem ptsTo_append_512_step {base : BitVec 64} {off nRest : Nat} {dq : Dfrac}
+    {bs rest : List (BitVec 8)} {Q : SepProp}
+    (hbs : bs.length = 512) (hrest : rest.length = nRest) (hbnd : 512 + nRest ≤ 0x2820)
+    (ih : ptsTo (base + BitVec.ofNat 64 (off + 512)) dq rest = Q) :
+    ptsTo (base + BitVec.ofNat 64 off) dq (bs ++ rest) =
+      (ptsTo (base + BitVec.ofNat 64 off) dq bs ∗ Q) := by
+  rw [ptsTo_append_512 hbs (hrest ▸ hbnd), ih]
+
+private theorem len_cons512 {a b : List (BitVec 8)} {n : Nat}
+    (ha : a.length = 512) (hb : b.length = n) : (a ++ b).length = 512 + n := by
+  rw [List.length_append, ha, hb]
+
 /-- Decomposes any `0x2820`-byte unpacked-PK region `[base + off .. base + off + 0x2820)`
     (`off = 0x3250` at Boundary E2 or `off = 0xa30` at Boundary E3/E4) into the `16` matrix
     polynomials `a00..a33`, `4` public-key polynomials `t0..t3`, and `32`-byte tail `tail32`. -/
@@ -411,26 +423,52 @@ theorem ptsTo_pkUnpacked21_eq (spF : BitVec 64) (off : Nat) (dq : Dfrac)
        ptsTo (spF + BitVec.ofNat 64 (off + 0x2400)) dq t2 ∗
        ptsTo (spF + BitVec.ofNat 64 (off + 0x2600)) dq t3 ∗
        ptsTo (spF + BitVec.ofNat 64 (off + 0x2800)) dq tail32) := by
-  have hbnd : ∀ n : Nat, n ≤ 0x2820 → n ≤ 0x2820 := fun _ h => h
-  rw [ptsTo_append_512 ha00 (by simp [List.length_append, ha01, ha02, ha03, ha10, ha11, ha12, ha13, ha20, ha21, ha22, ha23, ha30, ha31, ha32, ha33, ht0, ht1, ht2, ht3, htail]),
-      ptsTo_append_512 ha01 (by simp [List.length_append, ha02, ha03, ha10, ha11, ha12, ha13, ha20, ha21, ha22, ha23, ha30, ha31, ha32, ha33, ht0, ht1, ht2, ht3, htail]),
-      ptsTo_append_512 ha02 (by simp [List.length_append, ha03, ha10, ha11, ha12, ha13, ha20, ha21, ha22, ha23, ha30, ha31, ha32, ha33, ht0, ht1, ht2, ht3, htail]),
-      ptsTo_append_512 ha03 (by simp [List.length_append, ha10, ha11, ha12, ha13, ha20, ha21, ha22, ha23, ha30, ha31, ha32, ha33, ht0, ht1, ht2, ht3, htail]),
-      ptsTo_append_512 ha10 (by simp [List.length_append, ha11, ha12, ha13, ha20, ha21, ha22, ha23, ha30, ha31, ha32, ha33, ht0, ht1, ht2, ht3, htail]),
-      ptsTo_append_512 ha11 (by simp [List.length_append, ha12, ha13, ha20, ha21, ha22, ha23, ha30, ha31, ha32, ha33, ht0, ht1, ht2, ht3, htail]),
-      ptsTo_append_512 ha12 (by simp [List.length_append, ha13, ha20, ha21, ha22, ha23, ha30, ha31, ha32, ha33, ht0, ht1, ht2, ht3, htail]),
-      ptsTo_append_512 ha13 (by simp [List.length_append, ha20, ha21, ha22, ha23, ha30, ha31, ha32, ha33, ht0, ht1, ht2, ht3, htail]),
-      ptsTo_append_512 ha20 (by simp [List.length_append, ha21, ha22, ha23, ha30, ha31, ha32, ha33, ht0, ht1, ht2, ht3, htail]),
-      ptsTo_append_512 ha21 (by simp [List.length_append, ha22, ha23, ha30, ha31, ha32, ha33, ht0, ht1, ht2, ht3, htail]),
-      ptsTo_append_512 ha22 (by simp [List.length_append, ha23, ha30, ha31, ha32, ha33, ht0, ht1, ht2, ht3, htail]),
-      ptsTo_append_512 ha23 (by simp [List.length_append, ha30, ha31, ha32, ha33, ht0, ht1, ht2, ht3, htail]),
-      ptsTo_append_512 ha30 (by simp [List.length_append, ha31, ha32, ha33, ht0, ht1, ht2, ht3, htail]),
-      ptsTo_append_512 ha31 (by simp [List.length_append, ha32, ha33, ht0, ht1, ht2, ht3, htail]),
-      ptsTo_append_512 ha32 (by simp [List.length_append, ha33, ht0, ht1, ht2, ht3, htail]),
-      ptsTo_append_512 ha33 (by simp [List.length_append, ht0, ht1, ht2, ht3, htail]),
-      ptsTo_append_512 ht0 (by simp [List.length_append, ht1, ht2, ht3, htail]),
-      ptsTo_append_512 ht1 (by simp [List.length_append, ht2, ht3, htail]),
-      ptsTo_append_512 ht2 (by simp [List.length_append, ht3, htail]),
-      ptsTo_append_512 ht3 (by simp [htail])]
+  have h19 := len_cons512 ht3 htail
+  have h18 := len_cons512 ht2 h19
+  have h17 := len_cons512 ht1 h18
+  have h16 := len_cons512 ht0 h17
+  have h15 := len_cons512 ha33 h16
+  have h14 := len_cons512 ha32 h15
+  have h13 := len_cons512 ha31 h14
+  have h12 := len_cons512 ha30 h13
+  have h11 := len_cons512 ha23 h12
+  have h10 := len_cons512 ha22 h11
+  have h09 := len_cons512 ha21 h10
+  have h08 := len_cons512 ha20 h09
+  have h07 := len_cons512 ha13 h08
+  have h06 := len_cons512 ha12 h07
+  have h05 := len_cons512 ha11 h06
+  have h04 := len_cons512 ha10 h05
+  have h03 := len_cons512 ha03 h04
+  have h02 := len_cons512 ha02 h03
+  have h01 := len_cons512 ha01 h02
+  have step : ∀ {k : Nat} {bs rest : List (BitVec 8)} {n : Nat} {Q : SepProp},
+      bs.length = 512 → rest.length = n → 512 + n ≤ 0x2820 →
+      ptsTo (spF + BitVec.ofNat 64 (off + (k + 0x200))) dq rest = Q →
+      ptsTo (spF + BitVec.ofNat 64 (off + k)) dq (bs ++ rest) =
+        (ptsTo (spF + BitVec.ofNat 64 (off + k)) dq bs ∗ Q) := by
+    intro k bs rest n Q hbs hrest hb ih
+    exact ptsTo_append_512_step (base := spF) (off := off + k) hbs hrest hb
+      (by rw [Nat.add_assoc]; exact ih)
+  refine ptsTo_append_512_step ha00 h01 (by decide) ?_
+  refine step ha01 h02 (by decide) ?_
+  refine step ha02 h03 (by decide) ?_
+  refine step ha03 h04 (by decide) ?_
+  refine step ha10 h05 (by decide) ?_
+  refine step ha11 h06 (by decide) ?_
+  refine step ha12 h07 (by decide) ?_
+  refine step ha13 h08 (by decide) ?_
+  refine step ha20 h09 (by decide) ?_
+  refine step ha21 h10 (by decide) ?_
+  refine step ha22 h11 (by decide) ?_
+  refine step ha23 h12 (by decide) ?_
+  refine step ha30 h13 (by decide) ?_
+  refine step ha31 h14 (by decide) ?_
+  refine step ha32 h15 (by decide) ?_
+  refine step ha33 h16 (by decide) ?_
+  refine step ht0 h17 (by decide) ?_
+  refine step ht1 h18 (by decide) ?_
+  refine step ht2 h19 (by decide) ?_
+  exact step ht3 htail (by decide) rfl
 
 end LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsCbdR

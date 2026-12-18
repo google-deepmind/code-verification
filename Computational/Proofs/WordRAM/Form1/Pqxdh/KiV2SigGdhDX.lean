@@ -332,11 +332,48 @@ private theorem dx_gs_se {S : Setup} {w : ℕ} (hw64 : 64 ≤ w) (hw192 : w ≤ 
     (by simp [hNdFg, hnd]) hArm hQ fun _ hb hnd' =>
       ⟨keyIndRespShort_of_bshp_noDh hb.1 hnd'.2.1, hb.2.1, hb.2.2.1, hb.2.2.2, hst.2.2.2⟩
 
+private theorem mem_gsupp_kiTruncX_bind {Γ : List (Ty pqAtomicSig)} {a b : Ty pqAtomicSig}
+    {c : KiComp Γ a} {k : KiComp (a :: Γ) b} {ρ : Env Γ} {z : b.denote}
+    (hz : z ∈ GS (kiTruncX (.bind c k)) ρ) :
+    ∃ x ∈ GS (kiTruncX c) ρ, z ∈ GS (kiTruncX k) (.cons x ρ) :=
+  mem_gsupp_bind hz
+
+private theorem mem_gsupp_kiTruncX_ret {Γ : List (Ty pqAtomicSig)} {a : Ty pqAtomicSig}
+    {e : Expr pqAtomicOps Γ a} {ρ : Env Γ} {z : a.denote}
+    (hz : z ∈ GS (kiTruncX (.ret e)) ρ) : z = e.eval ρ :=
+  mem_gsupp_pure hz
+
+private theorem mem_gsupp_kiTruncX_caseOpt {Γ : List (Ty pqAtomicSig)} {a b : Ty pqAtomicSig}
+    {e : Expr pqAtomicOps Γ (.opt a)} {cn : KiComp Γ b} {cs : KiComp (a :: Γ) b}
+    {ρ : Env Γ} {z : b.denote}
+    (hz : z ∈ GS (kiTruncX (.caseOpt e cn cs)) ρ) :
+    match e.eval ρ with
+    | none => z ∈ GS (kiTruncX cn) ρ
+    | some x => z ∈ GS (kiTruncX cs) (.cons x ρ) := by
+  dsimp only [GS, kiTruncX, canonKiTruncC, mapQueryComp, pqSigDdhToAuthC, wireEval] at hz ⊢
+  cases he : e.eval ρ <;> simpa only [he] using hz
+
+private theorem armRes_ite_ret_guard {S : Setup} {w B : ℕ}
+    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (cond : Expr pqAtomicOps Γ .bool) (e : Expr pqAtomicOps Γ t) (cf : KiComp Γ t)
+    (ρ : Env Γ) {P : t.denote → Prop}
+    (hcg : ew w cond ρ ≤ 0) (heg : ew w e ρ ≤ 0) (hP : P (e.eval ρ))
+    (hf : DX w (kiTruncX cf) ρ ≤ B ∧ (∀ v ∈ GS (kiTruncX cf) ρ, P v) ∧ QF (pqSigDdhToAuthC cf) ρ) :
+    ArmRes S w B (.ite cond (.ret e) cf) ρ P := by
+  have hBoth := dx_gs_ite_guard (w := w) (B_g := 0) (B_t := 0) (B_f := B)
+    (cond := cond) (ct := kiTruncX (.ret e)) (cf := kiTruncX cf) hcg
+    (fun _ => ⟨heg, fun _ hv => mem_gsupp_pure hv ▸ hP⟩)
+    (fun _ => ⟨hf.1, hf.2.1⟩)
+  refine ⟨fun _ => hBoth.1.trans (by rw [max_eq_right (Nat.zero_le _), Nat.zero_add]), hBoth.2, ?_⟩
+  dsimp only [pqSigDdhToAuthC, mapQueryComp, compQFit]
+  split_ifs
+  exact hf.2.2
+
 local macro "closeDrKey" hz:ident : tactic =>
   `(tactic| (
-    obtain ⟨x, hx, $hz⟩ := mem_gsupp_bind $hz
-    repeat (obtain ⟨_, _, hx⟩ := mem_gsupp_bind hx)
-    rw [mem_gsupp_pure $hz, mem_gsupp_pure hx]; exact ⟨_, rfl⟩))
+    obtain ⟨x, hx, $hz⟩ := mem_gsupp_kiTruncX_bind $hz
+    repeat (obtain ⟨_, _, hx⟩ := mem_gsupp_kiTruncX_bind hx)
+    rw [mem_gsupp_kiTruncX_ret $hz, mem_gsupp_kiTruncX_ret hx]; exact ⟨_, rfl⟩))
 
 attribute [local irreducible]
   SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs.avlSearchB192C
@@ -347,33 +384,36 @@ private theorem roParsedShadow_isRDrKey (f : KeyIndKFuels) (ρ : Env [simShadowA
   have hRaw : ∀ (ρ' : Env [simShadowAtomicTy, PB 192]) {z},
       z ∈ GS (kiTruncX (roRawFallbackShadowAtomicC gdhLift1Key f)) ρ' → IsRDrKey z.1 := by
     intro ρ' z hz; unfold roRawFallbackShadowAtomicC at hz
-    obtain ⟨u, _, hz⟩ := mem_gsupp_bind hz
-    dsimp only [GS, kiTruncX, canonKiTruncC, mapQueryComp, pqSigDdhToAuthC, wireEval,
-      ReductionDsl.Expr.eval, ReductionDsl.Expr.v0] at hz
-    simp only [ReductionDsl.Env.get] at hz
+    obtain ⟨u, _, hz⟩ := mem_gsupp_kiTruncX_bind hz
+    have hz' := mem_gsupp_kiTruncX_caseOpt hz
+    rw [show (Expr.fst (Expr.v0 (O := pqAtomicOps))).eval (Env.cons u ρ') = u.1 from rfl] at hz'
     cases hu : u.1 with
     | none =>
-      simp only [hu] at hz
-      obtain ⟨_, _, hz⟩ := mem_gsupp_bind hz; obtain ⟨_, _, hz⟩ := mem_gsupp_bind hz
-      closeDrKey hz
-    | some _ => simp only [hu] at hz; closeDrKey hz
+      rw [hu] at hz'
+      obtain ⟨_, _, hz'⟩ := mem_gsupp_kiTruncX_bind hz'
+      obtain ⟨_, _, hz'⟩ := mem_gsupp_kiTruncX_bind hz'
+      closeDrKey hz'
+    | some _ => rw [hu] at hz'; closeDrKey hz'
   have hPost : ∀ (ρ' : Env [embedTy roPosPackTy, simShadowAtomicTy, PB 192]) {z},
       z ∈ GS (kiTruncX (roParsedPostPosShadowAtomicC gdhLift1Key f)) ρ' → IsRDrKey z.1 := by
     intro ρ' z hz; unfold roParsedPostPosShadowAtomicC at hz
-    obtain ⟨u1, _, hz⟩ := mem_gsupp_bind hz; obtain ⟨u2, _, hz⟩ := mem_gsupp_bind hz
-    dsimp only [GS, kiTruncX, canonKiTruncC, mapQueryComp, pqSigDdhToAuthC, wireEval,
-      ReductionDsl.Expr.eval, ReductionDsl.Expr.v0, ReductionDsl.Expr.v1] at hz
-    simp only [ReductionDsl.Env.get] at hz
+    obtain ⟨u1, _, hz⟩ := mem_gsupp_kiTruncX_bind hz
+    obtain ⟨u2, _, hz⟩ := mem_gsupp_kiTruncX_bind hz
+    have hz' := mem_gsupp_kiTruncX_caseOpt hz
+    rw [show (Expr.v0 (O := pqAtomicOps)).eval (Env.cons u2 (Env.cons u1 ρ')) = u2 from rfl] at hz'
     cases u2 with
-    | some _ => dsimp only at hz; closeDrKey hz
+    | some _ => closeDrKey hz'
     | none =>
-      dsimp only at hz
+      have hz'' := mem_gsupp_kiTruncX_caseOpt hz'
+      rw [show ∀ {Δ : List (Ty pqAtomicSig)} {c a b : Ty pqAtomicSig} (y : c.denote) (x : (Ty.prod a b).denote) (ρ0 : Env Δ),
+          (Expr.fst (Expr.v1 (O := pqAtomicOps)) : Expr pqAtomicOps (c :: .prod a b :: Δ) a).eval (Env.cons y (Env.cons x ρ0)) = x.1 from fun _ _ _ => rfl] at hz''
       cases hu1 : u1.1 with
-      | some _ => simp only [hu1] at hz; closeDrKey hz
+      | some _ => rw [hu1] at hz''; closeDrKey hz''
       | none =>
-        simp only [hu1] at hz
-        obtain ⟨_, _, hz⟩ := mem_gsupp_bind hz; obtain ⟨_, _, hz⟩ := mem_gsupp_bind hz
-        closeDrKey hz
+        rw [hu1] at hz''
+        obtain ⟨_, _, hz''⟩ := mem_gsupp_kiTruncX_bind hz''
+        obtain ⟨_, _, hz''⟩ := mem_gsupp_kiTruncX_bind hz''
+        closeDrKey hz''
   have hBindRunPost : ∀ {Γ p a b c d} (pre : Comp pqAtomicOps SIf Γ p)
       (e1 : Expr pqAtomicOps (p :: Γ) a) (e2 : Expr pqAtomicOps (p :: Γ) b)
       (e3 : Expr pqAtomicOps (p :: Γ) c)
@@ -412,6 +452,40 @@ private theorem roParsedShadow_isRDrKey (f : KeyIndKFuels) (ρ : Env [simShadowA
     (hIte _ _ _ ρ (hBindRunPost _ .v0 .v1 .v2 _ ρ (fun σ _ => hPost σ))
       (hIte _ _ _ ρ (hBindRunPost _ .v0 .v1 .v2 _ ρ (fun σ _ => hPost σ)) (hRaw ρ))) hy
 
+private theorem dx_gs_ro_run_gen {w : ℕ} {S : Setup}
+    (B : ℕ) (stTy : PT) (stShp : BShp (embedTy stTy))
+    (roBody : KiComp [simShadowAtomicTy, PB 192] (.prod (embedTy keyIndRespTy) simShadowAtomicTy))
+    (getShE : Expr pqAtomicOps [PB 192, StA stTy, (kC S).Q] simShadowAtomicTy)
+    (mkOut : Expr pqAtomicOps [(.prod (embedTy keyIndRespTy) simShadowAtomicTy), PB 192, StA stTy, (kC S).Q]
+      (.prod (embedTy keyIndRespTy) (StA stTy)))
+    (ρ0 : Env [PB 192, StA stTy, (kC S).Q])
+    (hC : DX w (kiTruncX roBody) (.cons (getShE.eval ρ0) (.cons (ρ0.get .zero) .nil)) ≤ B ∧
+      (∀ y ∈ GS (kiTruncX roBody) (.cons (getShE.eval ρ0) (.cons (ρ0.get .zero) .nil)),
+        BShpOK 0 _ (respShp, (simShp, shAuxShp)) y ∧ AvoidsDhSecrets _ y ∧ IsRDrKey y.1) ∧
+      QF (pqSigDdhToAuthC roBody) (.cons (getShE.eval ρ0) (.cons (ρ0.get .zero) .nil)))
+    (hGet0 : ew w getShE ρ0 = 0) (hMk0 : ∀ r, ew w mkOut (.cons r ρ0) = 0)
+    (hMkOk : ∀ r : (ReductionDsl.Ty.prod (embedTy keyIndRespTy) simShadowAtomicTy).denote,
+      BShpOK 0 _ (respShp, (simShp, shAuxShp)) r → AvoidsDhSecrets _ r → IsRDrKey r.1 →
+      let v := mkOut.eval (.cons r ρ0)
+      KeyIndRespShort v.1 ∧ StOK stTy stShp v.2 ∧ IsRDrKey v.1) :
+    let c := ReductionDsl.Comp.bind (runAt2 getShE .v0 roBody) (.ret mkOut)
+    DX w (kiTruncX c) ρ0 ≤ B ∧
+    (∀ v ∈ GS (kiTruncX c) ρ0, KeyIndRespShort v.1 ∧ StOK stTy stShp v.2 ∧ (True → v.1 = .inl () ∨ IsRDrKey v.1)) ∧
+    QF (pqSigDdhToAuthC c) ρ0 := by
+  have hRun := dx_gs_runAt2 (w := w)
+    (P := fun (y : (ReductionDsl.Ty.prod (embedTy keyIndRespTy) simShadowAtomicTy).denote) =>
+      BShpOK 0 _ (respShp, (simShp, shAuxShp)) y ∧ AvoidsDhSecrets _ y ∧ IsRDrKey y.1)
+    getShE .v0 roBody ρ0 ⟨hC.1, fun y hy => hC.2.1 y hy⟩
+  refine ⟨(dx_bind_le (c := kiTruncX (runAt2 getShE .v0 roBody))
+      (k := kiTruncX (.ret mkOut)) (B₁ := B) (B₂ := 0)
+      (hRun.1.trans (by dsimp only [ew] at hGet0; rw [hGet0]; change 0 + 0 + _ ≤ _; omega))
+      fun r _ => (hMk0 r).le).trans (by omega),
+    fun v hv => by
+      obtain ⟨r, hr, hv⟩ := mem_gsupp_bind hv; rw [mem_gsupp_pure hv]
+      obtain ⟨hbr, hndr, hdk⟩ := hRun.2 r hr; have ho := hMkOk r hbr hndr hdk
+      exact ⟨ho.1, ho.2.1, fun _ => Or.inr ho.2.2⟩,
+    ⟨qfit_runAt2 getShE .v0 roBody ρ0 hC.2.2, fun _ _ => trivial⟩⟩
+
 private theorem dx_gs_ro_run {w : ℕ} (hw64 : 64 ≤ w) (hw192 : w ≤ 192) {S : Setup}
     (f : KeyIndKFuels) (stTy : PT) (stShp : BShp (embedTy stTy))
     (getShE : Expr pqAtomicOps [PB 192, StA stTy, (kC S).Q] simShadowAtomicTy)
@@ -428,23 +502,12 @@ private theorem dx_gs_ro_run {w : ℕ} (hw64 : 64 ≤ w) (hw192 : w ≤ 192) {S 
     let c := ReductionDsl.Comp.bind (runAt2 getShE .v0 (roParsedShadowAtomicC gdhLift1Key f)) (.ret mkOut)
     DX w (kiTruncX c) ρ0 ≤ polyRo.eval (kiAF f) f.kOff 0 ∧
     (∀ v ∈ GS (kiTruncX c) ρ0, KeyIndRespShort v.1 ∧ StOK stTy stShp v.2 ∧ (True → v.1 = .inl () ∨ IsRDrKey v.1)) ∧
-    QF (pqSigDdhToAuthC c) ρ0 := by
+    QF (pqSigDdhToAuthC c) ρ0 :=
   have hC := arm_ro f 0 hw64 hw192 (.cons (getShE.eval ρ0) (.cons (ρ0.get .zero) .nil)) ⟨hsh, mkBshpB hsec, trivial⟩
     (KiV2SigGdhDXCore.envAvoidsDh_of_all (by decide) _)
-  have hRun := dx_gs_runAt2 (w := w)
-    (P := fun (y : (ReductionDsl.Ty.prod (embedTy keyIndRespTy) simShadowAtomicTy).denote) =>
-      BShpOK 0 _ (respShp, (simShp, shAuxShp)) y ∧ AvoidsDhSecrets _ y ∧ IsRDrKey y.1)
-    getShE .v0 (roParsedShadowAtomicC gdhLift1Key f) ρ0
-    ⟨hC.1, fun y hy => ⟨(hC.2.1 y hy).1, (hC.2.1 y hy).2, roParsedShadow_isRDrKey f _ hy⟩⟩
-  refine ⟨(dx_bind_le (c := kiTruncX (runAt2 getShE .v0 (roParsedShadowAtomicC gdhLift1Key f)))
-      (k := kiTruncX (.ret mkOut)) (B₁ := polyRo.eval (kiAF f) f.kOff 0) (B₂ := 0)
-      (hRun.1.trans (by dsimp only [ew] at hGet0; rw [hGet0]; change 0 + 0 + _ ≤ _; omega))
-      fun r _ => (hMk0 r).le).trans (by omega),
-    fun v hv => by
-      obtain ⟨r, hr, hv⟩ := mem_gsupp_bind hv; rw [mem_gsupp_pure hv]
-      obtain ⟨hbr, hndr, hdk⟩ := hRun.2 r hr; have ho := hMkOk r hbr hndr hdk
-      exact ⟨ho.1, ho.2.1, fun _ => Or.inr ho.2.2⟩,
-    ⟨qfit_runAt2 getShE .v0 (roParsedShadowAtomicC gdhLift1Key f) ρ0 (hC.2.2 rfl), fun _ _ => trivial⟩⟩
+  dx_gs_ro_run_gen (polyRo.eval (kiAF f) f.kOff 0) stTy stShp (roParsedShadowAtomicC gdhLift1Key f)
+    getShE mkOut ρ0 ⟨hC.1, fun y hy => ⟨(hC.2.1 y hy).1, (hC.2.1 y hy).2, roParsedShadow_isRDrKey f _ hy⟩, hC.2.2 rfl⟩
+    hGet0 hMk0 hMkOk
 
 private theorem dx_gs_sig_ro {w : ℕ} (hw64 : 64 ≤ w) (hw192 : w ≤ 192) (S : Setup)
     (f : KeyIndKFuels) (st : sig1KeyActiveKindStTy.denote) (sec : Bytes)
@@ -466,18 +529,13 @@ private theorem dx_gs_sig_ro {w : ℕ} (hw64 : 64 ≤ w) (hw192 : w ≤ 192) (S 
           (.cons (t := .prod (embedTy sig1KeyActiveStTy) (embedTy simTy)) (st.1, r.2.1) (.cons r ρ0)) (fun | .zero => rfl)).trans rfl)
     (fun _ hbr hndr hdk => ⟨keyIndRespShort_of_bshp_noDh hbr.1 hndr.2.1, ⟨⟨hst.1.1, hbr.2.1, hst.1.2.2⟩, hbr.2.2⟩, hdk⟩)
   unfold sigKindRoArm
-  have hBoth := dx_gs_ite_guard (w := w) (B_g := 0) (B_t := 0) (B_f := polyRo.eval (kiAF f) f.kOff 0)
-    (cond := sigHasForgeryAtomicE (.fst .v1))
-    (ct := kiTruncX (.ret (.pair (atomicRNoneE (S := S)) .v1))) (cf := kiTruncX _)
-    (by dsimp only [sigHasForgeryAtomicE, exprWork, ReductionDsl.Expr.eval, ReductionDsl.Expr.v1, ReductionDsl.Env.get, Nat.zero_add]
+  exact armRes_ite_ret_guard (sigHasForgeryAtomicE (.fst .v1)) (.pair (atomicRNoneE (S := S)) .v1) _ ρ0
+    (by dsimp only [ew, sigHasForgeryAtomicE, exprWork, ReductionDsl.Expr.eval, ReductionDsl.Expr.v1, ReductionDsl.Env.get, Nat.zero_add]
         change 0 + exprWork (pqEMF w).opX (exprRename Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.ren1 _) (.cons st.1 ρ0) ≤ 0
         rw [Nat.zero_add, exprWork_rename (pqEMF w).opX _ Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.ren1 (.cons st.1 .nil) (.cons st.1 ρ0) (fun | .zero => rfl)]
         simp only [isSomeE, saInner, s1Forgery, mapExpr, exprWork, ReductionDsl.Expr.eval, embedVar, ReductionDsl.Env.get]
         cases st.1.2.2.2.2.2 <;> exact Nat.le_refl 0)
-    (fun _ => ⟨Nat.zero_le _, fun _ hv => by rw [mem_gsupp_pure hv]; exact ⟨trivial, hst, fun _ => Or.inl rfl⟩⟩)
-    (fun _ => ⟨hBr.1, hBr.2.1⟩)
-  refine ⟨fun _ => hBoth.1.trans (by rw [max_eq_right (Nat.zero_le _), Nat.zero_add]), hBoth.2, ?_⟩
-  dsimp only [pqSigDdhToAuthC, compQFit]; split_ifs; exact hBr.2.2
+    (Nat.zero_le _) ⟨trivial, hst, fun _ => Or.inl rfl⟩ hBr
 
 private theorem dx_gs_gdh_ro {w : ℕ} (hw64 : 64 ≤ w) (hw192 : w ≤ 192) (S : Setup)
     (f : KeyIndKFuels) (st : gdh1KeyActiveKindStateTy.denote) (sec : Bytes)

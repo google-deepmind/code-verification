@@ -729,8 +729,7 @@ def tryFastStepMVar? (subGoal : MVarId) (onExit midPost : Expr)
       let decW ← whnf decCall
       let res ← if decW.isAppOfArity ``Option.some 2 then
         let ie ← AtomSep.SymExecImpl.preReduceConcreteRegs (decW.getArg! 1)
-        let someInst := mkApp2 (mkConst ``Option.some [0]) (mkConst ``Arm64.Instr) ie
-        let hd ← mkExpectedTypeHint (← mkEqRefl someInst) (← mkEq decCall someInst)
+        let hd ← LibsignalBinary.Proofs.Crypto.MlKem.SimdStep.mkFastDecodeProofOrRefl wU32 wLit ie
         Pure.pure (some (ie, hd))
       else Pure.pure none
       decCacheRef.modify (·.insert wU32 res)
@@ -743,9 +742,9 @@ def tryFastStepMVar? (subGoal : MVarId) (onExit midPost : Expr)
     let offLit := mkNatLit curOff
     let off4Lit := mkNatLit (curOff + 4)
     let wLit := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wU32.toNat)
-    let w0Expr := mkApp2 (mkConst ``Arm64.word32OfBytesLE) atomBytesExpr offLit
-    let hw ← mkExpectedTypeHint (← mkEqRefl wLit) (← mkEq w0Expr wLit)
-    let hoffAl ← mkDecideProof (← mkEq (← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]) (mkNatLit 0))
+    let hw ← LibsignalBinary.Proofs.Crypto.MlKem.SimdStep.mkFastWord32EqProof atomConst atomBytesExpr curOff wLit
+    let hoffAl ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit 0))
+      (← mkEq (← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]) (mkNatLit 0))
     let hoffBnd ← mkDecideProof (← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[offLit, mkNatLit 4], segLenExpr])
     let hoff4 ← mkEqRefl off4Lit
     let nextPc := mkApp2 pcC.appFn!.appFn! baseExpr (AtomSep.SymExecImpl.mkBv64OfNat (curOff + 4))

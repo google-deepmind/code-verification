@@ -98,9 +98,13 @@ private theorem list_ext_getD {α : Type} {a b : List α} (d : α)
     rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h2]; rfl
   rw [ha, hb]; exact h idx (ha_len ▸ h1)
 
-private theorem getD_ofFn_256 {α : Type} (f : Fin 256 → α) (idx : Nat) (d : α) (h : idx < 256) :
+private theorem getD_ofFn_gen {α : Type} {n : Nat} (f : Fin n → α) (idx : Nat) (d : α) (h : idx < n) :
     (Array.ofFn f).getD idx d = f ⟨idx, h⟩ := by
   simp [Array.getD, h]
+
+private theorem getD_ofFn_256 {α : Type} (f : Fin 256 → α) (idx : Nat) (d : α) (h : idx < 256) :
+    (Array.ofFn f).getD idx d = f ⟨idx, h⟩ :=
+  getD_ofFn_gen f idx d h
 
 /-! ## 1. Balanced 32-Vector `poly32Bytes` Representation (`512` B) -/
 
@@ -341,16 +345,22 @@ private theorem neonNttStage16_eq_butterfly (len kInit : Nat) (q : Poly16) :
     if h : k.val < 16 then (nttBinomialLayer7VecPair (v k) (v ⟨k.val + 16, by omega⟩)).1
     else (nttBinomialLayer7VecPair (v ⟨k.val - 16, by omega⟩) (v k)).2
 
+private theorem neonNttBinomialLayer7_eq_butterfly (q : Poly16) :
+    neonNttBinomialLayer7_16 q =
+      butterflyStage 128 (fun _ a b => let t := b * 0xf9c0#16; (a + t, a - t)) 0#16 q := by
+  unfold neonNttBinomialLayer7_16 butterflyStage
+  change _ = (List.range 1).foldl _ q
+  rw [List.range_one, List.foldl_cons, List.foldl_nil]
+  dsimp only
+  congr 1
+  funext arr off
+  simp only [Nat.zero_mul, Nat.zero_add]
+
 theorem vecBinomLayer7_spec (v : Fin 32 → BitVec 128) :
     vec128ToPoly16 (vecBinomLayer7 v) = neonNttBinomialLayer7_16 (vec128ToPoly16 v) := by
   let pairB : Nat → BitVec 16 → BitVec 16 → BitVec 16 × BitVec 16 := fun _ a b =>
     let t := b * 0xf9c0#16; (a + t, a - t)
-  have heq_b : neonNttBinomialLayer7_16 (vec128ToPoly16 v) =
-      butterflyStage 128 pairB 0#16 (vec128ToPoly16 v) := by
-    unfold neonNttBinomialLayer7_16 butterflyStage
-    simp only [Nat.reduceMul, Nat.reduceDiv, List.range_one, List.foldl_cons, List.foldl_nil,
-      Nat.zero_add, pairB]
-  rw [heq_b]
+  rw [neonNttBinomialLayer7_eq_butterfly (vec128ToPoly16 v)]
   apply array_ext_getD 0#16 (vec128ToPoly16_size _)
     (butterflyStage_size pairB 0#16 (vec128ToPoly16_size v) (by decide) (by decide))
   intro idx hidx

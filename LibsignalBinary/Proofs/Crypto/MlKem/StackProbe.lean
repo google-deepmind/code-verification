@@ -270,30 +270,47 @@ private theorem bv_sub_page_step (sp : BitVec 64) (k : Nat)
     (hle : 4096 * (k + 2) ≤ sp.toNat) :
     (sp - 4096#64) - BitVec.ofNat 64 (4096 * (k + 1)) =
       sp - BitVec.ofNat 64 (4096 * (k + 2)) := by
-  have _ := hle
   have hsp_lt : sp.toNat < 2 ^ 64 := sp.isLt
+  have h4096 : (4096#64 : BitVec 64).toNat = 4096 := rfl
+  have hk1 : (BitVec.ofNat 64 (4096 * (k + 1))).toNat = 4096 * (k + 1) := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hk2 : (BitVec.ofNat 64 (4096 * (k + 2))).toNat = 4096 * (k + 2) := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have h1 : (sp - 4096#64).toNat = sp.toNat - 4096 := by
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), h4096]
   apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), h1,
+      BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), hk1, hk2]
   omega
 
 private theorem sp1_bne_target (sp : BitVec 64) (k : Nat)
     (hle : 4096 * (k + 2) ≤ sp.toNat) :
     ((sp - 4096#64) != (sp - BitVec.ofNat 64 (4096 * (k + 2)))) = true := by
   have hsp_lt : sp.toNat < 2 ^ 64 := sp.isLt
+  have h4096 : (4096#64 : BitVec 64).toNat = 4096 := rfl
+  have hk2 : (BitVec.ofNat 64 (4096 * (k + 2))).toNat = 4096 * (k + 2) := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   rw [bne_iff_ne]
   intro heq
   have ht := congrArg BitVec.toNat heq
-  simp only [BitVec.toNat_sub, BitVec.toNat_ofNat] at ht
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)),
+      BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), h4096, hk2] at ht
   omega
 
 private theorem spFinal_add_pages (sp : BitVec 64) (k : Nat)
     (hle : 4096 * (k + 2) ≤ sp.toNat) :
     (sp - BitVec.ofNat 64 (4096 * (k + 2))) + BitVec.ofNat 64 (4096 * (k + 1)) =
       sp - 4096#64 := by
-  have _ := hle
   have hsp_lt : sp.toNat < 2 ^ 64 := sp.isLt
+  have h4096 : (4096#64 : BitVec 64).toNat = 4096 := rfl
+  have hk1 : (BitVec.ofNat 64 (4096 * (k + 1))).toNat = 4096 * (k + 1) := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hk2 : (BitVec.ofNat 64 (4096 * (k + 2))).toNat = 4096 * (k + 2) := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat]
+  rw [BitVec.toNat_add, BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)),
+      BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), h4096, hk1, hk2,
+      Nat.mod_eq_of_lt (by omega)]
   omega
 
 private theorem stackBelow_sp_bound (sp : BitVec 64) (cap : Nat) :
@@ -606,6 +623,40 @@ theorem step_probe_loop_x9 {onExit : ProcessOutcome → Prop}
 
 /-! ## 4. Concrete `0-sorry` Stack-Probe Instantiations on ML-KEM-768 & Kyber-1024 CodeAtoms -/
 
+private theorem fast_len_ge {atom : CodeAtom} {n : Nat}
+    (h : (AtomSep.Process.fastDropBytes (n - 1) atom.bytes).isEmpty = false := by rfl)
+    (hn : 0 < n := by decide) :
+    n ≤ atom.bytes.length := by
+  rw [AtomSep.Process.fastDropBytes_eq_drop] at h
+  cases hd : atom.bytes.drop (n - 1) with
+  | nil => simp [hd] at h
+  | cons _ _ =>
+    have hlen := congrArg List.length hd
+    simp only [List.length_drop, List.length_cons] at hlen
+    omega
+
+private theorem fast_word32 {atom : CodeAtom} {off : Nat} {w : BitVec 32}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off atom.bytes) = w := by rfl) :
+    word32OfBytesLE atom.bytes off = w := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
+private theorem fast_decode_sub_sp_rem {atom : CodeAtom} {off : Nat} {w : BitVec 32}
+    {imm12 : BitVec 12}
+    (hw : word32OfBytesLE atom.bytes off = w)
+    (hdec : Arm64.decode w = some (.addSubImm .W64 .SUB .sp .sp imm12 false) := by decide) :
+    Arm64.decode (word32OfBytesLE atom.bytes off) =
+      some (.addSubImm .W64 .SUB .sp .sp imm12 false) :=
+  hw ▸ hdec
+
+private theorem fast_decode_sub_x9_sp {atom : CodeAtom} {off : Nat} {w : BitVec 32}
+    {nPages : BitVec 12}
+    (hw : word32OfBytesLE atom.bytes off = w)
+    (hdec : Arm64.decode w = some (.addSubImm .W64 .SUB .x9 .sp nPages true) := by decide) :
+    Arm64.decode (word32OfBytesLE atom.bytes off) =
+      some (.addSubImm .W64 .SUB .x9 .sp nPages true) :=
+  hw ▸ hdec
+
 /-- `mlkem768::incremental::validate_pk_bytes` (`+0x14 .. +0x1c`): 1-page inline stack probe. -/
 theorem probe_validate_pk_bytes {onExit : ProcessOutcome → Prop}
     {ctx R : SepProp} [AtomSep.SepPersistent ctx]
@@ -621,9 +672,11 @@ theorem probe_validate_pk_bytes {onExit : ProcessOutcome → Prop}
     Reaches onExit
       (pl.atomAddr rNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental17validate_pk_bytesAtom.id + 0x14#64)
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ R) post :=
-  step_probe_page (off := 0x14) hctx hsp hcap (hcont := hcont)
+  step_probe_page (off := 0x14) hctx hsp hcap
+    (hoff_align := rfl) (hoff_bound := fast_len_ge) (hoff_u64 := by decide)
+    (hnone0 := rfl) (hnone1 := rfl) (halign_atom := rfl)
+    (hw0 := fast_word32) (hw1 := fast_word32) (hcont := hcont)
 
-set_option maxRecDepth 262144 in
 /-- `mlkem768::incremental::encapsulate2` (`+0x24 .. +0x34`): 1-page + `0x770` remainder probe (`6000` B). -/
 theorem probe_encapsulate2 {onExit : ProcessOutcome → Prop}
     {ctx R : SepProp} [AtomSep.SepPersistent ctx]
@@ -640,17 +693,26 @@ theorem probe_encapsulate2 {onExit : ProcessOutcome → Prop}
     Reaches onExit
       (pl.atomAddr rNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental12encapsulate2Atom.id + 0x24#64)
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ R) post := by
-  refine step_probe_page (off := 0x24) hctx hsp (by omega) (hcont := ?_)
+  have hlen : 0x34 ≤ rNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental12encapsulate2Atom.bytes.length :=
+    fast_len_ge
+  refine step_probe_page (off := 0x24) hctx hsp (by omega)
+    (hoff_align := rfl) (hoff_bound := by omega) (hoff_u64 := by decide)
+    (hnone0 := rfl) (hnone1 := rfl) (halign_atom := rfl)
+    (hw0 := fast_word32) (hw1 := fast_word32) (hcont := ?_)
   have hsp1 : (rb.sp - 4096#64).toNat % 16 = 0 := mod16_sub_aligned hsp rfl
   have hcap_eq : cap - 4096 - 1904 = cap - 6000 := by omega
   refine step_probe_rem (off := 0x2c) (imm12 := 0x770#12)
-    (R := ptsToUninit (rb.sp - 4096#64) 4096 ∗ R) hctx hsp1 (by change 1904 ≤ cap - 4096; omega) (hcont := ?_)
+    (R := ptsToUninit (rb.sp - 4096#64) 4096 ∗ R) hctx hsp1 (by change 1904 ≤ cap - 4096; omega)
+    (himm_ge8 := by decide) (himm_align := rfl)
+    (hoff_align := rfl) (hoff_bound := by omega) (hoff_u64 := by decide)
+    (hnone0 := rfl) (hnone1 := rfl) (halign_atom := rfl)
+    (hdec0 := fast_decode_sub_sp_rem (w := 0xd11dc3ff#32) fast_word32)
+    (hw1 := fast_word32) (hcont := ?_)
   rw [show BitVec.ofNat 64 (0x2c + 8) = 0x34#64 from rfl,
     show BitVec.zeroExtend 64 0x770#12 = 0x770#64 from rfl,
     show (0x770#12).toNat = 1904 from rfl, hcap_eq]
   exact hcont
 
-set_option maxRecDepth 262144 in
 /-- `ind_cca::incremental::neon::encapsulate1_serialized` (`+0x2c .. +0x4c`): 4x unrolled page probes (`16384` B). -/
 theorem probe_encapsulate1_serialized {onExit : ProcessOutcome → Prop}
     {ctx R : SepProp} [AtomSep.SepPersistent ctx]
@@ -672,17 +734,30 @@ theorem probe_encapsulate1_serialized {onExit : ProcessOutcome → Prop}
     Reaches onExit
       (pl.atomAddr rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom.id + 0x2c#64)
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ R) post := by
+  have hlen : 0x4c ≤ rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom.bytes.length :=
+    fast_len_ge
   have hsp1 : (rb.sp - 4096#64).toNat % 16 = 0 := mod16_sub_aligned hsp rfl
   have hsp2 : ((rb.sp - 4096#64) - 4096#64).toNat % 16 = 0 := mod16_sub_aligned hsp1 rfl
   have hsp3 : (((rb.sp - 4096#64) - 4096#64) - 4096#64).toNat % 16 = 0 := mod16_sub_aligned hsp2 rfl
   have hcap_eq : cap - 4096 - 4096 - 4096 - 4096 = cap - 16384 := by omega
-  refine step_probe_page (off := 0x2c) hctx hsp (by omega) (hcont := ?_)
-  refine step_probe_page (off := 0x34) hctx hsp1 (by omega) (hcont := ?_)
-  refine step_probe_page (off := 0x3c) hctx hsp2 (by omega) (hcont := ?_)
-  refine step_probe_page (off := 0x44) hctx hsp3 (by omega) (hcont := ?_)
+  refine step_probe_page (off := 0x2c) hctx hsp (by omega)
+    (hoff_align := rfl) (hoff_bound := by omega) (hoff_u64 := by decide)
+    (hnone0 := rfl) (hnone1 := rfl) (halign_atom := rfl)
+    (hw0 := fast_word32) (hw1 := fast_word32) (hcont := ?_)
+  refine step_probe_page (off := 0x34) hctx hsp1 (by omega)
+    (hoff_align := rfl) (hoff_bound := by omega) (hoff_u64 := by decide)
+    (hnone0 := rfl) (hnone1 := rfl) (halign_atom := rfl)
+    (hw0 := fast_word32) (hw1 := fast_word32) (hcont := ?_)
+  refine step_probe_page (off := 0x3c) hctx hsp2 (by omega)
+    (hoff_align := rfl) (hoff_bound := by omega) (hoff_u64 := by decide)
+    (hnone0 := rfl) (hnone1 := rfl) (halign_atom := rfl)
+    (hw0 := fast_word32) (hw1 := fast_word32) (hcont := ?_)
+  refine step_probe_page (off := 0x44) hctx hsp3 (by omega)
+    (hoff_align := rfl) (hoff_bound := by omega) (hoff_u64 := by decide)
+    (hnone0 := rfl) (hnone1 := rfl) (halign_atom := rfl)
+    (hw0 := fast_word32) (hw1 := fast_word32) (hcont := ?_)
   simpa only [hcap_eq] using hcont
 
-set_option maxRecDepth 262144 in
 /-- `ind_cca::incremental::neon::decapsulate_compressed_key` (`+0x2c .. +0x40`): 6-page `x9` probe loop (`24576` B). -/
 theorem probe_decapsulate_compressed_key {onExit : ProcessOutcome → Prop}
     {ctx R : SepProp} [AtomSep.SepPersistent ctx]
@@ -700,9 +775,14 @@ theorem probe_decapsulate_compressed_key {onExit : ProcessOutcome → Prop}
     Reaches onExit
       (pl.atomAddr rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom.id + 0x2c#64)
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ R) post :=
-  step_probe_loop_x9 (off := 0x2c) (nPages := 6#12) hctx hsp hcap (hcont := hcont)
+  step_probe_loop_x9 (off := 0x2c) (nPages := 6#12) hctx hsp hcap
+    (hoff_align := rfl) (hoff_bound := fast_len_ge) (hoff_u64 := by decide)
+    (hnone0 := rfl) (hnone1 := rfl) (hnone2 := rfl) (hnone3 := rfl) (hnone4 := rfl)
+    (halign_atom := rfl)
+    (hdec0 := fast_decode_sub_x9_sp (w := 0xd1401be9#32) fast_word32)
+    (hw1 := fast_word32) (hw2 := fast_word32) (hw3 := fast_word32) (hw4 := fast_word32)
+    (hcont := hcont)
 
-set_option maxRecDepth 262144 in
 /-- `ind_cca::incremental::neon::generate_keypair_compressed` (`+0x2c .. +0x40`): 7-page `x9` probe loop (`28672` B). -/
 theorem probe_generate_keypair_compressed {onExit : ProcessOutcome → Prop}
     {ctx R : SepProp} [AtomSep.SepPersistent ctx]
@@ -720,9 +800,14 @@ theorem probe_generate_keypair_compressed {onExit : ProcessOutcome → Prop}
     Reaches onExit
       (pl.atomAddr rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom.id + 0x2c#64)
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ R) post :=
-  step_probe_loop_x9 (off := 0x2c) (nPages := 7#12) hctx hsp hcap (hcont := hcont)
+  step_probe_loop_x9 (off := 0x2c) (nPages := 7#12) hctx hsp hcap
+    (hoff_align := rfl) (hoff_bound := fast_len_ge) (hoff_u64 := by decide)
+    (hnone0 := rfl) (hnone1 := rfl) (hnone2 := rfl) (hnone3 := rfl) (hnone4 := rfl)
+    (halign_atom := rfl)
+    (hdec0 := fast_decode_sub_x9_sp (w := 0xd1401fe9#32) fast_word32)
+    (hw1 := fast_word32) (hw2 := fast_word32) (hw3 := fast_word32) (hw4 := fast_word32)
+    (hcont := hcont)
 
-set_option maxRecDepth 262144 in
 /-- `ind_cca::instantiations::neon::kyber_encapsulate` (`+0x2c .. +0x40`): 8-page `x9` probe loop (`32768` B). -/
 theorem probe_kyber_encapsulate {onExit : ProcessOutcome → Prop}
     {ctx R : SepProp} [AtomSep.SepPersistent ctx]
@@ -740,9 +825,14 @@ theorem probe_kyber_encapsulate {onExit : ProcessOutcome → Prop}
     Reaches onExit
       (pl.atomAddr rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom.id + 0x2c#64)
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ R) post :=
-  step_probe_loop_x9 (off := 0x2c) (nPages := 8#12) hctx hsp hcap (hcont := hcont)
+  step_probe_loop_x9 (off := 0x2c) (nPages := 8#12) hctx hsp hcap
+    (hoff_align := rfl) (hoff_bound := fast_len_ge) (hoff_u64 := by decide)
+    (hnone0 := rfl) (hnone1 := rfl) (hnone2 := rfl) (hnone3 := rfl) (hnone4 := rfl)
+    (halign_atom := rfl)
+    (hdec0 := fast_decode_sub_x9_sp (w := 0xd14023e9#32) fast_word32)
+    (hw1 := fast_word32) (hw2 := fast_word32) (hw3 := fast_word32) (hw4 := fast_word32)
+    (hcont := hcont)
 
-set_option maxRecDepth 262144 in
 /-- `ind_cca::instantiations::neon::kyber_decapsulate` (`+0x2c .. +0x40`): 8-page `x9` probe loop (`32768` B). -/
 theorem probe_kyber_decapsulate {onExit : ProcessOutcome → Prop}
     {ctx R : SepProp} [AtomSep.SepPersistent ctx]
@@ -760,6 +850,12 @@ theorem probe_kyber_decapsulate {onExit : ProcessOutcome → Prop}
     Reaches onExit
       (pl.atomAddr rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_decapsulateKj4_Kjc60_Kj600_Kj620_KB1F_KB1z_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB2k_KB2o_Kj640_EB8Atom.id + 0x2c#64)
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ R) post :=
-  step_probe_loop_x9 (off := 0x2c) (nPages := 8#12) hctx hsp hcap (hcont := hcont)
+  step_probe_loop_x9 (off := 0x2c) (nPages := 8#12) hctx hsp hcap
+    (hoff_align := rfl) (hoff_bound := fast_len_ge) (hoff_u64 := by decide)
+    (hnone0 := rfl) (hnone1 := rfl) (hnone2 := rfl) (hnone3 := rfl) (hnone4 := rfl)
+    (halign_atom := rfl)
+    (hdec0 := fast_decode_sub_x9_sp (w := 0xd14023e9#32) fast_word32)
+    (hw1 := fast_word32) (hw2 := fast_word32) (hw3 := fast_word32) (hw4 := fast_word32)
+    (hcont := hcont)
 
 end LibsignalBinary.Proofs.Crypto.MlKem.StackProbe

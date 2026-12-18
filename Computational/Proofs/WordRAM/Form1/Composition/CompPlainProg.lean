@@ -22,6 +22,7 @@ public import Computational.Proofs.WordRAM.Form1.Composition.HaltedCompPureKit  
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.Inst1  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.Inst2  -- proof-setup: allow-public-import
+import Computational.Proofs.WordRAM.Compile.AutoCodec.Micro
 import Computational.Proofs.WordRAM.Compile.CodeSizeCompHoles
 import Computational.Proofs.WordRAM.Compile.CompileCodec2
 import Computational.Proofs.WordRAM.Compile.CompConsumeFirst
@@ -75,6 +76,7 @@ import Computational.Proofs.WordRAM.Compile.LenAIRfl
 import Computational.Proofs.WordRAM.Compile.LoopBaseExt
 import Computational.Proofs.WordRAM.Compile.MacroWord.Nav
 import Computational.Proofs.WordRAM.Compile.MacroWord.Ser
+import Computational.Proofs.WordRAM.Compile.Templates.AutoTemplatesSpqrOutV1
 import Computational.Proofs.WordRAM.Compile.Templates.Branch
 import Computational.Proofs.WordRAM.Compile.Templates.EncodeSessionRecordStageA
 import Computational.Proofs.WordRAM.Compile.Templates.EncodeSessionRecordStageBC
@@ -231,6 +233,116 @@ private theorem plainProg_of_krfl {r : ℕ} {p : RAMProgram r} (h : p.all isPlai
 
 local macro "plain_krfl" : tactic => `(tactic| (exact plainProg_of_krfl (by kernel_rfl)))
 
+private theorem plainProg_iteCode {cnd : _root_.MainSecurity.RAMCond numRegs}
+    {e t : List (RAMInstr numRegs)} {o : ℕ} (he : PlainProg e) (ht : PlainProg t) :
+    PlainProg (Compile.AutoCodec.Micro.iteCode cnd e t o) :=
+  plainProg_cons' rfl (plainProg_app he (plainProg_cons' rfl ht))
+
+private theorem plainProg_loopCode {cnd : _root_.MainSecurity.RAMCond numRegs}
+    {body : List (RAMInstr numRegs)} {o : ℕ} (hb : PlainProg body) :
+    PlainProg (Compile.Templates.SpqrStateParse.loopCode cnd body o) :=
+  plainProg_cons' rfl (plainProg_app hb rfl)
+
+private theorem plainProg_whenNeZero {r z : Fin numRegs}
+    {body : List (RAMInstr numRegs)} {o : ℕ} (hb : PlainProg body) :
+    PlainProg (Compile.Templates.SpqrStateJoin.whenNeZero r z body o) :=
+  plainProg_iteCode hb rfl
+
+local macro "plain_split" : tactic =>
+  `(tactic| (
+    repeat' with_reducible
+      (first
+        | apply plainProg_app
+        | apply plainProg_cons' rfl
+        | apply plainProg_iteCode
+        | apply plainProg_loopCode
+        | apply plainProg_whenNeZero)
+    all_goals plain_krfl))
+
+private theorem plainProg_pkParse (w o : ℕ) : PlainProg (Compile.Templates.PreKeyParse.pkParse w o) := by
+  plain_krfl
+
+private theorem plainProg_smParseBlock (w dst o : ℕ) :
+    PlainProg (Compile.Templates.SignalMsgParse.smParseBlock w dst o) := by
+  unfold Compile.Templates.SignalMsgParse.smParseBlock
+  plain_split
+
+private theorem plainProg_spqrJoinFin (w dst o : ℕ) :
+    PlainProg (Compile.Templates.SpqrStateJoin.spqrJoinFin w dst o) := by
+  have hDir : ∀ tag o', PlainProg (Compile.Templates.SpqrStateJoin.emitOptDir tag o') := fun _ _ => by
+    unfold Compile.Templates.SpqrStateJoin.emitOptDir
+    plain_split
+  unfold Compile.Templates.SpqrStateJoin.spqrJoinFin Compile.Templates.SpqrStateJoin.segVn
+    Compile.Templates.SpqrStateJoin.segCh Compile.Templates.SpqrStateJoin.segV1
+    Compile.Templates.SpqrStateJoin.chRawLen Compile.Templates.SpqrStateJoin.vnRawLen
+    Compile.Templates.SpqrStateJoin.emitLinksLoop Compile.Templates.SpqrStateJoin.emitLinksWhile
+    Compile.Templates.SpqrStateJoin.emitLinksBody Compile.Templates.SpqrStateJoin.linkRawLen
+  repeat' with_reducible
+    (first
+      | apply plainProg_app
+      | apply plainProg_cons' rfl
+      | apply plainProg_whenNeZero
+      | exact hDir _ _)
+  all_goals plain_krfl
+
+private theorem plainProg_ghostStateJoinFin (w dst o : ℕ) :
+    PlainProg (Compile.InlineGhostState.ghostStateJoinFin w dst o) := by
+  unfold Compile.InlineGhostState.ghostStateJoinFin Compile.InlineGhostState.emitRecvChainsCode
+  plain_split
+
+private theorem plainProg_ghostStateSplitFin (w dst o : ℕ) :
+    PlainProg (Compile.InlineGhostStateSplit.ghostStateSplitFin w dst o) := by
+  have hLink : PlainProg Compile.InlineGhostStateSplit.wireLinkStepCode := by plain_krfl
+  unfold Compile.InlineGhostStateSplit.ghostStateSplitFin Compile.InlineGhostStateSplit.readRcsStageCode
+    Compile.InlineGhostStateSplit.splitFinCode
+  repeat' with_reducible
+    (first
+      | apply plainProg_app
+      | apply plainProg_cons' rfl
+      | exact hLink)
+  all_goals plain_krfl
+
+private theorem plainProg_spqrStateSplitFin (w dst o : ℕ) :
+    PlainProg (Compile.InlineSpqrStateSplit.spqrStateSplitFin w dst o) := by
+  unfold Compile.InlineSpqrStateSplit.spqrStateSplitFin
+    Compile.Templates.SpqrStateParse.spqrParseBlock Compile.Templates.SpqrStateParse.spqrPrologue
+    Compile.Templates.SpqrStateParse.proSetup
+    Compile.Templates.SpqrStateParse.spqrLoop Compile.Templates.SpqrStateParse.spqrBody
+    Compile.Templates.SpqrStateParse.spqrByteIte Compile.Templates.SpqrStateParse.spqrTermArm
+    Compile.Templates.SpqrStateParse.termValIte
+    Compile.Templates.SpqrStateParse.spqrPostCheck
+    Compile.Templates.SpqrStateSplitOut.spqrSplitOut Compile.Templates.SpqrStateSplitOut.spqrOutSome
+    Compile.Templates.AutoTemplatesSpqrOutV1.buildOptV1Code
+    Compile.Templates.AutoTemplatesSpqrOutV1.v1NonZeroArm
+    Compile.Templates.AutoTemplatesSpqrOutV1.emitV1UcCode
+    Compile.Templates.AutoTemplatesSpqrOutV1.emitV1EncDecCode
+    Compile.Templates.AutoTemplatesSpqrOutV1.emitEncDecPhaseLoop
+    Compile.Templates.SpqrStateSplitOut.buildOptVnCode
+    Compile.Templates.SpqrStateSplitOut.buildOptChCode
+  plain_split
+
+private theorem plainProg_encodeSessionRecordFin (w dst o : ℕ) :
+    PlainProg (Compile.InlineEncodeSessionRecord.encodeSessionRecordFin w dst o) := by
+  unfold Compile.InlineEncodeSessionRecord.encodeSessionRecordFin
+    Compile.Templates.EncodeSessionRecordStageA.stage0ACode
+    Compile.Templates.EncodeSessionRecordStageA.stageACode
+    Compile.Templates.EncodeSessionRecordStageBC.stageBCCode
+    Compile.Templates.EncodeSessionRecordStageBC.stageBCode
+    Compile.Templates.EncodeSessionRecordStageBC.segB1Code
+    Compile.Templates.EncodeSessionRecordStageBC.b1KeyStepLoop
+    Compile.Templates.EncodeSessionRecordStageBC.b1KeyStepBody
+    Compile.Templates.EncodeSessionRecordStageBC.segB23Code
+    Compile.Templates.EncodeSessionRecordStageBC.chainLoop
+    Compile.Templates.EncodeSessionRecordStageBC.chainLoopBody
+    Compile.Templates.EncodeSessionRecordStageBC.skCkLoop
+    Compile.Templates.EncodeSessionRecordStageBC.mkEmitLoop
+    Compile.Templates.EncodeSessionRecordStageBC.segB4Code
+    Compile.Templates.EncodeSessionRecordStageBC.b4EkLoop
+    Compile.Templates.EncodeSessionRecordStageBC.b4EkLoopBody
+    Compile.Templates.EncodeSessionRecordStageBC.stageCCode
+    Compile.Templates.EncodeSessionRecordStageBC.stageCLoop
+  plain_split
+
 /-! ## §1. `compileExpr`, `loopBase`, & All 34 Inline Tables of `compFullEMFInst` -/
 
 private theorem plainGen_codeUn {ga fin : Gen} {la : ℕ} (ha : PlainGen ga) (hf : PlainGen fin) :
@@ -336,14 +448,42 @@ private theorem plainTbl_compMFTbl (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : �
       (intro offs dst o'; refine plainProg_app (hga _ _ _) ?_; first | rfl | exact plainProg_ite rfl rfl)
   · plain_tbl_rfl Compile.InlineWrapWhisper.atomicWrapWhisperTbl
   · plain_tbl_rfl Compile.InlineSpqrAssemble.atomicSpqrAssembleTbl
-  · plain_tbl_rfl Compile.InlineSpqrPreamble.atomicSpqrPreambleTbl
+  · intro o io h ga la hga
+    unfold Compile.InlineSpqrPreamble.atomicSpqrPreambleTbl at h; split at h <;> cases h
+    intro offs dst o'; refine plainProg_app (hga _ _ _) ?_
+    unfold Compile.InlineSpqrPreamble.spqrPreambleFin; plain_split
   · plain_tbl_rfl Compile.InlineWrapPreKey.atomicWrapPreKeyTbl
-  · plain_tbl_rfl Compile.InlineGhostStateSplit.atomicGhostStateFullTbl
-  · plain_tbl_rfl Compile.InlineWireInner.atomicWireInnerTbl
-  · plain_tbl_rfl Compile.InlineParsePreKey.atomicParsePreKeyTbl
-  · plain_tbl_rfl Compile.InlinePartneredInner.atomicPartneredInnerTbl
-  · plain_tbl_rfl Compile.InlineSpqrStateJoin.atomicSpqrStateJoinTbl
-  · plain_tbl_rfl Compile.InlineSignalMsgParse.atomicSignalMsgParseTbl
+  · intro o io h ga la hga
+    unfold Compile.InlineGhostStateSplit.atomicGhostStateFullTbl at h; split at h <;> cases h
+    · intro offs dst o'; exact plainProg_app (hga _ _ _) (plainProg_ghostStateJoinFin w dst (o' + la))
+    · intro offs dst o'; exact plainProg_app (hga _ _ _) (plainProg_ghostStateSplitFin w dst (o' + la))
+  · intro o io h ga la hga
+    unfold Compile.InlineWireInner.atomicWireInnerTbl at h; split at h <;> cases h
+    intro offs dst o'; refine plainProg_app (hga _ _ _) ?_
+    unfold Compile.InlineWireInner.wireInnerFin
+    exact plainProg_app (plainProg_app (plainProg_app (by plain_krfl) (plainProg_pkParse w _)) (by plain_krfl)) (by plain_krfl)
+  · intro o io h ga la hga
+    unfold Compile.InlineParsePreKey.atomicParsePreKeyTbl at h; split at h <;> cases h
+    intro offs dst o'; refine plainProg_app (hga _ _ _) ?_
+    unfold Compile.InlineParsePreKey.parsePreKeyFin
+    exact plainProg_app (plainProg_app (by plain_krfl) (plainProg_pkParse w _)) (by plain_krfl)
+  · intro o io h ga la hga
+    unfold Compile.InlinePartneredInner.atomicPartneredInnerTbl at h; split at h <;> cases h
+    intro offs dst o'; refine plainProg_app (hga _ _ _) ?_
+    unfold Compile.InlinePartneredInner.partneredInnerFin
+    exact plainProg_app (plainProg_app (plainProg_app (by plain_krfl) (plainProg_pkParse w _)) (by plain_krfl)) (by plain_krfl)
+  · intro o io h ga la hga
+    unfold Compile.InlineSpqrStateJoin.atomicSpqrStateJoinTbl at h; split at h <;> cases h
+    intro offs dst o'; exact plainProg_app (hga _ _ _) (plainProg_spqrJoinFin w dst (o' + la))
+  · intro o io h ga la hga
+    unfold Compile.InlineSignalMsgParse.atomicSignalMsgParseTbl at h; split at h <;> cases h
+    · intro offs dst o'; refine plainProg_app (hga _ _ _) ?_
+      unfold Compile.InlineSignalMsgParse.signalMsgParseFin Compile.Templates.SignalMsgOut.smOut
+        Compile.Templates.SignalMsgOut.smOutSome
+      refine plainProg_app (plainProg_smParseBlock w dst _) ?_; plain_split
+    · intro offs dst o'; refine plainProg_app (hga _ _ _) ?_
+      unfold Compile.InlineSignalMsgParse.isValidSignalWireFin
+      exact plainProg_app (plainProg_smParseBlock w dst _) (by plain_krfl)
   · plain_tbl_rfl Compile.InlineBytesOps.atomicBytesTbl
   · plain_tbl_rfl Compile.InlineBytesLt.atomicBytesLtTbl
   · plain_tbl_rfl Compile.InlineDeconvOps.atomicDeconvTbl
@@ -362,8 +502,12 @@ theorem plainExt_compFullEMFInst (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ)
   rw [HaltedCompPureKit.compExtraTblInst_eq_orElse]
   refine plainExt_withInlineE (plainExt_loopBase _) (PlainTbl.orElse (PlainTbl.orElse (plainTbl_compMFTbl ℓ Pt w) ?_) (PlainTbl.orElse ?_ ?_))
   · plain_tbl_lit Compile.InlineLitOps.atomicLitTbl
-  · plain_tbl_rfl Compile.InlineSpqrStateSplit.atomicSpqrStateSplitTbl
-  · plain_tbl_rfl Compile.InlineEncodeSessionRecord.atomicEncodeSessionRecordTbl
+  · intro o io h ga la hga
+    unfold Compile.InlineSpqrStateSplit.atomicSpqrStateSplitTbl at h; split at h <;> cases h
+    intro offs dst o'; exact plainProg_app (hga _ _ _) (plainProg_spqrStateSplitFin w dst (o' + la))
+  · intro o io h ga la hga
+    unfold Compile.InlineEncodeSessionRecord.atomicEncodeSessionRecordTbl at h; split at h <;> cases h
+    intro offs dst o'; exact plainProg_app (hga _ _ _) (plainProg_encodeSessionRecordFin w dst (o' + la))
 
 end InlinePlain
 

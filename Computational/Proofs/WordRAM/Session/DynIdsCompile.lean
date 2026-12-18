@@ -603,26 +603,161 @@ theorem redOps_dynPatchInitOnlyRed (L : PureOpLift ℓ Pt O) {P : O.Op → Prop}
 end PatchRed
 end PatchIds
 
+section PatchHelpers
+variable {Pt : Type}
+
+private theorem instDynComp_liftStaticC {ℓ : ℕ} {O : Ops (atomicSig ℓ Pt)} {ι : Type}
+    {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T} (L : PureOpLift ℓ Pt O)
+    (idA idB : IdentityKey) {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    (c : Comp O I Γ t) : instDynComp L idA idB (liftStaticC c) = c := by
+  induction c <;> simp only [liftStaticC, instDynComp, instDynExpr_liftStaticE, *]
+
+private theorem instDynExpr_patch_idLet {ℓ : ℕ} {O : Ops (atomicSig ℓ Pt)}
+    (L : PureOpLift ℓ Pt O) (idA idB : IdentityKey) {Γ : List (Ty (atomicSig ℓ Pt))}
+    {r t : Ty (atomicSig ℓ Pt)}
+    (k₁ k₂ : Expr O Γ (IdKey (ℓ := ℓ) (Pt := Pt))) (restE : Expr O Γ r)
+    (body : Expr O (.prod (.prod (IdKey (ℓ := ℓ) (Pt := Pt)) (IdKey (ℓ := ℓ) (Pt := Pt))) r :: Γ) t) :
+    instDynExpr L idA idB (patchIdsInExpr (.letE (.pair (.pair k₁ k₂) restE) body)) =
+      .letE (.pair (.pair (instDynExpr L idA idB (dynIdKeyE false))
+        (instDynExpr L idA idB (dynIdKeyE true))) restE) body := by
+  dsimp only [patchIdsInExpr, patchIdPairExpr, patchIdPairFst, patchIdPairBound, instDynExpr]
+  rw [instDynExpr_liftStaticE, instDynExpr_liftStaticE]
+
+private theorem liftStaticE_renExpr {ℓ : ℕ} {O : Ops (atomicSig ℓ Pt)}
+    {Γ₁ Γ₂ : List (Ty (atomicSig ℓ Pt))} (f : ∀ {u}, Var Γ₁ u → Var Γ₂ u)
+    {t : Ty (atomicSig ℓ Pt)} (e : Expr O Γ₁ t) :
+    liftStaticE (renExpr f e) = renExpr f (liftStaticE e) := by
+  induction e generalizing Γ₂ <;> simp only [renExpr, liftStaticE, *]
+
+private theorem liftStaticC_renComp {ℓ : ℕ} {O : Ops (atomicSig ℓ Pt)} {ι : Type}
+    {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
+    {Γ₁ Γ₂ : List (Ty (atomicSig ℓ Pt))} (f : ∀ {u}, Var Γ₁ u → Var Γ₂ u)
+    {t : Ty (atomicSig ℓ Pt)} (c : Comp O I Γ₁ t) :
+    liftStaticC (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp f c) =
+      Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp f (liftStaticC c) := by
+  induction c generalizing Γ₂ <;>
+    simp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp,
+      liftStaticC, liftStaticE_renExpr, *]
+
+private theorem patchIdPairBound_renExpr {ℓ : ℕ} {O : Ops (atomicSig ℓ Pt)}
+    {Γ₁ Γ₂ : List (Ty (atomicSig ℓ Pt))} (f : ∀ {u}, Var Γ₁ u → Var Γ₂ u)
+    {v₁ v₂ r : Ty (atomicSig ℓ Pt)} (k₁ : Expr O Γ₁ v₁) (k₂ : Expr O Γ₁ v₂)
+    (restE : Expr O Γ₁ r) :
+    patchIdPairBound (renExpr f k₁) (renExpr f k₂) (renExpr f restE) =
+      (patchIdPairBound k₁ k₂ restE).map (renExpr f) := by
+  cases v₁ with
+  | base s₁ =>
+    cases s₁ with
+    | idKey =>
+      cases v₂ with
+      | base s₂ =>
+        cases s₂ with
+        | idKey => simp only [patchIdPairBound, Option.map, renExpr, dynIdKeyE, liftStaticE_renExpr]
+        | _ => rfl
+      | _ => rfl
+    | _ => rfl
+  | _ => rfl
+
+private theorem patchIdPairExpr_renExpr {ℓ : ℕ} {O : Ops (atomicSig ℓ Pt)}
+    {Γ₁ Γ₂ : List (Ty (atomicSig ℓ Pt))} (f : ∀ {u}, Var Γ₁ u → Var Γ₂ u)
+    {u : Ty (atomicSig ℓ Pt)} (a : Expr O Γ₁ u) :
+    patchIdPairExpr (renExpr f a) = (patchIdPairExpr a).map (renExpr f) := by
+  cases a with
+  | pair p restE =>
+    cases p with
+    | pair k₁ k₂ => exact patchIdPairBound_renExpr f k₁ k₂ restE
+    | _ => rfl
+  | _ => rfl
+
+private theorem patchIdsInExpr_renExpr {ℓ : ℕ} {O : Ops (atomicSig ℓ Pt)}
+    {Γ₁ Γ₂ : List (Ty (atomicSig ℓ Pt))} (f : ∀ {u}, Var Γ₁ u → Var Γ₂ u)
+    {t : Ty (atomicSig ℓ Pt)} (e : Expr O Γ₁ t) :
+    patchIdsInExpr (renExpr f e) = renExpr f (patchIdsInExpr e) := by
+  induction e generalizing Γ₂ with
+  | pair a b iha ihb => simp only [renExpr, patchIdsInExpr, iha, ihb]
+  | fst a iha => simp only [renExpr, patchIdsInExpr, iha]
+  | letE a b iha ihb =>
+    dsimp only [renExpr, patchIdsInExpr]
+    rw [patchIdPairExpr_renExpr]
+    cases patchIdPairExpr a with
+    | none => simp only [Option.map, renExpr, iha, ihb]
+    | some a' => simp only [Option.map, renExpr, liftStaticE_renExpr]
+  | _ => exact liftStaticE_renExpr f _
+
+private theorem patchIdsInComp_renComp {ℓ : ℕ} {O : Ops (atomicSig ℓ Pt)} {ι : Type}
+    {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
+    {Γ₁ Γ₂ : List (Ty (atomicSig ℓ Pt))} (f : ∀ {u}, Var Γ₁ u → Var Γ₂ u)
+    {t : Ty (atomicSig ℓ Pt)} (c : Comp O I Γ₁ t) :
+    patchIdsInComp (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp f c) =
+      Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp f (patchIdsInComp c) := by
+  induction c generalizing Γ₂ with
+  | ret e => exact congrArg Comp.ret (patchIdsInExpr_renExpr f e)
+  | bind c k ihc ihk =>
+    simp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp,
+      patchIdsInComp, ihc, ihk]
+  | _ => exact liftStaticC_renComp f _
+
+private theorem instDynExpr_renExpr {ℓ : ℕ} {O : Ops (atomicSig ℓ Pt)}
+    (L : PureOpLift ℓ Pt O) (idA idB : IdentityKey)
+    (hPure : ∀ {Γ₁ Γ₂} (f : ∀ {u}, Var Γ₁ u → Var Γ₂ u) (p : AtomicPureOp) (e : Expr O Γ₁ _),
+      renExpr f (L.mkPure p e) = L.mkPure p (renExpr f e))
+    {Γ₁ Γ₂ : List (Ty (atomicSig ℓ Pt))} (f : ∀ {u}, Var Γ₁ u → Var Γ₂ u)
+    {t : Ty (atomicSig ℓ Pt)} (e : Expr (dynExtOps O) Γ₁ t) :
+    instDynExpr L idA idB (renExpr f e) = renExpr f (instDynExpr L idA idB e) := by
+  induction e generalizing Γ₂ with
+  | op o a ih =>
+    rcases o with o | o
+    · simp only [renExpr, instDynExpr, ih]
+    · cases o <;> simp only [renExpr, instDynExpr, hPure, ih]
+  | _ => simp only [renExpr, instDynExpr, *]
+
+private theorem instDynComp_renComp {ℓ : ℕ} {O : Ops (atomicSig ℓ Pt)} {ι : Type}
+    {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
+    (L : PureOpLift ℓ Pt O) (idA idB : IdentityKey)
+    (hPure : ∀ {Γ₁ Γ₂} (f : ∀ {u}, Var Γ₁ u → Var Γ₂ u) (p : AtomicPureOp) (e : Expr O Γ₁ _),
+      renExpr f (L.mkPure p e) = L.mkPure p (renExpr f e))
+    {Γ₁ Γ₂ : List (Ty (atomicSig ℓ Pt))} (f : ∀ {u}, Var Γ₁ u → Var Γ₂ u)
+    {t : Ty (atomicSig ℓ Pt)} (c : Comp (dynExtOps O) I Γ₁ t) :
+    instDynComp L idA idB
+        (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp f c) =
+      Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp f
+        (instDynComp L idA idB c) := by
+  induction c generalizing Γ₂ <;>
+    simp only [Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp,
+      instDynComp, instDynExpr_renExpr L idA idB hPure, *]
+
+private theorem instDynComp_patch_compCoinToPrf [SampleableType Pt] {ℓ : ℕ} {O : Ops (atomicSig ℓ Pt)}
+    (L : PureOpLift ℓ Pt O) (idA idB : IdentityKey)
+    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    (c : Comp O (coinOnlyIface ℓ Pt) Γ t) :
+    instDynComp L idA idB (patchIdsInComp (compCoinToPrf c)) =
+      compCoinToPrf (instDynComp L idA idB (patchIdsInComp c)) := by
+  induction c with
+  | ret _ => rfl
+  | bind _ _ ihc ihk => simp only [compCoinToPrf, patchIdsInComp, instDynComp, ihc, ihk]
+  | query q _ => exact Empty.elim q
+  | _ => simp only [compCoinToPrf, patchIdsInComp, instDynComp_liftStaticC]
+
+private theorem instDynExpr_patch_pair {ℓ : ℕ} {O : Ops (atomicSig ℓ Pt)}
+    (L : PureOpLift ℓ Pt O) (idA idB : IdentityKey)
+    {Γ : List (Ty (atomicSig ℓ Pt))} {a b : Ty (atomicSig ℓ Pt)}
+    (e₁ : Expr O Γ a) (e₂ : Expr O Γ b) :
+    instDynExpr L idA idB (patchIdsInExpr (.pair e₁ e₂)) =
+      .pair (instDynExpr L idA idB (patchIdsInExpr e₁))
+        (instDynExpr L idA idB (patchIdsInExpr e₂)) := rfl
+
+private theorem instDynComp_patch_atomicDraw256 [SampleableType Pt] {ℓ : ℕ} {O : Ops (atomicSig ℓ Pt)}
+    {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
+    (L : PureOpLift ℓ Pt O) (idA idB : IdentityKey) {Γ : List (Ty (atomicSig ℓ Pt))}
+    (hSmp : I.smp = ReductionDsl.atomicSamplers ℓ Pt) :
+    instDynComp L idA idB (patchIdsInComp (atomicDraw256 (O := O) (I := I) (Γ := Γ) hSmp)) =
+      atomicDraw256 (O := O) (I := I) (Γ := Γ) hSmp := by
+  cases I; dsimp only at hSmp; subst hSmp; rfl
+
+end PatchHelpers
+
 section ConcreteGroup2
 variable {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
-
-local macro "dsimp_patch_init" idA:ident idB:ident : tactic =>
-  `(tactic| (
-    dsimp only [spkInitHaltedC, hop2InitBodyTrackC, hop2InitPrfTrackC, initEpoch0GsTrackC,
-      initEpoch0GsWithPqrE2EC, liftCompCoins, compCoinToPrf, wk1Comp, atomicDraw256, liftTy,
-      wk1Expr, Comp.renameM, renExpr, liftExpr, eLet, idKeyPairLitE, idKeyLitE, initFixedSpkBobE,
-      initFixedSpkGsE, spkInitGsE2EE, spkInitAliceE2EE, hop2InitGsE2EE, hop2InitAliceE2EE,
-      Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp,
-      Computational.Proofs.Game.PromotedCostedReds.SpkHop2RInDefs.drawBoolCoin,
-      Computational.Proofs.Game.PromotedCostedReds.SpkHop2RInDefs.draw256Coin,
-      Computational.Proofs.Game.PromotedCostedReds.SpkHop2RInDefs.stMk,
-      Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2Step.hstMk,
-      Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6,
-      patchIdsInComp, patchIdsInExpr, patchIdPairExpr, patchIdPairFst, patchIdPairBound,
-      liftStaticC, liftStaticE, instDynComp, instDynExpr, dynIdKeyE]
-    repeat rw [instDynExpr_patchIdsInExpr_of_noIdPairLet _ $idA $idB _ rfl]
-    repeat rw [instDynExpr_liftStaticE]
-    rfl))
 
 private theorem instDynComp_patch_spkInitHaltedC (ℓ : ℕ) (C : Crypto) (K : MlKem)
     (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
@@ -631,7 +766,31 @@ private theorem instDynComp_patch_spkInitHaltedC (ℓ : ℕ) (C : Crypto) (K : M
       (patchIdsInComp
         (spkInitHaltedC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT defaultIdKey defaultIdKey lam)) =
       spkInitHaltedC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam := by
-  dsimp_patch_init idA idB
+  set L := pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam
+  have hPure : ∀ {Γ₁ Γ₂} (f : ∀ {u}, Var Γ₁ u → Var Γ₂ u) (p : AtomicPureOp) (e : Expr _ Γ₁ _),
+      renExpr f (L.mkPure p e) = L.mkPure p (renExpr f e) := fun _ _ _ => rfl
+  have hGs : instDynExpr L idA idB (patchIdsInExpr (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+      (spkInitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
+        defaultIdKey defaultIdKey))) =
+      liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam)
+        (spkInitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB) := by
+    dsimp only [spkInitGsE2EE, spkInitAliceE2EE, initFixedSpkBobE, eLet, idKeyPairLitE,
+      liftExpr]
+    repeat rw [instDynExpr_patch_pair]
+    erw [instDynExpr_patch_idLet, instDynExpr_patch_idLet]
+    rw [instDynExpr_patchIdsInExpr_of_noIdPairLet L idA idB _ rfl]
+    rfl
+  dsimp only [spkInitHaltedC, patchIdsInComp, instDynComp, patchIdsInExpr, instDynExpr]
+  repeat rw [instDynComp_patch_atomicDraw256]
+  repeat rw [instDynComp_liftStaticC]
+  dsimp only [Expr.v4, Expr.v3, Expr.v2, Expr.v1, Expr.v0, patchIdPairExpr, patchIdPairFst,
+    instDynExpr, wk1Expr]
+  rw [patchIdsInExpr_renExpr, instDynExpr_renExpr L idA idB hPure, hGs]
+  rw [instDynExpr_patchIdsInExpr_of_noIdPairLet L idA idB _ rfl]
+  repeat rw [instDynExpr_liftStaticE]
+  rfl
 
 private theorem instDynComp_patch_hop2InitBodyTrackC (ℓ : ℕ) (C : Crypto) (K : MlKem)
     (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
@@ -641,7 +800,37 @@ private theorem instDynComp_patch_hop2InitBodyTrackC (ℓ : ℕ) (C : Crypto) (K
         (hop2InitBodyTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT
           defaultIdKey defaultIdKey lam k)) =
       hop2InitBodyTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k := by
-  cases k <;> dsimp_patch_init idA idB
+  set L := pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam
+  have hPure : ∀ {Γ₁ Γ₂} (f : ∀ {u}, Var Γ₁ u → Var Γ₂ u) (p : AtomicPureOp) (e : Expr _ Γ₁ _),
+      renExpr f (L.mkPure p e) = L.mkPure p (renExpr f e) := fun _ _ _ => rfl
+  have hGs : instDynExpr L idA idB (patchIdsInExpr (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+      (hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
+        defaultIdKey defaultIdKey))) =
+      liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam)
+        (hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB) := by
+    dsimp only [hop2InitGsE2EE, hop2InitAliceE2EE, initFixedSpkBobE, eLet, idKeyPairLitE,
+      liftExpr]
+    repeat rw [instDynExpr_patch_pair]
+    erw [instDynExpr_patch_idLet, instDynExpr_patch_idLet]
+    rw [instDynExpr_patchIdsInExpr_of_noIdPairLet L idA idB _ rfl]
+    rfl
+  dsimp only [hop2InitBodyTrackC,
+    Computational.Proofs.Game.PromotedCostedReds.SpkHop2RInDefs.drawBoolCoin,
+    Computational.Proofs.Game.PromotedCostedReds.SpkHop2RInDefs.draw256Coin,
+    Computational.Proofs.Game.PromotedCostedReds.SpkHop2RInDefs.stMk,
+    Computational.Proofs.Game.PromotedCostedReds.HaltedSpkHop2Step.hstMk,
+    patchIdsInComp, instDynComp, patchIdsInExpr, instDynExpr]
+  repeat rw [instDynComp_patch_atomicDraw256]
+  repeat rw [instDynComp_liftStaticC]
+  dsimp only [Expr.v6, Expr.v5, Expr.v4, Expr.v3, Expr.v2, Expr.v1, Expr.v0,
+    patchIdPairExpr, patchIdPairFst, instDynExpr, wk1Expr]
+  rw [patchIdsInExpr_renExpr, instDynExpr_renExpr L idA idB hPure, hGs]
+  repeat first
+    | rw [instDynExpr_patchIdsInExpr_of_noIdPairLet L idA idB _ rfl]
+    | rw [instDynExpr_patchIdsInExpr_of_noIdPairLet L idA idB _ (by cases k <;> rfl)]
+    | rw [instDynExpr_liftStaticE]
 
 private theorem instDynComp_patch_hop2InitPrfTrackC (ℓ : ℕ) (C : Crypto) (K : MlKem)
     (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
@@ -651,7 +840,18 @@ private theorem instDynComp_patch_hop2InitPrfTrackC (ℓ : ℕ) (C : Crypto) (K 
         (hop2InitPrfTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT
           defaultIdKey defaultIdKey lam k)) =
       hop2InitPrfTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k := by
-  cases k <;> dsimp_patch_init idA idB
+  set L := pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam
+  have hPure : ∀ {Γ₁ Γ₂} (f : ∀ {u}, Var Γ₁ u → Var Γ₂ u) (p : AtomicPureOp) (e : Expr _ Γ₁ _),
+      renExpr f (L.mkPure p e) = L.mkPure p (renExpr f e) := fun _ _ _ => rfl
+  dsimp only [hop2InitPrfTrackC]
+  rw [instDynComp_patch_compCoinToPrf]
+  congr 1
+  dsimp only [Computational.Proofs.Game.PromotedCostedReds.SpkHop2RInDefs.draw256Coin,
+    wk1Comp, patchIdsInComp, instDynComp]
+  repeat rw [instDynComp_patch_atomicDraw256]
+  rw [patchIdsInComp_renComp, instDynComp_renComp L idA idB hPure,
+    instDynComp_patch_hop2InitBodyTrackC ℓ C K Dh encPt encT decT lam idA idB k]
+  rfl
 
 private theorem instDynComp_patch_initEpoch0GsTrackC (ℓ : ℕ) (C : Crypto) (K : MlKem)
     (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
@@ -663,7 +863,18 @@ private theorem instDynComp_patch_initEpoch0GsTrackC (ℓ : ℕ) (C : Crypto) (K
           defaultIdKey defaultIdKey)) =
       initEpoch0GsTrackC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB := by
-  dsimp_patch_init idA idB
+  set L := pureOpLiftSession ℓ Pt C K Dh encPt encT decT lam
+  dsimp only [initEpoch0GsTrackC, initEpoch0GsWithPqrE2EC, liftCompCoins,
+    Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftSampComp,
+    initFixedSpkGsE, eLet, idKeyPairLitE, liftExpr, patchIdsInComp, instDynComp]
+  repeat rw [instDynComp_liftStaticC]
+  refine congrArg₂ Comp.bind ?_ ?_
+  · refine congrArg (Comp.bind _) (congrArg (Comp.bind _) (congrArg (Comp.bind _)
+      (congrArg (Comp.bind _) (congrArg (Comp.bind _) (congrArg Comp.ret (congrArg₂ Expr.pair ?_ ?_))))))
+    · erw [instDynExpr_patch_idLet]; rfl
+    · rfl
+  · refine congrArg Comp.ret ?_
+    rw [instDynExpr_patchIdsInExpr_of_noIdPairLet L idA idB _ rfl]
 
 omit [SampleableType Pt] in
 private theorem pureOpLiftSession_qFree_sessTbl (ℓ : ℕ) {ι' : Type} {T' : OracleSpec ι'}
@@ -1068,6 +1279,277 @@ local notation "CH₁₂" =>
   castHooksC (fsIS₂ := fs₂.initSender) (fsIR₂ := fs₂.initReceiver)
     (fsS₂ := fs₂.send) (fsR₂ := fs₂.receive)
 
+private theorem castCkaE_optNatLit {Γ'} (o : Option ℕ) :
+    CE₁₂ (_root_.CryptoGames.SM.Engine.optNatLit (O' := OO₁) (Γ' := Γ') o) =
+      _root_.CryptoGames.SM.Engine.optNatLit (O' := OO₂) (Γ' := Γ') o := by
+  cases o <;> rfl
+
+private theorem castCkaE_validGuessE {Γ'} (Δ : ℕ) (tLE : Expr OO₁ Γ' (.opt .nat))
+    (tE : Expr OO₁ Γ' .nat) :
+    CE₁₂ (_root_.CryptoGames.SM.validGuessE Δ tLE tE) =
+      _root_.CryptoGames.SM.validGuessE Δ (CE₁₂ tLE) (CE₁₂ tE) := Eq.refl _
+
+private theorem castCkaE_validGuessBucketParPaperE {Γ'} (Δb : ℕ) (tL : Option ℕ) (par : Bool)
+    (tE : Expr OO₁ Γ' .nat) :
+    CE₁₂ (_root_.CryptoGames.SM.Construction.validGuessBucketParPaperE Δb tL par tE) =
+      _root_.CryptoGames.SM.Construction.validGuessBucketParPaperE Δb tL par (CE₁₂ tE) := by
+  dsimp only [_root_.CryptoGames.SM.Construction.validGuessBucketParPaperE,
+    _root_.CryptoGames.SM.senderOfE, castCkaE]
+  rw [castCkaE_validGuessE, castCkaE_optNatLit]
+
+private theorem castCkaE_cGsInitE {vpT : Ty _} {Γ'}
+    (a b : Expr OO₁ Γ' vpT) (bit : Expr OO₁ Γ' .bool) :
+    CE₁₂ (_root_.CryptoGames.SM.Engine.cGsInitE (vpT := vpT) a b bit) =
+      _root_.CryptoGames.SM.Engine.cGsInitE (vpT := vpT) (CE₁₂ a) (CE₁₂ b) (CE₁₂ bit) := Eq.refl _
+
+private theorem castCkaE_mkPartiesE {γvT svT ssvT rsvT : Ty _} {Γ'}
+    (γA γB : Expr OO₁ Γ' γvT) (σ : Expr OO₁ Γ' svT)
+    (ss : Expr OO₁ Γ' ssvT) (rs : Expr OO₁ Γ' rsvT) :
+    CE₁₂ (_root_.CryptoGames.SM.Engine.mkPartiesE γA γB σ ss rs) =
+      _root_.CryptoGames.SM.Engine.mkPartiesE (CE₁₂ γA) (CE₁₂ γB) (CE₁₂ σ) (CE₁₂ ss) (CE₁₂ rs) := Eq.refl _
+
+private theorem castCkaE_abortedPartiesE {Γ'}
+    (γA γB : Expr OO₁ Γ' (.base .γ)) :
+    CE₁₂ (_root_.CryptoGames.SM.Construction.abortedPartiesE γA γB) =
+      _root_.CryptoGames.SM.Construction.abortedPartiesE (CE₁₂ γA) (CE₁₂ γB) := Eq.refl _
+
+private theorem castCkaE_realPartyE {γvT svT ssvT vrT : Ty _} {Γ'}
+    (vp : Expr OO₁ Γ' (_root_.CryptoGames.SM.Engine.vpTy γvT svT ssvT vrT))
+    (γ : Expr OO₁ Γ' (.base .γ)) (σ : Expr OO₁ Γ' (.base .sig))
+    (vS : Expr OO₁ Γ' (.opt (.base .ss))) (vR : Expr OO₁ Γ' (.tbl (.opt (.base .rs)))) :
+    CE₁₂ (_root_.CryptoGames.SM.Engine.realPartyE vp γ σ vS vR) =
+      _root_.CryptoGames.SM.Engine.realPartyE (CE₁₂ vp) (CE₁₂ γ) (CE₁₂ σ) (CE₁₂ vS) (CE₁₂ vR) := Eq.refl _
+
+private theorem castCkaE_cAuthOKE {vpT : Ty _} {Γ'} (L Δ : ℕ)
+    (tLE : Expr OO₁ Γ' (.opt .nat)) (tWin : Expr OO₁ Γ' .nat) (g : Expr OO₁ Γ' _) :
+    CE₁₂ (_root_.CryptoGames.SM.Engine.cAuthOKE (vpT := vpT) L Δ tLE tWin g) =
+      _root_.CryptoGames.SM.Engine.cAuthOKE (vpT := vpT) L Δ (CE₁₂ tLE) (CE₁₂ tWin) (CE₁₂ g) := Eq.refl _
+
+private theorem castCkaE_cCanonE {vpT : Ty _} {Γ'} (L : ℕ)
+    (tStar : Expr OO₁ Γ' .nat) (g : Expr OO₁ Γ' _) :
+    CE₁₂ (_root_.CryptoGames.SM.Engine.cCanonE (vpT := vpT) L tStar g) =
+      _root_.CryptoGames.SM.Engine.cCanonE (vpT := vpT) L (CE₁₂ tStar) (CE₁₂ g) := Eq.refl _
+
+private theorem castCkaE_privValidE {vpT hsT : Ty _} {Γ'} (L Δ : ℕ)
+    (π : _root_.CryptoGames.SM.Engine.Policy) (es : Expr OO₁ Γ' _) :
+    CE₁₂ (_root_.CryptoGames.SM.Engine.privValidE (vpT := vpT) (hsT := hsT) L Δ π es) =
+      _root_.CryptoGames.SM.Engine.privValidE (vpT := vpT) (hsT := hsT) L Δ π (CE₁₂ es) := by
+  dsimp only [_root_.CryptoGames.SM.Engine.privValidE, _root_.CryptoGames.SM.optNatEqE,
+    esAbort, esG, Expr.v0, Expr.v1]
+  simp only [castCkaE, castCkaE_validGuessE, castCkaE_optNatLit, castCkaE_cCanonE]
+
+private theorem castCkaE_authOutE {vpT hsT : Ty _} {Γ'} (L Δ : ℕ)
+    (π : _root_.CryptoGames.SM.Engine.Policy) (es : Expr OO₁ Γ' _) :
+    CE₁₂ (_root_.CryptoGames.SM.Engine.authOutE (vpT := vpT) (hsT := hsT) L Δ π es) =
+      _root_.CryptoGames.SM.Engine.authOutE (vpT := vpT) (hsT := hsT) L Δ π (CE₁₂ es) := by
+  dsimp only [_root_.CryptoGames.SM.Engine.authOutE, castCkaE, esAbort, esG, cGsWin, Expr.v0]
+  rw [castCkaE_cAuthOKE, castCkaE_optNatLit]; rfl
+
+private theorem castCkaC_privOutC {ι : Type} {T : OracleSpec ι} {I' : Iface _ T}
+    {vpT hsT : Ty _} {Γ'} (L Δ : ℕ) (π : _root_.CryptoGames.SM.Engine.Policy)
+    (d₁ : ∀ {Γ''}, Comp OO₁ I' Γ'' .bool) (d₂ : ∀ {Γ''}, Comp OO₂ I' Γ'' .bool)
+    (hd : ∀ {Γ''}, CC₁₂ (d₁ (Γ'' := Γ'')) = d₂ (Γ'' := Γ''))
+    (b b' : Expr OO₁ Γ' .bool) (es : Expr OO₁ Γ' _) :
+    CC₁₂ (privOutC (vpT := vpT) (hsT := hsT) L Δ π d₁ b b' es) =
+      privOutC (vpT := vpT) (hsT := hsT) L Δ π d₂ (CE₁₂ b) (CE₁₂ b') (CE₁₂ es) := by
+  dsimp only [privOutC, castCkaC]
+  rw [castCkaE_privValidE, hd]; rfl
+
+private theorem castCkaC_initCKAEStateC (mo : Mode) {Γ'} (bE : Expr OO₁ Γ' .bool) :
+    CC₁₂ (_root_.CryptoGames.SM.Construction.initCKAEStateC mo (Γ' := Γ') bE : Comp OO₁ II_cka _ _) =
+      (_root_.CryptoGames.SM.Construction.initCKAEStateC mo (CE₁₂ bE) : Comp OO₂ II_cka _ _) := by
+  dsimp only [_root_.CryptoGames.SM.Construction.initCKAEStateC, esMk]
+  simp only [castCkaC, castCkaE, castCkaE_cGsInitE, castCkaE_mkPartiesE]; rfl
+
+private theorem castCkaC_rootPRNGC (mo : Mode) {Γ'} (tE iE : Expr OO₁ Γ' _) (sE : Expr OO₁ Γ' _) :
+    CC₁₂ (_root_.CryptoGames.SM.Construction.rootPRNGC mo (Γ' := Γ') tE iE sE : Comp OO₁ II_prng _ _) =
+      (_root_.CryptoGames.SM.Construction.rootPRNGC mo (CE₁₂ tE) (CE₁₂ iE) (CE₁₂ sE) : Comp OO₂ II_prng _ _) :=
+  Eq.refl _
+
+private theorem castCkaC_initPRNGEStateC (mo : Mode) {Γ'} (bE : Expr OO₁ Γ' .bool) :
+    CC₁₂ (_root_.CryptoGames.SM.Construction.initPRNGEStateC mo (Γ' := Γ') bE : Comp OO₁ II_prng _ _) =
+      (_root_.CryptoGames.SM.Construction.initPRNGEStateC mo (CE₁₂ bE) : Comp OO₂ II_prng _ _) := by
+  dsimp only [_root_.CryptoGames.SM.Construction.initPRNGEStateC, esMk]
+  simp only [castCkaC, castCkaE, castCkaC_rootPRNGC, castCkaE_cGsInitE, castCkaE_abortedPartiesE,
+    castCkaE_mkPartiesE]; rfl
+
+private theorem castCkaC_rootFSC (L : ℕ) (mo : Mode) {Γ'} (hE tE iE sE : Expr OO₁ Γ' _) :
+    CC₁₂ (_root_.CryptoGames.SM.Construction.rootFSC L mo (Γ' := Γ') hE tE iE sE : Comp OO₁ II_fs _ _) =
+      (_root_.CryptoGames.SM.Construction.rootFSC L mo (CE₁₂ hE) (CE₁₂ tE) (CE₁₂ iE) (CE₁₂ sE) :
+        Comp OO₂ II_fs _ _) := Eq.refl _
+
+private theorem castCkaC_initFSEStateC (L j : ℕ) (mo : Mode) {Γ'} (bE : Expr OO₁ Γ' .bool) :
+    CC₁₂ (_root_.CryptoGames.SM.Construction.initFSEStateC L mo j (Γ' := Γ') bE : Comp OO₁ II_fs _ _) =
+      (_root_.CryptoGames.SM.Construction.initFSEStateC L mo j (CE₁₂ bE) : Comp OO₂ II_fs _ _) := by
+  dsimp only [_root_.CryptoGames.SM.Construction.initFSEStateC, esMk]
+  simp only [castCkaC, castCkaE, castCkaC_rootFSC, castCkaE_cGsInitE, castCkaE_mkPartiesE]; rfl
+
+private theorem castCkaC_rootPRNGBucketAuthHybridC (L : ℕ) (tL : Option ℕ) (t : ℕ) {Γ'}
+    (hE tE plE iE sE : Expr OO₁ Γ' _) :
+    CC₁₂ (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.rootPRNGBucketAuthHybridC
+        L tL t (Γ' := Γ') hE tE plE iE sE : Comp OO₁ II_prng _ _) =
+      (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.rootPRNGBucketAuthHybridC
+        L tL t (CE₁₂ hE) (CE₁₂ tE) (CE₁₂ plE) (CE₁₂ iE) (CE₁₂ sE) : Comp OO₂ II_prng _ _) :=
+  Eq.refl _
+
+private theorem castCkaC_initPRNGBucketAuthEStateC (L : ℕ) (tL : Option ℕ) (t : ℕ) {Γ'}
+    (bE : Expr OO₁ Γ' .bool) :
+    CC₁₂ (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.initPRNGBucketAuthEStateC
+        L tL t (Γ' := Γ') bE : Comp OO₁ II_prng _ _) =
+      (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.initPRNGBucketAuthEStateC
+        L tL t (CE₁₂ bE) : Comp OO₂ II_prng _ _) := by
+  dsimp only [
+    _root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.initPRNGBucketAuthEStateC,
+    esMk]
+  simp only [castCkaC, castCkaE, castCkaC_rootPRNGBucketAuthHybridC, castCkaE_cGsInitE,
+    castCkaE_abortedPartiesE, castCkaE_mkPartiesE]; rfl
+
+private theorem castCkaC_rootPRNGBucketHybridC (L Δbucket : ℕ) (tL : Option ℕ) (par : Bool)
+    (t : ℕ) {Γ'} (hE tE plE iE sE : Expr OO₁ Γ' _) :
+    CC₁₂ (_root_.CryptoGames.SM.Construction.rootPRNGBucketHybridC L Δbucket tL par t
+        (Γ' := Γ') hE tE plE iE sE : Comp OO₁ II_prng _ _) =
+      (_root_.CryptoGames.SM.Construction.rootPRNGBucketHybridC L Δbucket tL par t
+        (CE₁₂ hE) (CE₁₂ tE) (CE₁₂ plE) (CE₁₂ iE) (CE₁₂ sE) : Comp OO₂ II_prng _ _) := by
+  dsimp only [_root_.CryptoGames.SM.Construction.rootPRNGBucketHybridC,
+    _root_.CryptoGames.PRFPRNG.prngOps]
+  simp only [castCkaC, castCkaE, castCkaE_validGuessBucketParPaperE]; rfl
+
+private theorem castCkaC_initPRNGBucketHybridEStateC (L Δbucket : ℕ) (tL : Option ℕ) (par : Bool)
+    (t : ℕ) {Γ'} (bE : Expr OO₁ Γ' .bool) :
+    CC₁₂ (initPRNGBucketHybridEStateC L Δbucket tL par t (Γ' := Γ') bE : Comp OO₁ II_prng _ _) =
+      (initPRNGBucketHybridEStateC L Δbucket tL par t (CE₁₂ bE) : Comp OO₂ II_prng _ _) := by
+  dsimp only [initPRNGBucketHybridEStateC, esMk]
+  simp only [castCkaC, castCkaE, castCkaC_rootPRNGBucketHybridC, castCkaE_cGsInitE,
+    castCkaE_abortedPartiesE, castCkaE_mkPartiesE]; rfl
+
+private theorem castCkaC_ckaStartSendC (Δcka : ℕ) (mo : Mode) {Γ'} (a1 a2 a3 a4 a5 a6 a7) :
+    CC₁₂ (_root_.CryptoGames.SM.Construction.ckaStartSendC Δcka mo (Γ' := Γ') a1 a2 a3 a4 a5 a6 a7 :
+        Comp OO₁ II_cka _ _) =
+      (_root_.CryptoGames.SM.Construction.ckaStartSendC Δcka mo
+        (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) (CE₁₂ a5) (CE₁₂ a6) (CE₁₂ a7) :
+        Comp OO₂ II_cka _ _) := Eq.refl _
+
+private theorem castCkaC_ckaFsSendC {Γ'} (a1 a2 a3 a4 a5 a6 a7 a8) :
+    CC₁₂ (_root_.CryptoGames.SM.Construction.ckaFsSendC (Γ' := Γ') a1 a2 a3 a4 a5 a6 a7 a8 :
+        Comp OO₁ II_cka _ _) =
+      (_root_.CryptoGames.SM.Construction.ckaFsSendC
+        (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) (CE₁₂ a5) (CE₁₂ a6) (CE₁₂ a7) (CE₁₂ a8) :
+        Comp OO₂ II_cka _ _) := Eq.refl _
+
+private theorem castCkaC_ckaFsRecvC (B : ℕ) {Γ'} (a1 a2 a3 a4 a5 a6 a7 a8) :
+    CC₁₂ (_root_.CryptoGames.SM.Construction.ckaFsRecvC B (Γ' := Γ') a1 a2 a3 a4 a5 a6 a7 a8 :
+        Comp OO₁ II_cka _ _) =
+      (_root_.CryptoGames.SM.Construction.ckaFsRecvC B
+        (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) (CE₁₂ a5) (CE₁₂ a6) (CE₁₂ a7) (CE₁₂ a8) :
+        Comp OO₂ II_cka _ _) := Eq.refl _
+
+private theorem castCkaC_ckaCommitC (Δcka : ℕ) (mo : Mode) {Γ'} (a1 a2 a3 a4 a5) :
+    CC₁₂ (_root_.CryptoGames.SM.Construction.ckaCommitC Δcka mo (Γ' := Γ') a1 a2 a3 a4 a5 :
+        Comp OO₁ II_cka _ _) =
+      (_root_.CryptoGames.SM.Construction.ckaCommitC Δcka mo
+        (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) (CE₁₂ a5) : Comp OO₂ II_cka _ _) := Eq.refl _
+
+private theorem castCkaC_ckaRevealC {Γ'} (a1 a2 a3 a4) :
+    CC₁₂ (ckaRevealC (Γ' := Γ') a1 a2 a3 a4 : Comp OO₁ II_cka _ _) =
+      (ckaRevealC (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) : Comp OO₂ II_cka _ _) := by
+  dsimp only [ckaRevealC, castCkaC, castCkaE]; rw [castCkaE_realPartyE]; rfl
+
+private theorem castCkaE_orE {Γ'} (a b : Expr OO₁ Γ' .bool) :
+    CE₁₂ (_root_.CryptoGames.SM.orE a b) = _root_.CryptoGames.SM.orE (CE₁₂ a) (CE₁₂ b) := Eq.refl _
+
+private theorem castCkaE_postLeakBucketE_auth {vpT : Ty _} {Γ'} (tL : Option ℕ) (g : Expr OO₁ Γ' _) :
+    CE₁₂ (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.postLeakBucketE
+        (vpT := vpT) tL g) =
+      _root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.postLeakBucketE
+        (vpT := vpT) tL (CE₁₂ g) := by
+  cases tL <;> rfl
+
+private theorem castCkaE_postLeakBucketE_df {vpT : Ty _} {Γ'} (tL : Option ℕ) (g : Expr OO₁ Γ' _) :
+    CE₁₂ (_root_.CryptoGames.SM.Construction.postLeakBucketE (vpT := vpT) tL g) =
+      _root_.CryptoGames.SM.Construction.postLeakBucketE (vpT := vpT) tL (CE₁₂ g) := by
+  cases tL <;> rfl
+
+private theorem castCkaC_prngBucketAuthStartSendC (L : ℕ) (tL : Option ℕ) (t : ℕ) {Γ'}
+    (a1 a2 a3 a4 a5 a6 a7) :
+    CC₁₂ (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.prngBucketAuthStartSendC
+        L tL t (Γ' := Γ') a1 a2 a3 a4 a5 a6 a7 : Comp OO₁ II_prng _ _) =
+      (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.prngBucketAuthStartSendC
+        L tL t (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) (CE₁₂ a5) (CE₁₂ a6) (CE₁₂ a7) :
+        Comp OO₂ II_prng _ _) := by
+  dsimp only [
+    _root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.prngBucketAuthStartSendC,
+    _root_.CryptoGames.PRFPRNG.prngOps]
+  simp only [castCkaC, castCkaE, castCkaC_rootPRNGBucketAuthHybridC,
+    castCkaE_postLeakBucketE_auth]; rfl
+
+private theorem castCkaC_prngBucketAuthStartRecvC (L Δcka qep : ℕ) (tL : Option ℕ) (t : ℕ) {Γ'}
+    (a1 a2 a3 a4 a5 a6 a7) :
+    CC₁₂ (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.prngBucketAuthStartRecvC
+        L Δcka qep tL t (Γ' := Γ') a1 a2 a3 a4 a5 a6 a7 : Comp OO₁ II_prng _ _) =
+      (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.prngBucketAuthStartRecvC
+        L Δcka qep tL t (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) (CE₁₂ a5) (CE₁₂ a6) (CE₁₂ a7) :
+        Comp OO₂ II_prng _ _) := by
+  dsimp only [
+    _root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.prngBucketAuthStartRecvC,
+    _root_.CryptoGames.PRFPRNG.prngOps, _root_.CryptoGames.SM.orE]
+  simp only [castCkaC, castCkaE, castCkaE_postLeakBucketE_auth,
+    castCkaE_validGuessE, castCkaE_optNatLit]; rfl
+
+private theorem castCkaC_prngBucketAuthMainStartRecvC (Δcka qep : ℕ) (tL : Option ℕ) {Γ'}
+    (a1 a2 a3 a4 a5 a6 a7) :
+    CC₁₂ (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.prngBucketAuthMainStartRecvC
+        Δcka qep tL (Γ' := Γ') a1 a2 a3 a4 a5 a6 a7 : Comp OO₁ II_prng _ _) =
+      (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.prngBucketAuthMainStartRecvC
+        Δcka qep tL (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) (CE₁₂ a5) (CE₁₂ a6) (CE₁₂ a7) :
+        Comp OO₂ II_prng _ _) := by
+  dsimp only [
+    _root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.prngBucketAuthMainStartRecvC,
+    _root_.CryptoGames.PRFPRNG.prngOps, _root_.CryptoGames.SM.orE]
+  simp only [castCkaC, castCkaE, castCkaE_validGuessE, castCkaE_optNatLit]; rfl
+
+private theorem castCkaC_prngBucketAuthRevealC (tL : Option ℕ) {Γ'} (a1 a2 a3 a4) :
+    CC₁₂ (prngBucketAuthRevealC tL (Γ' := Γ') a1 a2 a3 a4 : Comp OO₁ II_prng _ _) =
+      (prngBucketAuthRevealC tL (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) : Comp OO₂ II_prng _ _) := by
+  dsimp only [prngBucketAuthRevealC, _root_.CryptoGames.PRFPRNG.prngOps, _root_.CryptoGames.SM.orE]
+  simp only [castCkaC, castCkaE, castCkaE_postLeakBucketE_auth, castCkaE_realPartyE]; rfl
+
+private theorem castCkaC_prngBucketAuthForgedHdrRevealC (tL : Option ℕ) {Γ'} (a1 a2 a3 a4) :
+    CC₁₂ (prngBucketAuthForgedHdrRevealC tL (Γ' := Γ') a1 a2 a3 a4 : Comp OO₁ II_prng _ _) =
+      (prngBucketAuthForgedHdrRevealC tL (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) :
+        Comp OO₂ II_prng _ _) := by
+  dsimp only [prngBucketAuthForgedHdrRevealC]
+  simp only [castCkaC, castCkaE, castCkaE_realPartyE]; rfl
+
+private theorem castCkaE_isHonestHdrPRNGBucketE_auth {Γ'} (h hdr) :
+    CE₁₂ (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.isHonestHdrPRNGBucketE
+        (Γ' := Γ') h hdr : Expr OO₁ Γ' .bool) =
+      (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.isHonestHdrPRNGBucketE
+        (CE₁₂ h) (CE₁₂ hdr) : Expr OO₂ Γ' .bool) := Eq.refl _
+
+private theorem castCkaE_isHonestHdrPRNGBucketE_df {Γ'} (h hdr) :
+    CE₁₂ (isHonestHdrPRNGBucketE (Γ' := Γ') h hdr : Expr OO₁ Γ' .bool) =
+      (isHonestHdrPRNGBucketE (CE₁₂ h) (CE₁₂ hdr) : Expr OO₂ Γ' .bool) := Eq.refl _
+
+private theorem castCkaC_prngBucketAuthFsSendC {Γ'} (a1 a2 a3 a4 a5 a6 a7 a8) :
+    CC₁₂ (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.prngBucketAuthFsSendC
+        (Γ' := Γ') a1 a2 a3 a4 a5 a6 a7 a8 : Comp OO₁ II_prng _ _) =
+      (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.prngBucketAuthFsSendC
+        (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) (CE₁₂ a5) (CE₁₂ a6) (CE₁₂ a7) (CE₁₂ a8) :
+        Comp OO₂ II_prng _ _) := Eq.refl _
+
+private theorem castCkaC_prngBucketAuthFsRecvC (B : ℕ) {Γ'} (a1 a2 a3 a4 a5 a6 a7 a8) :
+    CC₁₂ (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.prngBucketAuthFsRecvC B
+        (Γ' := Γ') a1 a2 a3 a4 a5 a6 a7 a8 : Comp OO₁ II_prng _ _) =
+      (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.prngBucketAuthFsRecvC B
+        (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) (CE₁₂ a5) (CE₁₂ a6) (CE₁₂ a7) (CE₁₂ a8) :
+        Comp OO₂ II_prng _ _) := Eq.refl _
+
+private theorem castCkaC_prngBucketAuthCommitC {Γ'} (a1 a2 a3 a4 a5) :
+    CC₁₂ (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.prngBucketAuthCommitC
+        (Γ' := Γ') a1 a2 a3 a4 a5 : Comp OO₁ II_prng _ _) =
+      (_root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.prngBucketAuthCommitC
+        (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) (CE₁₂ a5) : Comp OO₂ II_prng _ _) := Eq.refl _
+
 local macro "hooks_cast_rfl" : tactic =>
   `(tactic| (dsimp only [castHooksC]; congr 1 <;> first
     | exact castField7 _ _ (fun _ _ _ _ _ _ _ => Eq.refl _)
@@ -1081,30 +1563,125 @@ local macro "mk_cast_hk" nm:ident bs:bracketedBinder* " | " hk:term " | " ii:ter
       CH₁₂ ($hk : HooksC OO₁ $ii _ _ _ _ _) = ($hk : HooksC OO₂ $ii _ _ _ _ _) := by $tac:tactic)
 
 mk_cast_hk castHooksC_hooksCKAC (B Δcka : ℕ) (mo : Mode) | hooksCKAC B Δcka mo | II_cka :=
-  hooks_cast_rfl
+  (dsimp only [castHooksC, hooksCKAC]; congr 1
+   · exact castField7 _ _ (castCkaC_ckaStartSendC fs₁ fs₂ Δcka mo)
+   · exact castField7 _ _ (fun _ _ _ _ _ _ _ => Eq.refl _)
+   · exact castField8 _ _ (castCkaC_ckaFsSendC fs₁ fs₂)
+   · exact castField8 _ _ (castCkaC_ckaFsRecvC fs₁ fs₂ B)
+   · exact castField5 _ _ (castCkaC_ckaCommitC fs₁ fs₂ Δcka mo)
+   · exact castField4 _ _ (castCkaC_ckaRevealC fs₁ fs₂))
+
 mk_cast_hk castHooksC_hooksCKABucketC (B Δcka : ℕ) (tL : Option ℕ) |
-  hooksCKABucketC B Δcka tL | II_cka := cases tL <;> hooks_cast_rfl
+  hooksCKABucketC B Δcka tL | II_cka :=
+  (dsimp only [castHooksC, hooksCKABucketC]; congr 1
+   · exact castField7 _ _ (castCkaC_ckaStartSendC fs₁ fs₂ Δcka ⟨true, tL, 0⟩)
+   · exact castField7
+       (fun {Γ'} h _ _ t γ σ Tn =>
+         Comp.ret ((_root_.CryptoGames.SM.Construction.ckaStartRecvBucketAnsE Δcka tL h t γ σ Tn).pair h))
+       (fun {Γ'} h _ _ t γ σ Tn =>
+         Comp.ret ((_root_.CryptoGames.SM.Construction.ckaStartRecvBucketAnsE Δcka tL h t γ σ Tn).pair h))
+       (fun _ _ _ _ _ _ _ => by
+         dsimp only [_root_.CryptoGames.SM.Construction.ckaStartRecvBucketAnsE,
+           Expr.v0, Expr.v1, Expr.v2]
+         simp only [castCkaC, castCkaE, castCkaE_validGuessE, castCkaE_optNatLit])
+   · exact castField8 _ _ (castCkaC_ckaFsSendC fs₁ fs₂)
+   · exact castField8 _ _ (castCkaC_ckaFsRecvC fs₁ fs₂ B)
+   · exact castField5 _ _ (castCkaC_ckaCommitC fs₁ fs₂ Δcka ⟨true, tL, 0⟩)
+   · exact castField4 _ _ (castCkaC_ckaRevealC fs₁ fs₂))
+
 mk_cast_hk castHooksC_hooksCKAUC (B Δcka : ℕ) (mo : Mode) | hooksCKAUC B Δcka mo | II_cka :=
   hooks_cast_rfl
-mk_cast_hk castHooksC_hooksPRNGC (B : ℕ) (mo : Mode) | hooksPRNGC B mo | II_prng := hooks_cast_rfl
+mk_cast_hk castHooksC_hooksPRNGC (B : ℕ) (mo : Mode) | hooksPRNGC B mo | II_prng :=
+  (dsimp only [castHooksC, hooksPRNGC]; congr 1
+   · exact castField7 _ _ (fun _ _ _ _ _ _ _ => by
+       dsimp only [_root_.CryptoGames.SM.Construction.prngStartSendC,
+         _root_.CryptoGames.PRFPRNG.prngOps]
+       simp only [castCkaC, castCkaE, castCkaC_rootPRNGC]; rfl)
+   · exact castField7 _ _ (fun _ _ _ _ _ _ _ => by
+       dsimp only [_root_.CryptoGames.SM.Construction.prngStartRecvC,
+         _root_.CryptoGames.PRFPRNG.prngOps]
+       simp only [castCkaC, castCkaE]; rfl)
+   · exact castField8 _ _ (fun _ _ _ _ _ _ _ _ => Eq.refl _)
+   · exact castField8 _ _ (fun _ _ _ _ _ _ _ _ => Eq.refl _)
+   · exact castField5 _ _ (fun _ _ _ _ _ => Eq.refl _)
+   · exact castField4 _ _ (fun _ _ _ _ => by
+       dsimp only [_root_.CryptoGames.SM.Construction.prngRevealC,
+         _root_.CryptoGames.PRFPRNG.prngOps]
+       simp only [castCkaC, castCkaE, castCkaE_realPartyE]; rfl))
+
 mk_cast_hk castHooksC_hooksFSC (L B Δcka : ℕ) (mo : Mode) (j : ℕ) |
-  hooksFSC L B Δcka mo j | II_fs := hooks_cast_rfl
+  hooksFSC L B Δcka mo j | II_fs :=
+  (dsimp only [castHooksC, hooksFSC]; congr 1
+   · exact castField7 _ _ (fun _ _ _ _ _ _ _ => by
+       dsimp only [_root_.CryptoGames.SM.Construction.fsStartSendC,
+         _root_.CryptoGames.PRFPRNG.prngOps]
+       simp only [castCkaC, castCkaE, castCkaC_rootFSC]; rfl)
+   · exact castField7 _ _ (fun _ _ _ _ _ _ _ => by
+       dsimp only [_root_.CryptoGames.SM.Construction.fsStartRecvC,
+         _root_.CryptoGames.PRFPRNG.prngOps]
+       simp only [castCkaC, castCkaE]; rfl)
+   · exact castField8 _ _ (fun _ _ _ _ _ _ _ _ => Eq.refl _)
+   · exact castField8 _ _ (fun _ _ _ _ _ _ _ _ => Eq.refl _)
+   · exact castField5 _ _ (fun _ _ _ _ _ => Eq.refl _)
+   · exact castField4 _ _ (fun _ _ _ _ => by
+       dsimp only [_root_.CryptoGames.SM.Construction.fsRevealC,
+         _root_.CryptoGames.PRFPRNG.prngOps]
+       simp only [castCkaC, castCkaE, castCkaE_realPartyE]; rfl))
+
 mk_cast_hk castHooksC_hooksPRNGBucketAuthMainC (L B Δcka qep : ℕ) (tL : Option ℕ) (t : ℕ) |
-  hooksPRNGBucketAuthMainC L B Δcka qep tL t | II_prng := cases tL <;> hooks_cast_rfl
+  hooksPRNGBucketAuthMainC L B Δcka qep tL t | II_prng :=
+  (dsimp only [castHooksC, hooksPRNGBucketAuthMainC,
+     _root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.hooksPRNGBucketAuthC]
+   congr 1
+   · exact castField7 _ _ (castCkaC_prngBucketAuthStartSendC fs₁ fs₂ L tL t)
+   · exact castField7 _ _ (castCkaC_prngBucketAuthMainStartRecvC fs₁ fs₂ Δcka qep tL)
+   · exact castField8 _ _ (castCkaC_prngBucketAuthFsSendC fs₁ fs₂)
+   · exact castField8 _ _ (castCkaC_prngBucketAuthFsRecvC fs₁ fs₂ B)
+   · exact castField5 _ _ (castCkaC_prngBucketAuthCommitC fs₁ fs₂)
+   · exact castField4 _ _ (castCkaC_prngBucketAuthRevealC fs₁ fs₂ tL))
+
 mk_cast_hk castHooksC_hooksPRNGBucketAuthForgedHdrC (L B Δcka qep : ℕ) (tL : Option ℕ) (t : ℕ) |
-  hooksPRNGBucketAuthForgedHdrC L B Δcka qep tL t | II_prng := cases tL <;> hooks_cast_rfl
+  hooksPRNGBucketAuthForgedHdrC L B Δcka qep tL t | II_prng :=
+  (dsimp only [castHooksC, hooksPRNGBucketAuthForgedHdrC,
+     _root_.Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.hooksPRNGBucketAuthC]
+   congr 1
+   · exact castField7 _ _ (castCkaC_prngBucketAuthStartSendC fs₁ fs₂ L tL t)
+   · exact castField7 _ _ (castCkaC_prngBucketAuthStartRecvC fs₁ fs₂ L Δcka qep tL t)
+   · exact castField8 _ _ (castCkaC_prngBucketAuthFsSendC fs₁ fs₂)
+   · exact castField8 _ _ (castCkaC_prngBucketAuthFsRecvC fs₁ fs₂ B)
+   · exact castField5 _ _ (castCkaC_prngBucketAuthCommitC fs₁ fs₂)
+   · exact castField4 _ _ (castCkaC_prngBucketAuthForgedHdrRevealC fs₁ fs₂ tL))
+
 mk_cast_hk castHooksC_hooksCKAShiftedC (B l tStar : ℕ) | hooksCKAShiftedC B l tStar | II_cka :=
   hooks_cast_rfl
+
 mk_cast_hk castHooksC_hooksCKABucketParPaperC (B Δcka Δbucket : ℕ) (tL : Option ℕ) (par : Bool) |
-  hooksCKABucketParPaperC B Δcka Δbucket tL par | II_cka := cases tL <;> hooks_cast_rfl
+  hooksCKABucketParPaperC B Δcka Δbucket tL par | II_cka :=
+  (dsimp only [castHooksC, hooksCKABucketParPaperC]; congr 1
+   · exact castField7 _ _ (castCkaC_ckaStartSendC fs₁ fs₂ Δcka ⟨true, tL, 0⟩)
+   · exact castField7
+       (fun {Γ'} h _ _ t γ σ Tn =>
+         Comp.ret ((_root_.CryptoGames.SM.Construction.ckaStartRecvBucketParPaperAnsE Δbucket tL par h t γ σ Tn).pair h))
+       (fun {Γ'} h _ _ t γ σ Tn =>
+         Comp.ret ((_root_.CryptoGames.SM.Construction.ckaStartRecvBucketParPaperAnsE Δbucket tL par h t γ σ Tn).pair h))
+       (fun _ _ _ _ _ _ _ => by
+         dsimp only [_root_.CryptoGames.SM.Construction.ckaStartRecvBucketParPaperAnsE,
+           Expr.v0, Expr.v1, Expr.v2]
+         simp only [castCkaC, castCkaE, castCkaE_validGuessBucketParPaperE])
+   · exact castField8 _ _ (castCkaC_ckaFsSendC fs₁ fs₂)
+   · exact castField8 _ _ (castCkaC_ckaFsRecvC fs₁ fs₂ B)
+   · exact castField5 _ _ (castCkaC_ckaCommitC fs₁ fs₂ Δcka ⟨true, tL, 0⟩)
+   · exact castField4 _ _ (castCkaC_ckaRevealC fs₁ fs₂))
+
 private theorem hps_ss (L B Δbucket qep : ℕ) (tL : Option ℕ) (par gMain : Bool) (t0 : ℕ) {Γ'}
     (a1 a2 a3 a4 a5 a6 a7) :
     CC₁₂ ((hooksPRNGBucketSplitPaperC L B Δbucket qep tL par gMain t0 :
         HooksC OO₁ II_prng _ _ _ _ _).startSend (Γ' := Γ') a1 a2 a3 a4 a5 a6 a7) =
       (hooksPRNGBucketSplitPaperC L B Δbucket qep tL par gMain t0 :
         HooksC OO₂ II_prng _ _ _ _ _).startSend
-        (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) (CE₁₂ a5) (CE₁₂ a6) (CE₁₂ a7) :=
-  match tL with | none => Eq.refl _ | some _ => Eq.refl _
+        (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) (CE₁₂ a5) (CE₁₂ a6) (CE₁₂ a7) := by
+  dsimp only [hooksPRNGBucketSplitPaperC, prngBucketStartSendC, _root_.CryptoGames.PRFPRNG.prngOps]
+  simp only [castCkaC, castCkaE, castCkaC_rootPRNGBucketHybridC, castCkaE_postLeakBucketE_df]; rfl
 
 private theorem hps_sr (L B Δbucket qep : ℕ) (tL : Option ℕ) (par gMain : Bool) (t0 : ℕ) {Γ'}
     (a1 a2 a3 a4 a5 a6 a7) :
@@ -1112,16 +1689,37 @@ private theorem hps_sr (L B Δbucket qep : ℕ) (tL : Option ℕ) (par gMain : B
         HooksC OO₁ II_prng _ _ _ _ _).startRecv (Γ' := Γ') a1 a2 a3 a4 a5 a6 a7) =
       (hooksPRNGBucketSplitPaperC L B Δbucket qep tL par gMain t0 :
         HooksC OO₂ II_prng _ _ _ _ _).startRecv
-        (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) (CE₁₂ a5) (CE₁₂ a6) (CE₁₂ a7) :=
-  match gMain, tL with | true, none | true, some _ | false, none | false, some _ => Eq.refl _
+        (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) (CE₁₂ a5) (CE₁₂ a6) (CE₁₂ a7) := by
+  dsimp only [hooksPRNGBucketSplitPaperC, prngBucketStartRecvSplitC]
+  cases gMain
+  · dsimp only [_root_.CryptoGames.SM.Construction.prngBucketStartRecvC,
+      _root_.CryptoGames.PRFPRNG.prngOps, _root_.CryptoGames.SM.orE,
+      _root_.CryptoGames.SM.isSomeE, _root_.CryptoGames.SM.Construction.prngBucketHsCache,
+      _root_.CryptoGames.SM.Construction.prngBucketHsCorrRoot,
+      _root_.CryptoGames.SM.Construction.resolveCorrRootE,
+      _root_.CryptoGames.SM.Construction.lookupPRNGBucketFC,
+      Expr.v0, Expr.v1, Expr.v2]
+    simp only [Bool.false_eq_true, ↓reduceIte, castCkaC, castCkaE, castCkaE_postLeakBucketE_df,
+      castCkaE_validGuessBucketParPaperE]; rfl
+  · dsimp only [_root_.CryptoGames.SM.Construction.prngBucketStartRecvMainC,
+      _root_.CryptoGames.PRFPRNG.prngOps, _root_.CryptoGames.SM.Construction.prngBucketHsCache,
+      _root_.CryptoGames.SM.Construction.resolveCorrRootE, Expr.v0, Expr.v1, Expr.v2]
+    simp only [↓reduceIte, castCkaC, castCkaE, castCkaE_validGuessBucketParPaperE]; rfl
 
-private theorem hps_rv (L B Δbucket qep : ℕ) (tL : Option ℕ) (par gMain : Bool) (t0 : ℕ) {Γ'}
-    (a1 a2 a3 a4) :
-    CC₁₂ ((hooksPRNGBucketSplitPaperC L B Δbucket qep tL par gMain t0 :
-        HooksC OO₁ II_prng _ _ _ _ _).reveal (Γ' := Γ') a1 a2 a3 a4) =
-      (hooksPRNGBucketSplitPaperC L B Δbucket qep tL par gMain t0 :
-        HooksC OO₂ II_prng _ _ _ _ _).reveal (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) :=
-  match gMain, tL with | true, none | true, some _ | false, none | false, some _ => Eq.refl _
+private theorem hps_rv (tL : Option ℕ) (par gMain : Bool) {Γ'}
+    (a1 : Expr OO₁ Γ' _) (a2 : Expr OO₁ Γ' _) (a3 : Expr OO₁ Γ' _) (a4 : Expr OO₁ Γ' _) :
+    CC₁₂ (prngBucketRevealSplitC tL par gMain a1 a2 a3 a4 : Comp OO₁ II_prng _ _) =
+      (prngBucketRevealSplitC tL par gMain (CE₁₂ a1) (CE₁₂ a2) (CE₁₂ a3) (CE₁₂ a4) :
+        Comp OO₂ II_prng _ _) := by
+  dsimp only [prngBucketRevealSplitC]
+  cases gMain
+  · dsimp only [_root_.CryptoGames.SM.Construction.prngBucketRevealForgedHdrC,
+      _root_.CryptoGames.PRFPRNG.prngOps]
+    simp only [Bool.false_eq_true, ↓reduceIte, castCkaC, castCkaE, castCkaE_realPartyE]; rfl
+  · dsimp only [_root_.CryptoGames.SM.Construction.prngBucketRevealMainC,
+      _root_.CryptoGames.SM.Construction.prngBucketRevealC, _root_.CryptoGames.PRFPRNG.prngOps]
+    simp only [↓reduceIte, castCkaC, castCkaE, castCkaE_postLeakBucketE_df,
+      castCkaE_realPartyE]; rfl
 
 private theorem castHooksC_hooksPRNGBucketSplitPaperC (L B Δbucket qep : ℕ) (tL : Option ℕ)
     (par gMain : Bool) (t0 : ℕ) :
@@ -1135,71 +1733,160 @@ private theorem castHooksC_hooksPRNGBucketSplitPaperC (L B Δbucket qep : ℕ) (
   · exact castField8 _ _ (fun _ _ _ _ _ _ _ _ => Eq.refl _)
   · exact castField8 _ _ (fun _ _ _ _ _ _ _ _ => Eq.refl _)
   · exact castField5 _ _ (fun _ _ _ _ _ => Eq.refl _)
-  · exact castField4 _ _ (hps_rv fs₁ fs₂ L B Δbucket qep tL par gMain t0)
+  · exact castField4 _ _ (hps_rv fs₁ fs₂ tL par gMain)
 
-local macro "dsimp_bkt_s" : tactic =>
-  `(tactic| dsimp only [redCKAAuthBucketProg, redPRNGAuthBucketHybridProg,
-    redCKAAuthDFPaperBucketProgGen, redPRNGAuthDFPaperBucketSplitProgGen, castCkaC, castCkaE,
-    CryptoGames.SM.orE, CryptoGames.SM.isSomeE, CryptoGames.SM.pGet, esG, esH, esAbort, esMk,
-    cGsWin, cGsSt, cGsEpoch, cGsIdx, vpTcurNat, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4,
-    Expr.v5, Expr.v6, Expr.v7])
+private theorem castCkaC_bind_congr {ι : Type} {T : OracleSpec ι} {I' : Iface _ T} {Γ' t₁ t₂}
+    {c₁ : Comp OO₁ I' Γ' t₁} {k₁ : Comp OO₁ I' (t₁ :: Γ') t₂}
+    {c₂ : Comp OO₂ I' Γ' t₁} {k₂ : Comp OO₂ I' (t₁ :: Γ') t₂}
+    (hc : CC₁₂ c₁ = c₂) (hk : CC₁₂ k₁ = k₂) :
+    CC₁₂ (.bind c₁ k₁) = .bind c₂ k₂ := by
+  dsimp only [castCkaC]; rw [hc, hk]
+
+private theorem castCkaC_ite_congr {ι : Type} {T : OracleSpec ι} {I' : Iface _ T} {Γ' t}
+    {b₁ : Expr OO₁ Γ' .bool} {c₁ d₁ : Comp OO₁ I' Γ' t}
+    {b₂ : Expr OO₂ Γ' .bool} {c₂ d₂ : Comp OO₂ I' Γ' t}
+    (hb : CE₁₂ b₁ = b₂) (hc : CC₁₂ c₁ = c₂) (hd : CC₁₂ d₁ = d₂) :
+    CC₁₂ (.ite b₁ c₁ d₁) = .ite b₂ c₂ d₂ := by
+  dsimp only [castCkaC]; rw [hb, hc, hd]
+
+private theorem castCkaC_caseSum_congr {ι : Type} {T : OracleSpec ι} {I' : Iface _ T} {Γ' a b t}
+    {e₁ : Expr OO₁ Γ' (.sum a b)} {l₁ : Comp OO₁ I' (a :: Γ') t} {r₁ : Comp OO₁ I' (b :: Γ') t}
+    {e₂ : Expr OO₂ Γ' (.sum a b)} {l₂ : Comp OO₂ I' (a :: Γ') t} {r₂ : Comp OO₂ I' (b :: Γ') t}
+    (he : CE₁₂ e₁ = e₂) (hl : CC₁₂ l₁ = l₂) (hr : CC₁₂ r₁ = r₂) :
+    CC₁₂ (.caseSum e₁ l₁ r₁) = .caseSum e₂ l₂ r₂ := by
+  dsimp only [castCkaC]; rw [he, hl, hr]
+
+private theorem castCkaC_caseOpt_congr {ι : Type} {T : OracleSpec ι} {I' : Iface _ T} {Γ' a t}
+    {e₁ : Expr OO₁ Γ' (.opt a)} {n₁ : Comp OO₁ I' Γ' t} {s₁ : Comp OO₁ I' (a :: Γ') t}
+    {e₂ : Expr OO₂ Γ' (.opt a)} {n₂ : Comp OO₂ I' Γ' t} {s₂ : Comp OO₂ I' (a :: Γ') t}
+    (he : CE₁₂ e₁ = e₂) (hn : CC₁₂ n₁ = n₂) (hs : CC₁₂ s₁ = s₂) :
+    CC₁₂ (.caseOpt e₁ n₁ s₁) = .caseOpt e₂ n₂ s₂ := by
+  dsimp only [castCkaC]; rw [he, hn, hs]
 
 local macro "mk_cast_eng" nm:ident bs:bracketedBinder* " | " prog:term " | " ii:term
-    " | " hdlTac:tactic " | " finPrf:term : command => `(
+    " | " initTac:tactic " | " hdlTac:tactic " | " finTac:tactic : command => `(
   private theorem $nm $bs* :
       CR₁₂ ($prog : CostedReduction OO₁ $ii _ _ _ _ _ _) =
         ($prog : CostedReduction OO₂ $ii _ _ _ _ _ _) :=
-    mkCostedReduction_eq (Eq.refl _) (by $hdlTac:tactic) $finPrf)
+    mkCostedReduction_eq (by $initTac:tactic) (by $hdlTac:tactic) (by $finTac:tactic))
 
 mk_cast_eng cast_redCKAPrivProg (L B Δcka qep maxSkip : ℕ) (tL : Option ℕ) (i : ℕ) |
   redCKAPrivProg L B Δcka qep maxSkip tL i | II_cka |
+  (dsimp only [redCKAPrivProg, castCkaC]; rw [castCkaC_initCKAEStateC]; rfl) |
   (dsimp only [redCKAPrivProg]; rw [castCkaC_implEC, castHooksC_hooksCKAC, castConfigEC_modeCfgEC]; rfl) |
-  (match tL with | none => Eq.refl _ | some _ => Eq.refl _)
+  (dsimp only [redCKAPrivProg]; exact castCkaC_privOutC fs₁ fs₂ _ _ _ _ _ (fun {_} => rfl) _ _ _)
+
 mk_cast_eng cast_redCKAPrivUProg (L B Δcka qep maxSkip : ℕ) (tL : Option ℕ) (i : ℕ) |
   redCKAPrivUProg L B Δcka qep maxSkip tL i | II_cka |
+  (dsimp only [redCKAPrivUProg, castCkaC]; rw [castCkaC_initCKAEStateC]; rfl) |
   (dsimp only [redCKAPrivUProg]; rw [castCkaC_implEC, castHooksC_hooksCKAUC, castConfigEC_modeCfgEC]; rfl) |
-  (match tL with | none => Eq.refl _ | some _ => Eq.refl _)
+  (dsimp only [redCKAPrivUProg]; exact castCkaC_privOutC fs₁ fs₂ _ _ _ _ _ (fun {_} => rfl) _ _ _)
+
 mk_cast_eng cast_redPRNGPrivProg (L B Δcka qep maxSkip : ℕ) (tL : Option ℕ) (i : ℕ) |
   redPRNGPrivProg L B Δcka qep maxSkip tL i | II_prng |
+  (dsimp only [redPRNGPrivProg, castCkaC]; rw [castCkaC_initPRNGEStateC]; rfl) |
   (dsimp only [redPRNGPrivProg]; rw [castCkaC_implEC, castHooksC_hooksPRNGC, castConfigEC_modeCfgEC]; rfl) |
-  (match tL with | none => Eq.refl _ | some _ => Eq.refl _)
+  (dsimp only [redPRNGPrivProg]; exact castCkaC_privOutC fs₁ fs₂ _ _ _ _ _ (fun {_} => rfl) _ _ _)
+
 mk_cast_eng cast_redFSPrivUniProg (L B Δcka qep maxSkip i : ℕ) |
   redFSPrivUniProg L B Δcka qep maxSkip i | II_fs |
+  (dsimp only [redFSPrivUniProg, castCkaC]; rw [castCkaC_initFSEStateC]; rfl) |
   (dsimp only [redFSPrivUniProg, implUniEC]; rw [castCkaC_implEC, castHooksC_hooksFSC, castConfigEC_modeCfgEC]; rfl) |
-  (Eq.refl _)
+  (dsimp only [redFSPrivUniProg, castCkaC, _root_.CryptoGames.SM.Construction.privValidUniE, castCkaE,
+     esAbort, esG, Expr.v0, Expr.v1]; rw [castCkaE_validGuessE, castCkaE_cCanonE]; rfl)
+
 mk_cast_eng cast_redFSPrivUniCoinProg (L B Δcka qep maxSkip i : ℕ) |
   redFSPrivUniCoinProg L B Δcka qep maxSkip i | II_fs |
+  (dsimp only [redFSPrivUniCoinProg, castCkaC]; rw [castCkaC_initFSEStateC]; rfl) |
   (dsimp only [redFSPrivUniCoinProg, implUniEC]; rw [castCkaC_implEC, castHooksC_hooksFSC, castConfigEC_modeCfgEC]; rfl) |
-  (Eq.refl _)
+  (exact Eq.refl _)
+
 mk_cast_eng cast_redCKAAuthDFPaperProg (L B Δcka qep maxSkip : ℕ) (tL : Option ℕ) (t : ℕ) |
   redCKAAuthDFPaperProg L B Δcka qep maxSkip tL t | II_cka |
+  (dsimp only [redCKAAuthDFPaperProg, castCkaC]; rw [castCkaC_initCKAEStateC]; rfl) |
   (dsimp only [redCKAAuthDFPaperProg]; rw [castCkaC_implECDFPaper, castHooksC_hooksCKAC, castConfigEC_modeCfgEC]; rfl) |
-  (match tL with | none => Eq.refl _ | some _ => Eq.refl _)
+  (dsimp only [redCKAAuthDFPaperProg, castCkaC]; rw [castCkaE_authOutE]; rfl)
+
 mk_cast_eng cast_redCKAAuthDFShiftedPaperGenProg (L B Δcka qep maxSkip l tStarH tStar : ℕ) |
   redCKAAuthDFShiftedPaperGenProg L B Δcka qep maxSkip l tStarH tStar | II_cka |
+  (exact Eq.refl _) |
   (dsimp only [redCKAAuthDFShiftedPaperGenProg]; rw [castCkaC_implECDFShiftedPaperGen, castHooksC_hooksCKAShiftedC, castConfigEC_modeCfgEC]; rfl) |
-  (Eq.refl _)
+  (dsimp only [redCKAAuthDFShiftedPaperGenProg, castCkaC]; rw [castCkaE_authOutE]; rfl)
+
 mk_cast_eng cast_redPRNGAuthDFPaperProg (L B Δcka qep maxSkip : ℕ) (tL : Option ℕ) (t : ℕ) |
   redPRNGAuthDFPaperProg L B Δcka qep maxSkip tL t | II_prng |
+  (dsimp only [redPRNGAuthDFPaperProg, castCkaC]; rw [castCkaC_initPRNGEStateC]; rfl) |
   (dsimp only [redPRNGAuthDFPaperProg]; rw [castCkaC_implECDFPaper, castHooksC_hooksPRNGC, castConfigEC_modeCfgEC]; rfl) |
-  (match tL with | none => Eq.refl _ | some _ => Eq.refl _)
+  (dsimp only [redPRNGAuthDFPaperProg, castCkaC]; rw [castCkaE_authOutE]; rfl)
+
 mk_cast_eng cast_redPRNGAuthDFShiftedPaperGenProg (L B Δcka qep maxSkip l tStar : ℕ) (authH : Bool) |
   redPRNGAuthDFShiftedPaperGenProg L B Δcka qep maxSkip l tStar authH | II_prng |
+  (dsimp only [redPRNGAuthDFShiftedPaperGenProg, castCkaC]; rw [castCkaC_initPRNGEStateC]; rfl) |
   (dsimp only [redPRNGAuthDFShiftedPaperGenProg]; rw [castCkaC_implECDFShiftedPaperGen, castHooksC_hooksPRNGC, castConfigEC_modeCfgEC]; rfl) |
-  (Eq.refl _)
+  (dsimp only [redPRNGAuthDFShiftedPaperGenProg, castCkaC]; rw [castCkaE_authOutE]; rfl)
+
+local macro "close_bkt_tr" hkLem:ident : tactic =>
+  `(tactic| (
+    refine castCkaC_bind_congr fs₁ fs₂ rfl (castCkaC_ite_congr fs₁ fs₂ rfl rfl
+      (castCkaC_caseOpt_congr fs₁ fs₂ (castCkaE_cEpMgmtE _ _ _ _ _) rfl
+        (castCkaC_bind_congr fs₁ fs₂ ?_ (castCkaC_caseOpt_congr fs₁ fs₂ rfl rfl ?_))))
+    · rw [castCkaC_vSendC, $hkLem:ident]; rfl
+    · dsimp only [castCkaC, castCkaE, CryptoGames.SM.pGet, esMk, esAbort, cGsEpoch, cGsIdx,
+        Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, Expr.v7]
+      rw [castCkaE_cRecordE]; rfl))
+
+local macro "close_bkt_dl" hkLem:ident cfgLem:ident : tactic =>
+  `(tactic| (
+    refine castCkaC_bind_congr fs₁ fs₂ ?_ rfl
+    dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]
+    rw [castCkaC_deliverEC_fst, $hkLem:ident, $cfgLem:ident]))
+
+local macro "close_bkt_ij" hkLem:ident cfgLem:ident : tactic =>
+  `(tactic| (
+    refine castCkaC_bind_congr fs₁ fs₂ ?_ rfl
+    dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]
+    rw [castCkaC_injectEC_fst, $hkLem:ident, $cfgLem:ident]))
+
+local macro "close_bkt_df" hkLem:ident cfgLem:ident : tactic =>
+  `(tactic| (
+    refine castCkaC_bind_congr fs₁ fs₂ ?_ rfl
+    dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]
+    rw [castCkaC_deliverForgeEC_fst, $hkLem:ident, $cfgLem:ident]))
+
+local macro "close_bkt_cr" caLem:ident rvLem:term : tactic =>
+  `(tactic| (
+    dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]
+    refine castCkaC_ite_congr fs₁ fs₂ ?_ rfl ?_
+    · dsimp only [castCkaE, _root_.CryptoGames.SM.orE, esAbort, esG, cGsWin]
+      rw [$caLem:ident]; rfl
+    · refine castCkaC_bind_congr fs₁ fs₂ ?_ (castCkaC_caseOpt_congr fs₁ fs₂ rfl rfl ?_)
+      · rw [$rvLem:term]; rfl
+      · dsimp only [castCkaC, castCkaE, esMk, esAbort, esG]
+        rw [castCkaE_cAfterCorrE]; rfl))
+
+local macro "close_bkt_fin" prog:ident : tactic =>
+  `(tactic| (
+    dsimp only [$prog:ident]
+    refine castCkaC_bind_congr fs₁ fs₂ rfl (castCkaC_caseOpt_congr fs₁ fs₂ rfl rfl ?_)
+    dsimp only [castCkaC, castCkaE]
+    rw [castCkaE_cAuthOKE, castCkaE_optNatLit]; rfl))
 
 private theorem cast_redCKAAuthBucketProg (L B Δcka qep maxSkip : ℕ) (tL : Option ℕ) :
     CR₁₂ (redCKAAuthBucketProg L B Δcka qep maxSkip tL : CostedReduction OO₁ II_cka _ _ _ _ _ _) =
       (redCKAAuthBucketProg L B Δcka qep maxSkip tL : CostedReduction OO₂ II_cka _ _ _ _ _ _) := by
-  have hRv : ∀ {Γ'} h s p vp,
-      CC₁₂ (ckaRevealC (Γ' := Γ') h s p vp : Comp OO₁ II_cka _ _) =
-        (ckaRevealC (CE₁₂ h) (CE₁₂ s) (CE₁₂ p) (CE₁₂ vp) : Comp OO₂ II_cka _ _) :=
-    fun _ _ _ _ => Eq.refl _
-  refine mkCostedReduction_eq (Eq.refl _) ?_ (match tL with | none => Eq.refl _ | some _ => Eq.refl _)
-  dsimp_bkt_s
-  simp only [castCkaE_cEpMgmtE, castCkaE_cRecordE, castCkaE_cCorrAllowedE, castCkaE_cAfterCorrE,
-    castCkaC_vSendC, castCkaC_deliverEC_fst, castCkaC_injectEC_fst,
-    castHooksC_hooksCKABucketC, castConfigEC_bucketAuthCfgEC, hRv, castCkaE]
+  refine mkCostedReduction_eq
+    (by dsimp only [redCKAAuthBucketProg, castCkaC]; rw [castCkaC_initCKAEStateC]; rfl) ?_
+    (by close_bkt_fin redCKAAuthBucketProg)
+  dsimp only [redCKAAuthBucketProg]
+  refine castCkaC_bind_congr fs₁ fs₂ rfl
+    (castCkaC_caseSum_congr fs₁ fs₂ rfl
+      (castCkaC_caseSum_congr fs₁ fs₂ rfl
+        (castCkaC_caseSum_congr fs₁ fs₂ rfl
+          (castCkaC_caseSum_congr fs₁ fs₂ rfl ?_ rfl) ?_) ?_) ?_)
+  · close_bkt_tr castHooksC_hooksCKABucketC
+  · close_bkt_dl castHooksC_hooksCKABucketC castConfigEC_bucketAuthCfgEC
+  · close_bkt_ij castHooksC_hooksCKABucketC castConfigEC_bucketAuthCfgEC
+  · close_bkt_cr castCkaE_cCorrAllowedE castCkaC_ckaRevealC
 
 private theorem cast_redPRNGAuthBucketHybridProg (L B Δcka qep maxSkip : ℕ)
     (tL : Option ℕ) (t : ℕ) :
@@ -1207,27 +1894,34 @@ private theorem cast_redPRNGAuthBucketHybridProg (L B Δcka qep maxSkip : ℕ)
         CostedReduction OO₁ II_prng _ _ _ _ _ _) =
       (redPRNGAuthBucketHybridProg L B Δcka qep maxSkip tL t :
         CostedReduction OO₂ II_prng _ _ _ _ _ _) := by
-  have hRv1 : ∀ {Γ'} h s p vp,
-      CC₁₂ (prngBucketAuthRevealC tL (Γ' := Γ') h s p vp : Comp OO₁ II_prng _ _) =
-        (prngBucketAuthRevealC tL (CE₁₂ h) (CE₁₂ s) (CE₁₂ p) (CE₁₂ vp) : Comp OO₂ II_prng _ _) :=
-    fun _ _ _ _ => match tL with | none => Eq.refl _ | some _ => Eq.refl _
-  have hRv2 : ∀ {Γ'} h s p vp,
-      CC₁₂ (prngBucketAuthForgedHdrRevealC tL (Γ' := Γ') h s p vp : Comp OO₁ II_prng _ _) =
-        (prngBucketAuthForgedHdrRevealC tL (CE₁₂ h) (CE₁₂ s) (CE₁₂ p) (CE₁₂ vp) :
-          Comp OO₂ II_prng _ _) := fun _ _ _ _ => Eq.refl _
-  have hHon : ∀ {Γ'} h hdr,
-      CE₁₂ (Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.isHonestHdrPRNGBucketE
-          (Γ' := Γ') h hdr : Expr OO₁ Γ' .bool) =
-        (Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.isHonestHdrPRNGBucketE
-          (CE₁₂ h) (CE₁₂ hdr) : Expr OO₂ Γ' .bool) := fun _ _ => Eq.refl _
   refine mkCostedReduction_eq
-    (match tL with | none => Eq.refl _ | some _ => Eq.refl _) ?_
-    (match tL with | none => Eq.refl _ | some _ => Eq.refl _)
-  dsimp_bkt_s
-  simp only [castCkaE_cEpMgmtE, castCkaE_cRecordE, castCkaE_cCorrAllowedE, castCkaE_cAfterCorrE,
-    castCkaC_vSendC, castCkaC_deliverEC_fst, castCkaC_injectEC_fst,
-    castHooksC_hooksPRNGBucketAuthMainC, castHooksC_hooksPRNGBucketAuthForgedHdrC,
-    castConfigEC_bucketAuthCfgEC, hRv1, hRv2, hHon, castCkaE]
+    (by dsimp only [redPRNGAuthBucketHybridProg, castCkaC]
+        rw [castCkaC_initPRNGBucketAuthEStateC]; rfl) ?_
+    (by close_bkt_fin redPRNGAuthBucketHybridProg)
+  dsimp only [redPRNGAuthBucketHybridProg]
+  refine castCkaC_bind_congr fs₁ fs₂ rfl (castCkaC_ite_congr fs₁ fs₂ rfl
+    (castCkaC_caseSum_congr fs₁ fs₂ rfl
+      (castCkaC_caseSum_congr fs₁ fs₂ rfl
+        (castCkaC_caseSum_congr fs₁ fs₂ rfl
+          (castCkaC_caseSum_congr fs₁ fs₂ rfl ?_ rfl) ?_) ?_) ?_)
+    (castCkaC_caseSum_congr fs₁ fs₂ rfl
+      (castCkaC_caseSum_congr fs₁ fs₂ rfl
+        (castCkaC_caseSum_congr fs₁ fs₂ rfl
+          (castCkaC_caseSum_congr fs₁ fs₂ rfl ?_ rfl) ?_) ?_) ?_))
+  · close_bkt_tr castHooksC_hooksPRNGBucketAuthForgedHdrC
+  · close_bkt_dl castHooksC_hooksPRNGBucketAuthForgedHdrC castConfigEC_bucketAuthCfgEC
+  · refine castCkaC_bind_congr fs₁ fs₂ ?_ ?_
+    · dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]
+      rw [castCkaC_injectEC_fst, castHooksC_hooksPRNGBucketAuthForgedHdrC,
+        castConfigEC_bucketAuthCfgEC]
+    · dsimp only [castCkaC, castCkaE, esG, esH, cGsWin, cGsSt, vpTcurNat,
+        _root_.CryptoGames.SM.pGet, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]
+      rw [castCkaE_isHonestHdrPRNGBucketE_auth]; rfl
+  · close_bkt_cr castCkaE_cCorrAllowedE castCkaC_prngBucketAuthForgedHdrRevealC
+  · close_bkt_tr castHooksC_hooksPRNGBucketAuthMainC
+  · close_bkt_dl castHooksC_hooksPRNGBucketAuthMainC castConfigEC_bucketAuthCfgEC
+  · close_bkt_ij castHooksC_hooksPRNGBucketAuthMainC castConfigEC_bucketAuthCfgEC
+  · close_bkt_cr castCkaE_cCorrAllowedE castCkaC_prngBucketAuthRevealC
 
 private theorem cast_redCKAAuthDFPaperBucketProgGen (L B Δcka Δbucket qep maxSkip : ℕ)
     (tL : Option ℕ) (par : Bool) :
@@ -1235,16 +1929,20 @@ private theorem cast_redCKAAuthDFPaperBucketProgGen (L B Δcka Δbucket qep maxS
         CostedReduction OO₁ II_cka _ _ _ _ _ _) =
       (redCKAAuthDFPaperBucketProgGen L B Δcka Δbucket qep maxSkip tL par :
         CostedReduction OO₂ II_cka _ _ _ _ _ _) := by
-  have hRv : ∀ {Γ'} h s p vp,
-      CC₁₂ (ckaRevealC (Γ' := Γ') h s p vp : Comp OO₁ II_cka _ _) =
-        (ckaRevealC (CE₁₂ h) (CE₁₂ s) (CE₁₂ p) (CE₁₂ vp) : Comp OO₂ II_cka _ _) :=
-    fun _ _ _ _ => Eq.refl _
-  refine mkCostedReduction_eq (Eq.refl _) ?_ (match tL with | none => Eq.refl _ | some _ => Eq.refl _)
-  dsimp_bkt_s
-  simp only [castCkaE_cEpMgmtE, castCkaE_cRecordE, castCkaE_cCorrAllowedPaperE,
-    castCkaE_cAfterCorrE, castCkaC_vSendC, castCkaC_deliverEC_fst, castCkaC_injectEC_fst,
-    castCkaC_deliverForgeEC_fst, castHooksC_hooksCKABucketParPaperC,
-    castConfigEC_bucketParPaperAuthCfgEC, hRv, castCkaE]
+  refine mkCostedReduction_eq
+    (by dsimp only [redCKAAuthDFPaperBucketProgGen, castCkaC]; rw [castCkaC_initCKAEStateC]; rfl) ?_
+    (by close_bkt_fin redCKAAuthDFPaperBucketProgGen)
+  dsimp only [redCKAAuthDFPaperBucketProgGen]
+  refine castCkaC_bind_congr fs₁ fs₂ rfl (castCkaC_caseSum_congr fs₁ fs₂ rfl
+    (castCkaC_caseSum_congr fs₁ fs₂ rfl
+      (castCkaC_caseSum_congr fs₁ fs₂ rfl
+        (castCkaC_caseSum_congr fs₁ fs₂ rfl
+          (castCkaC_caseSum_congr fs₁ fs₂ rfl ?_ rfl) ?_) ?_) ?_) ?_)
+  · close_bkt_tr castHooksC_hooksCKABucketParPaperC
+  · close_bkt_dl castHooksC_hooksCKABucketParPaperC castConfigEC_bucketParPaperAuthCfgEC
+  · close_bkt_ij castHooksC_hooksCKABucketParPaperC castConfigEC_bucketParPaperAuthCfgEC
+  · close_bkt_cr castCkaE_cCorrAllowedPaperE castCkaC_ckaRevealC
+  · close_bkt_df castHooksC_hooksCKABucketParPaperC castConfigEC_bucketParPaperAuthCfgEC
 
 private theorem cast_redPRNGAuthDFPaperBucketSplitProgGen (L B Δcka Δbucket qep maxSkip : ℕ)
     (tL : Option ℕ) (par gMain : Bool) (t0 : ℕ) :
@@ -1252,23 +1950,27 @@ private theorem cast_redPRNGAuthDFPaperBucketSplitProgGen (L B Δcka Δbucket qe
         CostedReduction OO₁ II_prng _ _ _ _ _ _) =
       (redPRNGAuthDFPaperBucketSplitProgGen L B Δcka Δbucket qep maxSkip tL par gMain t0 :
         CostedReduction OO₂ II_prng _ _ _ _ _ _) := by
-  have hRv : ∀ {Γ'} h s p vp,
-      CC₁₂ (prngBucketRevealSplitC tL par gMain (Γ' := Γ') h s p vp : Comp OO₁ II_prng _ _) =
-        (prngBucketRevealSplitC tL par gMain (CE₁₂ h) (CE₁₂ s) (CE₁₂ p) (CE₁₂ vp) :
-          Comp OO₂ II_prng _ _) :=
-    fun _ _ _ _ => match gMain, tL with
-      | true, none | true, some _ | false, none | false, some _ => Eq.refl _
-  have hHon : ∀ {Γ'} h hdr,
-      CE₁₂ (isHonestHdrPRNGBucketE (Γ' := Γ') h hdr : Expr OO₁ Γ' .bool) =
-        (isHonestHdrPRNGBucketE (CE₁₂ h) (CE₁₂ hdr) : Expr OO₂ Γ' .bool) := fun _ _ => Eq.refl _
   refine mkCostedReduction_eq
-    (match par, tL with | true, none | true, some _ | false, none | false, some _ => Eq.refl _) ?_
-    (match tL with | none => Eq.refl _ | some _ => Eq.refl _)
-  dsimp_bkt_s
-  simp only [castCkaE_cEpMgmtE, castCkaE_cRecordE, castCkaE_cCorrAllowedPaperE,
-    castCkaE_cAfterCorrE, castCkaC_vSendC, castCkaC_deliverEC_fst, castCkaC_injectEC_fst,
-    castCkaC_deliverForgeEC_fst, castHooksC_hooksPRNGBucketSplitPaperC,
-    castConfigEC_bucketParPaperAuthCfgEC, hRv, hHon, castCkaE]
+    (by dsimp only [redPRNGAuthDFPaperBucketSplitProgGen, castCkaC]
+        rw [castCkaC_initPRNGBucketHybridEStateC]; rfl) ?_
+    (by close_bkt_fin redPRNGAuthDFPaperBucketSplitProgGen)
+  dsimp only [redPRNGAuthDFPaperBucketSplitProgGen]
+  refine castCkaC_bind_congr fs₁ fs₂ rfl (castCkaC_caseSum_congr fs₁ fs₂ rfl
+    (castCkaC_caseSum_congr fs₁ fs₂ rfl
+      (castCkaC_caseSum_congr fs₁ fs₂ rfl
+        (castCkaC_caseSum_congr fs₁ fs₂ rfl
+          (castCkaC_caseSum_congr fs₁ fs₂ rfl ?_ rfl) ?_) ?_) ?_) ?_)
+  · close_bkt_tr castHooksC_hooksPRNGBucketSplitPaperC
+  · close_bkt_dl castHooksC_hooksPRNGBucketSplitPaperC castConfigEC_bucketParPaperAuthCfgEC
+  · refine castCkaC_bind_congr fs₁ fs₂ ?_ ?_
+    · dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]
+      rw [castCkaC_injectEC_fst, castHooksC_hooksPRNGBucketSplitPaperC,
+        castConfigEC_bucketParPaperAuthCfgEC]
+    · dsimp only [castCkaC, castCkaE, _root_.CryptoGames.SM.orE, esG, esH, cGsWin, cGsSt, vpTcurNat,
+        _root_.CryptoGames.SM.pGet, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]
+      rw [castCkaE_isHonestHdrPRNGBucketE_df]; rfl
+  · close_bkt_cr castCkaE_cCorrAllowedPaperE (hps_rv fs₁ fs₂ tL par gMain)
+  · close_bkt_df castHooksC_hooksPRNGBucketSplitPaperC castConfigEC_bucketParPaperAuthCfgEC
 end EngineCast
 
 end CastOps
@@ -1396,7 +2098,7 @@ variable {ℓ : ℕ} {ι κ : Type} {T : OracleSpec ι} {C : Crypto} {Dh : DHFun
 omit [SampleableType Pt] in
 private theorem compilePureAuxComp_castCkaC_fig8 {Δ u}
     (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0) I₁ Δ u) :
-    compilePureAuxComp
+    (compilePureAuxComp
         (M := PureAuxBundle.mk (O₁ := fig8CkaOpsShallow ℓ Pt C Dh encPt encT
             (idsOf defaultIdKey defaultIdKey) lam B0) (fSortCKA ℓ Pt)
           (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0) sM qM)
@@ -1407,7 +2109,10 @@ private theorem compilePureAuxComp_castCkaC_fig8 {Δ u}
           (fsIS₂ := (fsAtomicB C ℓ encT (idsOf defaultIdKey defaultIdKey) B0).initSender)
           (fsIR₂ := (fsAtomicB C ℓ encT (idsOf defaultIdKey defaultIdKey) B0).initReceiver)
           (fsS₂ := (fsAtomicB C ℓ encT (idsOf defaultIdKey defaultIdKey) B0).send)
-          (fsR₂ := (fsAtomicB C ℓ encT (idsOf defaultIdKey defaultIdKey) B0).receive) c) =
+          (fsR₂ := (fsAtomicB C ℓ encT (idsOf defaultIdKey defaultIdKey) B0).receive) c) :
+        Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₂
+          (Computational.Proofs.ReductionDsl.MacroLift.mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Δ)
+          (mapTy (fSortCKA ℓ Pt) u)) =
       compilePureAuxComp
         (M := PureAuxBundle.mk (O₁ := fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0)
           (fSortCKA ℓ Pt) (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0) sM qM) c :=
@@ -1424,6 +2129,64 @@ private theorem compilePureAuxComp_castCkaC_fig8 {Δ u}
     (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0)
     (ckaOpMacro_idOf_eq (ℓ := ℓ) C Dh encPt encT (idsOf defaultIdKey defaultIdKey)
       (idsOf idA idB) lam B0) sM qM c
+
+private theorem compilePureAuxRed_congr_mk
+    {S₁ S₂ : Sig} {O₁ O₁' : Ops S₁} {O₂ : Ops S₂} {ι κ : Type} {T : OracleSpec ι}
+    {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {G : OracleSpec κ}
+    {C₁ : GameCodec S₁ G} {C₂ : GameCodec S₂ G} {auxT : Ty S₂}
+    {fSort : S₁.Base → Ty S₂}
+    {opM₁ : ∀ o, Expr O₂ [mapTy fSort (O₁.dom o), auxT] (mapTy fSort (O₁.cod o))}
+    {opM₂ : ∀ o, Expr O₂ [mapTy fSort (O₁'.dom o), auxT] (mapTy fSort (O₁'.cod o))}
+    {sM : ∀ s, Comp O₂ I₂ [mapTy fSort (I₁.smp.sDom s), auxT] (mapTy fSort (I₁.smp.sTy s))}
+    {qM : ∀ g, Comp O₂ I₂ [mapTy fSort (I₁.dom g), auxT] (mapTy fSort (I₁.cod g))}
+    {rIn₁ aIn₁ aOut₁ out₁ : Ty S₁} {rIn₂ aIn₂ aOut₂ out₂ : Ty S₂}
+    (A : PureAuxAdapters fSort O₂ C₁ C₂ auxT rIn₁ aIn₁ aOut₁ out₁ rIn₂ aIn₂ aOut₂ out₂)
+    (σ : Ty S₁)
+    (i₁ : Comp O₁ I₁ [rIn₁] (.prod aIn₁ σ))
+    (h₁ : Comp O₁ I₁ [σ, C₁.Q] (.prod C₁.R σ))
+    (f₁ : Comp O₁ I₁ [σ, aOut₁] out₁)
+    (i₂ : Comp O₁' I₁ [rIn₁] (.prod aIn₁ σ))
+    (h₂ : Comp O₁' I₁ [σ, C₁.Q] (.prod C₁.R σ))
+    (f₂ : Comp O₁' I₁ [σ, aOut₁] out₁)
+    (hi : (compilePureAuxComp (PureAuxBundle.mk fSort opM₁ sM qM) i₁ :
+        Comp O₂ I₂ (Computational.Proofs.ReductionDsl.MacroLift.mapCtx fSort auxT [rIn₁])
+          (mapTy fSort (.prod aIn₁ σ))) =
+      compilePureAuxComp (PureAuxBundle.mk fSort opM₂ sM qM) i₂)
+    (hh : (compilePureAuxComp (PureAuxBundle.mk fSort opM₁ sM qM) h₁ :
+        Comp O₂ I₂ (Computational.Proofs.ReductionDsl.MacroLift.mapCtx fSort auxT [σ, C₁.Q])
+          (mapTy fSort (.prod C₁.R σ))) =
+      compilePureAuxComp (PureAuxBundle.mk fSort opM₂ sM qM) h₂)
+    (hf : (compilePureAuxComp (PureAuxBundle.mk fSort opM₁ sM qM) f₁ :
+        Comp O₂ I₂ (Computational.Proofs.ReductionDsl.MacroLift.mapCtx fSort auxT [σ, aOut₁])
+          (mapTy fSort out₁)) =
+      compilePureAuxComp (PureAuxBundle.mk fSort opM₂ sM qM) f₂) :
+    compilePureAuxRed (PureAuxBundle.mk fSort opM₁ sM qM) A ⟨σ, i₁, h₁, f₁⟩ =
+      compilePureAuxRed (PureAuxBundle.mk fSort opM₂ sM qM) A ⟨σ, i₂, h₂, f₂⟩ := by
+  dsimp only [compilePureAuxRed]
+  exact mkCostedReduction_eq (by rw [hi]) (by rw [hh]) (by rw [hf])
+
+omit [SampleableType Pt] in
+private theorem compilePureAuxRed_castFig8R :
+    compilePureAuxRed
+      (PureAuxBundle.mk (fSortCKA ℓ Pt)
+        (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0) sM qM)
+      ({ splitIn := fig8SplitIn ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam
+         adaptAIn := adAIn, adaptQ := adQ, adaptR := adR, adaptAOut := adAOut, adaptOut := adOut } :
+        PureAuxAdapters (fSortCKA ℓ Pt) (atomicFig8Ops ℓ Pt C Dh encPt encT lam) C₁ C₂
+          (.prod IdKey IdKey) .unit .unit .bool .bool .unit .unit .bool .bool)
+      (castFig8R idA idB R_id) =
+    compilePureAuxRed
+      (PureAuxBundle.mk (fSortCKA ℓ Pt)
+        (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0) sM qM)
+      ({ splitIn := fig8SplitIn ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam
+         adaptAIn := adAIn, adaptQ := adQ, adaptR := adR, adaptAOut := adAOut, adaptOut := adOut } :
+        PureAuxAdapters (fSortCKA ℓ Pt) (atomicFig8Ops ℓ Pt C Dh encPt encT lam) C₁ C₂
+          (.prod IdKey IdKey) .unit .unit .bool .bool .unit .unit .bool .bool) R_id := by
+  rcases R_id with ⟨σ, i, h, f⟩
+  exact compilePureAuxRed_congr_mk _ σ _ _ _ i h f
+    (compilePureAuxComp_castCkaC_fig8 (B0 := B0) idA idB sM qM i)
+    (compilePureAuxComp_castCkaC_fig8 (B0 := B0) idA idB sM qM h)
+    (compilePureAuxComp_castCkaC_fig8 (B0 := B0) idA idB sM qM f)
 
 omit [SampleableType Pt] in
 private theorem eval_compileAtomic_of_castCkaR (hCast : castFig8R idA idB R_id = R₀)
@@ -1447,27 +2210,9 @@ private theorem eval_compileAtomic_of_castCkaR (hCast : castFig8R idA idB R_id =
             (.prod IdKey IdKey) .unit .unit .bool .bool .unit .unit .bool .bool) R_id)
       .unit dfltR dfltOut).eval adv () := by
   subst hCast
-  have hC {Δ u} (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0) I₁ Δ u) :=
-    compilePureAuxComp_castCkaC_fig8 (B0 := B0) idA idB sM qM c
   unfold guardRed; split_ifs
-  · have hEq :
-        compilePureAuxRed
-          (PureAuxBundle.mk (fSortCKA ℓ Pt)
-            (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam B0) sM qM)
-          ({ splitIn := fig8SplitIn ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam
-             adaptAIn := adAIn, adaptQ := adQ, adaptR := adR, adaptAOut := adAOut, adaptOut := adOut } :
-            PureAuxAdapters (fSortCKA ℓ Pt) (atomicFig8Ops ℓ Pt C Dh encPt encT lam) C₁ C₂
-              (.prod IdKey IdKey) .unit .unit .bool .bool .unit .unit .bool .bool)
-          (castFig8R idA idB R_id) =
-        compilePureAuxRed
-          (PureAuxBundle.mk (fSortCKA ℓ Pt)
-            (ckaOpMacro ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0) sM qM)
-          ({ splitIn := fig8SplitIn ℓ Pt C Dh encPt encT (idsOf defaultIdKey defaultIdKey) lam
-             adaptAIn := adAIn, adaptQ := adQ, adaptR := adR, adaptAOut := adAOut, adaptOut := adOut } :
-            PureAuxAdapters (fSortCKA ℓ Pt) (atomicFig8Ops ℓ Pt C Dh encPt encT lam) C₁ C₂
-              (.prod IdKey IdKey) .unit .unit .bool .bool .unit .unit .bool .bool) R_id := by
-      dsimp only [compilePureAuxRed]; rw [hC R_id.init, hC R_id.handle, hC R_id.finish]
-    rw [hEq, dynFig8SingleRed_compilePureAuxRed_eq]
+  · rw [compilePureAuxRed_castFig8R (B0 := B0) idA idB sM qM adAIn adQ adR adAOut adOut R_id,
+      dynFig8SingleRed_compilePureAuxRed_eq]
     apply dynPureAuxRed_eval_same <;> first
       | exact fig8SplitIn_eval ℓ Pt C Dh encPt encT (idsOf idA idB) lam | rfl
   · exact dynFig8SingleRed_of_ret_init rfl
@@ -1497,10 +2242,9 @@ private theorem isFig8SinglePair_of_compile (hCast : castFig8R idA idB R_id = R�
               (.prod IdKey IdKey) .unit .unit .bool .bool .unit .unit .bool .bool) R_id)
         .unit dfltR dfltOut) := by
   subst hCast
-  have hC {Δ u} (c : Comp (fig8CkaOpsShallow ℓ Pt C Dh encPt encT (idsOf idA idB) lam B0) I₁ Δ u) :=
-    compilePureAuxComp_castCkaC_fig8 (B0 := B0) idA idB sM qM c
   unfold guardRed; split_ifs
-  · dsimp only [compilePureAuxRed]; rw [hC R_id.init, hC R_id.handle, hC R_id.finish]
+  · rw [compilePureAuxRed_castFig8R (B0 := B0) idA idB sM qM adAIn adQ adR adAOut adOut R_id]
+    dsimp only [compilePureAuxRed]
     exact Or.inl ⟨_, _, _, _, rfl, rfl⟩
   · dsimp only [dummyRed, Expr.wkClosed]; exact Or.inr ⟨_, _, hh, hf, rfl, rfl⟩
 end ShallowAtomic

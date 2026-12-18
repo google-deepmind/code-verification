@@ -13,6 +13,7 @@ public import Computational.Proofs.WordRAM.Compile.InlineWireInner  -- proof-set
 public import Computational.Proofs.WordRAM.Compile.InlineWordOps2  -- proof-setup: allow-public-import
 meta import Computational.Proofs.WordRAM.Compile.Templates.SpqrAssemble
 import Computational.Proofs.WordRAM.Compile.AutoCompileMiscInline
+meta import Lean
 
 /-!
 # Inline `parsePreKeyWire` (`B 32 → .opt (.prod U32 (.prod hdrT (B 32)))`, lane L1b)
@@ -26,6 +27,195 @@ public section
 set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Compile.InlineParsePreKey
+
+private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
+
+private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
+  let ty := ty.cleanupAnnotations
+  let h := ty.getAppFn
+  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
+     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
+    let args := ty.getAppArgs
+    args.size >= 1 && isNatLikeType args[0]!
+  else if h.isConstOf ``Not then
+    let args := ty.getAppArgs
+    args.size == 1 && isArithProp args[0]!
+  else if h.isConstOf ``And || h.isConstOf ``Or then
+    let args := ty.getAppArgs
+    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
+  else false
+
+private meta def hasRamAccess (e : Lean.Expr) : Bool :=
+  (e.find? fun t => match t with
+    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
+    | _ => false).isSome
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withConfig (fun c => { c with zetaDelta := false }) <| Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  if (← Lean.Meta.withConfig (fun c => { c with zetaDelta := false }) <| Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.refl; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
+  let g ← if isFalseGoal then pure g else do
+    let some g' ← g.falseOrByContra | return
+    pure g'
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    let mut negFVar? : Option Lean.FVarId := none
+    if !isFalseGoal then
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        negFVar? := some decl.fvarId
+    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if some decl.fvarId == negFVar? then continue
+      let ty ← if decl.type.hasExprMVar then Lean.instantiateMVars decl.type else pure decl.type
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      let isRam := hasRamAccess ty
+      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
+    if let some negFVar := negFVar? then
+      let negExpr := Lean.mkFVar negFVar
+      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+      if (← tryFacts [negExpr]) then return
+      let goalRam := hasRamAccess negTy
+      let seed0 := (Lean.collectFVars {} negTy).fvarSet
+      let mut t1a : Array Lean.Expr := #[negExpr]
+      let mut t1b : Array Lean.Expr := #[negExpr]
+      let mut fvs1 := seed0
+      for (e, fvs, nonAnd, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
+          t1b := t1b.push e
+          if nonAnd then t1a := t1a.push e
+          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
+      if t1a.size > 1 && (← tryFacts t1a.toList) then return
+      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+      let mut t2 : Array Lean.Expr := #[negExpr]
+      for (e, fvs, _, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
+          t2 := t2.push e
+      if t2.size > t1b.size && (← tryFacts t2.toList) then return
+      let mut t3 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > t2.size && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if (← tryFacts t4.toList) then return
+    else
+      let mut t3 : Array Lean.Expr := #[]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > 0 && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if t4.size > 0 && (← tryFacts t4.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    let prf ← Lean.instantiateMVars g'
+    g.assign prf
+
+local syntax (name := pmOmegaTac) "pm_omega" : tactic
+
+@[local tactic pmOmegaTac]
+private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
+  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+private meta def pmCsymFitsCore : Lean.Elab.Tactic.TacticM Unit := Lean.Elab.Tactic.withMainContext do
+  let g ← Lean.Elab.Tactic.getMainGoal
+  let ty ← Lean.instantiateMVars (← g.getType)
+  if ty.isConstOf ``True then
+    g.assign (Lean.mkConst ``True.intro); return
+  if (← Lean.Elab.Tactic.tryTactic (Lean.Elab.Tactic.evalTactic (← `(tactic| with_reducible assumption)))) then return
+  if (← Lean.Elab.Tactic.tryTactic (Lean.Elab.Tactic.evalTactic (← `(tactic| with_reducible rfl)))) then return
+  if ty.isAppOfArity ``_root_.MainSecurity.Fits 2 then
+    let wExpr := ty.appFn!.appArg!
+    let target := ty.appArg!
+    let lctx ← Lean.getLCtx
+    for ld in lctx do
+      if ld.isImplementationDetail then continue
+      let lty ← if ld.type.hasExprMVar then Lean.instantiateMVars ld.type else pure ld.type
+      if lty.isAppOf ``LE.le then
+        if (← Lean.Elab.Tactic.tryTactic do
+          let gs ← g.apply (← Lean.Meta.mkAppOptM ``Computational.Proofs.WordRAM.Compile.Templates.SpqrAssemble.fits_64 #[some wExpr, some target, some ld.toExpr])
+          Lean.Elab.Tactic.setGoals gs
+          Lean.Elab.Tactic.evalTactic (← `(tactic| decide))
+          if !(← Lean.Elab.Tactic.getGoals).isEmpty then throwError "unsolved") then return
+    for ld in lctx do
+      if ld.isImplementationDetail then continue
+      let lty ← if ld.type.hasExprMVar then Lean.instantiateMVars ld.type else pure ld.type
+      if lty.isAppOfArity ``_root_.MainSecurity.Fits 2 then
+        if (← Lean.Elab.Tactic.tryTactic do
+          let gs ← g.apply (← Lean.Meta.mkAppOptM ``Computational.Proofs.WordRAM.Compile.MacroWord.Nav.fits_mono #[some wExpr, some target, some lty.appArg!, some ld.toExpr])
+          Lean.Elab.Tactic.setGoals gs
+          Lean.Elab.Tactic.evalTactic (← `(tactic| pm_omega))
+          if !(← Lean.Elab.Tactic.getGoals).isEmpty then throwError "unsolved") then return
+    for ld in lctx do
+      if ld.isImplementationDetail then continue
+      let lty ← if ld.type.hasExprMVar then Lean.instantiateMVars ld.type else pure ld.type
+      if lty.isAppOf ``LE.le then
+        if (← Lean.Elab.Tactic.tryTactic do
+          let gs ← g.apply (← Lean.Meta.mkAppOptM ``Computational.Proofs.WordRAM.Compile.Templates.SpqrAssemble.fits_64 #[some wExpr, some target, some ld.toExpr])
+          Lean.Elab.Tactic.setGoals gs
+          Lean.Elab.Tactic.evalTactic (← `(tactic| pm_omega))
+          if !(← Lean.Elab.Tactic.getGoals).isEmpty then throwError "unsolved") then return
+  Lean.Elab.Tactic.evalTactic (← `(tactic| pm_omega))
+
+local syntax (name := pmCsymFitsTac) "pm_csym_fits" : tactic
+
+@[local tactic pmCsymFitsTac]
+private meta def elabPmCsymFits : Lean.Elab.Tactic.Tactic
+  | `(tactic| pm_csym_fits) => pmCsymFitsCore
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+local macro "pm_csym_safe" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| (
+    csym_eval [$ls,*]
+    try (repeat' with_reducible refine And.intro ?_ ?_)
+    all_goals try pm_csym_fits))
+
+local macro "pm_csym_touch" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| (
+    csym_eval [$ls,*]
+    try (repeat' with_reducible refine And.intro ?_ ?_)
+    all_goals try (first | exact True.intro | with_reducible rfl | with_reducible assumption | pm_omega)))
+
+local macro "pm_upd_fast" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| (
+    try simp (discharger := csym_dec) only [Function.update_self,
+      Computational.Proofs.WordRAM.Compile.Templates.SpqrAssemble.upd_add_ne,
+      Computational.Proofs.WordRAM.Compile.Templates.SpqrAssemble.upd_add_ne0] $(loc)?
+    try simp (discharger := pm_omega) only [Function.update_self, Function.update_of_ne] $(loc)?))
+
 
 open OracleComp OracleSpec
 open _root_.MainSecurity (BitCodec RAMMacros RAMProgram RAMCfg RAMInstr RAMBinOp RAMCond Fits wordsFor unpackWords)
@@ -76,14 +266,14 @@ private theorem u32_repr {ℓ : Nat} {Pt : Type} [BitCodec Pt] {w hbase hp p : N
     (hm0 : mem p = 32) (hm1 : mem (p + 1) = v.toNat) :
     Repr (S := atomicSig ℓ Pt) w (@sEnc (atomicSig ℓ Pt) _) hbase hp mem U32 v p :=
   wordBlob_repr (by show BitCodec.encode v = BitCodec.encode (BitVec.ofNat 32 v.toNat); simp)
-    (by norm_num) (by omega) (fits_of_le64 hw (by norm_num)) hp0 hbp hp2 hm0 hm1
+    (by norm_num) (by pm_omega) (fits_of_le64 hw (by norm_num)) hp0 hbp hp2 hm0 hm1
 
 private theorem pu32_repr {ℓ : Nat} {Pt : Type} [BitCodec Pt] {w hbase hp p : Nat} {mem : Nat → Nat}
     (hw : 64 ≤ w) (v : BitVec 32) (hp0 : 0 < p) (hbp : hbase ≤ p) (hp2 : p + 2 ≤ hp)
     (hm0 : mem p = 32) (hm1 : mem (p + 1) = v.toNat) :
     Repr (S := atomicSig ℓ Pt) w (@sEnc (atomicSig ℓ Pt) _) hbase hp mem PU32 (u32 v) p :=
   wordBlob_repr (by show BitCodec.encode v = BitCodec.encode (BitVec.ofNat 32 v.toNat); simp)
-    (by norm_num) (by omega) (fits_of_le64 hw (by norm_num)) hp0 hbp hp2 hm0 hm1
+    (by norm_num) (by pm_omega) (fits_of_le64 hw (by norm_num)) hp0 hbp hp2 hm0 hm1
 
 private theorem pbytes_vec_repr {ℓ : Nat} {Pt : Type} [BitCodec Pt] {w hbase hp p : Nat} {mem : Nat → Nat}
     (n : ℕ+) (v : List.Vector (BitVec 8) n) (hp0 : 0 < p) (hfL : Fits w (9 * (n : Nat) + 1))
@@ -206,7 +396,7 @@ private theorem PkOutEnv.hp_bounds (E : PkOutEnv w) :
   have h4 := Nat.div_le_self 288 w; have h5 := Nat.div_le_self 14112 w
   have h6 := Nat.div_le_self (9 * E.m.inner.length) w
   have hin := inner_len_lt_bytes E.m; rw [← eq_bytes_of_e2eDecodePreKeyMsg E.hdec] at hin
-  simp only [PkOutEnv.hp5, PkOutEnv.hp4, PkOutEnv.hp3, PkOutEnv.hp2, PkOutEnv.hp1]; omega
+  simp only [PkOutEnv.hp5, PkOutEnv.hp4, PkOutEnv.hp3, PkOutEnv.hp2, PkOutEnv.hp1]; pm_omega
 
 private theorem allocSlice_detTB (E : PkOutEnv w) (slotIdx oA : Nat) (hb : BlockAt p oA (allocSlice slotIdx oA))
     (slice : List (BitVec 8)) (hpCur pos : Nat) (hhp0 : E.hp0 + 11 ≤ hpCur) (hsIdx : slotIdx < 10)
@@ -218,10 +408,10 @@ private theorem allocSlice_detTB (E : PkOutEnv w) (slotIdx oA : Nat) (hb : Block
       (fun c => PkSliceSt w E.fp E.hp0 hpCur E.x E.q0 E.m0 E.sf c ∧ c.data.regs u2 = slice.length)
       (fun c c' => PkSliceSt w E.fp E.hp0 hpNext E.x E.q0 E.m0 E.sf c' ∧ AgreeOn E.hbase hpCur c.data.mem c'.data.mem ∧
         BlobAt w c'.data.mem E.hbase hpNext hpCur (BitCodec.encode slice)) (38 * slice.length + 23) (fun _ => E.B) := by
-  intro hpNext; have hw := E.hw; have hw0 : 0 < w := (by omega); have hw16 : 16 ≤ w := (by omega)
+  intro hpNext; have hw := E.hw; have hw0 : 0 < w := (by pm_omega); have hw16 : 16 ≤ w := (by pm_omega)
   obtain ⟨_, _, hxh⟩ := blob_facts hw0 E.hBlob
   have hz_src := Nat.zero_le (9 * E.bs.length / w); have hz_dst := Nat.zero_le (9 * slice.length / w)
-  have hfPos : Fits w (9 * E.bs.length + 1) := fits_mono E.hfit (by omega)
+  have hfPos : Fits w (9 * E.bs.length + 1) := fits_mono E.hfit (by pm_omega)
   let Lb := 9 * slice.length + 1
   have hbL : BlockAt p (oA + 15) (copyLoop (oA + 15)) := by simpa [allocSlicePre] using hb.right.left
   have hbQ : BlockAt p (oA + 15 + 38) allocSlicePost := by simpa [allocSlicePre, copyLoop_length] using hb.right.right
@@ -230,48 +420,48 @@ private theorem allocSlice_detTB (E : PkOutEnv w) (slotIdx oA : Nat) (hb : Block
   let m_in := c.data.mem
   have hms : c.data.mem (E.hp0 + slotIdx) = 9 * pos := (hsl0 slotIdx hsIdx).trans hslot
   have hsrc0 : ∀ i, i < 9 * pos + 9 * slice.length → E.x + 1 + i / w < E.hp0 := fun i hi => by
-    have := Nat.div_le_div_right (c := w) (show i ≤ 9 * E.bs.length by omega); omega
+    have := Nat.div_le_div_right (c := w) (show i ≤ 9 * E.bs.length by pm_omega); pm_omega
   csym_step 15 hb.left [allocSlicePre] [hhp, hxF, hu2, hm10_0, hms] => c1 hq1 hr1 hm1
   csym_eval [hhp, hxF, hu2, hm10_0, hms] at hm1
   have hseg : SegSt w E.fp hpCur Lb m_in E.q0 (fun _ => false) 0 c1 :=
     ⟨hq1.trans hq, (csym_reg_keep hr1 regFp).trans hfp, (csym_reg_keep hr1 regHp).trans hhp,
      (csym_reg_keep hr1 xW).trans hW, (csym_reg_keep hr1 xMask).trans hM, (csym_reg_keep hr1 xB).trans hB0,
      by csym_reg hr1 [hhp], by csym_reg hr1 [],
-     fun z hz => by rw [hm1]; upd_fast; rfl, by rw [hm1]; upd_fast; dsimp only [Lb]; omega, fun _ hi => by omega,
+     fun z hz => by rw [hm1]; pm_upd_fast; rfl, by rw [hm1]; pm_upd_fast; dsimp only [Lb]; pm_omega, fun _ hi => by pm_omega,
      by rw [hm1, show hpCur + 1 + 0 / w = hpCur + 1 by simp, Function.update_self]; simp⟩
   refine detTAt_step_detBT4Ex (seg_loop_detBT4 (spec := spec) (M := M) (oL := oA + 15) (Nbound := oA + 15 + 38)
       hbL E.fp hpCur Lb E.B m_in E.q0 (fun _ => false) 0 (E.x + 1) (9 * pos) slice.length E.hp0 hw16
-      (fits_mono hfPos (by omega))
-      (fits_mono hfh (by have := Nat.div_le_div_right (c := w) (show 9 * pos + 9 * slice.length ≤ 9 * E.bs.length by omega); omega))
-      (fits_mono hfPos (by omega)) (fits_mono hfh (by rw [Nat.zero_add]; omega))
-      (fun i hi => lt_of_lt_of_le (hsrc0 i hi) (by omega)) (by rw [Nat.zero_add]; omega) le_rfl)
+      (fits_mono hfPos (by pm_omega))
+      (fits_mono hfh (by have := Nat.div_le_div_right (c := w) (show 9 * pos + 9 * slice.length ≤ 9 * E.bs.length by pm_omega); pm_omega))
+      (fits_mono hfPos (by pm_omega)) (fits_mono hfh (by rw [Nat.zero_add]; pm_omega))
+      (fun i hi => lt_of_lt_of_le (hsrc0 i hi) (by pm_omega)) (by rw [Nat.zero_add]; pm_omega) le_rfl)
     ⟨hseg, by csym_reg hr1 [hxF, hm10_0], by csym_reg hr1 [hxF, hms],
-     by csym_reg hr1 [hxF, hu2, hms]; omega, (csym_reg_keep hr1 xF).trans hxF⟩
+     by csym_reg hr1 [hxF, hu2, hms]; pm_omega, (csym_reg_keep hr1 xF).trans hxF⟩
     le_rfl (fun c2 ⟨⟨hq2, hF2, hH2, hW2, hM2, hB2, _, _, hlow1, hhd1, hbits1, hinv1⟩, hxF2⟩ => ?_)
-    rfl (by simp [copyLoop_length]) (by omega)
+    rfl (by simp [copyLoop_length]) (by pm_omega)
   have hd_sub : (Lb - 1) / w ≤ Lb := le_trans (Nat.div_le_self _ _) (Nat.sub_le _ _)
   refine detTAt_csym_ns_end hbQ (by csym_run_d allocSlicePost)
-    (by csym_safe [hH2, hW2, hhd1, Lb, Nat.add_sub_cancel]) (by csym_touch [hH2])
-    (fun c3 hq3 hr3 hm3 => ?_) (by simp [copyLoop_length]) (by simp [copyLoop_length]) (by simp only [copyLoop_length]; omega)
+    (by pm_csym_safe [hH2, hW2, hhd1, Lb, Nat.add_sub_cancel]) (by pm_csym_touch [hH2])
+    (fun c3 hq3 hr3 hm3 => ?_) (by simp [copyLoop_length]) (by simp [copyLoop_length]) (by simp only [copyLoop_length]; pm_omega)
   have hH3 : c3.data.regs regHp = hpNext := by csym_reg hr3 [hH2, hW2, hhd1, Lb, Nat.add_sub_cancel]; dsimp only [hpNext]
   have hlow_cur : ∀ z, z < hpCur → c3.data.mem z = m_in z := fun z hz => by rw [hm3]; exact hlow1 z hz
   refine ⟨⟨hq3.trans hq2, (csym_reg_keep hr3 regFp).trans hF2, hH3, (csym_reg_keep hr3 xW).trans hW2,
     (csym_reg_keep hr3 xMask).trans hM2, (csym_reg_keep hr3 xB).trans hB2, (csym_reg_keep hr3 xF).trans hxF2,
-    fun z hz => by rw [hlow_cur z (by omega)]; exact hlow_in z hz,
-    fun j hj => by rw [hlow_cur (E.hp0 + j) (by omega)]; exact hsl0 j hj, by rw [hlow_cur (E.hp0 + 10) (by omega)]; exact hm10_0⟩,
+    fun z hz => by rw [hlow_cur z (by pm_omega)]; exact hlow_in z hz,
+    fun j hj => by rw [hlow_cur (E.hp0 + j) (by pm_omega)]; exact hsl0 j hj, by rw [hlow_cur (E.hp0 + 10) (by pm_omega)]; exact hm10_0⟩,
     fun z _ hz => hlow_cur z hz, ?_⟩
   have hLb_enc : (BitCodec.encode slice).length = Lb := enc_len slice
   have hwf : wordsFor w (BitCodec.encode slice).length = (9 * slice.length) / w + 1 := by
-    rw [hLb_enc, wordsFor_eq hw0 (by dsimp only [Lb]; omega)]; simp only [Lb, Nat.add_sub_cancel]
-  refine ⟨by rw [hm3, hhd1, hLb_enc], by have := E.hhb; omega, by rw [hwf]; dsimp only [hpNext]; omega, ?_⟩
+    rw [hLb_enc, wordsFor_eq hw0 (by dsimp only [Lb]; pm_omega)]; simp only [Lb, Nat.add_sub_cancel]
+  refine ⟨by rw [hm3, hhd1, hLb_enc], by have := E.hhb; pm_omega, by rw [hwf]; dsimp only [hpNext]; pm_omega, ?_⟩
   rw [unpackWords_eq_iff_sb hw0]; intro i hi; rw [hLb_enc] at hi
   rw [hm3, show (BitCodec.encode slice)[i]'(by rw [hLb_enc]; exact hi) = (BitCodec.encode slice).getD i false by
     simp [List.getD, List.getElem?_eq_getElem (by rw [hLb_enc]; exact hi)]]
   by_cases hi9 : i < 9 * slice.length
-  · have hb1 := hbits1 i (by omega); beta_reduce at hb1; rw [hb1, ite_eq_right (Nat.not_lt_zero i), Nat.sub_zero]
-    rw [show sb w m_in (E.x + 1) (9 * pos + i) = sb w E.m0 (E.x + 1) (9 * pos + i) by unfold sb; dsimp only [m_in]; rw [hlow_in _ (hsrc0 (9 * pos + i) (by omega))],
+  · have hb1 := hbits1 i (by pm_omega); beta_reduce at hb1; rw [hb1, ite_eq_right (Nat.not_lt_zero i), Nat.sub_zero]
+    rw [show sb w m_in (E.x + 1) (9 * pos + i) = sb w E.m0 (E.x + 1) (9 * pos + i) by unfold sb; dsimp only [m_in]; rw [hlow_in _ (hsrc0 (9 * pos + i) (by pm_omega))],
       sb_slice_eq hw0 E.hBlob hle hslice hi9]
-  · obtain rfl : i = 9 * slice.length := by dsimp only [Lb] at hi; omega
+  · obtain rfl : i = 9 * slice.length := by dsimp only [Lb] at hi; pm_omega
     rw [enc_gD_last slice]; unfold sb; rw [Nat.zero_add] at hinv1; exact testBit_false_of_lt_pow hinv1 le_rfl
 
 private def pkScLd : List (RAMInstr numRegs) :=
@@ -304,7 +494,7 @@ private theorem pkBuildScalars_detTAt (ℓ : Nat) (Pt : Type) [BitCodec Pt] (E :
       Repr (S := atomicSig ℓ Pt) w (@sEnc (atomicSig ℓ Pt) _) E.hbase (E.hp5 + 9) c6.data.mem (.opt PU32) (E.m.opkId.map u32) (c6.data.regs xA)) 44 E.B := by
   have hw := E.hw; have hhb := E.hhb; have hfit := E.hfit; have hB := E.hB
   have ⟨h01, h12, h23, h34, h45, _⟩ := E.hp_bounds
-  have h05 : E.hp0 + 11 ≤ E.hp5 := by omega
+  have h05 : E.hp0 + 11 ≤ E.hp5 := by pm_omega
   obtain ⟨hq5, hfp5, hhp5, hW5, _, _, hxF5, hlow5, hsl5, _⟩ := hst5
   have hm0_5 : c5.data.mem (E.hp0 + 0) = match E.m.opkId with | none => 0 | some _ => 1 := (hsl5 0 (by decide)).trans hs0
   have hm1_5 : c5.data.mem (E.hp0 + 1) = match E.m.opkId with | none => 0 | some v => v.toNat := (hsl5 1 (by decide)).trans hs1
@@ -336,19 +526,19 @@ private theorem pkBuildScalars_detTAt (ℓ : Nat) (Pt : Type) [BitCodec Pt] (E :
     | none => simp [Computational.Proofs.WordRAM.Compile.Interface.Repr]
     | some v =>
       simp only [Option.map_some, Nat.one_mul, Computational.Proofs.WordRAM.Compile.Interface.Repr]
-      refine ⟨by omega, by omega, by omega, ?_⟩
-      rw [show c6.data.mem (E.hp5 + 8) = E.hp5 + 6 by rw [hm6]; upd_fast]
-      exact pu32_repr (p := E.hp5 + 6) hw v (by omega) (by omega) (by omega) (by rw [hm6]; upd_fast) (by rw [hm6]; upd_fast; simp [hopk])
+      refine ⟨by pm_omega, by pm_omega, by pm_omega, ?_⟩
+      rw [show c6.data.mem (E.hp5 + 8) = E.hp5 + 6 by rw [hm6]; pm_upd_fast]
+      exact pu32_repr (p := E.hp5 + 6) hw v (by pm_omega) (by pm_omega) (by pm_omega) (by rw [hm6]; pm_upd_fast) (by rw [hm6]; pm_upd_fast; simp [hopk])
   refine ⟨hq6.trans (hq5b.trans hq5), (csym_reg_keep hr6 regFp).trans hfp5b,
     by csym_reg hr6 [hhp5b, hu5_5b, Nat.add_assoc, Nat.reduceAdd],
     (csym_reg_keep hr6 xW).trans hW5b, (csym_reg_keep hr6 xF).trans hxF5b,
     by csym_reg hr6 [hhp5b], by csym_reg hr6 [hhp5b, hu5_5b, Nat.add_assoc, Nat.reduceAdd],
     by csym_reg hr6 [hhp5b, hu5_5b, Nat.add_assoc, Nat.reduceAdd],
-    fun z _ hz => by rw [hm6]; upd_fast; exact congrFun hm5b z,
-    fun a ha => by rw [hm6]; upd_fast; rw [hm5b]; exact hlow5 a ha,
-    u32_repr (p := E.hp5) hw E.m.regId (by omega) (by omega) (by omega) (by rw [hm6]; upd_fast) (by rw [hm6]; upd_fast),
-    pu32_repr (p := E.hp5 + 2) hw E.m.spkId (by omega) (by omega) (by omega) (by rw [hm6]; upd_fast) (by rw [hm6]; upd_fast),
-    pu32_repr (p := E.hp5 + 4) hw E.m.kpkId (by omega) (by omega) (by omega) (by rw [hm6]; upd_fast) (by rw [hm6]; upd_fast),
+    fun z _ hz => by rw [hm6]; pm_upd_fast; exact congrFun hm5b z,
+    fun a ha => by rw [hm6]; pm_upd_fast; rw [hm5b]; exact hlow5 a ha,
+    u32_repr (p := E.hp5) hw E.m.regId (by pm_omega) (by pm_omega) (by pm_omega) (by rw [hm6]; pm_upd_fast) (by rw [hm6]; pm_upd_fast),
+    pu32_repr (p := E.hp5 + 2) hw E.m.spkId (by pm_omega) (by pm_omega) (by pm_omega) (by rw [hm6]; pm_upd_fast) (by rw [hm6]; pm_upd_fast),
+    pu32_repr (p := E.hp5 + 4) hw E.m.kpkId (by pm_omega) (by pm_omega) (by pm_omega) (by rw [hm6]; pm_upd_fast) (by rw [hm6]; pm_upd_fast),
     hRopk6⟩
 
 private theorem pkBuildHdr_detTAt (ℓ : Nat) (Pt : Type) [BitCodec Pt] (E : PkOutEnv w)
@@ -370,11 +560,11 @@ private theorem pkBuildHdr_detTAt (ℓ : Nat) (Pt : Type) [BitCodec Pt] (E : PkO
       Repr (S := atomicSig ℓ Pt) w (@sEnc (atomicSig ℓ Pt) _) E.hbase (E.hp5 + 19) c7.data.mem hdrT (hdrV (e2eHdrOfPreKeyMsg E.m)) (E.hp5 + 17)) 43 E.B := by
   have hw := E.hw; have hhb := E.hhb; have hfit := E.hfit; have hB := E.hB
   have ⟨h01, h12, h23, h34, h45, _⟩ := E.hp_bounds
-  have h05 : E.hp0 + 11 ≤ E.hp5 := by omega
-  have hf1 : Fits w E.hp1 := fits_mono hfit (by omega)
-  have hf2 : Fits w E.hp2 := fits_mono hfit (by omega)
-  have hf3 : Fits w E.hp3 := fits_mono hfit (by omega)
-  have hf4 : Fits w E.hp4 := fits_mono hfit (by omega)
+  have h05 : E.hp0 + 11 ≤ E.hp5 := by pm_omega
+  have hf1 : Fits w E.hp1 := fits_mono hfit (by pm_omega)
+  have hf2 : Fits w E.hp2 := fits_mono hfit (by pm_omega)
+  have hf3 : Fits w E.hp3 := fits_mono hfit (by pm_omega)
+  have hf4 : Fits w E.hp4 := fits_mono hfit (by pm_omega)
   have hf288 : Fits w (288 / w) := fits_64 hw (lt_of_le_of_lt (Nat.div_le_self 288 w) (by decide))
   have hf288p : Fits w (288 / w + 2) := fits_64 hw (lt_of_le_of_lt (Nat.add_le_add_right (Nat.div_le_self 288 w) 2) (by decide))
   have hf14112 : Fits w (14112 / w) := fits_64 hw (lt_of_le_of_lt (Nat.div_le_self 14112 w) (by decide))
@@ -388,7 +578,7 @@ private theorem pkBuildHdr_detTAt (ℓ : Nat) (Pt : Type) [BitCodec Pt] (E : PkO
           | exact True.intro | exact fits_64 hw (by decide)
           | exact hf1 | exact hf2 | exact hf3 | exact hf4
           | exact hf288 | exact hf288p | exact hf14112 | exact hf14112p)
-    (by exact True.intro) (fun c0 hq0 hr0 hm0 => ?_) rfl rfl (by omega) (by omega)
+    (by exact True.intro) (fun c0 hq0 hr0 hm0 => ?_) rfl rfl (by pm_omega) (by pm_omega)
   have hfp0 : c0.data.regs regFp = E.fp := (csym_reg_keep hr0 regFp).trans hfp6
   have hhp0 : c0.data.regs regHp = E.hp5 + 9 := (csym_reg_keep hr0 regHp).trans hhp6
   have hxA0 : c0.data.regs xA = c6.data.regs xA := csym_reg_keep hr0 xA
@@ -403,19 +593,19 @@ private theorem pkBuildHdr_detTAt (ℓ : Nat) (Pt : Type) [BitCodec Pt] (E : PkO
   clear hr0
   csym_end hbB [pkBuildHdrB, mkPairD, List.cons_append, List.nil_append] [hhp0, hu5_0, Nat.add_assoc, Nat.reduceAdd] => c7 hq7 hr7 hm7
   csym_eval [hhp0, hu5_0, hxB0, hu2_0, hxA0, hxM0, hxS0, hxE0, Nat.add_assoc, Nat.reduceAdd] at hm7
-  have hlow7 : ∀ z, z < E.hp5 + 9 → c7.data.mem z = c6.data.mem z := fun z hz => by rw [hm7]; upd_fast; exact congrFun hm0 z
+  have hlow7 : ∀ z, z < E.hp5 + 9 → c7.data.mem z = c6.data.mem z := fun z hz => by rw [hm7]; pm_upd_fast; exact congrFun hm0 z
   have hag : AgreeOn E.hbase (E.hp5 + 9) c6.data.mem c7.data.mem := fun z _ hz => hlow7 z hz
-  have hle : E.hp5 + 9 ≤ E.hp5 + 19 := by omega
-  have h5 := repr_prod_mk (p := E.hp5 + 9) (Repr_transfer w _ hag hle _ _ _ hRkpk6) (Repr_transfer w _ hag hle _ _ _ hRkem6) (by rw [hm7]; upd_fast) (by rw [hm7]; upd_fast) (by omega) (by omega) (by omega)
-  have h4 := repr_prod_mk (p := E.hp5 + 11) (Repr_transfer w _ hag hle _ _ _ hRopk6) h5 (by rw [hm7]; upd_fast) (by rw [hm7]; upd_fast) (by omega) (by omega) (by omega)
-  have h3 := repr_prod_mk (p := E.hp5 + 13) (Repr_transfer w _ hag hle _ _ _ hRspk6) h4 (by rw [hm7]; upd_fast) (by rw [hm7]; upd_fast) (by omega) (by omega) (by omega)
-  have h2 := repr_prod_mk (p := E.hp5 + 15) (Repr_transfer w _ hag hle _ _ _ hRek6) h3 (by rw [hm7]; upd_fast) (by rw [hm7]; upd_fast) (by omega) (by omega) (by omega)
-  have h1 := repr_prod_mk (p := E.hp5 + 17) (Repr_transfer w _ hag hle _ _ _ hRik6) h2 (by rw [hm7]; upd_fast) (by rw [hm7]; upd_fast) (by omega) (by omega) (by omega)
+  have hle : E.hp5 + 9 ≤ E.hp5 + 19 := by pm_omega
+  have h5 := repr_prod_mk (p := E.hp5 + 9) (Repr_transfer w _ hag hle _ _ _ hRkpk6) (Repr_transfer w _ hag hle _ _ _ hRkem6) (by rw [hm7]; pm_upd_fast) (by rw [hm7]; pm_upd_fast) (by pm_omega) (by pm_omega) (by pm_omega)
+  have h4 := repr_prod_mk (p := E.hp5 + 11) (Repr_transfer w _ hag hle _ _ _ hRopk6) h5 (by rw [hm7]; pm_upd_fast) (by rw [hm7]; pm_upd_fast) (by pm_omega) (by pm_omega) (by pm_omega)
+  have h3 := repr_prod_mk (p := E.hp5 + 13) (Repr_transfer w _ hag hle _ _ _ hRspk6) h4 (by rw [hm7]; pm_upd_fast) (by rw [hm7]; pm_upd_fast) (by pm_omega) (by pm_omega) (by pm_omega)
+  have h2 := repr_prod_mk (p := E.hp5 + 15) (Repr_transfer w _ hag hle _ _ _ hRek6) h3 (by rw [hm7]; pm_upd_fast) (by rw [hm7]; pm_upd_fast) (by pm_omega) (by pm_omega) (by pm_omega)
+  have h1 := repr_prod_mk (p := E.hp5 + 17) (Repr_transfer w _ hag hle _ _ _ hRik6) h2 (by rw [hm7]; pm_upd_fast) (by rw [hm7]; pm_upd_fast) (by pm_omega) (by pm_omega) (by pm_omega)
   exact ⟨hq7.trans (hq0.trans hq6), (csym_reg_keep hr7 regFp).trans hfp0,
     by csym_reg hr7 [hhp0, hu5_0, Nat.add_assoc, Nat.reduceAdd],
     by csym_reg hr7 [hhp0, hu5_0, Nat.add_assoc, Nat.reduceAdd],
     (csym_reg_keep hr7 u3).trans hu3_0, (csym_reg_keep hr7 xP).trans hxP0, (csym_reg_keep hr7 u5).trans hu5_0,
-    hag, fun a ha => hlow7 a (by omega), by simp only [hdrT, hdrV, e2eHdrOfPreKeyMsg]; exact h1⟩
+    hag, fun a ha => hlow7 a (by pm_omega), by simp only [hdrT, hdrV, e2eHdrOfPreKeyMsg]; exact h1⟩
 
 private theorem pkBuildTail_detTAt (ℓ : Nat) (Pt : Type) [BitCodec Pt] (E : PkOutEnv w)
     (oT : Nat) (c5 : RAMCfg numRegs) (hb5 : BlockAt p oT (pkBuildScalars ++ (pkBuildHdr ++ pkBuildOuter E.dst)))
@@ -432,33 +622,33 @@ private theorem pkBuildTail_detTAt (ℓ : Nat) (Pt : Type) [BitCodec Pt] (E : Pk
       (ParsePreKeyPost (ℓ := ℓ) (Pt := Pt) w (@sEnc (atomicSig ℓ Pt) _) E.hbase E.fp E.hp0 E.dst E.bs E.m0 E.q0) 104 E.B := by
   have hw := E.hw; have hdst := E.hdst; have hhb := E.hhb; have hfit := E.hfit; have hB := E.hB
   have ⟨h01, h12, h23, h34, h45, _⟩ := E.hp_bounds
-  have h05 : E.hp0 + 11 ≤ E.hp5 := by omega
+  have h05 : E.hp0 + 11 ≤ E.hp5 := by pm_omega
   have hb6 : BlockAt p (oT + 44) (pkBuildHdr ++ pkBuildOuter E.dst) := by have := hb5.right; rwa [show pkBuildScalars.length = 44 from rfl] at this
-  have hb7 : BlockAt p (oT + 87) (pkBuildOuter E.dst) := by have := hb6.right; rwa [show pkBuildHdr.length = 43 from rfl, show oT + 44 + 43 = oT + 87 by omega] at this
+  have hb7 : BlockAt p (oT + 87) (pkBuildOuter E.dst) := by have := hb6.right; rwa [show pkBuildHdr.length = 43 from rfl, show oT + 44 + 43 = oT + 87 by pm_omega] at this
   refine detTAt_step (pkBuildScalars_detTAt ℓ Pt E oT c5 hb5.left hhp5_hi hs0 hs1 hs6 hs7 hs8 hst5) rfl
     (fun c6 ⟨hq6, hfp6, hhp6, hW6, hxF6, hxP6, hxM6, hxB6, hag6, hlow6, hRreg6, hRspk6, hRkpk6, hRopk6⟩ => ?_)
-  have hle56 : E.hp5 ≤ E.hp5 + 9 := by omega
+  have hle56 : E.hp5 ≤ E.hp5 + 9 := by pm_omega
   refine detTAt_step (pkBuildHdr_detTAt ℓ Pt E (oT + 44) c6 hb6.left hhp5_hi hq6 hfp6 hhp6 hW6 hxF6 hxP6 hxM6 hxB6
       (Repr_transfer w _ hag6 hle56 _ _ _ hRik5) (Repr_transfer w _ hag6 hle56 _ _ _ hRek5)
-      (Repr_transfer w _ hag6 hle56 _ _ _ hRkem5) hRspk6 hRkpk6 hRopk6) (by omega)
+      (Repr_transfer w _ hag6 hle56 _ _ _ hRkem5) hRspk6 hRkpk6 hRopk6) (by pm_omega)
     (fun c7 ⟨hq7, hfp7, hhp7, hxD7, hu3_7, hxP7, hu5_7, hag7, hlow7, hRhdr⟩ => ?_)
-  have hle67 : E.hp5 + 9 ≤ E.hp5 + 19 := by omega
+  have hle67 : E.hp5 + 9 ≤ E.hp5 + 19 := by pm_omega
   csym_end hb7 [pkBuildOuter, mkPairD, List.cons_append, List.nil_append] [hfp7, hhp7, hu5_7, Nat.add_assoc, Nat.reduceAdd] => c8 hq8 hr8 hm8
   csym_eval [hfp7, hhp7, hxD7, hu3_7, hxP7, hu5_7, Nat.add_assoc, Nat.reduceAdd] at hm8
-  have hag8 : AgreeOn E.hbase (E.hp5 + 19) c7.data.mem c8.data.mem := fun z hz1 hz2 => by rw [hm8]; upd_fast
-  have hle78 : E.hp5 + 19 ≤ E.hp5 + 24 := by omega
+  have hag8 : AgreeOn E.hbase (E.hp5 + 19) c7.data.mem c8.data.mem := fun z hz1 hz2 => by rw [hm8]; pm_upd_fast
+  have hle78 : E.hp5 + 19 ≤ E.hp5 + 24 := by pm_omega
   have hhp8 : c8.data.regs regHp = E.hp5 + 24 := by csym_reg hr8 [hhp7, hu5_7, Nat.add_assoc, Nat.reduceAdd]
   have hRreg7 := Repr_transfer w _ hag7 hle67 _ _ _ hRreg6
   have hRin7 := Repr_transfer w _ hag7 hle67 _ _ _ (Repr_transfer w _ hag6 hle56 _ _ _ hRin5)
-  refine ⟨hq8.trans hq7, (csym_reg_keep hr8 regFp).trans hfp7, by rw [hhp8]; omega,
-    by rw [hhp8]; unfold parsePreKeyX; omega,
-    fun a ha hne => by rw [hm8]; upd_fast; exact (hlow7 a ha).trans (hlow6 a ha), ?_⟩
-  rw [hhp8, parsePreKeyWire_eval_some ℓ Pt E.bs E.m E.hdec, show c8.data.mem (E.fp + E.dst) = E.hp5 + 23 by rw [hm8]; upd_fast]
+  refine ⟨hq8.trans hq7, (csym_reg_keep hr8 regFp).trans hfp7, by rw [hhp8]; pm_omega,
+    by rw [hhp8]; unfold parsePreKeyX; pm_omega,
+    fun a ha hne => by rw [hm8]; pm_upd_fast; exact (hlow7 a ha).trans (hlow6 a ha), ?_⟩
+  rw [hhp8, parsePreKeyWire_eval_some ℓ Pt E.bs E.m E.hdec, show c8.data.mem (E.fp + E.dst) = E.hp5 + 23 by rw [hm8]; pm_upd_fast]
   have hhi := repr_prod_mk (p := E.hp5 + 19) (Repr_transfer w _ hag8 hle78 _ _ _ hRhdr) (Repr_transfer w _ hag8 hle78 _ _ _ hRin7)
-    (by rw [hm8]; upd_fast) (by rw [hm8]; upd_fast) (by omega) (by omega) (by omega)
+    (by rw [hm8]; pm_upd_fast) (by rw [hm8]; pm_upd_fast) (by pm_omega) (by pm_omega) (by pm_omega)
   have htop := repr_prod_mk (p := E.hp5 + 21) (Repr_transfer w _ hag8 hle78 _ _ _ hRreg7) hhi
-    (by rw [hm8]; upd_fast) (by rw [hm8]; upd_fast) (by omega) (by omega) (by omega)
-  exact ⟨by omega, by omega, by omega, by rw [show c8.data.mem (E.hp5 + 23) = E.hp5 + 21 by rw [hm8]; upd_fast]; exact htop⟩
+    (by rw [hm8]; pm_upd_fast) (by rw [hm8]; pm_upd_fast) (by pm_omega) (by pm_omega) (by pm_omega)
+  exact ⟨by pm_omega, by pm_omega, by pm_omega, by rw [show c8.data.mem (E.hp5 + 23) = E.hp5 + 21 by rw [hm8]; pm_upd_fast]; exact htop⟩
 
 private theorem parsePreKeySome_detTB (ℓ : Nat) (Pt : Type) [BitCodec Pt] (E : PkOutEnv w)
     (oS : Nat) (hb : BlockAt p oS (parsePreKeySome E.dst oS))
@@ -474,10 +664,10 @@ private theorem parsePreKeySome_detTB (ℓ : Nat) (Pt : Type) [BitCodec Pt] (E :
   have hik_len := E.m.idPub.toList_length; have hbk_len := E.m.baseKey.toList_length; have hky_len := E.m.kyberCt.toList_length
   have ⟨h01, h12, h23, h34, h45, h5hi⟩ := E.hp_bounds
   have hbR1 := blk_r 6 hb (show pkAllocInit.length = 6 from rfl)
-  have hbR2 := blk_cast (blk_r 61 hbR1 (by simp [pkPass1])) (by omega : oS + 6 + 61 = oS + 67)
-  have hbR3 := blk_cast (blk_r 61 hbR2 (by simp [pkPass2])) (by omega : oS + 67 + 61 = oS + 128)
-  have hbR4 := blk_cast (blk_r 61 hbR3 (by simp [pkPass3])) (by omega : oS + 128 + 61 = oS + 189)
-  have hbR5 := blk_cast (blk_r 63 hbR4 (by simp [pkPass4, ldSlotF])) (by omega : oS + 189 + 63 = oS + 252)
+  have hbR2 := blk_cast (blk_r 61 hbR1 (by simp [pkPass1])) (by pm_omega : oS + 6 + 61 = oS + 67)
+  have hbR3 := blk_cast (blk_r 61 hbR2 (by simp [pkPass2])) (by pm_omega : oS + 67 + 61 = oS + 128)
+  have hbR4 := blk_cast (blk_r 61 hbR3 (by simp [pkPass3])) (by pm_omega : oS + 128 + 61 = oS + 189)
+  have hbR5 := blk_cast (blk_r 63 hbR4 (by simp [pkPass4, ldSlotF])) (by pm_omega : oS + 189 + 63 = oS + 252)
   have constPass : ∀ (sIdx oA hpCur pos : Nat) (sl : List (BitVec 8)),
       BlockAt p oA ([.const u2 sl.length] ++ allocSlice sIdx (oA + 1)) →
       E.hp0 + 11 ≤ hpCur → sIdx < 10 → E.sf.slots sIdx = 9 * pos → pos + sl.length ≤ E.bs.length → (E.bs.drop pos).take sl.length = sl →
@@ -486,65 +676,65 @@ private theorem parsePreKeySome_detTB (ℓ : Nat) (Pt : Type) [BitCodec Pt] (E :
         (fun c c' => PkSliceSt w E.fp E.hp0 (hpCur + (9 * sl.length) / w + 2) E.x E.q0 E.m0 E.sf c' ∧
           AgreeOn E.hbase hpCur c.data.mem c'.data.mem ∧ BlobAt w c'.data.mem E.hbase (hpCur + (9 * sl.length) / w + 2) hpCur (BitCodec.encode sl))
         (38 * sl.length + 24) (fun _ => E.B) := fun sIdx oA hpCur pos sl hbP hhpC hsI hsl hle htr hfh hB' =>
-    detTAt_intro fun c hc => detTAt_csym_ns 1 hbP.left (by csym_run) (by csym_safe []) (by trivial) (fun c' hq' hr' hm' =>
+    detTAt_intro fun c hc => detTAt_csym_ns 1 hbP.left (by csym_run) (by pm_csym_safe []) (by trivial) (fun c' hq' hr' hm' =>
       sTBe (allocSlice_detTB E sIdx (oA + 1) hbP.right sl hpCur pos hhpC hsI hsl hle htr hfh hB')
         ⟨⟨hq'.trans hc.1, (csym_reg_keep hr' regFp).trans hc.2.1, (csym_reg_keep hr' regHp).trans hc.2.2.1,
           (csym_reg_keep hr' xW).trans hc.2.2.2.1, (csym_reg_keep hr' xMask).trans hc.2.2.2.2.1,
           (csym_reg_keep hr' xB).trans hc.2.2.2.2.2.1, (csym_reg_keep hr' xF).trans hc.2.2.2.2.2.2.1,
           fun z hz => by rw [hm']; exact hc.2.2.2.2.2.2.2.1 z hz, fun j hj => by rw [hm']; exact hc.2.2.2.2.2.2.2.2.1 j hj,
           by rw [hm']; exact hc.2.2.2.2.2.2.2.2.2⟩, by csym_reg hr' []⟩
-        (fun _ ⟨hst, hag, hbl⟩ => ⟨hst, hm' ▸ hag, hbl⟩) rfl rfl le_rfl) rfl (by omega) (by omega)
+        (fun _ ⟨hst, hag, hbl⟩ => ⟨hst, hm' ▸ hag, hbl⟩) rfl rfl le_rfl) rfl (by pm_omega) (by pm_omega)
   refine detTAt_intro fun c ⟨hq0, hfp0, hhp0, hW0, hM0, hB0, hA0, _, _, _, _, _, hlow0, hsl0⟩ => ?_
   csym_step 6 hb.left [pkAllocInit] [hhp0] => c1 hq1 hr1 hm1
   csym_eval [hhp0, hA0] at hm1
   have hst1 : PkSliceSt w E.fp E.hp0 E.hp1 E.x E.q0 E.m0 E.sf c1 :=
     ⟨hq1.trans hq0, (csym_reg_keep hr1 regFp).trans hfp0, by csym_reg hr1 [hhp0]; rfl, (csym_reg_keep hr1 xW).trans hW0,
      (csym_reg_keep hr1 xMask).trans hM0, (csym_reg_keep hr1 xB).trans hB0, by csym_reg hr1 [hhp0],
-     fun z hz => by rw [hm1]; upd_fast; exact hlow0 z hz, fun j hj => by rw [hm1]; upd_fast; exact hsl0 j, by rw [hm1]; upd_fast⟩
+     fun z hz => by rw [hm1]; pm_upd_fast; exact hlow0 z hz, fun j hj => by rw [hm1]; pm_upd_fast; exact hsl0 j, by rw [hm1]; pm_upd_fast⟩
   have heq2 : E.hp1 + (9 * E.m.idPub.toList.length) / w + 2 = E.hp2 := by rw [hik_len]; rfl
   refine sTB (constPass 3 (oS + 6) E.hp1 ikPos E.m.idPub.toList (by rw [hik_len]; exact hbR1.left)
       h01 (by decide) hs3 (by rw [hik_len]; exact hik_le) (by rw [hik_len]; exact hik_sl)
-      (heq2 ▸ fits_mono hfit (by omega)) (heq2 ▸ by omega))
-    hst1 (fun c2 ⟨hst2, _, hbl2⟩ => ?_) rfl (by omega) (by rw [hik_len]; clear * -; omega)
+      (heq2 ▸ fits_mono hfit (by pm_omega)) (heq2 ▸ by pm_omega))
+    hst1 (fun c2 ⟨hst2, _, hbl2⟩ => ?_) rfl (by pm_omega) (by rw [hik_len]; clear * -; pm_omega)
   rw [heq2] at hst2 hbl2
   have hR1 : Repr (S := atomicSig ℓ Pt) w (@sEnc (atomicSig ℓ Pt) _) E.hbase E.hp2 c2.data.mem (PB 32) (vecU8 E.m.idPub) E.hp1 :=
-    pbytes_vec_repr 32 E.m.idPub (by omega) (fits_64 hw (by decide)) hbl2
+    pbytes_vec_repr 32 E.m.idPub (by pm_omega) (fits_64 hw (by decide)) hbl2
   have heq3 : E.hp2 + (9 * E.m.baseKey.toList.length) / w + 2 = E.hp3 := by rw [hbk_len]; rfl
   refine sTB (constPass 2 (oS + 67) E.hp2 bkPos E.m.baseKey.toList (by rw [hbk_len]; exact hbR2.left)
-      (by omega) (by decide) hs2 (by rw [hbk_len]; exact hbk_le) (by rw [hbk_len]; exact hbk_sl)
-      (heq3 ▸ fits_mono hfit (by omega)) (heq3 ▸ by omega))
-    hst2 (fun c3 ⟨hst3, hag3, hbl3⟩ => ?_) (by omega) (by omega) (by rw [hik_len, hbk_len]; clear * -; omega)
+      (by pm_omega) (by decide) hs2 (by rw [hbk_len]; exact hbk_le) (by rw [hbk_len]; exact hbk_sl)
+      (heq3 ▸ fits_mono hfit (by pm_omega)) (heq3 ▸ by pm_omega))
+    hst2 (fun c3 ⟨hst3, hag3, hbl3⟩ => ?_) (by pm_omega) (by pm_omega) (by rw [hik_len, hbk_len]; clear * -; pm_omega)
   rw [heq3] at hst3 hbl3
   have hR1' := Repr_transfer w _ hag3 h23 _ _ _ hR1
   have hR2 : Repr (S := atomicSig ℓ Pt) w (@sEnc (atomicSig ℓ Pt) _) E.hbase E.hp3 c3.data.mem (PB 32) (vecU8 E.m.baseKey) E.hp2 :=
-    pbytes_vec_repr 32 E.m.baseKey (by omega) (fits_64 hw (by decide)) hbl3
+    pbytes_vec_repr 32 E.m.baseKey (by pm_omega) (fits_64 hw (by decide)) hbl3
   have heq4 : E.hp3 + (9 * E.m.kyberCt.toList.length) / w + 2 = E.hp4 := by rw [hky_len]; rfl
   refine sTB (constPass 9 (oS + 128) E.hp3 kyPos E.m.kyberCt.toList (by rw [hky_len]; exact hbR3.left)
-      (by omega) (by decide) hs9 (by rw [hky_len, hky_eq]) (by rw [hky_len]; exact hky_sl)
-      (heq4 ▸ fits_mono hfit (by omega)) (heq4 ▸ by omega))
-    hst3 (fun c4 ⟨hst4, hag4, hbl4⟩ => ?_) (by omega) (by omega) (by rw [hik_len, hbk_len, hky_len]; clear * -; omega)
+      (by pm_omega) (by decide) hs9 (by rw [hky_len, hky_eq]) (by rw [hky_len]; exact hky_sl)
+      (heq4 ▸ fits_mono hfit (by pm_omega)) (heq4 ▸ by pm_omega))
+    hst3 (fun c4 ⟨hst4, hag4, hbl4⟩ => ?_) (by pm_omega) (by pm_omega) (by rw [hik_len, hbk_len, hky_len]; clear * -; pm_omega)
   rw [heq4] at hst4 hbl4
   have hR1'' := Repr_transfer w _ hag4 h34 _ _ _ hR1'; have hR2'' := Repr_transfer w _ hag4 h34 _ _ _ hR2
   have hR3 : Repr (S := atomicSig ℓ Pt) w (@sEnc (atomicSig ℓ Pt) _) E.hbase E.hp4 c4.data.mem (PB 1568) (vecU8 E.m.kyberCt) E.hp3 :=
-    pbytes_vec_repr 1568 E.m.kyberCt (by omega) (fits_64 hw (by decide)) hbl4
-  refine detTAt_csym_ns 3 hbR4.left.left (by csym_run_d ldSlotF) (by csym_safe [hst4.2.2.2.2.2.2.1])
-    (by csym_touch [hst4.2.2.2.2.2.2.1]) (fun c4a hq4a hr4a hm4a => ?_) (hT := by rw [hik_len, hbk_len, hky_len]; clear * -; omega)
+    pbytes_vec_repr 1568 E.m.kyberCt (by pm_omega) (fits_64 hw (by decide)) hbl4
+  refine detTAt_csym_ns 3 hbR4.left.left (by csym_run_d ldSlotF) (by pm_csym_safe [hst4.2.2.2.2.2.2.1])
+    (by pm_csym_touch [hst4.2.2.2.2.2.2.1]) (fun c4a hq4a hr4a hm4a => ?_) (hT := by rw [hik_len, hbk_len, hky_len]; clear * -; pm_omega)
   have hm5_4 : c4.data.mem (E.hp0 + 5) = E.m.inner.length := (hst4.2.2.2.2.2.2.2.2.1 5 (by decide)).trans hs5
   have heq5 : E.hp4 + (9 * E.m.inner.length) / w + 2 = E.hp5 := rfl
   refine sTB (allocSlice_detTB E 4 (oS + 192) (by simpa [ldSlotF] using hbR4.left.right) E.m.inner E.hp4 inPos
-      (by omega) (by decide) hs4 hin_le hin_sl (heq5 ▸ fits_mono hfit (by omega)) (heq5 ▸ by omega))
+      (by pm_omega) (by decide) hs4 hin_le hin_sl (heq5 ▸ fits_mono hfit (by pm_omega)) (heq5 ▸ by pm_omega))
     ⟨⟨hq4a.trans hst4.1, (csym_reg_keep hr4a regFp).trans hst4.2.1, (csym_reg_keep hr4a regHp).trans hst4.2.2.1,
       (csym_reg_keep hr4a xW).trans hst4.2.2.2.1, (csym_reg_keep hr4a xMask).trans hst4.2.2.2.2.1,
       (csym_reg_keep hr4a xB).trans hst4.2.2.2.2.2.1, (csym_reg_keep hr4a xF).trans hst4.2.2.2.2.2.2.1,
       fun z hz => by rw [hm4a]; exact hst4.2.2.2.2.2.2.2.1 z hz, fun j hj => by rw [hm4a]; exact hst4.2.2.2.2.2.2.2.2.1 j hj,
       by rw [hm4a]; exact hst4.2.2.2.2.2.2.2.2.2⟩, by csym_reg hr4a [hst4.2.2.2.2.2.2.1, hm5_4]⟩
-    (fun c5 ⟨hst5, hag5', hbl5⟩ => ?_) (by omega) (by omega) (by rw [hik_len, hbk_len, hky_len]; clear * -; omega)
+    (fun c5 ⟨hst5, hag5', hbl5⟩ => ?_) (by pm_omega) (by pm_omega) (by rw [hik_len, hbk_len, hky_len]; clear * -; pm_omega)
   have hag5 : AgreeOn E.hbase E.hp4 c4.data.mem c5.data.mem := hm4a ▸ hag5'
   exact detTAt_reidx (pkBuildTail_detTAt ℓ Pt E (oS + 252) c5 hbR5 h5hi
       hs0 hs1 hs6 hs7 hs8 hst5 (Repr_transfer w _ hag5 h45 _ _ _ hR1'') (Repr_transfer w _ hag5 h45 _ _ _ hR2'')
       (Repr_transfer w _ hag5 h45 _ _ _ hR3)
-      ⟨by omega, by show Fits w (BitCodec.encode E.m.inner).length; rw [enc_len]; exact fits_mono hfit (by omega), hbl5⟩)
-    (by omega) (by omega) (by rw [hik_len, hbk_len, hky_len]; clear * -; omega)
+      ⟨by pm_omega, by show Fits w (BitCodec.encode E.m.inner).length; rw [enc_len]; exact fits_mono hfit (by pm_omega), hbl5⟩)
+    (by pm_omega) (by pm_omega) (by rw [hik_len, hbk_len, hky_len]; clear * -; pm_omega)
 
 /-- Unified `DetTB` for `parsePreKeyFin`: yields both `DetB` (`GenOK`) and `BlockExitsTouched` (`GenOKT`). -/
 theorem parsePreKeyFin_detTB (ℓ : Nat) (Pt : Type) [BitCodec Pt] (bs : List (BitVec 8))
@@ -556,7 +746,7 @@ theorem parsePreKeyFin_detTB (ℓ : Nat) (Pt : Type) [BitCodec Pt] (bs : List (B
       (fun c c' => ParsePreKeyPost (ℓ := ℓ) (Pt := Pt) w (@sEnc (atomicSig ℓ Pt) _) hbase
         (c.data.regs regFp) (c.data.regs regHp) dst bs c.data.mem c.queries c')
       (parsePreKeyX bs.length) (fun c => c.data.regs regHp + parsePreKeyX bs.length) := by
-  have hw0 : 0 < w := (by omega); have hw16 : 16 ≤ w := (by omega)
+  have hw0 : 0 < w := (by pm_omega); have hw16 : 16 ≤ w := (by pm_omega)
   have hbOut : BlockAt p (oF + 176) (parsePreKeyOut dst (oF + 176)) := by
     simpa only [List.length_append, wireInnerLd_length, pkParse_length] using hblk.right
   refine detTAt_intro fun c ⟨⟨hdr, _, hbh, hfit⟩, hBlob⟩ => ?_
@@ -564,31 +754,31 @@ theorem parsePreKeyFin_detTB (ℓ : Nat) (Pt : Type) [BitCodec Pt] (bs : List (B
   set m0 := c.data.mem; set x := m0 (fp + (dst + 1)); let B := hp + parsePreKeyX bs.length
   obtain ⟨_, _, hxh⟩ := blob_facts hw0 hBlob; have hz_src := Nat.zero_le (9 * bs.length / w)
   have hfit' := hfit; unfold parsePreKeyX at hfit'
-  refine detTAt_step_detBT4 (wireInnerLd_detBT4 dst oF hblk.left.left q0 fp hp x (parsePreKeyX bs.length) B m0 hw16 hfit (by omega) (by dsimp only [B]; omega))
-    ⟨rfl, rfl, rfl, rfl, rfl⟩ le_rfl (fun c1 hc1 => ?_) rfl (by simp only [wireInnerLd_length]; omega) (by unfold parsePreKeyX; omega)
+  refine detTAt_step_detBT4 (wireInnerLd_detBT4 dst oF hblk.left.left q0 fp hp x (parsePreKeyX bs.length) B m0 hw16 hfit (by pm_omega) (by dsimp only [B]; pm_omega))
+    ⟨rfl, rfl, rfl, rfl, rfl⟩ le_rfl (fun c1 hc1 => ?_) rfl (by simp only [wireInnerLd_length]; pm_omega) (by unfold parsePreKeyX; pm_omega)
   refine sTB (pkParse_detTB (oF + 5) hblk.left.right hbase fp hp x q0 bs m0 B hw hBlob
-      (fits_mono hfit' (by omega)) (fits_mono hfit' (by omega)) (by dsimp only [B]; unfold parsePreKeyX; omega))
-    hc1 (fun c2 hc2 => ?_) (by simp only [wireInnerLd_length]) (by simp only [wireInnerLd_length]; omega) (by unfold parsePreKeyX; omega)
+      (fits_mono hfit' (by pm_omega)) (fits_mono hfit' (by pm_omega)) (by dsimp only [B]; unfold parsePreKeyX; pm_omega))
+    hc1 (fun c2 hc2 => ?_) (by simp only [wireInnerLd_length]) (by simp only [wireInnerLd_length]; pm_omega) (by unfold parsePreKeyX; pm_omega)
   let F := 43 + bs.length / 128; let sf := runFrom F bs.length bs (PkSt.init m0 hp)
   change PkRealizes w fp hp x bs.length m0 q0 sf c2 at hc2
   have hc2_u2 : ∀ pc', PkPreEnd w fp hp x bs.length m0 q0 sf (goto (exec (.const u2 22) c2) pc') := fun _ => by
     obtain ⟨hq, hfp, hhp, hW, hM, hB', hA, hE, hD, hS, hP, hF, hlo, hsl⟩ := hc2.1
     exact ⟨hq, hfp, hhp, hW, hM, hB', hA, hE, hD, hS, hP, hF, hlo, hsl⟩
   refine detTAt_reidx (o' := oF + 176) (L' := 363) (T' := parsePreKeyX bs.length - 5 - (bs.length + 3350)) ?_
-    (by omega) (by simp only [wireInnerLd_length]) le_rfl
+    (by pm_omega) (by simp only [wireInnerLd_length]) le_rfl
   cases hdec : e2eDecodePreKeyMsg bs with
   | some m =>
     obtain ⟨hcore, hslots⟩ := runFrom_pk_decode_some (F := F) rfl hdec m0 hp le_rfl
     obtain ⟨_, _, hin_le, _⟩ := hslots.2.2.2.2.1
-    let E : PkOutEnv w := ⟨bs, m, hdec, hbase, dst, fp, hp, x, q0, B, m0, sf, hw, by omega, hbh, hfit', le_rfl, hBlob⟩
+    let E : PkOutEnv w := ⟨bs, m, hdec, hbase, dst, fp, hp, x, q0, B, m0, sf, hw, by pm_omega, hbh, hfit', le_rfl, hBlob⟩
     exact detTAt_const_ite_cases True u2 22 hbOut (fits_two_pow_le hw16 (by norm_num))
       (by simp [condHolds, exec, set_regs, hc2.1.2.2.2.2.2.2.2.2.1, show sf.core.st = 22 by rw [hcore]])
       (fun _ hbS => detTAt_reidx
         (sTBe (parsePreKeySome_detTB ℓ Pt E (oF + 183)
-            (by simpa only [parsePreKeyNone_length, show oF + 176 + 1 + 4 + 2 = oF + 183 by omega] using hbS) rfl)
+            (by simpa only [parsePreKeyNone_length, show oF + 176 + 1 + 4 + 2 = oF + 183 by pm_omega] using hbS) rfl)
           (hc2_u2 _) (fun _ h => h) rfl rfl le_rfl)
-        (by rw [parsePreKeyNone_length]) (by rw [parsePreKeySome_length]) (by dsimp only [E]; unfold parsePreKeyX; omega))
-      (fun h => (h trivial).elim) (by simp) (by unfold parsePreKeyX; omega)
+        (by rw [parsePreKeyNone_length]) (by rw [parsePreKeySome_length]) (by dsimp only [E]; unfold parsePreKeyX; pm_omega))
+      (fun h => (h trivial).elim) (by simp) (by unfold parsePreKeyX; pm_omega)
   | none =>
     have hst23 : sf.core.st = 23 := runFrom_pk_decode_none (F := F) rfl hdec m0 hp le_rfl
     exact detTAt_const_ite_cases False u2 22 hbOut (fits_two_pow_le hw16 (by norm_num))
@@ -598,17 +788,17 @@ theorem parsePreKeyFin_detTB (ℓ : Nat) (Pt : Type) [BitCodec Pt] (bs : List (B
         generalize goto (exec (.const u2 22) c2) (oF + 176 + 2) = c0 at hc0 ⊢
         obtain ⟨hq2, hfp2, hhp2, _, _, _, _, _, _, _, _, _, hlo2, _⟩ := hc0
         refine detTAt_csym_end hbN (by csym_run_d parsePreKeyNone)
-          (by csym_safe [hfp2]) (by csym_touch [hfp2])
+          (by pm_csym_safe [hfp2]) (by pm_csym_touch [hfp2])
           (fun c3 hq3 hr3 hm3 => by
             csym_eval [hfp2] at hm3
             have hhp3 : c3.data.regs regHp = hp := (csym_reg_keep hr3 regHp).trans hhp2
             refine ⟨hq3.trans hq2, (csym_reg_keep hr3 regFp).trans hfp2,
-              by dsimp only [goto]; rw [hhp3], by dsimp only [goto]; rw [hhp3]; omega,
+              by dsimp only [goto]; rw [hhp3], by dsimp only [goto]; rw [hhp3]; pm_omega,
               fun a ha hne => by dsimp only [goto]; rw [hm3, Function.update_of_ne hne]; exact hlo2 a ha, ?_⟩
             have heval : AtomicPureOp.eval ℓ Pt .parsePreKeyWire bs = none := by simp [AtomicPureOp.eval, hdec]
             dsimp only [goto]; rw [heval, hm3, Function.update_self]; rfl)
-          rfl (by omega) (by rw [parsePreKeyNone_length]; unfold parsePreKeyX; omega))
-      (by simp) (by unfold parsePreKeyX; omega)
+          rfl (by pm_omega) (by rw [parsePreKeyNone_length]; unfold parsePreKeyX; pm_omega))
+      (by simp) (by unfold parsePreKeyX; pm_omega)
 
 theorem parsePreKeyFin_det (ℓ : Nat) (Pt : Type) [BitCodec Pt] (bs : List (BitVec 8))
     (hbase dst room oF : Nat) (hroom : 2 ≤ room) (hw : 64 ≤ w) (hblk : BlockAt p oF (parsePreKeyFin w dst oF)) :
@@ -657,14 +847,14 @@ theorem gen_parsePreKey [BitCodec Pt] {w B : Nat} {M : RAMMacros} {Γ : List (Ty
       (Expr.op (O := atomicPureOps ℓ Pt) AtomicPureOp.parsePreKeyWire a) := by
   obtain ⟨hlA, tA, hbA, okA⟩ := hA
   refine ⟨fun offs dst oP => by simp only [codeParsePreKey, codeUn, List.length_append, hlA, parsePreKeyFin_length],
-    fun ρ => tA ρ + parsePreKeyX (a.eval ρ).length, fun ρ => by have := hbA ρ; simp only [Expr.cost, Nat.mul_add]; omega,
+    fun ρ => tA ρ + parsePreKeyX (a.eval ρ).length, fun ρ => by have := hbA ρ; simp only [Expr.cost, Nat.mul_add]; pm_omega,
     fun p offs dst room oP hroom hblk => ?_⟩
   simp only [opReq] at hroom; simp only [codeParsePreKey, codeUn] at hblk
   refine ExprOK.unaryDet (Expr.op (O := atomicPureOps ℓ Pt) AtomicPureOp.parsePreKeyWire a) a
-    offs dst room oP la 539 tA (fun ρ => parsePreKeyX (a.eval ρ).length) (by omega)
-    (okA p offs (dst + 1) (room - 1) oP (by omega) hblk.left) (fun _ h => h.1) fun ρ hb_base {ι} {spec} _ _ => ?_
+    offs dst room oP la 539 tA (fun ρ => parsePreKeyX (a.eval ρ).length) (by pm_omega)
+    (okA p offs (dst + 1) (room - 1) oP (by pm_omega) hblk.left) (fun _ h => h.1) fun ρ hb_base {ι} {spec} _ _ => ?_
   obtain ⟨g, hg⟩ := parsePreKeyFin_det (spec := spec) (w := w) (M := M) (p := p)
-    ℓ Pt (a.eval ρ) hb_base dst room (oP + la) (by omega) hw (blk_r la hblk (hlA offs (dst + 1) oP))
+    ℓ Pt (a.eval ρ) hb_base dst room (oP + la) (by pm_omega) hw (blk_r la hblk (hlA offs (dst + 1) oP))
   exact ⟨g, hg.mono' (fun _ ⟨⟨_, _, hb0, hw', hbh, hfit, _⟩, _, hR⟩ => ⟨⟨hw', hb0, hbh, hfit⟩, hR.2.2⟩)
     (fun _ _ _ h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩) le_rfl⟩
 
@@ -695,10 +885,10 @@ theorem atomicParsePreKeyTbl_bnd (w : Nat) {N : Nat} (hN : 15 ≤ N) (hwN : w �
     (fun v => by
       have hcost : (atomicPureOps ℓ Pt).cost .parsePreKeyWire = 96 := rfl
       have hio : v.length / 32 + 1 ≤ (atomicPureOps ℓ Pt).ioW .parsePreKeyWire v := by
-        show v.length / 32 + 1 ≤ ((v.length + 31) / 32 + 1) + _; omega
-      have := hs v; rw [hcost]; unfold parsePreKeyWireOp parsePreKeyX; dsimp only; omega)
-    (fun ra => by show max 2 (ra + 1) ≤ ra + 7; omega) (fun _ => le_rfl)
-    (fun _ _ _ _ hA => by rw [Nat.add_comm]; exact genW_un hA (fun _ _ _ hd ho => ⟨parsePreKeyFin_length .., wideSum_parsePreKeyFin hN hwN (by omega) ho⟩) le_rfl)
+        show v.length / 32 + 1 ≤ ((v.length + 31) / 32 + 1) + _; pm_omega
+      have := hs v; rw [hcost]; unfold parsePreKeyWireOp parsePreKeyX; dsimp only; pm_omega)
+    (fun ra => by show max 2 (ra + 1) ≤ ra + 7; pm_omega) (fun _ => le_rfl)
+    (fun _ _ _ _ hA => by rw [Nat.add_comm]; exact genW_un hA (fun _ _ _ hd ho => ⟨parsePreKeyFin_length .., wideSum_parsePreKeyFin hN hwN (by pm_omega) ho⟩) le_rfl)
 
 theorem gen_parsePreKey_OKT [BitCodec Pt] {w B : Nat} {M : RAMMacros} {Γ : List (Ty (atomicSig ℓ Pt))} (hw : 64 ≤ w)
     (a : Expr (atomicPureOps ℓ Pt) Γ ((atomicPureOps ℓ Pt).dom AtomicPureOp.parsePreKeyWire))
@@ -710,7 +900,7 @@ theorem gen_parsePreKey_OKT [BitCodec Pt] {w B : Nat} {M : RAMMacros} {Γ : List
   refine GenOKT.of_genOK (gen_parsePreKey ℓ Pt hw a ga la ra Xa hA.toGenOK) ?_
   refine genTouched_un (Expr.op (O := atomicPureOps ℓ Pt) AtomicPureOp.parsePreKeyWire a) a
     (fun _ dst oF => parsePreKeyFin w dst oF) 539 (fun ρ => parsePreKeyX (a.eval ρ).length) hA le_rfl
-    (fun _ => by simp only [Expr.cost, Nat.mul_add]; omega) (fun _ h => h.1) ?_
+    (fun _ => by simp only [Expr.cost, Nat.mul_add]; pm_omega) (fun _ h => h.1) ?_
   intro p _ dst room oP hrf hblk ρ hb ι spec _ _ T c c' hpc ⟨⟨_, _, hb0, hdr, hbh, hfit, _⟩, _, hR⟩ hc'
   exact parsePreKeyFin_exitsTouched (spec := spec) (a.eval ρ) hb dst room (oP + la) hrf hw hblk T c c' hpc ⟨⟨hdr, hb0, hbh, hfit⟩, hR.2.2⟩ hc'
 
