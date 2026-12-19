@@ -31,6 +31,8 @@ import LibsignalBinary.Proofs.Cli.MainExecParse2
 import LibsignalBinary.Proofs.Cli.MainExecCommit
 import LibsignalBinary.Proofs.Cli.MainExecMain1
 import LibsignalBinary.Proofs.Cli.MainExecMain2
+import LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom
+import LibsignalBinary.Proofs.Common.RflKernel
 
 /-!
 # `libsignal-cli` Post-Parse `main` Stages (`+0x550 .. +0x7ac`) (`Cli.MainExecMain3`)
@@ -45,12 +47,14 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.MainExecMain3
 
+open scoped LibsignalBinary.Proofs.Common.RflKernel
 open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome bytesOfString)
 open AtomSep (SepProp SepPersistent Entails CodeAtomLoaded RODataAtomLoaded MachineRegs StackBelow CalleeSavedPreserved
   Reaches cStringOfBytes emp ptsTo ptsToU64 ptsToUninit ptsTo_append regsOwn fdCredit fsEntries stdinStream
   pure_sepConj_intro_left sepConj_elim_left sepExists_intro)
-open AtomSep.ObjLink (LinkPlacement ObjDataAtom roDataAtomLoaded_bounds roDataAtomLoaded_noRelocs)
+open AtomSep.ObjLink (AtomId CodeAtom LinkPlacement ObjDataAtom roDataAtomLoaded_bounds roDataAtomLoaded_noRelocs)
+open LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom (checkSubCodeAtom shiftAtomPl shiftAtomPl_atomAddr_self shiftAtomPl_atomAddr_ne codeAtomLoaded_subAtom)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open LibsignalBinary.Proofs.Runtime.Defs (openatCap openatCap_intro)
 open LibsignalBinary.Proofs.Cli.Coins (nextGlobalAtom leftGlobalAtom CoinsGlobalsOwn CoinsState)
@@ -243,15 +247,251 @@ private theorem pack_empty_stores_at_310 (pl : LinkPlacement) (block : BitVec 64
 
 /-! ## 2. Stage `+0x678 .. +0x7ac` (`Stores::open()` & `CliCallOwn`) -/
 
-private def StoresPartBUninit (spF : BitVec 64) : SepProp :=
+private def StoresPartAUninit (spF : BitVec 64) : SepProp :=
+  ptsToUninit (spF + 0x318#64) 8 ∗ ptsToUninit (spF + 0x328#64) 8 ∗ ptsToUninit (spF + 0x350#64) 8 ∗ ptsToUninit (spF + 0x358#64) 16 ∗
+  ptsToUninit (spF + 0x378#64) 8 ∗ ptsToUninit (spF + 0x380#64) 16 ∗ ptsToUninit (spF + 0x3a0#64) 8 ∗ ptsToUninit (spF + 0x3a8#64) 16 ∗
+  ptsToUninit (spF + 0x3c8#64) 8 ∗ ptsToUninit (spF + 0x3d0#64) 16 ∗ ptsToUninit (spF + 0x3f0#64) 8 ∗ ptsToUninit (spF + 0x3f8#64) 16
+
+private def StoresPartAWritten (pl : LinkPlacement) (spF : BitVec 64) : SepProp :=
+  ptsTo (spF + 0x318#64) .full (leBytes64 8#64) ∗
+  ptsTo (spF + 0x328#64) .full (leBytes64 1#64) ∗ ptsTo (spF + 0x350#64) .full (leBytes64 (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id)) ∗
+  ptsTo ((spF + 0x310#64) + 0x48#64) .full (leBytes128 (word128OfBytesLE cst16_off40Atom.bytes 0)) ∗
+  ptsTo (spF + 0x378#64) .full (leBytes64 (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id)) ∗
+  ptsTo (spF + 0x380#64) .full (leBytes128 (word128OfBytesLE cst16_off50Atom.bytes 0)) ∗
+  ptsTo (spF + 0x3a0#64) .full (leBytes64 (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id)) ∗
+  ptsTo ((spF + 0x310#64) + 0x98#64) .full (leBytes128 (word128OfBytesLE cst16_off60Atom.bytes 0)) ∗
+  ptsTo (spF + 0x3c8#64) .full (leBytes64 (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id)) ∗
+  ptsTo (spF + 0x3d0#64) .full (leBytes128 (word128OfBytesLE cst16_off70Atom.bytes 0)) ∗
+  ptsTo (spF + 0x3f0#64) .full (leBytes64 (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id)) ∗
+  ptsTo ((spF + 0x310#64) + 0xe8#64) .full (leBytes128 (word128OfBytesLE cst16_off80Atom.bytes 0))
+
+private def StoresPartB1Uninit (spF : BitVec 64) : SepProp :=
+  ptsToUninit (spF + 0x340#64) 8 ∗ ptsToUninit (spF + 0x368#64) 8 ∗ ptsToUninit (spF + 0x390#64) 8 ∗
+  ptsToUninit (spF + 0x3b8#64) 8 ∗ ptsToUninit (spF + 0x3e0#64) 8 ∗ ptsToUninit (spF + 0x408#64) 8 ∗
+  ptsToUninit (spF + 0x418#64) 8 ∗ ptsToUninit (spF + 0x430#64) 8
+
+private def StoresPartB1Written (pl : LinkPlacement) (spF : BitVec 64) : SepProp :=
+  ptsTo (spF + 0x340#64) .full (leBytes64 8#64) ∗ ptsTo (spF + 0x368#64) .full (leBytes64 8#64) ∗
+  ptsTo (spF + 0x390#64) .full (leBytes64 8#64) ∗ ptsTo (spF + 0x3b8#64) .full (leBytes64 8#64) ∗
+  ptsTo (spF + 0x3e0#64) .full (leBytes64 8#64) ∗ ptsTo (spF + 0x408#64) .full (leBytes64 8#64) ∗
+  ptsTo (spF + 0x418#64) .full (leBytes64 (pl.atomAddr cst8Atom.id)) ∗ ptsTo (spF + 0x430#64) .full (leBytes64 8#64)
+
+private def StoresPartB2Uninit (spF : BitVec 64) : SepProp :=
   ptsToUninit (spF + 0x310#64) 8 ∗ ptsToUninit (spF + 0x320#64) 8 ∗ ptsToUninit (spF + 0x330#64) 8 ∗ ptsToUninit (spF + 0x338#64) 8 ∗
-  ptsToUninit (spF + 0x340#64) 8 ∗ ptsToUninit (spF + 0x348#64) 8 ∗ ptsToUninit (spF + 0x368#64) 8 ∗ ptsToUninit (spF + 0x370#64) 8 ∗
-  ptsToUninit (spF + 0x390#64) 8 ∗ ptsToUninit (spF + 0x398#64) 8 ∗ ptsToUninit (spF + 0x3b8#64) 8 ∗ ptsToUninit (spF + 0x3c0#64) 8 ∗
-  ptsToUninit (spF + 0x3e0#64) 8 ∗ ptsToUninit (spF + 0x3e8#64) 8 ∗ ptsToUninit (spF + 0x408#64) 8 ∗
-  ptsToUninit (spF + 0x410#64) 8 ∗ ptsToUninit (spF + 0x418#64) 8 ∗ ptsToUninit (spF + 0x420#64) 16 ∗ ptsToUninit (spF + 0x430#64) 8 ∗
+  ptsToUninit (spF + 0x348#64) 8 ∗ ptsToUninit (spF + 0x370#64) 8 ∗ ptsToUninit (spF + 0x398#64) 8 ∗ ptsToUninit (spF + 0x3c0#64) 8 ∗
+  ptsToUninit (spF + 0x3e8#64) 8 ∗ ptsToUninit (spF + 0x410#64) 8 ∗ ptsToUninit (spF + 0x420#64) 16 ∗
   ptsToUninit (spF + 0x438#64) 8 ∗ ptsToUninit (spF + 0x440#64) 8 ∗ ptsToUninit (spF + 0x448#64) 8
 
-set_option maxHeartbeats 400000 in
+private def StoresPartB2Written (pl : LinkPlacement) (spF : BitVec 64) : SepProp :=
+  ptsTo (spF + 0x310#64) .full (leBytes64 0#64) ∗ ptsTo (spF + 0x320#64) .full (leBytes64 0#64) ∗
+  ptsTo (spF + 0x330#64) .full (leBytes64 0#64) ∗ ptsTo (spF + 0x338#64) .full (leBytes64 0#64) ∗
+  ptsTo (spF + 0x348#64) .full (leBytes64 0#64) ∗ ptsTo (spF + 0x370#64) .full (leBytes64 0#64) ∗
+  ptsTo (spF + 0x398#64) .full (leBytes64 0#64) ∗ ptsTo (spF + 0x3c0#64) .full (leBytes64 0#64) ∗
+  ptsTo (spF + 0x3e8#64) .full (leBytes64 0#64) ∗ ptsTo (spF + 0x410#64) .full (leBytes64 0#64) ∗
+  ptsTo (spF + 0x420#64) .full (leBytes128 (word128OfBytesLE cst16_off90Atom.bytes 0)) ∗
+  ptsTo (spF + 0x438#64) .full (leBytes64 0#64) ∗
+  ptsTo (spF + 0x440#64) .full (leBytes64 (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_53Atom.id)) ∗
+  ptsTo (spF + 0x448#64) .full (leBytes64 6#64)
+
+private theorem sep_merge2 {A1 B1 A2 B2 : SepProp} :
+    ((A1 ∗ B1) ∗ (A2 ∗ B2)) = ((A1 ∗ A2) ∗ (B1 ∗ B2)) := by
+  apply AtomSep.Entails.antisymm <;> sep_perm
+
+private theorem sep_merge3 {A1 B1 C1 A2 B2 C2 : SepProp} :
+    ((A1 ∗ B1 ∗ C1) ∗ (A2 ∗ B2 ∗ C2)) = ((A1 ∗ A2) ∗ (B1 ∗ B2) ∗ (C1 ∗ C2)) := by
+  apply AtomSep.Entails.antisymm <;> sep_perm
+
+private theorem split_320_stores_ab (spF : BitVec 64) :
+    ptsToUninit (spF + 0x310#64) 320 =
+      (StoresPartAUninit spF ∗ StoresPartB1Uninit spF ∗ StoresPartB2Uninit spF) := by
+  have h40 : ∀ (p p8 p16 p24 : BitVec 64),
+      p + 8#64 = p8 → p + 16#64 = p16 → p + 24#64 = p24 →
+      ptsToUninit p 40 =
+        ((ptsToUninit p16 8 ∗ ptsToUninit p24 16) ∗ ptsToUninit p 8 ∗ ptsToUninit p8 8) := fun p p8 p16 p24 h8 h16 h24 => by
+    rw [uninit40_8_8_8_16, h8, h16, h24]; apply AtomSep.Entails.antisymm <;> sep_perm
+  have h310 : ptsToUninit (spF + 0x310#64) 48 =
+      ((ptsToUninit (spF + 0x318#64) 8 ∗ ptsToUninit (spF + 0x328#64) 8) ∗
+       (ptsToUninit (spF + 0x310#64) 8 ∗ ptsToUninit (spF + 0x320#64) 8 ∗ ptsToUninit (spF + 0x330#64) 8 ∗ ptsToUninit (spF + 0x338#64) 8)) := by
+    rw [AtomSep.ptsToUninit_add (addr := spF + 0x310#64) (m := 32) (n := 16) (by decide),
+        show (spF + 0x310#64) + 32#64 = spF + 0x330#64 by rw [BitVec.add_assoc]; rfl,
+        uninit32_8x4, AtomSep.ptsToUninit_add (addr := spF + 0x330#64) (m := 8) (n := 8) (by decide)]
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+    apply AtomSep.Entails.antisymm <;> sep_perm
+  have h408 : ptsToUninit (spF + 0x408#64) 72 =
+      ((ptsToUninit (spF + 0x408#64) 8 ∗ ptsToUninit (spF + 0x418#64) 8 ∗ ptsToUninit (spF + 0x430#64) 8) ∗
+       (ptsToUninit (spF + 0x410#64) 8 ∗ ptsToUninit (spF + 0x420#64) 16 ∗ ptsToUninit (spF + 0x438#64) 8 ∗ ptsToUninit (spF + 0x440#64) 8 ∗ ptsToUninit (spF + 0x448#64) 8)) := by
+    rw [AtomSep.ptsToUninit_add (addr := spF + 0x408#64) (m := 40) (n := 32) (by decide),
+        show (spF + 0x408#64) + 40#64 = spF + 0x430#64 by rw [BitVec.add_assoc]; rfl,
+        uninit40_8_8_8_16, uninit32_8x4]
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]
+    apply AtomSep.Entails.antisymm <;> sep_perm
+  rw [AtomSep.ptsToUninit_add (addr := spF + 0x310#64) (m := 48) (n := 272) (by decide),
+      show (spF + 0x310#64) + 48#64 = spF + 0x340#64 by rw [BitVec.add_assoc]; rfl,
+      AtomSep.ptsToUninit_add (addr := spF + 0x340#64) (m := 40) (n := 232) (by decide),
+      show (spF + 0x340#64) + 40#64 = spF + 0x368#64 by rw [BitVec.add_assoc]; rfl,
+      AtomSep.ptsToUninit_add (addr := spF + 0x368#64) (m := 40) (n := 192) (by decide),
+      show (spF + 0x368#64) + 40#64 = spF + 0x390#64 by rw [BitVec.add_assoc]; rfl,
+      AtomSep.ptsToUninit_add (addr := spF + 0x390#64) (m := 40) (n := 152) (by decide),
+      show (spF + 0x390#64) + 40#64 = spF + 0x3b8#64 by rw [BitVec.add_assoc]; rfl,
+      AtomSep.ptsToUninit_add (addr := spF + 0x3b8#64) (m := 40) (n := 112) (by decide),
+      show (spF + 0x3b8#64) + 40#64 = spF + 0x3e0#64 by rw [BitVec.add_assoc]; rfl,
+      AtomSep.ptsToUninit_add (addr := spF + 0x3e0#64) (m := 40) (n := 72) (by decide),
+      show (spF + 0x3e0#64) + 40#64 = spF + 0x408#64 by rw [BitVec.add_assoc]; rfl,
+      h310, h408,
+      h40 (spF + 0x340#64) (spF + 0x348#64) (spF + 0x350#64) (spF + 0x358#64) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl),
+      h40 (spF + 0x368#64) (spF + 0x370#64) (spF + 0x378#64) (spF + 0x380#64) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl),
+      h40 (spF + 0x390#64) (spF + 0x398#64) (spF + 0x3a0#64) (spF + 0x3a8#64) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl),
+      h40 (spF + 0x3b8#64) (spF + 0x3c0#64) (spF + 0x3c8#64) (spF + 0x3d0#64) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl),
+      h40 (spF + 0x3e0#64) (spF + 0x3e8#64) (spF + 0x3f0#64) (spF + 0x3f8#64) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl)]
+  unfold StoresPartAUninit StoresPartB1Uninit StoresPartB2Uninit
+  -- Merge the 5 triples + 2 pairs using O(1) tree merges instead of a 34-conjunct sep_perm!
+  rw [← AtomSep.sepConj_assoc (P := _ ∗ _ ∗ _), sep_merge3,
+      ← AtomSep.sepConj_assoc (P := _ ∗ _ ∗ _), sep_merge3,
+      ← AtomSep.sepConj_assoc (P := _ ∗ _ ∗ _), sep_merge3,
+      ← AtomSep.sepConj_assoc (P := _ ∗ _ ∗ _), sep_merge3]
+  apply AtomSep.Entails.antisymm <;> (simp only [AtomSep.sepConj_assoc]; sep_perm)
+
+private theorem pack_stores_written (pl : LinkPlacement) (block : BitVec 64 → Nat → SepProp)
+    {spF : BitVec 64} (hst320 : (spF + 0x310#64).toNat + 320 ≤ 2 ^ 64) :
+    (StoresPartAWritten pl spF ∗ StoresPartB1Written pl spF ∗ StoresPartB2Written pl spF) ⊢
+      StoresOwn pl block (spF + 0x310#64) .full {} := by
+  have hd : ∀ (off p8 p16 p24 p32 pp : BitVec 64) (plen : Nat),
+      (spF + off) + 8#64 = spF + p8 → (spF + off) + 16#64 = spF + p16 →
+      (spF + off) + 24#64 = spF + p24 → (spF + off) + 32#64 = spF + p32 →
+      (ptsTo (spF + off) .full (leBytes64 0#64) ∗ ptsTo (spF + p8) .full (leBytes64 8#64) ∗
+       ptsTo (spF + p16) .full (leBytes64 0#64) ∗ ptsTo (spF + p24) .full (leBytes64 pp) ∗
+       ptsTo (spF + p32) .full (leBytes64 (BitVec.ofNat 64 plen))) =
+      ptsTo (spF + off) .full (dirHdrBytes 0 8#64 0 pp plen) := fun _ _ _ _ _ _ _ h8 h16 h24 h32 => by
+    rw [← h8, ← h16, ← h24, ← h32, ← join_dirHdr40]
+  unfold StoresPartAWritten StoresPartB1Written StoresPartB2Written
+  rw [split_simd_cst16 ((spF + 0x310#64) + 0x48#64) cst16_off40Atom.bytes 10, split_simd_cst16 (spF + 0x380#64) cst16_off50Atom.bytes 15,
+      split_simd_cst16 ((spF + 0x310#64) + 0x98#64) cst16_off60Atom.bytes 23, split_simd_cst16 (spF + 0x3d0#64) cst16_off70Atom.bytes 26,
+      split_simd_cst16 ((spF + 0x310#64) + 0xe8#64) cst16_off80Atom.bytes 17, split_simd_cst16 (spF + 0x420#64) cst16_off90Atom.bytes 8,
+      show (spF + 0x310#64) + 0x48#64 = spF + 0x358#64 by rw [BitVec.add_assoc]; rfl, show (spF + 0x358#64) + 8#64 = spF + 0x360#64 by rw [BitVec.add_assoc]; rfl,
+      show (spF + 0x380#64) + 8#64 = spF + 0x388#64 by rw [BitVec.add_assoc]; rfl, show (spF + 0x310#64) + 0x98#64 = spF + 0x3a8#64 by rw [BitVec.add_assoc]; rfl,
+      show (spF + 0x3a8#64) + 8#64 = spF + 0x3b0#64 by rw [BitVec.add_assoc]; rfl, show (spF + 0x3d0#64) + 8#64 = spF + 0x3d8#64 by rw [BitVec.add_assoc]; rfl,
+      show (spF + 0x310#64) + 0xe8#64 = spF + 0x3f8#64 by rw [BitVec.add_assoc]; rfl, show (spF + 0x3f8#64) + 8#64 = spF + 0x400#64 by rw [BitVec.add_assoc]; rfl,
+      show (spF + 0x420#64) + 8#64 = spF + 0x428#64 by rw [BitVec.add_assoc]; rfl]
+  refine Entails.trans ?_ (empty_storesOwn_of_hdrs pl block hst320)
+  rw [show (spF + 0x310#64) + 40#64 = spF + 0x338#64 by rw [BitVec.add_assoc]; rfl,
+      show (spF + 0x310#64) + 80#64 = spF + 0x360#64 by rw [BitVec.add_assoc]; rfl,
+      show (spF + 0x310#64) + 120#64 = spF + 0x388#64 by rw [BitVec.add_assoc]; rfl,
+      show (spF + 0x310#64) + 160#64 = spF + 0x3b0#64 by rw [BitVec.add_assoc]; rfl,
+      show (spF + 0x310#64) + 200#64 = spF + 0x3d8#64 by rw [BitVec.add_assoc]; rfl,
+      show (spF + 0x310#64) + 240#64 = spF + 0x400#64 by rw [BitVec.add_assoc]; rfl,
+      show (spF + 0x310#64) + 280#64 = spF + 0x428#64 by rw [BitVec.add_assoc]; rfl,
+      ← hd 0x310#64 0x318#64 0x320#64 0x328#64 0x330#64 _ 0 (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl),
+      ← hd 0x338#64 0x340#64 0x348#64 0x350#64 0x358#64 _ 10 (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl),
+      ← hd 0x360#64 0x368#64 0x370#64 0x378#64 0x380#64 _ 15 (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl),
+      ← hd 0x388#64 0x390#64 0x398#64 0x3a0#64 0x3a8#64 _ 23 (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl),
+      ← hd 0x3b0#64 0x3b8#64 0x3c0#64 0x3c8#64 0x3d0#64 _ 26 (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl),
+      ← hd 0x3d8#64 0x3e0#64 0x3e8#64 0x3f0#64 0x3f8#64 _ 17 (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl),
+      ← hd 0x400#64 0x408#64 0x410#64 0x418#64 0x420#64 _ 8 (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl),
+      ← hd 0x428#64 0x430#64 0x438#64 0x440#64 0x448#64 _ 6 (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl) (by rw [BitVec.add_assoc]; rfl)]
+  sep_perm
+
+private def mainSub678Atom : CodeAtom := {
+  id := { unit := "__main_sub", idx := 0x678 }, align := 4,
+  bytes := [0xe3#8, 0x23#8, 0x45#8, 0xa9#8, 0xf4#8, 0x43#8, 0x0c#8, 0x91#8, 0x0a#8, 0x00#8, 0x00#8, 0x90#8, 0xe0#8, 0xe3#8, 0x06#8, 0x91#8, 0xe1#8, 0xe3#8, 0x01#8, 0x91#8, 0xf9#8, 0xa3#8, 0x07#8, 0xa9#8, 0xe9#8, 0x23#8, 0x44#8, 0xa9#8, 0xe2#8, 0x43#8, 0x0c#8, 0x91#8, 0xe4#8, 0x03#8, 0x1b#8, 0xaa#8, 0xf7#8, 0x1f#8, 0x00#8, 0xf9#8, 0xfa#8, 0x57#8, 0x00#8, 0xf9#8, 0xf7#8, 0xe3#8, 0x01#8, 0x91#8, 0xf6#8, 0xa7#8, 0x08#8, 0xa9#8, 0x29#8, 0x00#8, 0x80#8, 0x52#8, 0xf6#8, 0x43#8, 0x0c#8, 0x91#8, 0xe9#8, 0x97#8, 0x01#8, 0xf9#8, 0x09#8, 0x00#8, 0x00#8, 0x90#8, 0x20#8, 0x01#8, 0xc0#8, 0x3d#8, 0x09#8, 0x00#8, 0x00#8, 0x90#8, 0x29#8, 0x01#8, 0x00#8, 0x91#8, 0xe9#8, 0xab#8, 0x01#8, 0xf9#8, 0x09#8, 0x00#8, 0x00#8, 0x90#8, 0x29#8, 0x01#8, 0x00#8, 0x91#8, 0x80#8, 0x82#8, 0x84#8, 0x3c#8, 0x40#8, 0x01#8, 0xc0#8, 0x3d#8, 0x0a#8, 0x00#8, 0x00#8, 0x90#8, 0xe9#8, 0xbf#8, 0x01#8, 0xf9#8, 0x09#8, 0x00#8, 0x00#8, 0x90#8, 0xe0#8, 0xe3#8, 0x80#8, 0x3d#8, 0x20#8, 0x01#8, 0xc0#8, 0x3d#8, 0x09#8, 0x00#8, 0x00#8, 0x90#8, 0x29#8, 0x01#8, 0x00#8, 0x91#8, 0xe8#8, 0xd7#8, 0x09#8, 0xa9#8, 0x08#8, 0x01#8, 0x80#8, 0x52#8, 0x80#8, 0x82#8, 0x89#8, 0x3c#8, 0x40#8, 0x01#8, 0xc0#8, 0x3d#8, 0x0a#8, 0x00#8, 0x00#8, 0x90#8, 0xe9#8, 0xd3#8, 0x01#8, 0xf9#8, 0x09#8, 0x00#8, 0x00#8, 0x90#8, 0x29#8, 0x01#8, 0x00#8, 0x91#8, 0xe9#8, 0xe7#8, 0x01#8, 0xf9#8, 0x09#8, 0x00#8, 0x00#8, 0x90#8, 0xe0#8, 0xf7#8, 0x80#8, 0x3d#8, 0x20#8, 0x01#8, 0xc0#8, 0x3d#8, 0x09#8, 0x00#8, 0x00#8, 0x90#8, 0x29#8, 0x01#8, 0x00#8, 0x91#8, 0xe8#8, 0x8f#8, 0x01#8, 0xf9#8, 0x80#8, 0x82#8, 0x8e#8, 0x3c#8, 0x40#8, 0x01#8, 0xc0#8, 0x3d#8, 0xe9#8, 0xfb#8, 0x01#8, 0xf9#8, 0x09#8, 0x00#8, 0x00#8, 0x90#8, 0x29#8, 0x01#8, 0x00#8, 0x91#8, 0xe8#8, 0xa3#8, 0x01#8, 0xf9#8, 0xe8#8, 0xb7#8, 0x01#8, 0xf9#8, 0xe8#8, 0xcb#8, 0x01#8, 0xf9#8, 0xe8#8, 0xdf#8, 0x01#8, 0xf9#8, 0xe8#8, 0xf3#8, 0x01#8, 0xf9#8, 0xe8#8, 0x07#8, 0x02#8, 0xf9#8, 0xe9#8, 0x0f#8, 0x02#8, 0xf9#8, 0xc9#8, 0x00#8, 0x80#8, 0x52#8, 0xe8#8, 0x1b#8, 0x02#8, 0xf9#8, 0x08#8, 0x00#8, 0x00#8, 0x90#8, 0x08#8, 0x01#8, 0x00#8, 0x91#8, 0xff#8, 0x8b#8, 0x01#8, 0xf9#8, 0xff#8, 0x93#8, 0x01#8, 0xf9#8, 0xff#8, 0x9f#8, 0x01#8, 0xf9#8, 0xff#8, 0x9b#8, 0x01#8, 0xf9#8, 0xff#8, 0xa7#8, 0x01#8, 0xf9#8, 0xff#8, 0xbb#8, 0x01#8, 0xf9#8, 0xff#8, 0xcf#8, 0x01#8, 0xf9#8, 0xff#8, 0xe3#8, 0x01#8, 0xf9#8, 0xff#8, 0xf7#8, 0x01#8, 0xf9#8, 0xff#8, 0x0b#8, 0x02#8, 0xf9#8, 0xe0#8, 0x0b#8, 0x81#8, 0x3d#8, 0xff#8, 0x1f#8, 0x02#8, 0xf9#8, 0xe8#8, 0x23#8, 0x02#8, 0xf9#8, 0xe9#8, 0x27#8, 0x02#8, 0xf9#8],
+  relocs := [
+    { offset := 8, kind := .adrpHi21, target := .atom cst16_off50Atom.id 0, addend := 0 },
+    { offset := 64, kind := .adrpHi21, target := .atom cst16_off40Atom.id 0, addend := 0 },
+    { offset := 68, kind := .ldst128Lo12, target := .atom cst16_off40Atom.id 0, addend := 0 },
+    { offset := 72, kind := .adrpHi21, target := .atom lanon_003f00a79e91920624d59726495b7b90_51Atom.id 0, addend := 0 },
+    { offset := 76, kind := .addLo12, target := .atom lanon_003f00a79e91920624d59726495b7b90_51Atom.id 0, addend := 0 },
+    { offset := 84, kind := .adrpHi21, target := .atom lanon_003f00a79e91920624d59726495b7b90_46Atom.id 0, addend := 0 },
+    { offset := 88, kind := .addLo12, target := .atom lanon_003f00a79e91920624d59726495b7b90_46Atom.id 0, addend := 0 },
+    { offset := 96, kind := .ldst128Lo12, target := .atom cst16_off50Atom.id 0, addend := 0 },
+    { offset := 100, kind := .adrpHi21, target := .atom cst16_off70Atom.id 0, addend := 0 },
+    { offset := 108, kind := .adrpHi21, target := .atom cst16_off60Atom.id 0, addend := 0 },
+    { offset := 116, kind := .ldst128Lo12, target := .atom cst16_off60Atom.id 0, addend := 0 },
+    { offset := 120, kind := .adrpHi21, target := .atom lanon_003f00a79e91920624d59726495b7b90_48Atom.id 0, addend := 0 },
+    { offset := 124, kind := .addLo12, target := .atom lanon_003f00a79e91920624d59726495b7b90_48Atom.id 0, addend := 0 },
+    { offset := 140, kind := .ldst128Lo12, target := .atom cst16_off70Atom.id 0, addend := 0 },
+    { offset := 144, kind := .adrpHi21, target := .atom cst16_off90Atom.id 0, addend := 0 },
+    { offset := 152, kind := .adrpHi21, target := .atom lanon_003f00a79e91920624d59726495b7b90_49Atom.id 0, addend := 0 },
+    { offset := 156, kind := .addLo12, target := .atom lanon_003f00a79e91920624d59726495b7b90_49Atom.id 0, addend := 0 },
+    { offset := 164, kind := .adrpHi21, target := .atom cst16_off80Atom.id 0, addend := 0 },
+    { offset := 172, kind := .ldst128Lo12, target := .atom cst16_off80Atom.id 0, addend := 0 },
+    { offset := 176, kind := .adrpHi21, target := .atom lanon_003f00a79e91920624d59726495b7b90_47Atom.id 0, addend := 0 },
+    { offset := 180, kind := .addLo12, target := .atom lanon_003f00a79e91920624d59726495b7b90_47Atom.id 0, addend := 0 },
+    { offset := 192, kind := .ldst128Lo12, target := .atom cst16_off90Atom.id 0, addend := 0 },
+    { offset := 200, kind := .adrpHi21, target := .atom cst8Atom.id 0, addend := 0 },
+    { offset := 204, kind := .addLo12, target := .atom cst8Atom.id 0, addend := 0 },
+    { offset := 244, kind := .adrpHi21, target := .atom lanon_003f00a79e91920624d59726495b7b90_53Atom.id 0, addend := 0 },
+    { offset := 248, kind := .addLo12, target := .atom lanon_003f00a79e91920624d59726495b7b90_53Atom.id 0, addend := 0 }] }
+
+private #derive_code_word_tree mainSub678Atom
+
+private theorem mainSub678Atom_ok : checkSubCodeAtom mainAtom mainSub678Atom 0x678 = true := by rfl_kernel
+
+private theorem shiftMain_addr (pl : LinkPlacement) {id : AtomId} (hne : id ≠ mainSub678Atom.id := by decide) :
+    (shiftAtomPl pl mainAtom.id mainSub678Atom.id 0x678).atomAddr id = pl.atomAddr id :=
+  shiftAtomPl_atomAddr_ne pl mainAtom.id mainSub678Atom.id id 0x678 hne
+
+private theorem step_740_to_774 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    {rb0 rb : MachineRegs} {spF : BitVec 64} {rest : SepProp} {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ CodeAtomLoaded mainAtom pl) (hspF_al : spF.toNat % 16 = 0)
+    (hs : rb.sp = spF) (h8 : rb.x8 = 8#64)
+    (hv0 : rb.simd.v0 = word128OfBytesLE cst16_off90Atom.bytes 0) (hsimd : MainSimdPreserved rb0 rb)
+    (hk : ∀ rb774 : MachineRegs, rb774.sp = spF → rb774.x0 = rb.x0 → rb774.x1 = rb.x1 → rb774.x2 = rb.x2 →
+      rb774.x3 = rb.x3 → rb774.x4 = rb.x4 → rb774.x8 = pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_53Atom.id →
+      rb774.x9 = 6#64 → rb774.x19 = rb.x19 → rb774.x20 = rb.x20 → rb774.x22 = rb.x22 →
+      rb774.x23 = rb.x23 → rb774.x24 = rb.x24 → rb774.x29 = rb.x29 →
+      rb774.simd.v0 = word128OfBytesLE cst16_off90Atom.bytes 0 → MainSimdPreserved rb0 rb774 →
+      Reaches onExit (pl.atomAddr mainAtom.id + 0x774#64)
+        (ctx ∗ regsOwn rb774 ∗ StoresPartB1Written pl spF ∗ rest) post) :
+    Reaches onExit (pl.atomAddr mainAtom.id + 0x740#64)
+      (ctx ∗ regsOwn rb ∗ StoresPartB1Uninit spF ∗ rest) post := by
+  let plSub := shiftAtomPl pl mainAtom.id mainSub678Atom.id 0x678
+  have hsub : ctx ⊢ CodeAtomLoaded mainSub678Atom plSub := Entails.trans hcode (codeAtomLoaded_subAtom mainSub678Atom_ok)
+  rw [show pl.atomAddr mainAtom.id + 0x740#64 = plSub.atomAddr mainSub678Atom.id + 0xc8#64 by
+    dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self, BitVec.add_assoc]; rfl]
+  unfold StoresPartB1Uninit
+  let rb_in : MachineRegs := { rb with sp := spF, x8 := 8#64, simd := { rb.simd with v0 := word128OfBytesLE cst16_off90Atom.bytes 0 } }
+  have hrb_eq : rb = rb_in := by cases rb; rename_i simd; cases simd; dsimp only [rb_in] at hs h8 hv0 ⊢; rw [hs, h8, hv0]
+  rw [show regsOwn rb = regsOwn rb_in from congrArg regsOwn hrb_eq]; clear hrb_eq; sym_steps 11
+  rw [show plSub.atomAddr mainSub678Atom.id + 0xfc#64 = pl.atomAddr mainAtom.id + 0x774#64 by
+    dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self, BitVec.add_assoc]; rfl]
+  refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun rb774 hrb774 => ?_
+  have h53 : plSub.atomAddr lanon_003f00a79e91920624d59726495b7b90_53Atom.id =
+      pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_53Atom.id := shiftMain_addr pl
+  have hcst8 : plSub.atomAddr cst8Atom.id = pl.atomAddr cst8Atom.id := shiftMain_addr pl
+  exact reaches_perm (hk rb774 (by rw [hrb774]) (by rw [hrb774]) (by rw [hrb774]) (by rw [hrb774]) (by rw [hrb774]) (by rw [hrb774])
+    (by rw [hrb774]; exact h53) (by rw [hrb774]; rfl) (by rw [hrb774]) (by rw [hrb774]) (by rw [hrb774]) (by rw [hrb774]) (by rw [hrb774]) (by rw [hrb774])
+    (by rw [hrb774]) (by rw [hrb774]; exact hsimd)) (by rw [hcst8]; unfold StoresPartB1Written; sep_perm)
+
+private theorem step_774_to_7ac {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    {rb0 rb : MachineRegs} {spF : BitVec 64} {rest : SepProp} {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ CodeAtomLoaded mainAtom pl) (hspF_al : spF.toNat % 16 = 0)
+    (hs : rb.sp = spF) (h8 : rb.x8 = pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_53Atom.id)
+    (h9 : rb.x9 = 6#64) (hv0 : rb.simd.v0 = word128OfBytesLE cst16_off90Atom.bytes 0) (hsimd : MainSimdPreserved rb0 rb)
+    (hk : ∀ rb7ac : MachineRegs, rb7ac.sp = spF → rb7ac.x0 = rb.x0 → rb7ac.x1 = rb.x1 → rb7ac.x2 = rb.x2 →
+      rb7ac.x3 = rb.x3 → rb7ac.x4 = rb.x4 → rb7ac.x19 = rb.x19 → rb7ac.x20 = rb.x20 → rb7ac.x22 = rb.x22 →
+      rb7ac.x23 = rb.x23 → rb7ac.x24 = rb.x24 → rb7ac.x29 = rb.x29 → MainSimdPreserved rb0 rb7ac →
+      Reaches onExit (pl.atomAddr mainAtom.id + 0x7ac#64)
+        (ctx ∗ regsOwn rb7ac ∗ StoresPartB2Written pl spF ∗ rest) post) :
+    Reaches onExit (pl.atomAddr mainAtom.id + 0x774#64)
+      (ctx ∗ regsOwn rb ∗ StoresPartB2Uninit spF ∗ rest) post := by
+  let plSub := shiftAtomPl pl mainAtom.id mainSub678Atom.id 0x678
+  have hsub : ctx ⊢ CodeAtomLoaded mainSub678Atom plSub := Entails.trans hcode (codeAtomLoaded_subAtom mainSub678Atom_ok)
+  rw [show pl.atomAddr mainAtom.id + 0x774#64 = plSub.atomAddr mainSub678Atom.id + 0xfc#64 by
+    dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self, BitVec.add_assoc]; rfl]
+  unfold StoresPartB2Uninit
+  let rb_in : MachineRegs := { rb with
+    sp := spF, x8 := pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_53Atom.id,
+    x9 := 6#64, simd := { rb.simd with v0 := word128OfBytesLE cst16_off90Atom.bytes 0 } }
+  have hrb_eq : rb = rb_in := by cases rb; rename_i simd; cases simd; dsimp only [rb_in] at hs h8 h9 hv0 ⊢; rw [hs, h8, h9, hv0]
+  rw [show regsOwn rb = regsOwn rb_in from congrArg regsOwn hrb_eq]; clear hrb_eq; sym_steps 14
+  rw [show plSub.atomAddr mainSub678Atom.id + 0x134#64 = pl.atomAddr mainAtom.id + 0x7ac#64 by
+    dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self, BitVec.add_assoc]; rfl]
+  refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun rb7ac hrb7ac => ?_
+  exact reaches_perm (hk rb7ac (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac])
+    (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac]; exact hsimd))
+    (by unfold StoresPartB2Written; sep_perm)
+
 private theorem step_740_to_7ac {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp)
     {rb0 rb : MachineRegs} {spF : BitVec 64} {sRem : Nat} {rest : SepProp} {post : BitVec 64 → SepProp}
@@ -264,26 +504,80 @@ private theorem step_740_to_7ac {onExit : ProcessOutcome → Prop} {pl : LinkPla
       Reaches onExit (pl.atomAddr mainAtom.id + 0x7ac#64)
         (ctx ∗ regsOwn rb7ac ∗ StackBelow spF sRem ∗ StoresOwn pl block (spF + 0x310#64) .full {} ∗ rest) post) :
     Reaches onExit (pl.atomAddr mainAtom.id + 0x740#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow spF sRem ∗ ptsTo (spF + 0x318#64) .full (leBytes64 8#64) ∗
-        ptsTo (spF + 0x328#64) .full (leBytes64 1#64) ∗ ptsTo (spF + 0x350#64) .full (leBytes64 (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id)) ∗
-        ptsTo ((spF + 0x310#64) + 0x48#64) .full (leBytes128 (word128OfBytesLE cst16_off40Atom.bytes 0)) ∗
-        ptsTo (spF + 0x378#64) .full (leBytes64 (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id)) ∗
-        ptsTo (spF + 0x380#64) .full (leBytes128 (word128OfBytesLE cst16_off50Atom.bytes 0)) ∗
-        ptsTo (spF + 0x3a0#64) .full (leBytes64 (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id)) ∗
-        ptsTo ((spF + 0x310#64) + 0x98#64) .full (leBytes128 (word128OfBytesLE cst16_off60Atom.bytes 0)) ∗
-        ptsTo (spF + 0x3c8#64) .full (leBytes64 (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id)) ∗
-        ptsTo (spF + 0x3d0#64) .full (leBytes128 (word128OfBytesLE cst16_off70Atom.bytes 0)) ∗
-        ptsTo (spF + 0x3f0#64) .full (leBytes64 (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id)) ∗
-        ptsTo ((spF + 0x310#64) + 0xe8#64) .full (leBytes128 (word128OfBytesLE cst16_off80Atom.bytes 0)) ∗
-        StoresPartBUninit spF ∗ rest) post := by
-  unfold StoresPartBUninit
-  let rb_in : MachineRegs := { rb with sp := spF, x8 := 8#64, simd := { rb.simd with v0 := word128OfBytesLE cst16_off90Atom.bytes 0 } }
-  have hrb_eq : rb = rb_in := by cases rb; rename_i simd; cases simd; dsimp only [rb_in] at hs h8 hv0 ⊢; rw [hs, h8, hv0]
-  rw [show regsOwn rb = regsOwn rb_in from congrArg regsOwn hrb_eq]; clear hrb_eq; sym_steps 25
-  refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun rb7ac hrb7ac => ?_
-  refine reaches_ent1 (pack_empty_stores_at_310 pl block hst320) (by simp only [BitVec.add_assoc]; sep_frame; exact Entails.rfl) ?_
-  exact reaches_perm (hk rb7ac (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac])
-    (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac]) (by rw [hrb7ac]; exact hsimd)) (by sep_cancel)
+      (ctx ∗ regsOwn rb ∗ StackBelow spF sRem ∗ StoresPartAWritten pl spF ∗ StoresPartB1Uninit spF ∗ StoresPartB2Uninit spF ∗ rest) post := by
+  refine reaches_perm (step_740_to_774 hcode hspF_al hs h8 hv0 hsimd
+    (rest := StackBelow spF sRem ∗ StoresPartAWritten pl spF ∗ StoresPartB2Uninit spF ∗ rest)
+    fun rb774 b1 b2 b3 b4 b5 b6 b8 b9 b19 b20 b22 b23 b24 b29 bv0 bsm => ?_) (by sep_perm)
+  refine reaches_perm (step_774_to_7ac hcode hspF_al b1 b8 b9 bv0 bsm
+    (rest := StackBelow spF sRem ∗ StoresPartAWritten pl spF ∗ StoresPartB1Written pl spF ∗ rest)
+    fun rb7ac c1 c2 c3 c4 c5 c6 c19 c20 c22 c23 c24 c29 csm => ?_) (by sep_perm)
+  refine reaches_ent1 (pack_stores_written pl block hst320) (by sep_frame; exact Entails.rfl) ?_
+  exact reaches_perm (hk rb7ac c1 (c2.trans b2) (c3.trans b3) (c4.trans b4) (c5.trans b5) (c6.trans b6)
+    (c19.trans b19) (c20.trans b20) (c22.trans b22) (c23.trans b23) (c24.trans b24) (c29.trans b29) csm) (by sep_perm)
+
+private theorem step_678_to_740_core {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    {rb0 rb : MachineRegs} {spF cstrBufPtr inPtr w40 w48 w58 : BitVec 64} {inCap inpLen pairsLen : Nat}
+    {Frame : SepProp} {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ CodeAtomLoaded mainAtom pl) (hspF_al : spF.toNat % 16 = 0)
+    (hc_pure : Cst16Pure pl)
+    (hsp : rb.sp = spF) (h19 : rb.x19 = cstrBufPtr) (h23 : rb.x23 = BitVec.ofNat 64 inCap)
+    (h24 : rb.x24 = BitVec.ofNat 64 pairsLen) (h27 : rb.x27 = BitVec.ofNat 64 inpLen)
+    (h29 : rb.x29 = rb0.sp - 96#64) (hsimd : MainSimdPreserved rb0 rb)
+    (hk : ∀ rb740 : MachineRegs,
+      rb740.sp = spF → rb740.x8 = 8#64 → rb740.simd.v0 = word128OfBytesLE cst16_off90Atom.bytes 0 →
+      MainSimdPreserved rb0 rb740 →
+      rb740.x0 = spF + 0x1b8#64 → rb740.x1 = spF + 0x78#64 → rb740.x2 = spF + 0x310#64 →
+      rb740.x3 = inPtr → rb740.x4 = BitVec.ofNat 64 inpLen → rb740.x19 = cstrBufPtr →
+      rb740.x20 = spF + 0x310#64 → rb740.x22 = spF + 0x310#64 → rb740.x23 = spF + 0x78#64 →
+      rb740.x24 = BitVec.ofNat 64 pairsLen → rb740.x29 = rb0.sp - 96#64 →
+      Reaches onExit (pl.atomAddr mainAtom.id + 0x740#64)
+        (ctx ∗ regsOwn rb740 ∗
+          ptsTo (spF + 0x38#64) .full (leBytes64 (BitVec.ofNat 64 inCap)) ∗
+          ptsTo (spF + 0x40#64) .full (leBytes64 w40 ++ leBytes64 w48) ∗
+          ptsTo (spF + 0x50#64) .full (leBytes64 inPtr ++ leBytes64 w58) ∗
+          ptsTo (spF + 0x78#64) .full (leBytes64 rb.x25 ++ leBytes64 w58) ∗
+          ptsTo (spF + 0x88#64) .full (leBytes64 rb.x22 ++ leBytes64 w40) ∗
+          ptsTo (spF + 0x98#64) .full (leBytes64 w48 ++ leBytes64 rb.x21) ∗
+          ptsTo (spF + 0xa8#64) .full (leBytes64 rb.x26) ∗
+          StoresPartAWritten pl spF ∗ Cst16Ro pl ∗ Frame) post) :
+    Reaches onExit (pl.atomAddr mainAtom.id + 0x678#64)
+      (ctx ∗ regsOwn rb ∗
+        ptsToUninit (spF + 56#64) 8 ∗
+        ptsTo (spF + 0x40#64) .full (leBytes64 w40 ++ leBytes64 w48) ∗
+        ptsTo (spF + 0x50#64) .full (leBytes64 inPtr ++ leBytes64 w58) ∗
+        ptsToUninit (spF + 0x78#64) 16 ∗ ptsToUninit (spF + 0x88#64) 16 ∗
+        ptsToUninit (spF + 0x98#64) 16 ∗ ptsToUninit (spF + 0xa8#64) 8 ∗
+        StoresPartAUninit spF ∗ Cst16Ro pl ∗ Frame) post := by
+  let plSub := shiftAtomPl pl mainAtom.id mainSub678Atom.id 0x678
+  have hsub : ctx ⊢ CodeAtomLoaded mainSub678Atom plSub := Entails.trans hcode (codeAtomLoaded_subAtom mainSub678Atom_ok)
+  rw [show pl.atomAddr mainAtom.id + 0x678#64 = plSub.atomAddr mainSub678Atom.id + 0#64 by
+    dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self, BitVec.add_zero]]
+  have hc_sub : Cst16Pure plSub := by
+    unfold Cst16Pure; rw [shiftMain_addr pl, shiftMain_addr pl, shiftMain_addr pl, shiftMain_addr pl, shiftMain_addr pl, shiftMain_addr pl]
+    exact hc_pure
+  have hro_eq : Cst16Ro pl = Cst16Ro plSub := by
+    unfold Cst16Ro; rw [shiftMain_addr pl, shiftMain_addr pl, shiftMain_addr pl, shiftMain_addr pl, shiftMain_addr pl, shiftMain_addr pl]
+  rw [hro_eq]
+  rcases hc_sub with ⟨⟨_, _⟩, ⟨_, _⟩, ⟨_, _⟩, ⟨_, _⟩, ⟨_, _⟩, ⟨_, _⟩⟩
+  unfold StoresPartAUninit Cst16Ro
+  let rb_in : MachineRegs := { rb with sp := spF, x19 := cstrBufPtr, x23 := BitVec.ofNat 64 inCap, x24 := BitVec.ofNat 64 pairsLen, x27 := BitVec.ofNat 64 inpLen, x29 := rb0.sp - 96#64 }
+  have hrb_eq : rb = rb_in := by cases rb; dsimp only [rb_in] at hsp h19 h23 h24 h27 h29 ⊢; rw [hsp, h19, h23, h24, h27, h29]
+  rw [show regsOwn rb = regsOwn rb_in from congrArg regsOwn hrb_eq]; clear hrb_eq
+  sym_steps 45
+  rw [show plSub.atomAddr mainSub678Atom.id + 0xc8#64 = pl.atomAddr mainAtom.id + 0x740#64 by
+    dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self, BitVec.add_assoc]; rfl]
+  refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun rb740 hrb740 => ?_
+  have hs51 : plSub.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id = pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id := shiftMain_addr pl
+  have hs46 : plSub.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id = pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_46Atom.id := shiftMain_addr pl
+  have hs48 : plSub.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id = pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_48Atom.id := shiftMain_addr pl
+  have hs49 : plSub.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id = pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_49Atom.id := shiftMain_addr pl
+  have hs47 : plSub.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id = pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id := shiftMain_addr pl
+  have hro_back : Cst16Ro plSub = Cst16Ro pl := hro_eq.symm
+  exact reaches_perm (hk rb740 (by rw [hrb740]) (by rw [hrb740]; rfl) (by rw [hrb740]) (by rw [hrb740]; exact hsimd)
+    (by rw [hrb740]) (by rw [hrb740]) (by rw [hrb740]) (by rw [hrb740]) (by rw [hrb740]) (by rw [hrb740])
+    (by rw [hrb740]) (by rw [hrb740]) (by rw [hrb740]) (by rw [hrb740]) (by rw [hrb740]))
+    (by rw [hs51, hs46, hs48, hs49, hs47, ← hro_back]; unfold StoresPartAWritten Cst16Ro; simp only [BitVec.add_assoc]; sep_perm)
 
 set_option maxHeartbeats 400000 in
 private theorem main_step_678_to_7ac {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -313,35 +607,39 @@ private theorem main_step_678_to_7ac {onExit : ProcessOutcome → Prop} {pl : Li
   have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := deps.mainCode
   obtain ⟨hc_pure, hc_ro⟩ := rodata_cst16_all (cliAllLoadedCtx_to_mainCore deps.loadedCtx)
   obtain ⟨_, hspF_al, hspF_ge, _, hspF_bnd⟩ := spF_props m rstk hsp0_al hsp0_bnd; set spF := rb0.sp - 1248#64
-  refine reaches_add_ro hc_pure hc_ro fun ⟨⟨_, _⟩, ⟨_, _⟩, ⟨_, _⟩, ⟨_, _⟩, ⟨_, _⟩, ⟨_, _⟩⟩ => ?_
+  refine reaches_add_ro hc_pure hc_ro fun hcp => ?_
   refine reaches_ent1 (parsedCallPost5c8_to_678 m.Block spF rb call) (by sep_frame; exact Entails.rfl) ?_; sym_open_inv as ⟨w40, w48, w58⟩
-  rw [AtomSep.ptsToUninit_add (addr := spF) (m := 56) (n := 8) (by decide), split_1056_for_678 spF, split_320_stores_open spF]
-  refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗ StackBelow spF (mainStackRem m rstk) ∗ ptsToUninit spF 56 ∗ ptsToUninit (spF + 56#64) 8 ∗
-      ptsTo (spF + 0x40#64) .full (leBytes64 w40) ∗ ptsTo (spF + 0x48#64) .full (leBytes64 w48) ∗ ptsTo (spF + 0x50#64) .full (leBytes64 inPtr) ∗ ptsTo (spF + 0x58#64) .full (leBytes64 w58) ∗
-      ptsToUninit (spF + 0x78#64) 16 ∗ ptsToUninit (spF + 0x88#64) 16 ∗ ptsToUninit (spF + 0x98#64) 16 ∗ ptsToUninit (spF + 0xa8#64) 8 ∗
-      ptsToUninit (spF + 0x318#64) 8 ∗ ptsToUninit (spF + 0x328#64) 8 ∗ ptsToUninit (spF + 0x350#64) 8 ∗ ptsToUninit (spF + 0x358#64) 16 ∗
-      ptsToUninit (spF + 0x378#64) 8 ∗ ptsToUninit (spF + 0x380#64) 16 ∗ ptsToUninit (spF + 0x3a0#64) 8 ∗ ptsToUninit (spF + 0x3a8#64) 16 ∗
-      ptsToUninit (spF + 0x3c8#64) 8 ∗ ptsToUninit (spF + 0x3d0#64) 16 ∗ ptsToUninit (spF + 0x3f0#64) 8 ∗ ptsToUninit (spF + 0x3f8#64) 16 ∗
-      Cst16Ro pl ∗ StoresPartBUninit spF ∗ CallHeapAt678 m.Block rb.x21 rb.x22 rb.x25 rb.x26 w40 w48 w58 call ∗
-      ptsToUninit (spF + 0x60#64) 24 ∗ ptsToUninit (spF + 0xb0#64) 264 ∗ ptsToUninit (spF + 0x1b8#64) 344 ∗ ptsToUninit (spF + 0x450#64) 48 ∗ rest)
-    (by unfold StoresPartBUninit; sep_perm) ?_
+  rw [AtomSep.ptsToUninit_add (addr := spF) (m := 56) (n := 8) (by decide), split_1056_for_678 spF, split_320_stores_ab spF]
+  refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗
+      ptsTo (spF + 0x40#64) .full (leBytes64 w40) ∗ ptsTo (spF + 0x48#64) .full (leBytes64 w48) ∗
+      ptsTo (spF + 0x50#64) .full (leBytes64 inPtr) ∗ ptsTo (spF + 0x58#64) .full (leBytes64 w58) ∗
+      ptsToUninit (spF + 56#64) 8 ∗
+      ptsToUninit (spF + 0x78#64) 16 ∗ ptsToUninit (spF + 0x88#64) 16 ∗
+      ptsToUninit (spF + 0x98#64) 16 ∗ ptsToUninit (spF + 0xa8#64) 8 ∗
+      StoresPartAUninit spF ∗ Cst16Ro pl ∗
+      (StackBelow spF (mainStackRem m rstk) ∗ ptsToUninit spF 56 ∗
+        StoresPartB1Uninit spF ∗ StoresPartB2Uninit spF ∗
+        CallHeapAt678 m.Block rb.x21 rb.x22 rb.x25 rb.x26 w40 w48 w58 call ∗
+        ptsToUninit (spF + 0x60#64) 24 ∗ ptsToUninit (spF + 0xb0#64) 264 ∗
+        ptsToUninit (spF + 0x1b8#64) 344 ∗ ptsToUninit (spF + 0x450#64) 48 ∗ rest))
+    (by sep_perm) ?_
   refine reaches_join_pair (spF + 0x40#64) (spF + 0x48#64) w40 w48 (by rw [BitVec.add_assoc]; rfl) (by sep_frame; exact Entails.rfl) ?_
-  refine reaches_join_pair (spF + 0x50#64) (spF + 0x58#64) inPtr w58 (by rw [BitVec.add_assoc]; rfl) (by sep_frame; exact Entails.rfl) ?_; dsimp only [Cst16Ro]
-  let rb_in : MachineRegs := { rb with sp := spF, x19 := cstrBufPtr, x23 := BitVec.ofNat 64 inCap, x24 := BitVec.ofNat 64 pairsLen, x27 := BitVec.ofNat 64 inpLen, x29 := rb0.sp - 96#64 }
-  have hrb_eq : rb = rb_in := by cases rb; dsimp only [rb_in] at hsp h19 h23 h24 h27 h29 ⊢; rw [hsp, h19, h23, h24, h27, h29]
-  rw [show regsOwn rb = regsOwn rb_in from congrArg regsOwn hrb_eq]; clear hrb_eq; sym_steps 45
-  refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun rb740 hrb740 => ?_
+  refine reaches_join_pair (spF + 0x50#64) (spF + 0x58#64) inPtr w58 (by rw [BitVec.add_assoc]; rfl) (by sep_frame; exact Entails.rfl) ?_
+  refine reaches_perm (step_678_to_740_core (rb0 := rb0) (rb := rb) (spF := spF)
+    (inPtr := inPtr) (w40 := w40) (w48 := w48) (w58 := w58)
+    (Frame := StackBelow spF (mainStackRem m rstk) ∗ ptsToUninit spF 56 ∗
+      StoresPartB1Uninit spF ∗ StoresPartB2Uninit spF ∗
+      CallHeapAt678 m.Block rb.x21 rb.x22 rb.x25 rb.x26 w40 w48 w58 call ∗
+      ptsToUninit (spF + 0x60#64) 24 ∗ ptsToUninit (spF + 0xb0#64) 264 ∗
+      ptsToUninit (spF + 0x1b8#64) 344 ∗ ptsToUninit (spF + 0x450#64) 48 ∗ rest)
+    hcode hspF_al hcp hsp h19 h23 h24 h27 h29 hsimd
+    fun rb740 hs740 hx8_740 hv0_740 hsm740 hx0_740 hx1_740 hx2_740 hx3_740 hx4_740 hx19_740 hx20_740 hx22_740 hx23_740 hx24_740 hx29_740 => ?_)
+    (by sep_perm)
   have hcall56 : (spF + 0x78#64).toNat + 56 ≤ 2 ^ 64 := (spF_off_props 0x78 56 hspF_al hspF_ge hspF_bnd).2.2
   have hst320 : (spF + 0x310#64).toNat + 320 ≤ 2 ^ 64 := (spF_off_props 0x310 320 hspF_al hspF_ge hspF_bnd).2.2
   rw [← ptsToU64_pair_eq (spF + 0x40#64), ← ptsToU64_pair_eq (spF + 0x50#64)]; unfold ptsToU64
   rw [show (spF + 0x40#64) + 8#64 = spF + 0x48#64 by rw [BitVec.add_assoc]; rfl, show (spF + 0x50#64) + 8#64 = spF + 0x58#64 by rw [BitVec.add_assoc]; rfl]
   refine reaches_ent1 (pack_callOwn_at_78 m.Block spF hcall56 rb.x21 rb.x22 rb.x25 rb.x26 w40 w48 w58 call) (by sep_frame; exact Entails.rfl) ?_
-  obtain ⟨hs740, hx8_740, hv0_740, hsm740, hx0_740, hx1_740, hx2_740, hx3_740, hx4_740, hx19_740, hx20_740, hx22_740, hx23_740, hx24_740, hx29_740⟩ :
-      rb740.sp = spF ∧ rb740.x8 = 8#64 ∧ rb740.simd.v0 = word128OfBytesLE cst16_off90Atom.bytes 0 ∧ MainSimdPreserved rb0 rb740 ∧
-      rb740.x0 = spF + 0x1b8#64 ∧ rb740.x1 = spF + 0x78#64 ∧ rb740.x2 = spF + 0x310#64 ∧ rb740.x3 = inPtr ∧ rb740.x4 = BitVec.ofNat 64 inpLen ∧
-      rb740.x19 = cstrBufPtr ∧ rb740.x20 = spF + 0x310#64 ∧ rb740.x22 = spF + 0x310#64 ∧ rb740.x23 = spF + 0x78#64 ∧ rb740.x24 = BitVec.ofNat 64 pairsLen ∧ rb740.x29 = rb0.sp - 96#64 :=
-    ⟨by rw [hrb740], by rw [hrb740]; rfl, by rw [hrb740], by rw [hrb740]; exact hsimd, by rw [hrb740], by rw [hrb740], by rw [hrb740],
-     by rw [hrb740], by rw [hrb740], by rw [hrb740], by rw [hrb740], by rw [hrb740], by rw [hrb740], by rw [hrb740], by rw [hrb740]⟩; clear hrb740
   exact reaches_perm (step_740_to_7ac (rb := rb740) (sRem := mainStackRem m rstk)
     (rest := Cst16Ro pl ∗ ptsToUninit spF 56 ∗ ptsTo (spF + 0x38#64) .full (leBytes64 (BitVec.ofNat 64 inCap)) ∗
       ptsTo (spF + 0x40#64) .full (leBytes64 w40) ∗ ptsTo (spF + 0x48#64) .full (leBytes64 w48) ∗ ptsTo (spF + 0x50#64) .full (leBytes64 inPtr) ∗
@@ -350,7 +648,7 @@ private theorem main_step_678_to_7ac {onExit : ProcessOutcome → Prop} {pl : Li
     m.Block hcode hspF_al hst320 hs740 hx8_740 hv0_740 hsm740 fun rb7ac a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 =>
       reaches_perm (hk rb7ac w40 w48 w58 a1 (a2.trans hx0_740) (a3.trans hx1_740) (a4.trans hx2_740) (a5.trans hx3_740) (a6.trans hx4_740)
         (a7.trans hx19_740) (a8.trans hx20_740) (a9.trans hx22_740) (a10.trans hx23_740) (a11.trans hx24_740) (a12.trans hx29_740) a13) (by sep_cancel))
-    (by dsimp only [Cst16Ro]; sep_perm)
+    (by sep_perm)
 
 /-! ## 3. Stage `+0x5c8 .. +0x678` & Full Post-Parse Pipeline `+0x550 .. +0x7ac` -/
 
@@ -451,10 +749,14 @@ private theorem main_step_5c8_to_678 {onExit : ProcessOutcome → Prop} {pl : Li
           refine reaches_forget_coins24 spF (BitVec.ofNat 64 cCap) cPtr (BitVec.ofNat 64 coinsBs.length) (by sep_frame; exact Entails.rfl) ?_
           sym_branch hbr_ne_send
           · have hns : ¬ (validIsSend v = true ∧ MAX_SEND_PLAINTEXT < origStdin.length) := by
-              rintro ⟨hvs, _⟩; cases v <;> try cases hvs
-              have hx25_s : rb.x25 = 0x8000000000000002#64 := hsend_iff.mpr ⟨peerName, peerDev, rfl⟩
-              have hrbD4_25 : rbD4.x25 = rb.x25 := by rw [hrbD4]
-              rw [hrbD4_25, hx25_s] at hbr_ne_send; simp at hbr_ne_send
+              rintro ⟨hvs, _⟩
+              cases v with
+              | init _ _ => cases hvs
+              | recv _ => cases hvs
+              | send _ =>
+                have hx25_s : rb.x25 = 0x8000000000000002#64 := hsend_iff.mpr ⟨peerName, peerDev, rfl⟩
+                have hrbD4_25 : rbD4.x25 = rb.x25 := by rw [hrbD4]
+                rw [hrbD4_25, hx25_s] at hbr_ne_send; simp at hbr_ne_send
             refine reaches_inspect_any (by sep_frame; exact Entails.rfl) fun rb678 hrb678 => ?_
             rw [parsedCallPost5c8_congr (block := m.Block) (spF := spF) (r1 := rb) (r2 := rb678)
               (by rw [hrb678, hrbD4]) (by rw [hrb678, hrbD4]) (by rw [hrb678, hrbD4]) (by rw [hrb678, hrbD4]) (by rw [hrb678, hrbD4])]

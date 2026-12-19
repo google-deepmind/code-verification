@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+meta import Lean
 public import ProofLib
 import ProofLib.IPM
 import ProofLib.VDec.V2
@@ -150,6 +151,645 @@ public theorem stackBelow_peek (sp : BitVec 64) (n : Nat) :
   conv_lhs => rw [h]
   sep_frame
 
+
+private meta def isArithProp (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``LE.le || h.isConstOf ``LT.lt || h.isConstOf ``GE.ge ||
+  h.isConstOf ``GT.gt || h.isConstOf ``Eq || h.isConstOf ``Ne ||
+  h.isConstOf ``Not || h.isConstOf ``And || h.isConstOf ``Or
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+
+private meta partial def pmNatVal? (e : Lean.Expr) : Option Nat :=
+  let e := e.cleanupAnnotations
+  if let some n := e.rawNatLit? then some n
+  else if e.isAppOfArity ``OfNat.ofNat 3 then (e.getArg! 1).rawNatLit?
+  else if e.isAppOfArity ``HAdd.hAdd 6 then
+    match pmNatVal? (e.getArg! 4), pmNatVal? (e.getArg! 5) with
+    | some a, some b => some (a + b) | _, _ => none
+  else if e.isAppOfArity ``HSub.hSub 6 then
+    match pmNatVal? (e.getArg! 4), pmNatVal? (e.getArg! 5) with
+    | some a, some b => some (a - b) | _, _ => none
+  else if e.isAppOfArity ``HMul.hMul 6 then
+    match pmNatVal? (e.getArg! 4), pmNatVal? (e.getArg! 5) with
+    | some a, some b => some (a * b) | _, _ => none
+  else if e.isAppOfArity ``Min.min 4 then
+    match pmNatVal? (e.getArg! 2), pmNatVal? (e.getArg! 3) with
+    | some a, some b => some (min a b) | _, _ => none
+  else if e.isAppOfArity ``Max.max 4 then
+    match pmNatVal? (e.getArg! 2), pmNatVal? (e.getArg! 3) with
+    | some a, some b => some (max a b) | _, _ => none
+  else none
+
+private meta def tryClosedNat (g : Lean.MVarId) : Lean.MetaM Bool := g.withContext do
+  let ty := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations
+  let tryClose (prf : Lean.Expr) : Lean.MetaM Bool := do
+    let saved ← Lean.saveState
+    try
+      if ← Lean.Meta.isDefEq (← Lean.Meta.inferType prf) ty then
+        g.assign prf; return true
+      else Lean.restoreState saved; return false
+    catch _ => Lean.restoreState saved; return false
+  let rflTrue ← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true)
+  if ty.isAppOfArity ``LE.le 4 then
+    if let (some a, some b) := (pmNatVal? (ty.getArg! 2), pmNatVal? (ty.getArg! 3)) then
+      if a ≤ b then
+        let prf := Lean.mkApp3 (Lean.mkConst ``Nat.le_of_ble_eq_true) (ty.getArg! 2) (ty.getArg! 3) rflTrue
+        if (← tryClose prf) then return true
+  else if ty.isAppOfArity ``LT.lt 4 then
+    if let (some a, some b) := (pmNatVal? (ty.getArg! 2), pmNatVal? (ty.getArg! 3)) then
+      if a < b then
+        let prf := Lean.mkApp3 (Lean.mkConst ``Nat.le_of_ble_eq_true) (Lean.mkApp (Lean.mkConst ``Nat.succ) (ty.getArg! 2)) (ty.getArg! 3) rflTrue
+        if (← tryClose prf) then return true
+  else if let some (_, l, r) := ty.eq? then
+    if let (some a, some b) := (pmNatVal? l, pmNatVal? r) then
+      if a == b then
+        if (← tryClose (← Lean.Meta.mkEqRefl l)) then return true
+  return false
+
+private meta def tryRewriteEqAndClose (g : Lean.MVarId) : Lean.MetaM Bool := g.withContext do
+  if (← tryClosedNat g) then return true
+  let ty := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations
+  let seed := (Lean.collectFVars {} ty).fvarSet
+  if seed.isEmpty then return false
+  let lctx ← Lean.getLCtx
+  let mut eqs : Array Lean.Expr := #[]
+  for decl in lctx do
+    if decl.isImplementationDetail then continue
+    let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+    if let some (_, dl, dr) := dty.eq? then
+      if (pmNatVal? dr).isSome then
+        let dfvs := (Lean.collectFVars {} dl).fvarSet
+        if fvarsOverlap dfvs seed then
+          eqs := eqs.push decl.toExpr
+  if eqs.isEmpty then return false
+  let saved ← Lean.saveState
+  try
+    let mut curG := g
+    for heq in eqs do
+      let res? ← curG.withContext do
+        try
+          let res ← curG.rewrite (← curG.getType) heq false
+          let g' ← curG.replaceTargetEq res.eNew res.eqProof
+          return some g'
+        catch _ => return none
+      if let some g' := res? then
+        curG := g'
+        if (← tryClosedNat curG) then return true
+    Lean.restoreState saved
+    return false
+  catch _ =>
+    Lean.restoreState saved
+    return false
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← tryRewriteEqAndClose g) then return
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let some g ← g.falseOrByContra | return
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let mut negFVar? : Option Lean.FVarId := none
+    let mut cands : Array (Lean.Expr × Lean.Expr × Lean.FVarIdSet × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      negFVar? := some decl.fvarId
+    let some negFVar := negFVar? | throwError "pm_omega: empty context"
+    let negExpr := Lean.mkFVar negFVar
+    let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+    let seed0 := (Lean.collectFVars {} negTy).fvarSet
+    let mut ignoreSet : Lean.FVarIdSet := {}
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      let s := decl.userName.toString
+      if s == "onExit" || s == "pl" || s == "ctx" || s == "m" || s == "env" || s == "mode" || s == "R" || s == "Frame" || s == "post" || s == "ab" || s == "tailPost" || s == "cur" || s == "rest" || s == "bs" || s == "fuel" || s == "hpl" || s == "hctx" || s == "hm" || s == "henv" || s == "dstPtr" || s == "bufPtr" || s == "sretPtr" || s == "dq" then
+        ignoreSet := ignoreSet.insert decl.fvarId
+    let seedTight := seed0.foldl (init := ({} : Lean.FVarIdSet)) fun acc fv =>
+      if ignoreSet.contains fv then acc else acc.insert fv
+    for decl in lctx do
+      if decl.isImplementationDetail || decl.fvarId == negFVar then continue
+      let nmStr := decl.userName.toString
+      if nmStr.startsWith "hcb_sc" then continue
+      let ty ← Lean.instantiateMVars decl.type
+      if !(← Lean.Meta.isProp ty) then continue
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      cands := cands.push (decl.toExpr, ty, fvs, !isAnd)
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    if (← tryFacts [negExpr]) then return
+    let mut t1aRaw : Array (Lean.Expr × Lean.FVarIdSet × Nat) := #[]
+    let mut t1b : Array Lean.Expr := #[negExpr]
+    let mut fvs1 := seedTight
+    for (e, ty, fvs, nonAnd) in cands do
+      if fvarsOverlap fvs seedTight then
+        t1b := t1b.push e
+        if nonAnd then t1aRaw := t1aRaw.push (e, fvs, ty.approxDepth.toNat)
+        fvs1 := fvs.foldl (init := fvs1) fun acc fv => if ignoreSet.contains fv then acc else acc.insert fv
+    let t1aSorted := t1aRaw.qsort (fun a b => a.2.2 < b.2.2)
+    -- Tier 0.5: single-fact omega (minimal kernel certificate!)
+    for (e, _, _) in t1aSorted do
+      if (← tryFacts [negExpr, e]) then return
+    -- Tier 0.6: facts whose non-ignored fvars are a subset of seedTight
+    let mut tSub : Array Lean.Expr := #[negExpr]
+    for (e, fvs, _) in t1aSorted do
+      let allIn := fvs.all fun fv => ignoreSet.contains fv || seedTight.contains fv
+      if allIn then tSub := tSub.push e
+    if tSub.size > 2 && tSub.size ≤ t1aSorted.size && (← tryFacts tSub.toList) then return
+    -- Tier 0.75: 2-fact omega (bounded to first 10 simplest facts -> at most 45 pairs)
+    let lim := min t1aSorted.size 10
+    for i in [:lim] do
+      for j in [i+1:lim] do
+        if (← tryFacts [negExpr, t1aSorted[i]!.1, t1aSorted[j]!.1]) then return
+    let t1a := #[negExpr] ++ t1aSorted.map (·.1)
+    if t1a.size > 1 && (← tryFacts t1a.toList) then return
+    if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+    let mut t2 : Array Lean.Expr := #[negExpr]
+    for (e, _, fvs, _) in cands do
+      if fvarsOverlap fvs fvs1 then
+        t2 := t2.push e
+    if t2.size > t1b.size && (← tryFacts t2.toList) then return
+    let mut t3 : Array Lean.Expr := #[negExpr]
+    for (e, _, fvs, _) in cands do
+      if fvarsOverlap fvs seed0 || fvarsOverlap fvs fvs1 then
+        t3 := t3.push e
+    if t3.size > 1 && (← tryFacts t3.toList) then return
+    let allFacts := #[negExpr] ++ cands.map (·.1)
+    if (← tryFacts allFacts.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    g.assign (← Lean.instantiateMVars g')
+
+local elab "pm_omega" : tactic => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+
+private theorem bv_add_assoc_eq (x a b c : BitVec 64) (h : a + b = c) : (x + a) + b = x + c := by
+  rw [BitVec.add_assoc, h]
+
+private theorem bv_add3_eq (x a b d c : BitVec 64) (h : a + b + d = c) :
+    ((x + a) + b) + d = x + c := by
+  rw [BitVec.add_assoc, BitVec.add_assoc, ← BitVec.add_assoc a b d, h]
+
+private theorem bv_add2_eq_add2 (x a b c d e : BitVec 64) (h1 : a + b = e) (h2 : c + d = e) :
+    (x + a) + b = (x + c) + d := by
+  rw [BitVec.add_assoc, h1, BitVec.add_assoc, h2]
+
+private theorem bv_add_sub_eq (x a b c : BitVec 64) (h : a - b = c) : (x + a) - b = x + c := by
+  subst h; bv_omega
+
+private theorem bv_sub_eq_sub_add (x a b c : BitVec 64) (h : b - c = a) : x - a = (x - b) + c := by
+  subst h; bv_omega
+
+private theorem nat_add_le_of_assoc {a b c d : Nat} (h : a + (b + c) ≤ d) : a + b + c ≤ d := by
+  rw [Nat.add_assoc]; exact h
+
+private theorem ab_bnd0 {x : BitVec 64} {bound sz : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hle : Nat.ble sz bound = true) :
+    x.toNat + sz ≤ 2 ^ 64 := by
+  have h := Nat.le_of_ble_eq_true hle; omega
+
+private theorem ab_bnd {x : BitVec 64} {bound off sz : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hle : Nat.ble (off + sz) bound = true) :
+    (x + BitVec.ofNat 64 off).toNat + sz ≤ 2 ^ 64 := by
+  have h := Nat.le_of_ble_eq_true hle
+  have hxlt := x.isLt
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat]
+  by_cases h1 : off < 2 ^ 64
+  · rw [Nat.mod_eq_of_lt h1]
+    by_cases h2 : x.toNat + off < 2 ^ 64
+    · rw [Nat.mod_eq_of_lt h2]; omega
+    · have : sz = 0 := by omega
+      subst this; exact Nat.le_of_lt (Nat.mod_lt _ (by decide))
+  · have : sz = 0 := by omega
+    subst this; exact Nat.le_of_lt (Nat.mod_lt _ (by decide))
+
+private theorem ab_bnd2 {x : BitVec 64} {bound a b sz : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hle : Nat.ble (a + b + sz) bound = true) :
+    (x + BitVec.ofNat 64 a + BitVec.ofNat 64 b).toNat + sz ≤ 2 ^ 64 := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact ab_bnd hx hle
+
+private theorem ab_bnd3 {x : BitVec 64} {bound a b c sz : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hle : Nat.ble (a + b + c + sz) bound = true) :
+    (x + BitVec.ofNat 64 a + BitVec.ofNat 64 b + BitVec.ofNat 64 c).toNat + sz ≤ 2 ^ 64 := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add, BitVec.add_assoc, ← BitVec.ofNat_add]
+  have h := Nat.le_of_ble_eq_true hle
+  exact ab_bnd hx (Nat.ble_eq.mpr (by omega))
+
+private theorem ab_bnd_sub {x : BitVec 64} {bound d sz : Nat}
+    (hle : bound ≤ x.toNat) (h1 : Nat.ble d bound = true) (h2 : Nat.ble sz d = true)
+    (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    (x - BitVec.ofNat 64 d).toNat + sz ≤ 2 ^ 64 := by
+  have hd_le := Nat.le_of_ble_eq_true h1
+  have hsz := Nat.le_of_ble_eq_true h2
+  have hd64 : d < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_of_ble_eq_true h3) (by decide)
+  have hxlt := x.isLt
+  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]; omega),
+      BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]
+  omega
+
+private theorem ab_bnd_sub_add {x : BitVec 64} {bound d k sz : Nat}
+    (hle : bound ≤ x.toNat) (h1 : Nat.ble d bound = true) (h2 : Nat.ble (k + sz) d = true)
+    (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    ((x - BitVec.ofNat 64 d) + BitVec.ofNat 64 k).toNat + sz ≤ 2 ^ 64 := by
+  have hsub := ab_bnd_sub hle h1 (Nat.ble_eq.mpr (Nat.le_refl d)) h3
+  exact ab_bnd hsub h2
+
+private theorem ab_bnd_sub_add2 {x : BitVec 64} {bound d k1 k2 sz : Nat}
+    (hle : bound ≤ x.toNat) (h1 : Nat.ble d bound = true) (h2 : Nat.ble (k1 + k2 + sz) d = true)
+    (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    (((x - BitVec.ofNat 64 d) + BitVec.ofNat 64 k1) + BitVec.ofNat 64 k2).toNat + sz ≤ 2 ^ 64 := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact ab_bnd_sub_add hle h1 h2 h3
+
+private theorem ab_al {x : BitVec 64} {m k bound off : Nat}
+    (hal : x.toNat % m = 0) (hx : x.toNat + bound ≤ 2 ^ 64)
+    (hkm : Nat.beq (m % k) 0 = true) (hkoff : Nat.beq (off % k) 0 = true)
+    (hlt : Nat.ble (off + 1) bound = true) :
+    (x + BitVec.ofNat 64 off).toNat % k = 0 := by
+  have h1 := Nat.eq_of_beq_eq_true hkm
+  have h2 := Nat.eq_of_beq_eq_true hkoff
+  have h3 := Nat.le_of_ble_eq_true hlt
+  have hxlt := x.isLt
+  have hoff64 : off < 2 ^ 64 := by omega
+  have hsum : x.toNat + off < 2 ^ 64 := by omega
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hoff64, Nat.mod_eq_of_lt hsum]
+  have hxk : x.toNat % k = 0 :=
+    Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (Nat.dvd_of_mod_eq_zero h1) (Nat.dvd_of_mod_eq_zero hal))
+  rw [Nat.add_mod, hxk, h2, Nat.zero_mod]
+
+private theorem ab_al2 {x : BitVec 64} {m k bound a b : Nat}
+    (hal : x.toNat % m = 0) (hx : x.toNat + bound ≤ 2 ^ 64)
+    (hkm : Nat.beq (m % k) 0 = true) (hkoff : Nat.beq ((a + b) % k) 0 = true)
+    (hlt : Nat.ble (a + b + 1) bound = true) :
+    (x + BitVec.ofNat 64 a + BitVec.ofNat 64 b).toNat % k = 0 := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact ab_al hal hx hkm hkoff hlt
+
+private theorem ab_al_sub {x : BitVec 64} {m k bound d : Nat}
+    (hal : x.toNat % m = 0) (hle : bound ≤ x.toNat)
+    (hkm : Nat.beq (m % k) 0 = true) (hkd : Nat.beq (d % k) 0 = true)
+    (h1 : Nat.ble d bound = true) (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    (x - BitVec.ofNat 64 d).toNat % k = 0 := by
+  have h1' := Nat.le_of_ble_eq_true h1
+  have hd64 : d < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_of_ble_eq_true h3) (by decide)
+  have hm := Nat.eq_of_beq_eq_true hkm
+  have hd := Nat.eq_of_beq_eq_true hkd
+  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]; omega),
+      BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]
+  have hxk : k ∣ x.toNat := Nat.dvd_trans (Nat.dvd_of_mod_eq_zero hm) (Nat.dvd_of_mod_eq_zero hal)
+  exact Nat.mod_eq_zero_of_dvd (Nat.dvd_sub hxk (Nat.dvd_of_mod_eq_zero hd))
+
+private theorem ab_al_sub_add {x : BitVec 64} {m k bound d off : Nat}
+    (hal : x.toNat % m = 0) (hle : bound ≤ x.toNat)
+    (hkm : Nat.beq (m % k) 0 = true) (hkd : Nat.beq (d % k) 0 = true)
+    (hkoff : Nat.beq (off % k) 0 = true)
+    (h1 : Nat.ble d bound = true) (h2 : Nat.ble (off + 1) d = true)
+    (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    ((x - BitVec.ofNat 64 d) + BitVec.ofNat 64 off).toNat % k = 0 := by
+  have hsub_al := ab_al_sub hal hle hkm hkd h1 h3
+  have hsub_bnd := ab_bnd_sub hle h1 (Nat.ble_eq.mpr (Nat.le_refl d)) h3
+  exact ab_al hsub_al hsub_bnd (Nat.beq_eq.mpr (Nat.mod_self k)) hkoff h2
+
+private theorem ab_ne0 {x : BitVec 64} {bound off : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hpos : Nat.ble 1 off = true) (hlt : Nat.ble (off + 1) bound = true) :
+    x + BitVec.ofNat 64 off ≠ 0#64 := by
+  have h1 := Nat.le_of_ble_eq_true hpos
+  have h2 := Nat.le_of_ble_eq_true hlt
+  intro heq; have h0 := congrArg BitVec.toNat heq
+  have hxlt := x.isLt
+  have hoff64 : off < 2 ^ 64 := by omega
+  have hsum : x.toNat + off < 2 ^ 64 := by omega
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hoff64, Nat.mod_eq_of_lt hsum] at h0
+  change _ = 0 at h0; omega
+
+private theorem ab_ne0_2 {x : BitVec 64} {bound a b : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hpos : Nat.ble 1 (a + b) = true) (hlt : Nat.ble (a + b + 1) bound = true) :
+    x + BitVec.ofNat 64 a + BitVec.ofNat 64 b ≠ 0#64 := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact ab_ne0 hx hpos hlt
+
+private theorem ab_ne0_sub_add {x : BitVec 64} {bound d off : Nat}
+    (hle : bound ≤ x.toNat) (hpos : Nat.ble 1 off = true) (hoff : Nat.ble (off + 1) d = true)
+    (h1 : Nat.ble d bound = true) (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    (x - BitVec.ofNat 64 d) + BitVec.ofNat 64 off ≠ 0#64 := by
+  have hsub_bnd := ab_bnd_sub hle h1 (Nat.ble_eq.mpr (Nat.le_refl d)) h3
+  exact ab_ne0 hsub_bnd hpos hoff
+
+private meta partial def natLit? (e : Lean.Expr) : Option Nat :=
+  let e := e.cleanupAnnotations
+  if let some n := e.rawNatLit? then some n
+  else if e.isAppOfArity ``OfNat.ofNat 3 then
+    (e.getArg! 1).rawNatLit?
+  else if e.isAppOfArity ``BitVec.ofNat 2 then
+    natLit? (e.getArg! 1)
+  else if e.isAppOfArity ``HAdd.hAdd 6 then
+    match natLit? (e.getArg! 4), natLit? (e.getArg! 5) with
+    | some a, some b => some (a + b)
+    | _, _ => none
+  else if e.isAppOfArity ``HSub.hSub 6 then
+    match natLit? (e.getArg! 4), natLit? (e.getArg! 5) with
+    | some a, some b => some (a - b)
+    | _, _ => none
+  else if e.isAppOfArity ``HMul.hMul 6 then
+    match natLit? (e.getArg! 4), natLit? (e.getArg! 5) with
+    | some a, some b => some (a * b)
+    | _, _ => none
+  else if e.isAppOfArity ``HPow.hPow 6 then
+    match natLit? (e.getArg! 4), natLit? (e.getArg! 5) with
+    | some a, some b => if b ≤ 64 then some (a ^ b) else none
+    | _, _ => none
+  else none
+
+private meta partial def peelBvAdd (e : Lean.Expr) : Lean.Expr × List Nat :=
+  let e := e.cleanupAnnotations
+  if e.isAppOfArity ``HAdd.hAdd 6 then
+    match natLit? (e.getArg! 5) with
+    | some k =>
+      let (base, offs) := peelBvAdd (e.getArg! 4)
+      (base, offs ++ [k])
+    | none => (e, [])
+  else (e, [])
+
+private meta def peelBvSub (e : Lean.Expr) : Option (Lean.Expr × Nat) :=
+  let e := e.cleanupAnnotations
+  if e.isAppOfArity ``HSub.hSub 6 then
+    match natLit? (e.getArg! 5) with
+    | some d => some (e.getArg! 4, d)
+    | none => none
+  else none
+
+private meta def tryFastBv (g : Lean.MVarId) : Lean.MetaM Bool := g.withContext do
+  let ty ← Lean.instantiateMVars (← g.getType)
+  let ty := ty.cleanupAnnotations
+  let tryClose (prf : Lean.Expr) : Lean.MetaM Bool := do
+    let saved ← Lean.saveState
+    try
+      let pty ← Lean.Meta.inferType prf
+      if ← Lean.Meta.isDefEq pty ty then
+        g.assign prf
+        return true
+      else
+        Lean.restoreState saved; return false
+    catch _ =>
+      Lean.restoreState saved; return false
+  let rflTrue ← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true)
+  let mkBv (n : Nat) := Lean.mkApp2 (Lean.mkConst ``BitVec.ofNat) (Lean.mkRawNatLit 64) (Lean.mkRawNatLit n)
+  -- 1. Equality
+  if let some (eqTy, lhs, rhs) := ty.eq? then
+    let eqTy := eqTy.cleanupAnnotations
+    if eqTy.isAppOfArity ``BitVec 1 then
+      -- 1a. x + a + ... = x + c + ...
+      let (lb, loffs) := peelBvAdd lhs
+      let (rb, roffs) := peelBvAdd rhs
+      if lb == rb then
+        let lsum := loffs.foldl (· + ·) 0
+        let rsum := roffs.foldl (· + ·) 0
+        if lsum % (2 ^ 64) == rsum % (2 ^ 64) then
+          if loffs.length == 2 && roffs.length == 1 then
+            let prf := Lean.mkApp5 (Lean.mkConst ``bv_add_assoc_eq) lb (mkBv loffs[0]!) (mkBv loffs[1]!) (mkBv roffs[0]!)
+              (← Lean.Meta.mkEqRefl (mkBv roffs[0]!))
+            if (← tryClose prf) then return true
+          else if loffs.length == 1 && roffs.length == 2 then
+            let prf0 := Lean.mkApp5 (Lean.mkConst ``bv_add_assoc_eq) rb (mkBv roffs[0]!) (mkBv roffs[1]!) (mkBv loffs[0]!)
+              (← Lean.Meta.mkEqRefl (mkBv loffs[0]!))
+            let prf ← Lean.Meta.mkEqSymm prf0
+            if (← tryClose prf) then return true
+          else if loffs.length == 3 && roffs.length == 1 then
+            let prf := Lean.mkApp6 (Lean.mkConst ``bv_add3_eq) lb (mkBv loffs[0]!) (mkBv loffs[1]!) (mkBv loffs[2]!) (mkBv roffs[0]!)
+              (← Lean.Meta.mkEqRefl (mkBv roffs[0]!))
+            if (← tryClose prf) then return true
+          else if loffs.length == 2 && roffs.length == 2 then
+            let e := lsum % (2 ^ 64)
+            let prf := Lean.mkAppN (Lean.mkConst ``bv_add2_eq_add2)
+              #[lb, mkBv loffs[0]!, mkBv loffs[1]!, mkBv roffs[0]!, mkBv roffs[1]!, mkBv e,
+                ← Lean.Meta.mkEqRefl (mkBv e), ← Lean.Meta.mkEqRefl (mkBv e)]
+            if (← tryClose prf) then return true
+      -- 1b. (x + a) - b = x + c
+      if let some (lsubL, b) := peelBvSub lhs then
+        let (xL, xOffs) := peelBvAdd lsubL
+        if xOffs.length == 1 && xL == rb && roffs.length == 1 then
+          let a := xOffs[0]!; let c := roffs[0]!
+          if a ≥ b && (a - b) % (2 ^ 64) == c % (2 ^ 64) then
+            let prf := Lean.mkApp5 (Lean.mkConst ``bv_add_sub_eq) xL (mkBv a) (mkBv b) (mkBv c)
+              (← Lean.Meta.mkEqRefl (mkBv c))
+            if (← tryClose prf) then return true
+      -- 1c. x - a = (x - b) + c
+      if let some (xL, a) := peelBvSub lhs then
+        if roffs.length == 1 then
+          if let some (xR, b) := peelBvSub rb then
+            let c := roffs[0]!
+            if xL == xR && b ≥ c && (b - c) % (2 ^ 64) == a % (2 ^ 64) then
+              let prf := Lean.mkApp5 (Lean.mkConst ``bv_sub_eq_sub_add) xL (mkBv a) (mkBv b) (mkBv c)
+                (← Lean.Meta.mkEqRefl (mkBv a))
+              if (← tryClose prf) then return true
+    -- 2. Alignment: p.toNat % k = 0
+    if lhs.isAppOfArity ``HMod.hMod 6 && natLit? rhs == some 0 then
+      if let some k := natLit? (lhs.getArg! 5) then
+        if k > 0 then
+          let arg := (lhs.getArg! 4).cleanupAnnotations
+          if arg.isAppOfArity ``BitVec.toNat 2 then
+            let (base, offs) := peelBvAdd (arg.getArg! 1)
+            let offSum := offs.foldl (· + ·) 0
+            if offSum % k == 0 then
+              let lctx ← Lean.getLCtx
+              -- 2a. base + offs
+              if offs.length == 1 || offs.length == 2 then
+                let mut alHyps : Array (Lean.Expr × Nat) := #[]
+                let mut bndHyps : Array (Lean.Expr × Nat) := #[]
+                for decl in lctx do
+                  if decl.isImplementationDetail then continue
+                  let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+                  if let some (_, dl, dr) := dty.eq? then
+                    if dl.isAppOfArity ``HMod.hMod 6 && natLit? dr == some 0 then
+                      if let some m := natLit? (dl.getArg! 5) then
+                        if m % k == 0 then
+                          let da := (dl.getArg! 4).cleanupAnnotations
+                          if da.isAppOfArity ``BitVec.toNat 2 && da.getArg! 1 == base then
+                            alHyps := alHyps.push (decl.toExpr, m)
+                  else if dty.isAppOfArity ``LE.le 4 && natLit? (dty.getArg! 3) == some (2 ^ 64) then
+                    let dl := (dty.getArg! 2).cleanupAnnotations
+                    if dl.isAppOfArity ``HAdd.hAdd 6 then
+                      let da := (dl.getArg! 4).cleanupAnnotations
+                      if da.isAppOfArity ``BitVec.toNat 2 && da.getArg! 1 == base then
+                        if let some b := natLit? (dl.getArg! 5) then
+                          if offSum < b then bndHyps := bndHyps.push (decl.toExpr, b)
+                for (hal, m) in alHyps do
+                  for (hb, b) in bndHyps do
+                    let prf := match offs with
+                      | [o0] => Lean.mkAppN (Lean.mkConst ``ab_al)
+                          #[base, Lean.mkRawNatLit m, Lean.mkRawNatLit k, Lean.mkRawNatLit b,
+                            Lean.mkRawNatLit o0, hal, hb, rflTrue, rflTrue, rflTrue]
+                      | [o0, o1] => Lean.mkAppN (Lean.mkConst ``ab_al2)
+                          #[base, Lean.mkRawNatLit m, Lean.mkRawNatLit k, Lean.mkRawNatLit b,
+                            Lean.mkRawNatLit o0, Lean.mkRawNatLit o1, hal, hb, rflTrue, rflTrue, rflTrue]
+                      | _ => hb
+                    if (← tryClose prf) then return true
+              -- 2b. (x - d) or (x - d) + off
+              if let some (xBase, d) := peelBvSub base then
+                if d % k == 0 && d < 2 ^ 64 && offs.length ≤ 1 then
+                  let mut alHyps : Array (Lean.Expr × Nat) := #[]
+                  let mut leHyps : Array (Lean.Expr × Nat) := #[]
+                  for decl in lctx do
+                    if decl.isImplementationDetail then continue
+                    let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+                    if let some (_, dl, dr) := dty.eq? then
+                      if dl.isAppOfArity ``HMod.hMod 6 && natLit? dr == some 0 then
+                        if let some m := natLit? (dl.getArg! 5) then
+                          if m % k == 0 then
+                            let da := (dl.getArg! 4).cleanupAnnotations
+                            if da.isAppOfArity ``BitVec.toNat 2 && da.getArg! 1 == xBase then
+                              alHyps := alHyps.push (decl.toExpr, m)
+                    else if dty.isAppOfArity ``LE.le 4 then
+                      let dr := (dty.getArg! 3).cleanupAnnotations
+                      if dr.isAppOfArity ``BitVec.toNat 2 && dr.getArg! 1 == xBase then
+                        if let some b := natLit? (dty.getArg! 2) then
+                          if d ≤ b then leHyps := leHyps.push (decl.toExpr, b)
+                  for (hal, m) in alHyps do
+                    for (hle, b) in leHyps do
+                      if offs.isEmpty then
+                        let prf := Lean.mkAppN (Lean.mkConst ``ab_al_sub)
+                          #[xBase, Lean.mkRawNatLit m, Lean.mkRawNatLit k, Lean.mkRawNatLit b,
+                            Lean.mkRawNatLit d, hal, hle, rflTrue, rflTrue, rflTrue, rflTrue]
+                        if (← tryClose prf) then return true
+                      else if offs.length == 1 && offs[0]! < d then
+                        let prf := Lean.mkAppN (Lean.mkConst ``ab_al_sub_add)
+                          #[xBase, Lean.mkRawNatLit m, Lean.mkRawNatLit k, Lean.mkRawNatLit b,
+                            Lean.mkRawNatLit d, Lean.mkRawNatLit offs[0]!, hal, hle,
+                            rflTrue, rflTrue, rflTrue, rflTrue, rflTrue, rflTrue]
+                        if (← tryClose prf) then return true
+  -- 3. Upper bound: p.toNat + sz ≤ 2 ^ 64 or p.toNat + sz1 + sz2 ≤ 2 ^ 64
+  if ty.isAppOfArity ``LE.le 4 && natLit? (ty.getArg! 3) == some (2 ^ 64) then
+    let lhs := (ty.getArg! 2).cleanupAnnotations
+    if lhs.isAppOfArity ``HAdd.hAdd 6 then
+      let (pExpr?, sz?, wrapAssoc) :=
+        let a := (lhs.getArg! 4).cleanupAnnotations
+        match natLit? (lhs.getArg! 5) with
+        | some s2 =>
+          if a.isAppOfArity ``BitVec.toNat 2 then (some (a.getArg! 1), some s2, none)
+          else if a.isAppOfArity ``HAdd.hAdd 6 then
+            let aa := (a.getArg! 4).cleanupAnnotations
+            match natLit? (a.getArg! 5) with
+            | some s1 =>
+              if aa.isAppOfArity ``BitVec.toNat 2 then
+                (some (aa.getArg! 1), some (s1 + s2), some (aa, a.getArg! 5, lhs.getArg! 5))
+              else (none, none, none)
+            | none => (none, none, none)
+          else (none, none, none)
+        | none => (none, none, none)
+      if let (some pExpr, some sz) := (pExpr?, sz?) then
+        let finish (prf : Lean.Expr) : Lean.MetaM Bool := do
+          let prf' := match wrapAssoc with
+            | none => prf
+            | some (aa, s1e, s2e) =>
+              Lean.mkAppN (Lean.mkConst ``nat_add_le_of_assoc) #[aa, s1e, s2e, ty.getArg! 3, prf]
+          tryClose prf'
+        let (base, offs) := peelBvAdd pExpr
+        let totalOff := offs.foldl (· + ·) 0
+        let lctx ← Lean.getLCtx
+        -- 3a. base has bound hyp: base.toNat + b ≤ 2 ^ 64
+        for decl in lctx do
+          if decl.isImplementationDetail then continue
+          let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+          if dty.isAppOfArity ``LE.le 4 && natLit? (dty.getArg! 3) == some (2 ^ 64) then
+            let dl := (dty.getArg! 2).cleanupAnnotations
+            if dl.isAppOfArity ``HAdd.hAdd 6 then
+              let da := (dl.getArg! 4).cleanupAnnotations
+              if da.isAppOfArity ``BitVec.toNat 2 && da.getArg! 1 == base then
+                if let some b := natLit? (dl.getArg! 5) then
+                  if totalOff + sz ≤ b then
+                    let prf? := match offs with
+                      | [] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd0)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit sz, decl.toExpr, rflTrue]
+                      | [o0] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit o0, Lean.mkRawNatLit sz, decl.toExpr, rflTrue]
+                      | [o0, o1] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd2)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit o0, Lean.mkRawNatLit o1, Lean.mkRawNatLit sz, decl.toExpr, rflTrue]
+                      | [o0, o1, o2] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd3)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit o0, Lean.mkRawNatLit o1, Lean.mkRawNatLit o2, Lean.mkRawNatLit sz, decl.toExpr, rflTrue]
+                      | _ => none
+                    if let some prf := prf? then
+                      if (← finish prf) then return true
+        -- 3b. base = xBase - d, with hyp b ≤ xBase.toNat
+        if let some (xBase, d) := peelBvSub base then
+          if totalOff + sz ≤ d && d < 2 ^ 64 then
+            for decl in lctx do
+              if decl.isImplementationDetail then continue
+              let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+              if dty.isAppOfArity ``LE.le 4 then
+                let dr := (dty.getArg! 3).cleanupAnnotations
+                if dr.isAppOfArity ``BitVec.toNat 2 && dr.getArg! 1 == xBase then
+                  if let some b := natLit? (dty.getArg! 2) then
+                    if d ≤ b then
+                      let prf? := match offs with
+                        | [] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd_sub)
+                            #[xBase, Lean.mkRawNatLit b, Lean.mkRawNatLit d, Lean.mkRawNatLit sz, decl.toExpr, rflTrue, rflTrue, rflTrue]
+                        | [o0] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd_sub_add)
+                            #[xBase, Lean.mkRawNatLit b, Lean.mkRawNatLit d, Lean.mkRawNatLit o0, Lean.mkRawNatLit sz, decl.toExpr, rflTrue, rflTrue, rflTrue]
+                        | [o0, o1] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd_sub_add2)
+                            #[xBase, Lean.mkRawNatLit b, Lean.mkRawNatLit d, Lean.mkRawNatLit o0, Lean.mkRawNatLit o1, Lean.mkRawNatLit sz, decl.toExpr, rflTrue, rflTrue, rflTrue]
+                        | _ => none
+                      if let some prf := prf? then
+                        if (← finish prf) then return true
+  -- 4. Non-zero: p ≠ 0#64
+  if ty.isAppOfArity ``Ne 3 && natLit? (ty.getArg! 2) == some 0 then
+    let (base, offs) := peelBvAdd (ty.getArg! 1)
+    let offSum := offs.foldl (· + ·) 0
+    if offSum > 0 then
+      let lctx ← Lean.getLCtx
+      if offs.length == 1 || offs.length == 2 then
+        for decl in lctx do
+          if decl.isImplementationDetail then continue
+          let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+          if dty.isAppOfArity ``LE.le 4 && natLit? (dty.getArg! 3) == some (2 ^ 64) then
+            let dl := (dty.getArg! 2).cleanupAnnotations
+            if dl.isAppOfArity ``HAdd.hAdd 6 then
+              let da := (dl.getArg! 4).cleanupAnnotations
+              if da.isAppOfArity ``BitVec.toNat 2 && da.getArg! 1 == base then
+                if let some b := natLit? (dl.getArg! 5) then
+                  if offSum < b then
+                    let prf := match offs with
+                      | [o0] => Lean.mkAppN (Lean.mkConst ``ab_ne0)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit o0, decl.toExpr, rflTrue, rflTrue]
+                      | [o0, o1] => Lean.mkAppN (Lean.mkConst ``ab_ne0_2)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit o0, Lean.mkRawNatLit o1, decl.toExpr, rflTrue, rflTrue]
+                      | _ => decl.toExpr
+                    if (← tryClose prf) then return true
+      if let some (xBase, d) := peelBvSub base then
+        if offs.length == 1 && offSum < d && d < 2 ^ 64 then
+          for decl in lctx do
+            if decl.isImplementationDetail then continue
+            let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+            if dty.isAppOfArity ``LE.le 4 then
+              let dr := (dty.getArg! 3).cleanupAnnotations
+              if dr.isAppOfArity ``BitVec.toNat 2 && dr.getArg! 1 == xBase then
+                if let some b := natLit? (dty.getArg! 2) then
+                  if d ≤ b then
+                    let prf := Lean.mkAppN (Lean.mkConst ``ab_ne0_sub_add)
+                      #[xBase, Lean.mkRawNatLit b, Lean.mkRawNatLit d, Lean.mkRawNatLit offs[0]!,
+                        decl.toExpr, rflTrue, rflTrue, rflTrue, rflTrue]
+                    if (← tryClose prf) then return true
+  return false
+
+local elab "fast_bv" : tactic => do
+  let g ← Lean.Elab.Tactic.getMainGoal
+  if (← tryFastBv g) then
+    Lean.Elab.Tactic.replaceMainGoal []
+  else
+    Lean.Elab.Tactic.evalTactic (← `(tactic| bv_omega))
+
 /-! ## 1. `P031` Call Setup, Offset Helpers, & Chain-Specific Lemmas -/
 
 private abbrev cmCfg (pl : LinkPlacement) (mcs : Nat) : VDec.V2.CallCfg :=
@@ -177,15 +817,15 @@ local macro "wp_steps_off_once" : tactic => `(tactic| (
 local macro "wp_steps_off" : tactic => `(tactic| (wp_steps; wp_steps_off_once; wp_steps_off_once; wp_steps_off_once))
 
 private theorem grow_mk_cap_bounds {len capMax : Nat} (hlen : len < capMax)
-    (hcapMax : capMax ≤ PROTO_LEN_CAP) (h1 : 1 ≤ len) :
+    (hcapMax : capMax ≤ PROTO_LEN_CAP) (_h1 : 1 ≤ len) :
     let newCap := rawVecGrowOneCap len
     len < newCap ∧ newCap < 2 ^ 63 ∧ 104 * newCap < 2 ^ 63 := by
   have hcap_val : PROTO_LEN_CAP = 67108864 := rfl
   dsimp only [rawVecGrowOneCap]
-  have hnc_gt : len < (2 * len).max 4 := by rw [Nat.max_eq_max]; omega
-  have hnc_le : (2 * len).max 4 ≤ 2 * 67108864 := by rw [Nat.max_eq_max, Nat.max_le]; omega
+  have hnc_gt : len < (2 * len).max 4 := by rw [Nat.max_eq_max]; pm_omega
+  have hnc_le : (2 * len).max 4 ≤ 2 * 67108864 := by rw [Nat.max_eq_max, Nat.max_le]; pm_omega
   have h63 : (2 : Nat) ^ 63 = 9223372036854775808 := rfl
-  exact ⟨hnc_gt, by omega, by omega⟩
+  exact ⟨hnc_gt, by pm_omega, by pm_omega⟩
 
 private theorem pack_mk_own (block : BitVec 64 → Nat → SepProp) (p : BitVec 64)
     (mk : ProtoMessageKeyData) (pad4 : List (BitVec 8))
@@ -221,11 +861,11 @@ private theorem pack_empty_mk (block : BitVec 64 → Nat → SepProp) {ab : Allo
       pack_empty_vec_u8 block (ab 0 + BitVec.ofNat 64 off) (ab0_off_bound hab h)
   iStart as [a0 [a1 [a2 [a3 [a4 [a5 [a6 [a7 [a8 [a9 [a10 [a11 [a12 a13]]]]]]]]]]]]]
   simp only [Nat.reduceAdd]
-  iDestruct (by simpa using mkV 0 (by omega)) with [a0 a1 a2] as v0
-  iDestruct (mkV 24 (by omega)) with [a3 a4 a5] as v1
-  iDestruct (mkV 48 (by omega)) with [a6 a7 a8] as v2
-  iDestruct (mkV 72 (by omega)) with [a9 a10 a11] as v3
-  iApply (pack_mk_own block (ab 0) emptyMessageKey pad4 (by omega) hpad4); iFrame
+  iDestruct (by simpa using mkV 0 (by pm_omega)) with [a0 a1 a2] as v0
+  iDestruct (mkV 24 (by pm_omega)) with [a3 a4 a5] as v1
+  iDestruct (mkV 48 (by pm_omega)) with [a6 a7 a8] as v2
+  iDestruct (mkV 72 (by pm_omega)) with [a9 a10 a11] as v3
+  iApply (pack_mk_own block (ab 0) emptyMessageKey pad4 (by pm_omega) hpad4); iFrame
 
 private theorem cursor_peek_bnd (bp sl d : BitVec 64) (bs : List (BitVec 8)) :
     ProstBufCursorOwn bp sl d bs ⊢ ⌜d.toNat + bs.length ≤ 2 ^ 64⌝ ∗ ProstBufCursorOwn bp sl d bs := by
@@ -245,7 +885,7 @@ private theorem mergeInt32_some_drop {wt : WireType} {cur cur' : List (BitVec 8)
   | some q =>
     rcases q with ⟨_, r2⟩; simp [hd] at hdv; rcases hdv with ⟨_, rfl⟩
     have ⟨_, _, h3⟩ := decodeVarint_len_drop hd
-    exact ⟨cur.length - r2.length, by omega, h3⟩
+    exact ⟨cur.length - r2.length, by pm_omega, h3⟩
 
 private theorem mergeBytes_drop {wt : WireType} {cur cur' : List (BitVec 8)} {v : List (BitVec 8)}
     (h : mergeBytes wt cur = some (v, cur')) : ∃ k ≤ cur.length, cur' = cur.drop k := by
@@ -288,8 +928,8 @@ private theorem cm_delim_drop_chain {α : Type}
     cur'.length ≤ bs.length ∧ cur' = bs.drop (bs.length - cur'.length) := by
   have ⟨k, _, hk, hdrop'⟩ := mergeLengthDelimited_some_drop hdrop_f hml
   have hdrop'' : cur' = cur.drop (cur.length - cur'.length) := by
-    rw [hdrop', List.length_drop, show cur.length - (cur.length - k) = k by omega]
-  exact drop_chain hcur_le hdrop (by rw [hdrop', List.length_drop]; omega) hdrop''
+    rw [hdrop', List.length_drop, show cur.length - (cur.length - k) = k by pm_omega]
+  exact drop_chain hcur_le hdrop (by rw [hdrop', List.length_drop]; pm_omega) hdrop''
 
 /-! ## 2. Parametric Error-Path `AbiSpec`s & Shared Context -/
 
@@ -337,16 +977,16 @@ private theorem u_err_from_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (Reaches.pure_left fun ⟨hx0, ht2, h48, hkb, hpa, hsa⟩ => ?_)
   refine E.enter_err72_from_heap (paCur := pa) (saCur := sa)
     (errPOut := pa - E.err72P) (errSOut := sa - E.err72S)
-    (targetTier := t) ht2 (by omega) (by omega) (by sep_perm)
+    (targetTier := t) ht2 (by pm_omega) (by pm_omega) (by sep_perm)
     fun mErr paE saE _ _ hBlk hm _ _ hext _ hpaE hsaE hHeap => ?_
   have hcall := hext.prost_err_from_ok kindPtr .full kindBytes paE saE
   refine Reaches.mono_pre (by
       dsimp only [prostDecodeErrorFromCallSpec]; rw [hm]
-      rw [pure_eq_emp ⟨hx0, h48, hkb, by omega, by omega⟩, AtomSep.emp_sepConj]; sep_perm)
+      rw [pure_eq_emp ⟨hx0, h48, hkb, by pm_omega, by pm_omega⟩, AtomSep.emp_sepConj]; sep_perm)
     (Reaches.mono_post (fun _ => by
       dsimp only [uErrFromSpec, prostDecodeErrorFromCallSpec]; rw [hBlk, hm]
       exact sepConj_mono_right _ (sepExists_mono fun _ => sepConj_mono_right _ (sepConj_mono_right _
-        (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (hHeap _ _ (by omega) (by omega))))))))
+        (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (hHeap _ _ (by pm_omega) (by pm_omega))))))))
       (hcall rb (32 + mErr.mallocStackNeed) hsp (Nat.le_refl _)))
 
 private def uErrPushSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -409,13 +1049,13 @@ private theorem u_err_push_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   rcases hcase with ⟨rfl, rfl, rfl, hpa, hsa⟩ | ⟨rfl, hlt, ht1⟩
   · refine E.enter_err_from_tier (srcTier := 0) (targetTier := 1) (errPIn := errPIn) (errSIn := errSIn)
       (errPOut := errPIn - E.errPushP) (errSOut := errSIn - E.errPushS)
-      (by decide) (by decide) (by omega) (by omega) (by sep_perm)
+      (by decide) (by decide) (by pm_omega) (by pm_omega) (by sep_perm)
       fun mErr paE saE _ _ hBlk hm hr _ hext _ hpaE hsaE hHeap => ?_
     have h128 : 32 * Nat.max 4 (2 * 0) = 128 := by decide
     refine hcall_wrap mErr paE saE 0 [] hBlk hm hr hext ?_ (by decide) ?_
-    · dsimp only [ProstPushBudgetOk, ProstGrowBudgetOk, prostRawVecGrowOneCap]; rw [h128]; exact ⟨by decide, by omega, by omega⟩
+    · dsimp only [ProstPushBudgetOk, ProstGrowBudgetOk, prostRawVecGrowOneCap]; rw [h128]; exact ⟨by decide, by pm_omega, by pm_omega⟩
     · dsimp only [prostPushPhysAfter, prostPushSlotsAfter, prostGrowPhysAfter, prostGrowSlotsAfter, prostRawVecGrowOneCap]
-      simp only [↓reduceIte, List.length_nil, h128, Nat.lt_irrefl]; exact hHeap _ _ (by omega) (by omega)
+      simp only [↓reduceIte, List.length_nil, h128, Nat.lt_irrefl]; exact hHeap _ _ (by pm_omega) (by pm_omega)
   · refine E.enter_err_no_alloc (srcTier := t) (targetTier := 1) (errPIn := errPIn) (errSIn := errSIn)
       (errPOut := errPIn) (errSOut := errSIn) ht1 (by decide) (Nat.le_refl _) (Nat.le_refl _)
       (by sep_perm) fun mErr paE saE _ _ hBlk hm hr _ hext _ hpaE hsaE hHeap => ?_
@@ -541,8 +1181,8 @@ private theorem CMCtx.stk_skip {sd : Nat} (hsd : sd ≤ c.depth - 1) :
     96 * (sd + 1) + 192 + E.mallocStackNeed ≤ c.mcs := by
   dsimp only [CMCtx.mcs]
   have h1 := (E.chainSubStack_bounds c.depth c.hd2).2.2.2.2.1
-  have h2 : 96 * (sd + 1) ≤ 96 * ((c.depth - 1) + 1) := Nat.mul_le_mul_left 96 (by omega)
-  omega
+  have h2 : 96 * (sd + 1) ≤ 96 * ((c.depth - 1) + 1) := Nat.mul_le_mul_left 96 (by pm_omega)
+  pm_omega
 private theorem CMCtx.stk_growF : 112 + E.mallocStackNeed ≤ c.mcs :=
   (E.chainSubStack_bounds c.depth c.hd2).2.2.2.2.2.2.1
 private theorem CMCtx.stk_growG : 112 + Nat.max 64 E.reallocStackNeed ≤ c.mcs :=
@@ -613,7 +1253,7 @@ local macro "cm_call_err_from" tier:num addr:term:max kb:term:max h48:term:max h
     stack (dsimp only [uErrFromSpec]; exact c.stk_from)
   dsimp only [uErrFromSpec]
   iSplitL [hkbMem hheap]
-  · iSplit; · exact ⟨rfl, by decide, $h48, $hkb, by omega, by omega⟩
+  · iSplit; · exact ⟨rfl, by decide, $h48, $hkb, by pm_omega, by pm_omega⟩
     iFrame
   iIntros %errPtr [hkbMem [herr hheap]]))
 
@@ -630,8 +1270,8 @@ private theorem cm_err_160 (t cap : Nat) (errPtr mPtr mLen fPtr fLen : BitVec 64
       c.physOut ≤ (if cap = 0 then errP - E.errPushP else errP) ∧
       c.slotsOut ≤ (if cap = 0 then errS - E.errPushS else errS) := by
     rcases hcase with ⟨rfl, rfl, rfl, h4, h5⟩ | ⟨rfl, h2, ht1, h4, h5⟩
-    · exact ⟨Or.inl ⟨rfl, rfl, rfl, by omega, by omega⟩, by decide, by decide, by simp; omega, by simp; omega⟩
-    · exact ⟨Or.inr ⟨rfl, by omega, ht1⟩, by omega, by simp [prostPushCapAfter]; omega, by simp; omega, by simp; omega⟩
+    · exact ⟨Or.inl ⟨rfl, rfl, rfl, by pm_omega, by pm_omega⟩, by decide, by decide, by simp; pm_omega, by simp; pm_omega⟩
+    · exact ⟨Or.inr ⟨rfl, by pm_omega, ht1⟩, by pm_omega, by simp [prostPushCapAfter]; pm_omega, by simp; pm_omega, by simp; pm_omega⟩
   cm_unfold; iStart as [#hctx [[hErrSlot ha8] [hch [hebuf [herr hheap]]]]]
   wp_steps
   cm_call_err_push t (c.ab 0) cap es hpre
@@ -658,7 +1298,7 @@ set_option hygiene false in
 local macro "cm_err_ab0_from_body" tier:num cont:tactic : tactic => `(tactic| (
   have hab0 := ab0_bound c.hab; have hsum := E.err_sum_eq
   cm_unfold; iStart as [#hctx [[hkbMem ha48] [hch [hebuf hheap]]]]
-  wp_steps; cm_call_err_from $tier (c.ab 0) kb (by omega) hkb; wp_jump
+  wp_steps; cm_call_err_from $tier (c.ab 0) kb (by pm_omega) hkb; wp_jump
   iMod (forget_ptsTo hkb) with [hkbMem] as u48; iDestruct (u_join (c.ab 0) 48 104) with [u48 ha48] as hab0
   $cont))
 
@@ -676,7 +1316,7 @@ private theorem cm_err_16 (ch : ProtoChainData) (kb : List (BitVec 8)) (paCur sa
     c.errState (ptsTo (c.ab 0) .full kb ∗ ptsToUninit (c.ab 0 + 48#64) 104) ch (E.Heap paCur saCur) ⊢ c.wp 16 [] := by
   cm_err_ab0_from_body 1 (
     iDestruct (prostDecodeErrLe_of_inner0 E.Block 2 errPtr kb hk) with [herr] as herr
-    cm_apply (cm_exit_err_17 c 1 errPtr ch (paCur - E.err72P) (saCur - E.err72S) hres (Nat.le_refl _) (by omega) (by omega)))
+    cm_apply (cm_exit_err_17 c 1 errPtr ch (paCur - E.err72P) (saCur - E.err72S) hres (Nat.le_refl _) (by pm_omega) (by pm_omega)))
 
 private theorem cm_err_15 (k : Nat) (w : BitVec 64) (ch : ProtoChainData) (paCur saCur : Nat)
     (hres : c.res = none) (hk : k < 11) (hw : w = speTagBaseWord + BitVec.ofNat 64 k)
@@ -708,7 +1348,7 @@ private theorem cm_err_147 (ch : ProtoChainData) (kb : List (BitVec 8)) (paCur s
     c.errState (ptsTo (c.ab 0) .full kb ∗ ptsToUninit (c.ab 0 + 48#64) 104) ch (E.Heap paCur saCur) ⊢ c.wp 147 [] := by
   cm_err_ab0_from_body 0 (
     cm_apply (cm_err_to_160 c 148 (Or.inl rfl) 0 0 errPtr ch kb [] (paCur - E.err72P) (saCur - E.err72S) hres hk
-      (Or.inl ⟨rfl, rfl, rfl, by omega, by omega⟩)))
+      (Or.inl ⟨rfl, rfl, rfl, by pm_omega, by pm_omega⟩)))
 
 private theorem cm_err_146 (k : Nat) (w : BitVec 64) (ch : ProtoChainData) (paCur saCur : Nat)
     (hres : c.res = none) (hk : k < 11) (hw : w = speTagBaseWord + BitVec.ofNat 64 k)
@@ -720,7 +1360,7 @@ set_option hygiene false in
 local macro "cm_err_push0_body" addr:term:max stepTac:tactic rejoinTac:tactic contTac:tactic : tactic => `(tactic| (
   let ent : ProstStackEntry := ⟨mPtr, mLen, fPtr, fLen⟩
   dsimp only [ProstDecodeErr0Own]; iDestruct herr as ⟨%kb, %hk, herr⟩; wp_steps
-  cm_call_err_push 0 ($addr) 0 [] (Or.inl ⟨rfl, rfl, rfl, by omega, by omega⟩)
+  cm_call_err_push 0 ($addr) 0 [] (Or.inl ⟨rfl, rfl, rfl, by pm_omega, by pm_omega⟩)
   simp only [↓reduceIte, List.nil_append]; $stepTac; wp_jump
   iMod (forget_u64 _ _) with [hErrSlot] as hSlotF; $rejoinTac; $contTac))
 
@@ -734,19 +1374,19 @@ private theorem cm_err_166 (errPtr mPtr mLen fPtr fLen : BitVec 64)
   cm_err_push0_body (c.ab 0) wp_steps
     (iDestruct (u_join (c.ab 0) 8 144) with [hSlotF ha8] as hab0)
     (cm_apply (cm_err_to_160 c 148 (Or.inl rfl) 1 4 errPtr ch kb [ent] (errP - E.errPushP) (errS - E.errPushS) hres hk
-      (Or.inr ⟨rfl, by simp, Nat.le_refl _, by omega, by omega⟩)))
+      (Or.inr ⟨rfl, by simp, Nat.le_refl _, by pm_omega, by pm_omega⟩)))
 
 set_option hygiene false in
 local macro "cm_drop_mk_vec" addr:term:max off:num ht2:ident k:ident : tactic => `(tactic| (
   iDestruct (unpack_vec_u8 E.Block $addr _) with [hv] as
     ⟨%vCap, %vPtr, %hvP, hdrop0, hdrop1, hdrop2, hdropR⟩
   obtain ⟨_, hvLe, hv63, hvNz, hvBd⟩ := hvP
-  have hvOff1 : ($addr) + 8#64 = c.ab 0 + BitVec.ofNat 64 ($off + 8) := by bv_omega
-  have hvOff2 : ($addr) + 16#64 = c.ab 0 + BitVec.ofNat 64 ($off + 16) := by bv_omega
+  have hvOff1 : ($addr) + 8#64 = c.ab 0 + BitVec.ofNat 64 ($off + 8) := by fast_bv
+  have hvOff2 : ($addr) + 16#64 = c.ab 0 + BitVec.ofNat 64 ($off + 16) := by fast_bv
   rw [hvOff1, hvOff2]
   wp_steps
   wp_branch hvZero
-  · have h0 : vCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hvZero
+  · have h0 : vCap = 0 := (ofNat64_eq_zero_iff (by pm_omega)).mp hvZero
     subst h0; simp only [↓reduceIte]; iClear hdropR
     rw [← hvOff1, ← hvOff2]
     iMod (forget_vec_hdr _ _ _ _) with [hdrop0 hdrop1 hdrop2] as hdropOut
@@ -773,7 +1413,7 @@ private theorem cm_err_151 (t cap : Nat) (errPtr : BitVec 64) (ch : ProtoChainDa
     (hres : c.res = none) (hk : ProstKindNonOwning kb) (hcase : cmPushCase c t cap es errP errS) :
     c.errState (c.mkSlot mk) ch (ProstDecodeErrorInnerOwn E.Block errPtr kb cap es ∗ E.ErrHeap t errP errS) ⊢
       c.wp 151 [.i64 errPtr] := by
-  have ht2 : t ≤ 2 := by rcases hcase with ⟨_, _, rfl, _, _⟩ | ⟨_, _, ht1, _, _⟩ <;> omega
+  have ht2 : t ≤ 2 := by rcases hcase with ⟨_, _, rfl, _, _⟩ | ⟨_, _, ht1, _, _⟩ <;> pm_omega
   have h64 : (2 : Nat) ^ 63 < 2 ^ 64 := by decide
   cm_unfold; iStart as [#hctx [[hmk ha104] [hch [hebuf [herr hheap]]]]]
   dsimp only [ProtoMessageKeyOwn, ptsToU32]
@@ -830,19 +1470,19 @@ private theorem cm_err_150_kb (k : Nat) (w : BitVec 64) (ch : ProtoChainData)
     c.errState (ProtoMessageKeyOwn E.Block (c.ab 0) .full mk ∗
       ptsToUninit (c.ab 0 + 104#64) 8 ∗ ptsTo (c.ab 0 + 112#64) .full pad) ch (E.Heap paCur saCur) ⊢
       c.wp 150 [.i64 w] := by
-  have hb104 := c.ab0_off (off := 104) (sz := 48) (by omega)
+  have hb104 := c.ab0_off (off := 104) (sz := 48) (by pm_omega)
   have hsum := E.err_sum_eq
   cm_unfold; iStart as [#hctx [[hmk [u104 hpadM]] [hch [hebuf hheap]]]]
   wp_steps_off
-  have hj := ptsTo_join_u64 (c.ab 0 + 104#64) w pad (by omega)
-  rw [show (c.ab 0 + 104#64) + 8#64 = c.ab 0 + 112#64 by bv_omega] at hj
+  have hj := ptsTo_join_u64 (c.ab 0 + 104#64) w pad (by pm_omega)
+  rw [show (c.ab 0 + 104#64) + 8#64 = c.ab 0 + 112#64 by fast_bv] at hj
   iDestruct (Entails.of_eq hj) with [u104 hpadM] as hkbMem
   have hlen48 : (leBytes64 w ++ pad).length = 48 := by simp [leBytes64, hpad]
   cm_call_err_from 0 (c.ab 0 + 104#64) (leBytes64 w ++ pad) hb104 hlen48
   wp_steps; wp_jump
   iMod (forget_ptsTo hlen48) with [hkbMem] as ha104
   cm_apply (cm_err_151 c 0 0 errPtr ch mk (leBytes64 w ++ pad) [] (paCur - E.err72P) (saCur - E.err72S) hres
-    (prostKindNonOwning_of_word pad hpad hk hw) (Or.inl ⟨rfl, rfl, rfl, by omega, by omega⟩))
+    (prostKindNonOwning_of_word pad hpad hk hw) (Or.inl ⟨rfl, rfl, rfl, by pm_omega, by pm_omega⟩))
 
 private theorem cm_err_150 (k : Nat) (w : BitVec 64) (ch : ProtoChainData)
     (mk : ProtoMessageKeyData) (paCur saCur : Nat) (hres : c.res = none) (hk : k < 11)
@@ -851,7 +1491,7 @@ private theorem cm_err_150 (k : Nat) (w : BitVec 64) (ch : ProtoChainData)
     c.errState (c.mkSlot mk) ch (E.Heap paCur saCur) ⊢ c.wp 150 [.i64 w] := by
   cm_unfold; iStart as [#hctx [[hmk ha104] [hch [hebuf hheap]]]]
   iDestruct (u_split (c.ab 0 + 104#64) 8 40) with [ha104] as [u104 u112]
-  rw [show (c.ab 0 + 104#64) + 8#64 = c.ab 0 + 112#64 by bv_omega]
+  rw [show (c.ab 0 + 104#64) + 8#64 = c.ab 0 + 112#64 by fast_bv]
   iMaterialize u112 as ⟨%pad, %hpad, hpadM⟩
   cm_apply (cm_err_150_kb c k w ch mk pad paCur saCur hres hpad hk hw hpa hsa)
 
@@ -864,15 +1504,15 @@ private theorem cm_err_180 (errPtr mPtr mLen fPtr fLen : BitVec 64) (ch : ProtoC
       c.wp 180 [.i64 mPtr, .i64 mLen, .i64 fPtr, .i64 fLen] := by
   cm_unfold; iStart as [#hctx [[hmk [hErrSlot u112]] [hch [hebuf [herr hheap]]]]]
   cm_err_push0_body (c.ab 0 + 104#64) wp_steps_off
-    (rw [show c.ab 0 + 112#64 = (c.ab 0 + 104#64) + 8#64 by bv_omega]
+    (rw [show c.ab 0 + 112#64 = (c.ab 0 + 104#64) + 8#64 by fast_bv]
      iDestruct (u_join (c.ab 0 + 104#64) 8 40) with [hSlotF u112] as ha104)
     (cm_apply (cm_err_151 c 1 4 errPtr ch mk kb [ent] (errP - E.errPushP) (errS - E.errPushS) hres hk
-      (Or.inr ⟨rfl, by simp, Nat.le_refl _, by omega, by omega⟩)))
+      (Or.inr ⟨rfl, by simp, Nat.le_refl _, by pm_omega, by pm_omega⟩)))
 
 private theorem cm_err_170 (wtVal : BitVec 64) (ch : ProtoChainData) (paCur saCur : Nat)
     (hres : c.res = none) (hpa : c.physOut + E.errP ≤ paCur) (hsa : c.slotsOut + E.errS ≤ saCur) :
     c.errState c.ab0 ch (E.Heap paCur saCur) ⊢ c.wp 170 [.i64 wtVal] := by
-  have hb104 := c.ab0_off (off := 104) (sz := 48) (by omega)
+  have hb104 := c.ab0_off (off := 104) (sz := 48) (by pm_omega)
   have hsum := E.err_sum_eq
   cm_unfold; iStart as [#hctx [hab0 [hch [hebuf hheap]]]]
   iDestruct (Entails.of_eq (by symm; close_uninit_split :
@@ -881,9 +1521,9 @@ private theorem cm_err_170 (wtVal : BitVec 64) (ch : ProtoChainData) (paCur saCu
       ptsToUninit (c.ab 0 + 114#64) 38))) with [hab0] as [u0 [u104 [u112 [u113 u114]]]]
   iMaterialize u114 as ⟨%pad38, %hpad38, hpad38M⟩
   wp_steps_off
-  rw [show c.ab 0 + 112#64 = (c.ab 0 + 104#64) + 8#64 by bv_omega,
-    show c.ab 0 + 113#64 = (c.ab 0 + 104#64) + 9#64 by bv_omega,
-    show c.ab 0 + 114#64 = (c.ab 0 + 104#64) + 10#64 by bv_omega]
+  rw [show c.ab 0 + 112#64 = (c.ab 0 + 104#64) + 8#64 by fast_bv,
+    show c.ab 0 + 113#64 = (c.ab 0 + 104#64) + 9#64 by fast_bv,
+    show c.ab 0 + 114#64 = (c.ab 0 + 104#64) + 10#64 by fast_bv]
   iDestruct (pack_kind_wt (c.ab 0 + 104#64) (BitVec.truncate 8 wtVal) (BitVec.truncate 8 2#32) hpad38)
     with [u104 u112 u113 hpad38M] as ⟨%kb, %hkbP, hkbMem⟩
   cm_call_err_from 0 (c.ab 0 + 104#64) kb hb104 hkbP.1
@@ -891,7 +1531,7 @@ private theorem cm_err_170 (wtVal : BitVec 64) (ch : ProtoChainData) (paCur saCu
   iMod (forget_ptsTo hkbP.1) with [hkbMem] as u104_48
   iDestruct (u_join (c.ab 0) 104 48) with [u0 u104_48] as hab0
   cm_apply (cm_err_to_160 c 159 (Or.inr rfl) 0 0 errPtr ch kb [] (paCur - E.err72P) (saCur - E.err72S) hres hkbP.2
-    (Or.inl ⟨rfl, rfl, rfl, by omega, by omega⟩))
+    (Or.inl ⟨rfl, rfl, rfl, by pm_omega, by pm_omega⟩))
 
 /-! ## 4. Shared Varint, Sub-Call, & Key-Decode Tactics -/
 
@@ -913,17 +1553,17 @@ set_option hygiene false in
 local macro "cm_vs_lo" addr:term:max off:num v32:term:max hv:term:max : tactic => `(tactic| (
   dsimp only [ptsToU64]
   iDestruct (Entails.of_eq (ptsToU64_lo_split $addr $v32 $hv)) with [h0] as [h0lo h0hi]
-  try rw [show ($addr) + 8#64 = c.ab 0 + BitVec.ofNat 64 ($off + 8) by bv_omega,
-          show ($addr) + 16#64 = c.ab 0 + BitVec.ofNat 64 ($off + 16) by bv_omega]
+  try rw [show ($addr) + 8#64 = c.ab 0 + BitVec.ofNat 64 ($off + 8) by fast_bv,
+          show ($addr) + 16#64 = c.ab 0 + BitVec.ofNat 64 ($off + 16) by fast_bv]
   wp_steps_off; wp_branch hbit <;> first | (exfalso; simp at hbit; done) | skip; wp_steps_off))
 
 set_option hygiene false in
 local macro "cm_vs_forget" addr:term:max off:num rem:num v32:term:max b16:term:max h16:term:max : tactic => `(tactic| (
-  try rw [show c.ab 0 + BitVec.ofNat 64 ($off + 8) = ($addr) + 8#64 by bv_omega,
-          show c.ab 0 + BitVec.ofNat 64 ($off + 16) = ($addr) + 16#64 by bv_omega]
-  try rw [show c.ab 0 + BitVec.ofNat 64 ($off + 4) = ($addr) + 4#64 by bv_omega]
-  try rw [show c.ab 0 + BitVec.ofNat 64 ($off + 24) = ($addr) + 24#64 by bv_omega]
-  iMod (forget_res24 $addr $v32 _ $b16 $rem $h16 (by omega)) with [h0lo h0hi h8 h16 uRest] as hSlotU))
+  try rw [show c.ab 0 + BitVec.ofNat 64 ($off + 8) = ($addr) + 8#64 by fast_bv,
+          show c.ab 0 + BitVec.ofNat 64 ($off + 16) = ($addr) + 16#64 by fast_bv]
+  try rw [show c.ab 0 + BitVec.ofNat 64 ($off + 4) = ($addr) + 4#64 by fast_bv]
+  try rw [show c.ab 0 + BitVec.ofNat 64 ($off + 24) = ($addr) + 24#64 by fast_bv]
+  iMod (forget_res24 $addr $v32 _ $b16 $rem $h16 (by pm_omega)) with [h0lo h0hi h8 h16 uRest] as hSlotU))
 
 -- Expects the target uninit slot (`ab0` or `ab0+104`) to be named `hSlotU` in context.
 set_option hygiene false in
@@ -938,7 +1578,7 @@ local macro "cm_varint_slice" addr:term:max off:num rem:num hafter:ident herr_ta
   dsimp only [uSubDecodeVarintSliceSpec]
   iSplitL [uSret hdata hheap]
   · iSplit; · exact ⟨rfl, rfl, by simp, ⟨List.cons_ne_nil _ _, hsafe⟩, hcur_le, hdrop, c.hbs_cap,
-      (by simpa using c.ab0_off (off := $off) (sz := 24) (by omega)), c.hbnd, hpa_ve, hsa_ve⟩
+      (by simpa using c.ab0_off (off := $off) (sz := 24) (by pm_omega)), c.hbnd, hpa_ve, hsa_ve⟩
     iFrame
   iIntros hdvPost
   cases hdv : decodeVarint (b0 :: rest) with
@@ -977,7 +1617,7 @@ local macro "cm_varint_3path" hafter_slow:ident hafter_fast:ident herr_slow:tact
     · have h11 : 11 ≤ (b0 :: rest).length := by
         have h' : 10 < (BitVec.ofNat 64 (rest.length + 1)).toNat := by
           simpa [AtomSep.conditionHolds_HI_subPState, BitVec.lt_def] using hhi10
-        rw [ofNat64_toNat hcur_lt64] at h'; simp; omega
+        rw [ofNat64_toNat hcur_lt64] at h'; simp; pm_omega
       cm_apply (hslice_sub (Or.inl h11))
     · have hlast_bs := ptsTo_focus_cur_last c.dataPtr c.dq c.bs (b0 :: rest) hne hcur_le hdrop c.hbs_lt64
       simp only [List.length_cons] at hlast_bs
@@ -1037,7 +1677,7 @@ local macro "cm_ab0_key_pair_err" err16:ident kNum:num extraSteps:tactic hwProof
   iMod (forget_cursor _ _ _ _) with [hcur] as [hbp hsl]
   wp_steps; wp_jump; $extraSteps
   iDestruct (pack_kind_pair (c.ab 0) hpad32 (k := $kNum) (by decide) $hwProof) with [u0 u8 hpadM] as ⟨%kb, %hkbP, hkbM⟩
-  cm_apply ($err16 c ch kb paCur saCur hres hkbP.1 hkbP.2 (by omega) (by omega))))
+  cm_apply ($err16 c ch kb paCur saCur hres hkbP.1 hkbP.2 (by pm_omega) (by pm_omega))))
 
 set_option hygiene false in
 local macro "cm_decode_key_ab0" err16:ident err15:ident : tactic => `(tactic| (
@@ -1059,7 +1699,7 @@ local macro "cm_decode_key_ab0" err16:ident err15:ident : tactic => `(tactic| (
     iMod (forget_cursor _ _ _ _) with [hcur] as [hbp hsl]
     wp_steps; wp_jump
     cm_apply ($err15 c 5 _ ch paCur saCur hres (by decide)
-      (by dsimp only [speTagBaseWord]; decide) (by omega) (by omega)))))
+      (by dsimp only [speTagBaseWord]; decide) (by pm_omega) (by pm_omega)))))
 
 set_option hygiene false in
 local macro "cm_valid_key" : tactic => `(tactic| (
@@ -1082,7 +1722,7 @@ local macro "cm_ab0_wt_err" errFn:ident chArg:term:max wtByte:term:max hres:iden
   wp_steps; wp_jump; wp_steps; wp_jump
   iDestruct (pack_kind_wt (c.ab 0) $wtByte (BitVec.truncate 8 2#32) hpad38)
     with [u0 u8 u9 hpad38M] as ⟨%kb, %hkbP, hkbM⟩
-  cm_apply ($errFn c $chArg kb paCur saCur $hres hkbP.1 hkbP.2 (by omega) (by omega))))
+  cm_apply ($errFn c $chArg kb paCur saCur $hres hkbP.1 hkbP.2 (by pm_omega) (by pm_omega))))
 
 set_option hygiene false in
 local macro "cm_mk_key_err" k:num val:term:max hdk:ident : tactic => `(tactic| (
@@ -1096,11 +1736,11 @@ local macro "cm_mk_key_err" k:num val:term:max hdk:ident : tactic => `(tactic| (
       ptsToUninit (c.ab 0 + 112#64) 8 ∗ ptsToUninit (c.ab 0 + 120#64) 32))) with [ha104] as [u104 [u112 u120]]
   iMaterialize u120 as ⟨%pad32, %hpad32, hpad32M⟩
   wp_steps_off; wp_jump
-  have hj := ptsTo_join_u64 (c.ab 0 + 112#64) $val pad32 (by omega)
-  rw [show (c.ab 0 + 112#64) + 8#64 = c.ab 0 + 120#64 by bv_omega] at hj
+  have hj := ptsTo_join_u64 (c.ab 0 + 112#64) $val pad32 (by pm_omega)
+  rw [show (c.ab 0 + 112#64) + 8#64 = c.ab 0 + 120#64 by fast_bv] at hj
   iDestruct (Entails.of_eq hj) with [u112 hpad32M] as hpad40
   cm_apply (cm_err_150_kb c $k _ ch mk (leBytes64 $val ++ pad32) paCur saCur hres (by simp [leBytes64, hpad32])
-    (by decide) (by dsimp only [speTagBaseWord]; decide) (by omega) (by omega))))
+    (by decide) (by dsimp only [speTagBaseWord]; decide) (by pm_omega) (by pm_omega))))
 
 set_option hygiene false in
 local macro "cm_bytes_call" addr:term:max hvec:ident curBs:term:max hwt_tr:ident
@@ -1163,11 +1803,11 @@ local macro "cm_skip_call" subD:term:max hwt_tr:ident hd_tr:term:max
     (uSubSkipFieldSpec E.Heap E.Block E.ErrHeap E.mallocStackNeed E.errP E.errS E.err72P E.err72S
       wt tag $subD c.bufPtrPtr c.slicePtr c.dataPtr c.dq c.bs cur1 paCur saCur)
     (E.sub_skip_field_ok wt tag $subD c.bufPtrPtr c.slicePtr c.dataPtr c.dq c.bs cur1 paCur saCur)
-    stack (dsimp only [uSubSkipFieldSpec]; exact c.stk_skip (by omega))
+    stack (dsimp only [uSubSkipFieldSpec]; exact c.stk_skip (by pm_omega))
   dsimp only [uSubSkipFieldSpec]
   iSplitL [hcur hdata hheap]
-  · iSplit; · exact ⟨$hwt_tr, htag_tr32, rfl, $hd_tr, htag29, by have := c.hd32; omega,
-      hcur1_le, hcur1_drop, c.hbs_cap, c.hbnd, by omega, by omega⟩
+  · iSplit; · exact ⟨$hwt_tr, htag_tr32, rfl, $hd_tr, htag29, by have := c.hd32; pm_omega,
+      hcur1_le, hcur1_drop, c.hbs_cap, c.hbnd, by pm_omega, by pm_omega⟩
     iFrame
   iIntros %r0 hskPost
   cases hsk : skipUnknownAt $subD tag wt cur1 with
@@ -1186,13 +1826,13 @@ set_option hygiene false in
 local macro "cm_loop_step_body" rem:ident step:term:max fP:term:max fS:term:max
     introExtra:tactic slotPat:tactic err8_tac:tactic done_tac:tactic
     err_dv_def:tactic after_key_def:tactic slice_sub_def:tactic slow_err_tac:tactic : tactic => `(tactic| (
-  have hbs_lt64 := c.hbs_lt64; have hsum := E.err_sum_eq; have hrem_lt64 : $rem < 2 ^ 64 := by omega
+  have hbs_lt64 := c.hbs_lt64; have hsum := E.err_sum_eq; have hrem_lt64 : $rem < 2 ^ 64 := by pm_omega
   intro fuel; induction fuel with
-  | zero => intro _ _ _ _ hfuel; omega
+  | zero => intro _ _ _ _ hfuel; pm_omega
   | succ f ih =>
     intro st cur paCur saCur hfuel hcur_le hdrop
     $introExtra
-    have hcur_lt64 : cur.length < 2 ^ 64 := by omega
+    have hcur_lt64 : cur.length < 2 ^ 64 := by pm_omega
     cm_unfold; $slotPat
     dsimp only [CMCtx.cur, ProstBufCursorOwn, ptsToU64]
     iDestruct hcur as [%hcurP [hbp [hs0 hs1]]]; obtain ⟨hbp8, hsl16, hcur_bnd⟩ := hcurP
@@ -1210,10 +1850,10 @@ local macro "cm_loop_step_body" rem:ident step:term:max fP:term:max fS:term:max
       have hne : b0 :: rest ≠ [] := List.cons_ne_nil _ _
       have hpa_ve : E.errP ≤ paCur := (by
         have := genLoopCost_err_le $step $fP E.errP $rem f st (b0 :: rest) hnle
-        dsimp only [CMCtx.mkCostP, CMCtx.ckCostP, CMCtx.chCostP] at hpa_in; omega)
+        dsimp only [CMCtx.mkCostP, CMCtx.ckCostP, CMCtx.chCostP] at hpa_in; pm_omega)
       have hsa_ve : E.errS ≤ saCur := (by
         have := genLoopCost_err_le $step $fS E.errS $rem f st (b0 :: rest) hnle
-        dsimp only [CMCtx.mkCostS, CMCtx.ckCostS, CMCtx.chCostS] at hsa_in; omega)
+        dsimp only [CMCtx.mkCostS, CMCtx.ckCostS, CMCtx.chCostS] at hsa_in; pm_omega)
       $err_dv_def
       $after_key_def
       simp only [List.length_cons] at hcur_lt64 hcur_bnd ⊢
@@ -1261,14 +1901,14 @@ local macro "cm_mk_err180_tail" hres:ident errP:term:max errS:term:max : tactic 
     ptsToUninit (c.ab 0 + 104#64) 48 = (ptsToUninit (c.ab 0 + 104#64) 8 ∗ ptsToUninit (c.ab 0 + 112#64) 40)))
     with [ha104] as [u104 u112]
   wp_steps_off; wp_jump; dsimp only [ptsToU64]
-  cm_apply (cm_err_180 c r0 _ _ _ _ ch mk ($errP) ($errS) $hres (by omega) (by omega))))
+  cm_apply (cm_err_180 c r0 _ _ _ _ ch mk ($errP) ($errS) $hres (by pm_omega) (by pm_omega))))
 
 set_option hygiene false in
 local macro "cm_ck_err166_tail" hres:ident errP:term:max errS:term:max : tactic => `(tactic| (
   cm_nz_err_branch; wp_jump
   iDestruct (u_split (c.ab 0) 8 144) with [hab0] as [u0 ha8]
   wp_steps; wp_jump; rw [hch_same]; dsimp only [ptsToU64]
-  cm_apply (cm_err_166 c r0 _ _ _ _ ch ($errP) ($errS) $hres (by omega) (by omega))))
+  cm_apply (cm_err_166 c r0 _ _ _ _ ch ($errP) ($errS) $hres (by pm_omega) (by pm_omega))))
 
 /-! ## 5. `MessageKey` Push (`b125..b127`), Field Dispatch (`b69`), Loop (`b60`), & Tag 4 (`b38`) -/
 
@@ -1298,14 +1938,14 @@ private theorem cm_copy_mk_126 (cap' targetRem : Nat) (bufPtr' d1 d2 : BitVec 64
   let len := ch.messageKeys.length
   let dst := bufPtr' + BitVec.ofNat 64 (104 * len)
   have h64 : (2 : Nat) ^ 63 < 2 ^ 64 := by decide
-  have h104_lt64 : 104 * len < 2 ^ 64 := by dsimp only [len]; omega
-  have hdst104 : dst.toNat + 104 ≤ 2 ^ 64 := by dsimp only [dst, len]; bv_omega
+  have h104_lt64 : 104 * len < 2 ^ 64 := by dsimp only [len]; pm_omega
+  have hdst104 : dst.toNat + 104 ≤ 2 ^ 64 := by dsimp only [dst, len]; fast_bv
   have hu_tail : ptsToUninit dst (104 * (cap' - len)) =
       (ptsToUninit dst 104 ∗ ptsToUninit (bufPtr' + BitVec.ofNat 64 (104 * (len + 1)))
         (104 * (cap' - (len + 1)))) := by
-    rw [show 104 * (cap' - len) = 104 + 104 * (cap' - (len + 1)) by dsimp only [len]; omega,
-      ptsToUninit_add (by dsimp only [len]; omega),
-      show dst + 104#64 = bufPtr' + BitVec.ofNat 64 (104 * (len + 1)) by dsimp only [dst, len]; bv_omega]
+    rw [show 104 * (cap' - len) = 104 + 104 * (cap' - (len + 1)) by dsimp only [len]; pm_omega,
+      ptsToUninit_add (by dsimp only [len]; pm_omega),
+      show dst + 104#64 = bufPtr' + BitVec.ofNat 64 (104 * (len + 1)) by dsimp only [dst, len]; fast_bv]
   cm_unfold
   iStart as [#hctx [[hmk ha104] [hsrk [hsrkp [hcap [hptr [hlen [hslice [huTail [hblk [hck [hheap hfr]]]]]]]]]]]]
   iDestruct (reloc_protoMessageKey E.Block .full mk (c.ab 0) dst hdst104) with [hmk] as
@@ -1322,7 +1962,7 @@ private theorem cm_copy_mk_126 (cap' targetRem : Nat) (bufPtr' d1 d2 : BitVec 64
   have hmadd : bufPtr' + BitVec.ofNat 64 ch.messageKeys.length * BitVec.zeroExtend 64 (104#32) = dst :=
     madd_104_eq bufPtr' len h104_lt64
   wp_step; wp_step; wp_step; wp_step; wp_step; wp_step; wp_step; wp_step; wp_step
-  rw [hmadd]; wp_steps; wp_jump; rw [ofNat64_add_one (by omega : len + 1 < 2 ^ 64)]
+  rw [hmadd]; wp_steps; wp_jump; rw [ofNat64_add_one (by pm_omega : len + 1 < 2 ^ 64)]
   iDestruct hkeep as [ha104 [hsrk [hsrkp [hcap [hslice [huRest [hblk [hck [hheap [hfr hwand]]]]]]]]]]
   iDestruct (Entails.of_eq hdst_comb) with [d0 d1u d2u d3u d4u d5u d6u] as hdstRaw
   iDestruct (Entails.of_eq hsrc_sp.symm) with [s0 s1 s2 s3 s4 s5 s6] as hsrcRaw
@@ -1331,14 +1971,14 @@ private theorem cm_copy_mk_126 (cap' targetRem : Nat) (bufPtr' d1 d2 : BitVec 64
     with [hslice hdstMk] as hslice'
   iMod (forget_ptsTo hraw104) with [hsrcRaw] as ha0_104
   iDestruct (u_join (c.ab 0) 104 48) with [ha0_104 ha104] as hab0
-  have hc_ne0 : cap' ≠ 0 := by omega
+  have hc_ne0 : cap' ≠ 0 := by pm_omega
   iApply (ipm_grab (P := VecProtoMessageKeyExactCapOwn E.Block (c.chainPtr + 48#64) .full cap' (ch.messageKeys ++ [mk])))
   iSplitR [hab0 hsrk hsrkp hck hheap hfr]
   · unfold VecProtoMessageKeyExactCapOwn ptsToU64; iExists bufPtr'
     simp only [hc_ne0, ↓reduceIte, List.length_append, List.length_singleton]
-    iSplit; · exact ⟨by have := hch104; bv_omega, by omega, hc63, h104c63, hbp_ne, hbp_al, hbp_bd⟩
-    rw [show (c.chainPtr + 48#64) + 8#64 = c.chainPtr + 56#64 by bv_omega,
-      show (c.chainPtr + 48#64) + 16#64 = c.chainPtr + 64#64 by bv_omega]; iFrame
+    iSplit; · exact ⟨by have := hch104; fast_bv, by pm_omega, hc63, h104c63, hbp_ne, hbp_al, hbp_bd⟩
+    rw [show (c.chainPtr + 48#64) + 8#64 = c.chainPtr + 56#64 by fast_bv,
+      show (c.chainPtr + 48#64) + 16#64 = c.chainPtr + 64#64 by fast_bv]; iFrame
   iIntros hvec
   iDestruct (pack_chain_mode_after_push c.mode E.Block c.chainPtr ch mk cap' hch104 hcap_after)
     with [hsrk hsrkp hvec hck] as hch'
@@ -1364,13 +2004,13 @@ private theorem cm_mk_push_125 (targetRem : Nat) (d1 d2 : BitVec 64) (mk : Proto
   dsimp only [VecProtoMessageKeyExactCapOwn, ptsToU64]
   iDestruct hvec as ⟨%bufPtr, %hvecP, hcap, hptr, hlen, hvecRest⟩
   obtain ⟨hhdr24, hle_cap, hc63, h104c63, hbp_ne, hbp_al, hbp_bd⟩ := hvecP
-  rw [show (c.chainPtr + 48#64) + 8#64 = c.chainPtr + 56#64 by bv_omega,
-    show (c.chainPtr + 48#64) + 16#64 = c.chainPtr + 64#64 by bv_omega]
+  rw [show (c.chainPtr + 48#64) + 8#64 = c.chainPtr + 56#64 by fast_bv,
+    show (c.chainPtr + 48#64) + 16#64 = c.chainPtr + 64#64 by fast_bv]
   wp_steps
   wp_branch heq
   · have hcap_eq : ch.messageKeys.length = cap := by
       have ht := congrArg BitVec.toNat (by simpa [AtomSep.conditionHolds_EQ_subPState] using heq)
-      rwa [ofNat64_toNat (by omega), ofNat64_toNat (by omega)] at ht
+      rwa [ofNat64_toNat (by pm_omega), ofNat64_toNat (by pm_omega)] at ht
     by_cases hc0 : cap = 0
     · have hnil : ch.messageKeys = [] := List.eq_nil_of_length_eq_zero (hcap_eq.trans hc0)
       subst hc0
@@ -1383,22 +2023,22 @@ private theorem cm_mk_push_125 (targetRem : Nat) (d1 d2 : BitVec 64) (mk : Proto
         (E.grow_104_fresh_ok c.mode (c.chainPtr + 48#64) bufPtr paCur saCur)
         stack (dsimp only [uGrow104FreshSpec]; exact c.stk_growF)
       dsimp only [uGrow104FreshSpec, ptsToU64]
-      rw [show (c.chainPtr + 48#64) + 8#64 = c.chainPtr + 56#64 by bv_omega]
+      rw [show (c.chainPtr + 48#64) + 8#64 = c.chainPtr + 56#64 by fast_bv]
       iSplitL [hcap hptr hheap]
-      · iSplit; · exact ⟨rfl, by omega, hpa_in, hsa_in⟩
+      · iSplit; · exact ⟨rfl, by pm_omega, hpa_in, hsa_in⟩
         iFrame
       iIntros ⟨%newPtr, %hnpP, hcap, hptr, huNew, hblkNew, hheap⟩
       obtain ⟨hnp_ne, hnp_al16, _, hnp_bd⟩ := hnpP; wp_jump
       iApply (cm_copy_mk_126 c 4 targetRem newPtr d1 d2 mk ⟨srk, srkp, [], ck⟩
         (paCur - E.grow104P c.mode 0) (saCur - E.grow104S c.mode 0) Frame
-        hch104 (by simp) (by decide) (by decide) hnp_ne (by omega) hnp_bd (fun _ => rfl)
+        hch104 (by simp) (by decide) (by decide) hnp_ne (by pm_omega) hnp_bd (fun _ => rfl)
         (hk _ _ (Nat.le_refl _) (Nat.le_refl _)))
       dsimp only [ProtoMessageKeySliceOwn]
       simp only [List.length_nil, Nat.mul_zero, Nat.sub_zero, BitVec.add_zero]; iFrame
-    · have h1 : 1 ≤ ch.messageKeys.length := by omega
+    · have h1 : 1 ≤ ch.messageKeys.length := by pm_omega
       obtain ⟨hnc_gt, hnc63, h104nc63⟩ := grow_mk_cap_bounds hlen_cap E.lenCap_le h1
       simp only [hc0, ↓reduceIte]; iDestruct hvecRest as [hslice [huTail hblk]]
-      iDestruct (relocAny_mkSlice E.Block .full ch.messageKeys (by omega) bufPtr) with [hslice] as
+      iDestruct (relocAny_mkSlice E.Block .full ch.messageKeys (by pm_omega) bufPtr) with [hslice] as
         ⟨%sliceRaw, %Hslice, %hslP, hrawMem, hHslice⟩
       obtain ⟨hsl_len, hsl_restore⟩ := hslP; subst hcap_eq
       let newCap := rawVecGrowOneCap ch.messageKeys.length
@@ -1415,42 +2055,42 @@ private theorem cm_mk_push_125 (targetRem : Nat) (d1 d2 : BitVec 64) (mk : Proto
         (E.grow_104_grow_ok c.mode (c.chainPtr + 48#64) bufPtr sliceRaw ch.messageKeys.length paCur saCur)
         stack (dsimp only [uGrow104GrowSpec]; exact c.stk_growG)
       dsimp only [uGrow104GrowSpec, ptsToU64]
-      rw [show (c.chainPtr + 48#64) + 8#64 = c.chainPtr + 56#64 by bv_omega]
+      rw [show (c.chainPtr + 48#64) + 8#64 = c.chainPtr + 56#64 by fast_bv]
       iSplitL [hcap hptr hrawMem huTail hblk hheap]
-      · iSplit; · exact ⟨rfl, by omega, h1, hlen_cap, hcap_mode, hbp_ne, by omega, hpa_in, hsa_in⟩
+      · iSplit; · exact ⟨rfl, by pm_omega, h1, hlen_cap, hcap_mode, hbp_ne, by pm_omega, hpa_in, hsa_in⟩
         iFrame
       iIntros ⟨%newPtr, %hnpP, hcap, hptr, hrawNew, huNew, hblkNew, hheap⟩
       obtain ⟨hnp_ne, hnp_al16, _, hnp_bd⟩ := hnpP; wp_jump
       rw [hsl_len, show 104 * newCap - 104 * ch.messageKeys.length =
-          104 * (newCap - ch.messageKeys.length) by dsimp [newCap]; omega]
-      iDestruct (hsl_restore newPtr (by dsimp [newCap] at *; omega)) with [hrawNew hHslice] as hsliceNew
+          104 * (newCap - ch.messageKeys.length) by dsimp [newCap]; pm_omega]
+      iDestruct (hsl_restore newPtr (by dsimp [newCap] at *; pm_omega)) with [hrawNew hHslice] as hsliceNew
       iApply (cm_copy_mk_126 c newCap targetRem newPtr d1 d2 mk ch
         (paCur - E.grow104P c.mode ch.messageKeys.length) (saCur - E.grow104S c.mode ch.messageKeys.length) Frame
-        hch104 hnc_gt hnc63 h104nc63 hnp_ne (by omega) (by dsimp [newCap] at *; omega)
+        hch104 hnc_gt hnc63 h104nc63 hnp_ne (by pm_omega) (by dsimp [newCap] at *; pm_omega)
         (fun hm_f => by
           have hf := hcap_mode hm_f
           have h4 : 4 ≤ exactVecCap ch.messageKeys.length := exactVecCap_ge_four_of_pos h1
           rw [exactVecCap]; simp only [← hf, ↓reduceIte, hc0]
-          dsimp only [newCap, rawVecGrowOneCap]; rw [Nat.max_eq_max, Nat.max_eq_left (by omega)])
+          dsimp only [newCap, rawVecGrowOneCap]; rw [Nat.max_eq_max, Nat.max_eq_left (by pm_omega)])
         (hk _ _ (Nat.le_refl _) (Nat.le_refl _))); iFrame
   · have hlt_cap : ch.messageKeys.length < cap := by
       have hne : ch.messageKeys.length ≠ cap := fun h => by subst h; simp at heq
-      omega
-    have hc_ne0 : cap ≠ 0 := by omega
+      pm_omega
+    have hc_ne0 : cap ≠ 0 := by pm_omega
     simp only [hc_ne0, ↓reduceIte]; iDestruct hvecRest as [hslice [huTail hblk]]
     iApply (cm_copy_mk_126 c cap targetRem bufPtr d1 d2 mk ch paCur saCur Frame
       hch104 hlt_cap hc63 h104c63 hbp_ne hbp_al hbp_bd
       (fun hm_f => by
         have hf := hcap_mode hm_f
-        rw [exactVecCap]; simp only [← hf, show ¬(ch.messageKeys.length = cap) by omega, ↓reduceIte])
+        rw [exactVecCap]; simp only [← hf, show ¬(ch.messageKeys.length = cap) by pm_omega, ↓reduceIte])
       (hk paCur saCur (Nat.sub_le _ _) (Nat.sub_le _ _))); iFrame
 
 set_option hygiene false in
 local macro "cm_mk_bytes_arm" tagN:num addr:term:max hvec:ident curBs:term:max upd:term:max : tactic => `(tactic| (
   have hpa_b : E.bytesP wt cur1 ≤ paCur := by
-    rw [show E.mkFieldP mk $tagN wt cur1 = E.bytesP wt cur1 from rfl] at hpa_f; omega
+    rw [show E.mkFieldP mk $tagN wt cur1 = E.bytesP wt cur1 from rfl] at hpa_f; pm_omega
   have hsa_b : E.bytesS wt cur1 ≤ saCur := by
-    rw [show E.mkFieldS mk $tagN wt cur1 = E.bytesS wt cur1 from rfl] at hsa_f; omega
+    rw [show E.mkFieldS mk $tagN wt cur1 = E.bytesS wt cur1 from rfl] at hsa_f; pm_omega
   dsimp only [ProtoMessageKeyOwn, ptsToU32]
   iDestruct hmk as ⟨%pad4, %hmkP, hv0, hv1, hv2, hv3, hidx, hpad⟩
   obtain ⟨hmk104, hpad4⟩ := hmkP
@@ -1462,7 +2102,7 @@ local macro "cm_mk_bytes_arm" tagN:num addr:term:max hvec:ident curBs:term:max u
      iIntros hmk'
      cm_apply (hrec ($upd val) cur2 (paCur - E.bytesP wt cur1) (saCur - E.bytesS wt cur1)
        (E.bytesP wt cur1) (E.bytesS wt cur1) (by simp only [mergeMessageKeyField, hmb, Option.map_some]) rfl rfl
-       (by rw [hdrop2, List.length_drop]; omega) hcur2_le hcur2_drop (Nat.le_refl _) (Nat.le_refl _)))
+       (by rw [hdrop2, List.length_drop]; pm_omega) hcur2_le hcur2_drop (Nat.le_refl _) (Nat.le_refl _)))
     (obtain ⟨hres, hpo, hso⟩ := hmk_none_cost (E.bytesP wt cur1) (E.bytesS wt cur1)
        (by simp only [mergeMessageKeyField, hmb, Option.map_none]) rfl rfl
      iApply (ipm_grab (P := ProtoMessageKeyOwn E.Block (c.ab 0) .full mk))
@@ -1513,19 +2153,19 @@ private theorem cm_mk_field_73 (targetRem mkRem : Nat) (d1 d2 key : BitVec 64)
             mergeMessageKeyField (c.depth - 2) mk tag wt cur1 =
               (skipUnknownAt (c.depth - 2) tag wt cur1).map (fun r => (mk, r)) ∧
             E.mkFieldP mk tag wt cur1 = E.errP ∧ E.mkFieldS mk tag wt cur1 = E.errS := by
-          match tag, (by omega : tag ≠ 1), (by omega : tag ≠ 2), hne3, hne4, hne5' with
+          match tag, (by pm_omega : tag ≠ 1), (by pm_omega : tag ≠ 2), hne3, hne4, hne5' with
           | 0, _, _, _, _, _ | _ + 6, _, _, _, _, _ => exact ⟨rfl, rfl, rfl⟩
-        have hpa_s : E.errP ≤ paCur := by rw [hfp] at hpa_f; omega
-        have hsa_s : E.errS ≤ saCur := by rw [hfs] at hsa_f; omega
+        have hpa_s : E.errP ≤ paCur := by rw [hfp] at hpa_f; pm_omega
+        have hsa_s : E.errS ≤ saCur := by rw [hfs] at hsa_f; pm_omega
         cm_skip_call (c.depth - 2) hwt_tr8 (by rw [← hd2_eq]; clear *- ; bv_solve)
           (cm_z_branch
            cm_apply (hrec mk cur2 paCur saCur E.errP E.errS (by rw [hmf_eq, hsk]; rfl) hfp hfs
-             (by rw [hdrop2, List.length_drop]; omega) hcur2_le hcur2_drop (by omega) (by omega)))
+             (by rw [hdrop2, List.length_drop]; pm_omega) hcur2_le hcur2_drop (by pm_omega) (by pm_omega)))
           (wp_steps; wp_branch hz <;> first | (exfalso; exact hr0_nz (by simpa using hz)) | skip
            wp_steps; wp_jump
            obtain ⟨hres, hpo, hso⟩ := hmk_none_cost E.errP E.errS (by rw [hmf_eq, hsk]; rfl) hfp hfs
            dsimp only [ptsToU64]
-           cm_apply (cm_err_151_of_err0 c r0 ch mk (paCur - E.err72P) (saCur - E.err72S) hres (by omega) (by omega)))
+           cm_apply (cm_err_151_of_err0 c r0 ch mk (paCur - E.err72P) (saCur - E.err72S) hres (by pm_omega) (by pm_omega)))
       · have ht5 := tag_eq_of_not_ne32 htag29 (by decide) hne5; subst ht5
         cm_mk_bytes_arm 5 (c.ab 0 + 72#64) hv3 (mk.seed) (fun v => { mk with seed := v })
 
@@ -1571,7 +2211,7 @@ private theorem cm_mk_field_69 (targetRem mkRem fuel : Nat) (d1 d2 key : BitVec 
         iMod (forget_cursor _ _ _ _) with [hcur] as [hbp hsl]
         wp_steps; wp_jump
         cm_apply (cm_err_150 c 5 _ ch mk paCur saCur hres (by decide)
-          (by dsimp only [speTagBaseWord]; decide) (by omega) (by omega))
+          (by dsimp only [speTagBaseWord]; decide) (by pm_omega) (by pm_omega))
       · cm_valid_key; have hwt_tr8 := hwt_tr8_raw
         have hcostP_eq := genLoopCost_step_eq (mergeMessageKeyField (c.depth - 2)) E.mkFieldP E.errP mkRem fuel (s := mk) hnle hdk
         have hcostS_eq := genLoopCost_step_eq (mergeMessageKeyField (c.depth - 2)) E.mkFieldS E.errS mkRem fuel (s := mk) hnle hdk
@@ -1589,32 +2229,32 @@ private theorem cm_mk_field_69 (targetRem mkRem fuel : Nat) (d1 d2 key : BitVec 
             c.errBud paCur saCur (E.errP + fp + c.growP ch) (E.errS + fs + c.growS ch) := fun fp fs hm hfp hfs => by
           obtain ⟨hres, hpo, hso⟩ := herr_out (by rw [CMCtx.mkLoop, hloop_eq, hm])
           dsimp only [CMCtx.mkCostP, CMCtx.mkCostS] at hpo hso
-          rw [hcostP_eq, hfp, hm] at hpo; rw [hcostS_eq, hfs, hm] at hso; exact ⟨hres, by omega, by omega⟩
-        have hpa_f : E.errP + E.mkFieldP mk tag wt cur1 ≤ paCur := by dsimp only [CMCtx.mkCostP] at hpa_in; rw [hcostP_eq] at hpa_in; omega
-        have hsa_f : E.errS + E.mkFieldS mk tag wt cur1 ≤ saCur := by dsimp only [CMCtx.mkCostS] at hsa_in; rw [hcostS_eq] at hsa_in; omega
+          rw [hcostP_eq, hfp, hm] at hpo; rw [hcostS_eq, hfs, hm] at hso; exact ⟨hres, by pm_omega, by pm_omega⟩
+        have hpa_f : E.errP + E.mkFieldP mk tag wt cur1 ≤ paCur := by dsimp only [CMCtx.mkCostP] at hpa_in; rw [hcostP_eq] at hpa_in; pm_omega
+        have hsa_f : E.errS + E.mkFieldS mk tag wt cur1 ≤ saCur := by dsimp only [CMCtx.mkCostS] at hsa_in; rw [hcostS_eq] at hsa_in; pm_omega
         wp_steps; rw [htag_tr32]
         wp_branch hle2
         · have htag_le2 := tag_le2_of_sle htag29 hle2
           wp_steps; rw [htag_tr32]
           wp_branch heq1
           · have ht1 := tag_eq_of_eq32 htag29 (by decide) heq1; subst ht1
-            have hpa_i : E.errP ≤ paCur := by omega
-            have hsa_i : E.errS ≤ saCur := by omega
+            have hpa_i : E.errP ≤ paCur := by pm_omega
+            have hsa_i : E.errS ≤ saCur := by pm_omega
             dsimp only [ProtoMessageKeyOwn, ptsToU32]
             iDestruct hmk as ⟨%pad4, %hmkP, hv0, hv1, hv2, hv3, hidx, hpad⟩
             obtain ⟨hmk104, hpad4⟩ := hmkP
-            cm_int32_call (c.ab 0 + 96#64) hidx (mk.index) hwt_tr8 (c.ab0_off (off := 96) (sz := 4) (by omega))
+            cm_int32_call (c.ab 0 + 96#64) hidx (mk.index) hwt_tr8 (c.ab0_off (off := 96) (sz := 4) (by pm_omega))
               (cm_z_branch; wp_steps; wp_jump
                iDestruct (pack_mk_own E.Block (c.ab 0) { mk with index := val } pad4 hmk104 hpad4)
                  with [hv0 hv1 hv2 hv3 hidx' hpad] as hmk'
                cm_apply (hrec { mk with index := val } cur2 paCur saCur E.errP E.errS
                  (by unfold mergeMessageKeyField; simp [hmi]) rfl rfl
-                 (by rw [hdrop2, List.length_drop]; omega) hcur2_le hcur2_drop (by omega) (by omega)))
+                 (by rw [hdrop2, List.length_drop]; pm_omega) hcur2_le hcur2_drop (by pm_omega) (by pm_omega)))
               (obtain ⟨hres, hpo, hso⟩ := hmk_none_cost E.errP E.errS (by unfold mergeMessageKeyField; simp [hmi]) rfl rfl
                iDestruct (pack_mk_own E.Block (c.ab 0) mk pad4 hmk104 hpad4) with [hv0 hv1 hv2 hv3 hidx' hpad] as hmk'
                cm_mk_err180_tail hres (paCur - E.err72P) (saCur - E.err72S))
           · have hne1 : tag ≠ 1 := fun h => by subst h; simp at heq1
-            have ht2 : tag = 2 := by omega
+            have ht2 : tag = 2 := by pm_omega
             subst ht2; wp_steps; rw [htag_tr32]
             wp_branch hne2; · exfalso; simp at hne2
             cm_mk_bytes_arm 2 (c.ab 0) hv0 (mk.cipherKey) (fun v => { mk with cipherKey := v })
@@ -1644,7 +2284,7 @@ private theorem cm_mk_loop_60 (targetRem mkRem : Nat) (d1 d2 : BitVec 64) (ch : 
     (obtain ⟨hres, hpa_out, hsa_out⟩ := herr_out (by simp [CMCtx.mkLoop, decodeSubmessageLoop, hle, hneq])
      simp only [CMCtx.mkCostP, CMCtx.mkCostS, genLoopCost, hle, hneq, ↓reduceIte] at hpa_in hpa_out hsa_in hsa_out
      wp_steps; wp_jump; iMod (forget_u64_pair c.slicePtr _ _) with [hs0 hs1] as hsl
-     cm_apply (cm_err_150 c 8 _ ch st paCur saCur hres (by decide) (by dsimp only [speTagBaseWord]; decide) (by omega) (by omega)))
+     cm_apply (cm_err_150 c 8 _ ch st paCur saCur hres (by decide) (by dsimp only [speTagBaseWord]; decide) (by pm_omega) (by pm_omega)))
     (have ⟨_, hcont⟩ := hok_out st cur (by simp [CMCtx.mkLoop, decodeSubmessageLoop, heq])
      simp only [CMCtx.mkCostP, CMCtx.mkCostS, genLoopCost, heq, Nat.le_refl, ↓reduceIte, Nat.zero_add] at hpa_in hsa_in hcont
      iDestruct (pack_cursor_u64 hbp8 hsl16 hcur_bnd) with [hbp hs0 hs1] as hcur
@@ -1659,24 +2299,24 @@ private theorem cm_mk_loop_60 (targetRem mkRem : Nat) (d1 d2 : BitVec 64) (ch : 
        obtain ⟨hres, hpo, hso⟩ := herr_out (decodeSubmessageLoop_none_of_dk _ mkRem f hnle hdk)
        dsimp only [CMCtx.mkCostP, CMCtx.mkCostS] at hpo hso
        rw [genLoopCost_none_of_dk _ _ _ mkRem f hnle hdk] at hpo; rw [genLoopCost_none_of_dk _ _ _ mkRem f hnle hdk] at hso
-       exact cm_err_151_of_err0 c errPtr ch st (paCur - E.err72P) (saCur - E.err72S) hres (by omega) (by omega))
+       exact cm_err_151_of_err0 c errPtr ch st (paCur - E.err72P) (saCur - E.err72S) hres (by pm_omega) (by pm_omega))
     (have hafter_key := fun key cur1 hdv hcur1_le hcur1_drop => by
        obtain ⟨_, hcur1_lt, _⟩ := decodeVarint_len_drop hdv
        exact cm_mk_field_69 c targetRem mkRem f d1 d2 key ch st b0 rest cur1 paCur saCur
          hd2_eq hnle hdv hcur1_le hcur1_drop hpa_in hsa_in herr_out
          fun tag wt mk2 cur2 pa2 sa2 hdk hm hlen2 hle2 hdrop2 hpa2 hsa2 => by
            cm_loop_ih_eqs (mergeMessageKeyField (c.depth - 2)) E.mkFieldP E.mkFieldS mkRem hm
-           exact ih mk2 cur2 pa2 sa2 (by omega) hle2 hdrop2
-             (by dsimp only [CMCtx.mkCostP] at hpa_in ⊢; rw [hcp] at hpa_in; omega)
-             (by dsimp only [CMCtx.mkCostS] at hsa_in ⊢; rw [hcs] at hsa_in; omega)
+           exact ih mk2 cur2 pa2 sa2 (by pm_omega) hle2 hdrop2
+             (by dsimp only [CMCtx.mkCostP] at hpa_in ⊢; rw [hcp] at hpa_in; pm_omega)
+             (by dsimp only [CMCtx.mkCostS] at hsa_in ⊢; rw [hcs] at hsa_in; pm_omega)
              (fun hn => by
                obtain ⟨hres, hpo, hso⟩ := herr_out (by dsimp only [CMCtx.mkLoop] at hn ⊢; rw [hlp]; exact hn)
                dsimp only [CMCtx.mkCostP, CMCtx.mkCostS] at hpo hso ⊢; rw [hcp] at hpo; rw [hcs] at hso
-               exact ⟨hres, by omega, by omega⟩)
+               exact ⟨hres, by pm_omega, by pm_omega⟩)
              (fun mk' cur' hs => by
                obtain ⟨hl, hc⟩ := hok_out mk' cur' (by dsimp only [CMCtx.mkLoop] at hs ⊢; rw [hlp]; exact hs)
                dsimp only [CMCtx.mkCostP, CMCtx.mkCostS] at hc ⊢; rw [hcp, hcs] at hc
-               exact ⟨hl, fun pa' sa' hp hs' => hc pa' sa' (by omega) (by omega)⟩))
+               exact ⟨hl, fun pa' sa' hp hs' => hc pa' sa' (by pm_omega) (by pm_omega)⟩))
     (have hslice_sub : (11 ≤ (b0 :: rest).length ∨ ((b0 :: rest).getLast hne).getLsbD 7 = false) →
          (□ ctx ∗ (c.mkSlot st ∗ c.chain ch ∗ c.sliceBuf (b0 :: rest) ∗ ptsTo c.dataPtr c.dq c.bs ∗ E.Heap paCur saCur)) ⊢
          c.wp 65 [.i64 (c.dataPtr + BitVec.ofNat 64 (c.bs.length - (rest.length + 1))),
@@ -1708,7 +2348,7 @@ private theorem cm_tag4_after_59 (targetRem : Nat) (d1 d2 subLen : BitVec 64)
     c.state (c.mkSlot emptyMessageKey) ch cur1 paCur saCur ⊢
       c.wp 59 [.i64 c.bufPtrPtr, .i64 subLen, .i64 c.chainPtr, .i64 (BitVec.ofNat 64 targetRem),
         .i64 d2, .i64 1#64, .i64 d1] := by
-  have hbs_lt64 := c.hbs_lt64; have hsum := E.err_sum_eq; have hcur1_lt64 : cur1.length < 2 ^ 64 := by omega
+  have hbs_lt64 := c.hbs_lt64; have hsum := E.err_sum_eq; have hcur1_lt64 : cur1.length < 2 ^ 64 := by pm_omega
   cm_sublen_cc (
     rw [bv64_sub_ofNat hcur1_lt64 hge]
     have hfp : c.cfP ch 4 .lengthDelimited cur =
@@ -1718,12 +2358,12 @@ private theorem cm_tag4_after_59 (targetRem : Nat) (d1 d2 subLen : BitVec 64)
         E.errS + c.mkCostS (cur1.length - subLen.toNat) (cur1.length + 1) emptyMessageKey cur1 + c.growS ch := by
       unfold CMCtx.cfS ProtoMergeEnv.chainFieldS genDelimitedCost; simp [hdv, Nat.not_lt.mpr hge]
     iDestruct (pack_cursor_u64 hbp8' hsl16' hcur1_bnd) with [hbp hs0 hs1] as hcur1
-    cm_apply (cm_mk_loop_60 c targetRem (cur1.length - subLen.toNat) d1 d2 ch hd2_eq (by omega) hlen_cap
-      (cur1.length + 1) emptyMessageKey cur1 paCur saCur (by omega) hcur1_le hcur1_drop
-      (by rw [hfp] at hpa_in; omega) (by rw [hfs] at hsa_in; omega)
+    cm_apply (cm_mk_loop_60 c targetRem (cur1.length - subLen.toNat) d1 d2 ch hd2_eq (by pm_omega) hlen_cap
+      (cur1.length + 1) emptyMessageKey cur1 paCur saCur (by pm_omega) hcur1_le hcur1_drop
+      (by rw [hfp] at hpa_in; pm_omega) (by rw [hfs] at hsa_in; pm_omega)
       (fun hn => by
         obtain ⟨hres, hpo, hso⟩ := herr_out (by unfold mergeChainField mergeLengthDelimited; simp [hdv, Nat.not_lt.mpr hge, hn])
-        rw [hfp] at hpo; rw [hfs] at hso; exact ⟨hres, by omega, by omega⟩)
+        rw [hfp] at hpo; rw [hfs] at hso; exact ⟨hres, by pm_omega, by pm_omega⟩)
       (fun mk' cur' hs => by
         have hmf_s : mergeChainField c.depth ch 4 .lengthDelimited cur =
             some ({ ch with messageKeys := ch.messageKeys ++ [mk'] }, cur') := by
@@ -1733,14 +2373,14 @@ private theorem cm_tag4_after_59 (targetRem : Nat) (d1 d2 subLen : BitVec 64)
         obtain ⟨hcur'_le, hcur'_drop⟩ := cm_delim_drop_chain (mergeMessageKeyField_some_drop (c.depth - 2)) hcur_le hdrop hmd_s
         refine ⟨decodeSubmessageLoop_len_eq _ _ _ _ _ _ _ hs, fun pa' sa' hpa' hsa' => ?_⟩
         dsimp only [CMCtx.tagOk] at hok_out; rw [hfp, hfs] at hok_out
-        exact hok_out { ch with messageKeys := ch.messageKeys ++ [mk'] } cur' hmf_s hcur'_le hcur'_drop pa' sa' (by omega) (by omega)))
+        exact hok_out { ch with messageKeys := ch.messageKeys ++ [mk'] } cur' hmf_s hcur'_le hcur'_drop pa' sa' (by pm_omega) (by pm_omega)))
   ) (
     obtain ⟨hres, hpo, hso⟩ := herr_out (by unfold mergeChainField mergeLengthDelimited; simp [hdv, hlt])
     simp only [CMCtx.cfP, CMCtx.cfS, ProtoMergeEnv.chainFieldP, ProtoMergeEnv.chainFieldS, genDelimitedCost,
       beq_self_eq_true, ↓reduceIte, hdv, hlt] at hpa_in hpo hsa_in hso
     wp_steps; wp_jump; iMod (forget_u64_pair c.slicePtr _ _) with [hs0 hs1] as hsl
     cm_apply (cm_err_150 c 7 _ ch emptyMessageKey paCur saCur hres (by decide)
-      (by dsimp only [speTagBaseWord]; decide) (by omega) (by omega)))
+      (by dsimp only [speTagBaseWord]; decide) (by pm_omega) (by pm_omega)))
 
 private theorem cm_tag4_slice_55 (targetRem : Nat) (d1 d2 : BitVec 64)
     (ch : ProtoChainData) (b0 : BitVec 8) (rest : List (BitVec 8)) (paCur saCur : Nat)
@@ -1760,8 +2400,8 @@ private theorem cm_tag4_slice_55 (targetRem : Nat) (d1 d2 : BitVec 64)
       .i64 (BitVec.ofNat 64 (rest.length + 1)), .i64 c.slicePtr, .i64 c.bufPtrPtr, .i64 c.chainPtr,
       .i64 (BitVec.ofNat 64 targetRem), .i64 d2, .i64 1#64, .i64 d1] := by
   have hsum := E.err_sum_eq
-  have hpa_ve : E.errP ≤ paCur := by simp only [CMCtx.cfP, ProtoMergeEnv.chainFieldP, genDelimitedCost] at hpa_in; omega
-  have hsa_ve : E.errS ≤ saCur := by simp only [CMCtx.cfS, ProtoMergeEnv.chainFieldS, genDelimitedCost] at hsa_in; omega
+  have hpa_ve : E.errP ≤ paCur := by simp only [CMCtx.cfP, ProtoMergeEnv.chainFieldP, genDelimitedCost] at hpa_in; pm_omega
+  have hsa_ve : E.errS ≤ saCur := by simp only [CMCtx.cfS, ProtoMergeEnv.chainFieldS, genDelimitedCost] at hsa_in; pm_omega
   have hafter_sublen := fun subLen cur1 hdv hcur1_le hcur1_drop =>
     cm_tag4_after_59 c targetRem d1 d2 subLen ch (b0 :: rest) cur1 paCur saCur
       hd2_eq hcur_le hdrop hlen_cap hdv hcur1_le hcur1_drop hpa_in hsa_in herr_out hok_out
@@ -1770,7 +2410,7 @@ private theorem cm_tag4_slice_55 (targetRem : Nat) (d1 d2 : BitVec 64)
     obtain ⟨hres, hpo, hso⟩ := herr_out (by unfold mergeChainField mergeLengthDelimited; simp [hdv])
     simp only [CMCtx.cfP, CMCtx.cfS, ProtoMergeEnv.chainFieldP, ProtoMergeEnv.chainFieldS, genDelimitedCost,
       beq_self_eq_true, ↓reduceIte, hdv, Nat.add_zero] at hpa_in hsa_in hpo hso
-    cm_apply (cm_err_151_of_err0 c boxPtr ch emptyMessageKey (paCur - E.err72P) (saCur - E.err72S) hres (by omega) (by omega)))
+    cm_apply (cm_err_151_of_err0 c boxPtr ch emptyMessageKey (paCur - E.err72P) (saCur - E.err72S) hres (by pm_omega) (by pm_omega)))
 
 private theorem cm_tag4_38 (targetRem : Nat) (wt : WireType) (d1 d2 : BitVec 64)
     (ch : ProtoChainData) (cur : List (BitVec 8)) (paCur saCur : Nat)
@@ -1783,9 +2423,9 @@ private theorem cm_tag4_38 (targetRem : Nat) (wt : WireType) (d1 d2 : BitVec 64)
     c.state c.ab0 ch cur paCur saCur ⊢
       c.wp 38 [.i64 (BitVec.ofNat 64 wt.toNat), .i64 c.bufPtrPtr, .i64 1#64, .i64 c.chainPtr,
         .i64 (BitVec.ofNat 64 targetRem), .i64 d2, .i64 d1] := by
-  have hbs_lt64 := c.hbs_lt64; have hsum := E.err_sum_eq; have hcur_lt64 : cur.length < 2 ^ 64 := by omega
-  have hpa_ve : E.errP ≤ paCur := by simp only [CMCtx.cfP, ProtoMergeEnv.chainFieldP, genDelimitedCost] at hpa_in; omega
-  have hsa_ve : E.errS ≤ saCur := by simp only [CMCtx.cfS, ProtoMergeEnv.chainFieldS, genDelimitedCost] at hsa_in; omega
+  have hbs_lt64 := c.hbs_lt64; have hsum := E.err_sum_eq; have hcur_lt64 : cur.length < 2 ^ 64 := by pm_omega
+  have hpa_ve : E.errP ≤ paCur := by simp only [CMCtx.cfP, ProtoMergeEnv.chainFieldP, genDelimitedCost] at hpa_in; pm_omega
+  have hsa_ve : E.errS ≤ saCur := by simp only [CMCtx.cfS, ProtoMergeEnv.chainFieldS, genDelimitedCost] at hsa_in; pm_omega
   cm_unfold; iStart as [#hctx [hab0 [hch [hcur [hdata hheap]]]]]
   wp_steps
   wp_branch hne2
@@ -1795,7 +2435,7 @@ private theorem cm_tag4_38 (targetRem : Nat) (wt : WireType) (d1 d2 : BitVec 64)
     simp only [CMCtx.cfP, CMCtx.cfS, ProtoMergeEnv.chainFieldP, ProtoMergeEnv.chainFieldS, genDelimitedCost,
       beq_iff_eq, hwt_ne, ↓reduceIte, Nat.add_zero] at hpa_in hpo hsa_in hso
     iMod (forget_cursor _ _ _ _) with [hcur] as [hbp hsl]
-    cm_apply (cm_err_170 c (BitVec.ofNat 64 wt.toNat) ch paCur saCur hres (by omega) (by omega))
+    cm_apply (cm_err_170 c (BitVec.ofNat 64 wt.toNat) ch paCur saCur hres (by pm_omega) (by pm_omega))
   · have hwt : wt = .lengthDelimited := by
       cases wt <;> first | rfl | (exfalso; simp [AtomSep.conditionHolds_NE_subPState, WireType.toNat] at hne2)
     subst hwt
@@ -1822,7 +2462,7 @@ private theorem cm_tag4_38 (targetRem : Nat) (wt : WireType) (d1 d2 : BitVec 64)
         beq_self_eq_true, ↓reduceIte, decodeVarint] at hpa_in hsa_in hpo hso
       wp_steps; wp_jump; iMod (forget_u64_pair c.slicePtr _ _) with [hs0 hs1] as hsl
       cm_apply (cm_err_150 c 1 _ ch emptyMessageKey paCur saCur hres (by decide)
-        (by dsimp only [speTagBaseWord]; decide) (by omega) (by omega))
+        (by dsimp only [speTagBaseWord]; decide) (by pm_omega) (by pm_omega))
     · rcases cur with _ | ⟨b0, rest⟩; · simp at hlen0
       simp only [List.length_cons] at hcur_lt64 hcur_bnd ⊢
       have hne : b0 :: rest ≠ [] := List.cons_ne_nil _ _
@@ -1834,7 +2474,7 @@ private theorem cm_tag4_38 (targetRem : Nat) (wt : WireType) (d1 d2 : BitVec 64)
         simp only [CMCtx.cfP, CMCtx.cfS, ProtoMergeEnv.chainFieldP, ProtoMergeEnv.chainFieldS, genDelimitedCost,
           beq_self_eq_true, ↓reduceIte, hdv, Nat.add_zero] at hpa_in hsa_in hpo hso
         exact cm_err_151_of_err0 c errPtr ch emptyMessageKey (paCur - E.err72P) (saCur - E.err72S)
-          hres (by omega) (by omega)
+          hres (by pm_omega) (by pm_omega)
       have hafter_sublen := fun subLen cur1 hdv hcur1_le hcur1_drop =>
         cm_tag4_after_59 c targetRem d1 d2 subLen ch (b0 :: rest) cur1 paCur saCur
           hd2_eq hcur_le hdrop hlen_cap hdv hcur1_le hcur1_drop hpa_in hsa_in herr_out hok_out
@@ -1891,18 +2531,18 @@ private theorem cm_ck_field_111 (outerRem ckRem fuel : Nat) (key d1 d2 : BitVec 
   iDestruct hckOpt as ⟨%pad4, %hckP, hckKey, hckIdx, hckPad⟩; obtain ⟨h72_32, hpad4⟩ := hckP
   have hch_pack_ck := fun ck' => pack_chain_mode_with_ck c.mode E.Block c.chainPtr ch ck' pad4 hch104 h72_32 hpad4
   have hch_same : { ch with chainKey := some ck } = ch := by cases ch; simp at hch_ck; subst hch_ck; rfl
-  rw [show (c.chainPtr + 72#64) + 24#64 = c.chainPtr + 96#64 by bv_omega,
-    show (c.chainPtr + 72#64) + 28#64 = c.chainPtr + 100#64 by bv_omega]
+  rw [show (c.chainPtr + 72#64) + 24#64 = c.chainPtr + 96#64 by fast_bv,
+    show (c.chainPtr + 72#64) + 28#64 = c.chainPtr + 100#64 by fast_bv]
   wp_steps; rw [htag_tr32]
   wp_branch heq1
   · have ht1 := tag_eq_of_eq32 htag29 (by decide) heq1; subst ht1
-    have hpa_i : E.errP ≤ paCur := by omega
-    have hsa_i : E.errS ≤ saCur := by omega
-    cm_int32_call (c.chainPtr + 96#64) hckIdx (ck.index) hwt_tr8 (by have := hch104; bv_omega)
+    have hpa_i : E.errP ≤ paCur := by pm_omega
+    have hsa_i : E.errS ≤ saCur := by pm_omega
+    cm_int32_call (c.chainPtr + 96#64) hckIdx (ck.index) hwt_tr8 (by have := hch104; fast_bv)
       (cm_z_branch; cm_z_branch
        iDestruct (hch_pack_ck { ck with index := val }) with [hsrk hsrkp hmks hckKey hidx' hckPad] as hch'
        cm_apply (hrec { ck with index := val } cur2 paCur saCur E.errP E.errS 1 wt hdk
-         (by unfold mergeChainKeyField; simp [hmi]) rfl rfl hcur2_le hcur2_drop (by omega) (by omega)))
+         (by unfold mergeChainKeyField; simp [hmi]) rfl rfl hcur2_le hcur2_drop (by pm_omega) (by pm_omega)))
       (obtain ⟨hres, hpo, hso⟩ := hck_none E.errP E.errS (by unfold mergeChainKeyField; simp [hmi]) rfl rfl
        iDestruct (hch_pack_ck ck) with [hsrk hsrkp hmks hckKey hidx' hckPad] as hch'
        cm_ck_err166_tail hres (paCur - E.err72P) (saCur - E.err72S))
@@ -1917,16 +2557,16 @@ private theorem cm_ck_field_111 (outerRem ckRem fuel : Nat) (key d1 d2 : BitVec 
         (iDestruct (hch_pack_ck ck) with [hsrk hsrkp hmks hckKey hckIdx hckPad] as hch'
          wp_jump; cm_z_branch
          cm_apply (hrec ck cur2 paCur saCur E.errP E.errS tag wt hdk
-           (by unfold mergeChainKeyField; simp [hsk]) hfp.symm hfs.symm hcur2_le hcur2_drop (by omega) (by omega)))
+           (by unfold mergeChainKeyField; simp [hsk]) hfp.symm hfs.symm hcur2_le hcur2_drop (by pm_omega) (by pm_omega)))
         (iDestruct (hch_pack_ck ck) with [hsrk hsrkp hmks hckKey hckIdx hckPad] as hch'
          obtain ⟨hres, hpo, hso⟩ := hck_none E.errP E.errS (by unfold mergeChainKeyField; simp [hsk]) hfp.symm hfs.symm
          rw [hch_same]; wp_jump; wp_steps
          wp_branch hnz <;> first | (exfalso; exact hr0_nz (by simpa using hnz)) | skip
          dsimp only [ptsToU64]
-         cm_apply (cm_err_148_of_err0 c r0 ch (paCur - E.err72P) (saCur - E.err72S) hres (by omega) (by omega)))
+         cm_apply (cm_err_148_of_err0 c r0 ch (paCur - E.err72P) (saCur - E.err72S) hres (by pm_omega) (by pm_omega)))
     · have ht2 := tag_eq_of_not_ne32 htag29 (by decide) hne2; subst ht2
-      have hpa_b : E.bytesP wt cur1 ≤ paCur := by have h1 := hcostP_ge; simp only [ProtoMergeEnv.ckFieldP] at h1; omega
-      have hsa_b : E.bytesS wt cur1 ≤ saCur := by have h1 := hcostS_ge; simp only [ProtoMergeEnv.ckFieldS] at h1; omega
+      have hpa_b : E.bytesP wt cur1 ≤ paCur := by have h1 := hcostP_ge; simp only [ProtoMergeEnv.ckFieldP] at h1; pm_omega
+      have hsa_b : E.bytesS wt cur1 ≤ saCur := by have h1 := hcostS_ge; simp only [ProtoMergeEnv.ckFieldS] at h1; pm_omega
       cm_bytes_call (c.chainPtr + 72#64) hckKey (ck.key) hwt_tr8
         (cm_z_branch; cm_z_branch
          iDestruct (hch_pack_ck { ck with key := val }) with [hsrk hsrkp hmks hvec' hckIdx hckPad] as hch'
@@ -1955,11 +2595,11 @@ private theorem cm_ck_loop_102 (outerRem ckRem : Nat) (d1 d2 : BitVec 64) (ch : 
      simp only [CMCtx.ckCostP, CMCtx.ckCostS, genLoopCost, hle, hneq, ↓reduceIte] at hpa_in hpo hsa_in hso
      wp_steps; wp_jump; iMod (forget_u64_pair c.slicePtr _ _) with [hs0 hs1] as hsl
      cm_apply (cm_err_146 c 8 _ { ch with chainKey := some st } paCur saCur hres (by decide)
-       (by dsimp only [speTagBaseWord]; decide) (by omega) (by omega)))
+       (by dsimp only [speTagBaseWord]; decide) (by pm_omega) (by pm_omega)))
     (obtain ⟨_, hcont⟩ := hok_out st cur (by simp [CMCtx.ckLoop, decodeSubmessageLoop, heq])
      simp only [CMCtx.ckCostP, CMCtx.ckCostS, genLoopCost, heq, Nat.le_refl, ↓reduceIte] at hcont
      wp_steps; wp_jump; iDestruct (pack_cursor_u64 hbp8 hsl16 hcur_bnd) with [hbp hs0 hs1] as hcur
-     cm_apply (hcont paCur saCur (by omega) (by omega)))
+     cm_apply (hcont paCur saCur (by pm_omega) (by pm_omega)))
     (have herr_dv : ∀ errPtr, decodeVarint (b0 :: rest) = none →
          c.errState c.ab0 { ch with chainKey := some st }
            (ProstDecodeErr0Own E.Block errPtr ∗ E.ErrHeap 0 (paCur - E.err72P) (saCur - E.err72S)) ⊢
@@ -1969,7 +2609,7 @@ private theorem cm_ck_loop_102 (outerRem ckRem : Nat) (d1 d2 : BitVec 64) (ch : 
        dsimp only [CMCtx.ckCostP, CMCtx.ckCostS] at hpo hso
        rw [genLoopCost_none_of_dk _ _ _ ckRem f hnle hdk] at hpo; rw [genLoopCost_none_of_dk _ _ _ ckRem f hnle hdk] at hso
        exact cm_err_148_of_err0 c errPtr { ch with chainKey := some st } (paCur - E.err72P) (saCur - E.err72S)
-         hres (by omega) (by omega))
+         hres (by pm_omega) (by pm_omega))
     (have hafter_key := fun key cur1 hdv hcur1_le hcur1_drop => by
        obtain ⟨_, hcur1_lt, _⟩ := decodeVarint_len_drop hdv
        exact cm_ck_field_111 c outerRem ckRem f key d1 d2 { ch with chainKey := some st } st (b0 :: rest) cur1 paCur saCur
@@ -1978,17 +2618,17 @@ private theorem cm_ck_loop_102 (outerRem ckRem : Nat) (d1 d2 : BitVec 64) (ch : 
            have ⟨_, _, hdrop2⟩ := mergeChainKeyField_some_drop (c.depth - 2) _ _ _ _ _ _ hmf
            cm_loop_ih_eqs (mergeChainKeyField (c.depth - 2)) E.ckFieldP E.ckFieldS ckRem hmf
            rw [← hfP] at hcp; rw [← hfS] at hcs
-           exact ih ck' cur2 pa' sa' (by rw [hdrop2, List.length_drop]; omega) hcur2_le hcur2_drop
-             (by dsimp only [CMCtx.ckCostP] at hpa_in ⊢; rw [hcp] at hpa_in; omega)
-             (by dsimp only [CMCtx.ckCostS] at hsa_in ⊢; rw [hcs] at hsa_in; omega)
+           exact ih ck' cur2 pa' sa' (by rw [hdrop2, List.length_drop]; pm_omega) hcur2_le hcur2_drop
+             (by dsimp only [CMCtx.ckCostP] at hpa_in ⊢; rw [hcp] at hpa_in; pm_omega)
+             (by dsimp only [CMCtx.ckCostS] at hsa_in ⊢; rw [hcs] at hsa_in; pm_omega)
              (fun hn2 => by
                obtain ⟨hr, hp, hs⟩ := herr_out (by dsimp only [CMCtx.ckLoop] at hn2 ⊢; rw [hlp]; exact hn2)
                dsimp only [CMCtx.ckCostP, CMCtx.ckCostS] at hp hs ⊢; rw [hcp] at hp; rw [hcs] at hs
-               exact ⟨hr, by omega, by omega⟩)
+               exact ⟨hr, by pm_omega, by pm_omega⟩)
              (fun ck2 cur3 hs2 => by
                obtain ⟨hl3, hcont⟩ := hok_out ck2 cur3 (by dsimp only [CMCtx.ckLoop] at hs2 ⊢; rw [hlp]; exact hs2)
                dsimp only [CMCtx.ckCostP, CMCtx.ckCostS] at hcont ⊢; rw [hcp, hcs] at hcont
-               exact ⟨hl3, fun pa3 sa3 hpa3 hsa3 => hcont pa3 sa3 (by omega) (by omega)⟩))
+               exact ⟨hl3, fun pa3 sa3 hpa3 hsa3 => hcont pa3 sa3 (by pm_omega) (by pm_omega)⟩))
     (have hslice_sub : (11 ≤ (b0 :: rest).length ∨ ((b0 :: rest).getLast hne).getLsbD 7 = false) →
          (□ ctx ∗ (c.ab0 ∗ c.chain { ch with chainKey := some st } ∗ c.sliceBuf (b0 :: rest) ∗ ptsTo c.dataPtr c.dq c.bs ∗ E.Heap paCur saCur)) ⊢
          c.wp 107 [.i64 (c.dataPtr + BitVec.ofNat 64 (c.bs.length - (rest.length + 1))),
@@ -2008,10 +2648,10 @@ private theorem cm_tag3_49 (targetRem : Nat) (wt : WireType) (d1 d2 : BitVec 64)
     c.state c.ab0 { ch with chainKey := some (ch.chainKey.getD emptyChainKey) } cur paCur saCur ⊢
       c.wp 49 [.i64 (BitVec.ofNat 64 wt.toNat), .i64 c.bufPtrPtr, .i64 (BitVec.ofNat 64 targetRem),
         .i64 c.chainPtr, .i64 d2, .i64 1#64, .i64 d1] := by
-  have hbs_lt64 := c.hbs_lt64; have hsum := E.err_sum_eq; have hcur_lt64 : cur.length < 2 ^ 64 := by omega
+  have hbs_lt64 := c.hbs_lt64; have hsum := E.err_sum_eq; have hcur_lt64 : cur.length < 2 ^ 64 := by pm_omega
   let ck0 : ProtoChainKeyData := ch.chainKey.getD emptyChainKey
-  have hpa_ve : E.errP ≤ paCur := by simp only [CMCtx.cfP, ProtoMergeEnv.chainFieldP, genDelimitedCost] at hpa_in; omega
-  have hsa_ve : E.errS ≤ saCur := by simp only [CMCtx.cfS, ProtoMergeEnv.chainFieldS, genDelimitedCost] at hsa_in; omega
+  have hpa_ve : E.errP ≤ paCur := by simp only [CMCtx.cfP, ProtoMergeEnv.chainFieldP, genDelimitedCost] at hpa_in; pm_omega
+  have hsa_ve : E.errS ≤ saCur := by simp only [CMCtx.cfS, ProtoMergeEnv.chainFieldS, genDelimitedCost] at hsa_in; pm_omega
   change c.state c.ab0 { ch with chainKey := some ck0 } cur paCur saCur ⊢ _
   cm_unfold; iStart as [#hctx [hab0 [hch [hcur [hdata hheap]]]]]
   wp_steps
@@ -2036,7 +2676,7 @@ private theorem cm_tag3_49 (targetRem : Nat) (wt : WireType) (d1 d2 : BitVec 64)
         beq_self_eq_true, ↓reduceIte, decodeVarint] at hpa_in hsa_in hpo hso
       wp_steps; wp_jump; iMod (forget_u64_pair c.slicePtr _ _) with [hs0 hs1] as hsl
       cm_apply (cm_err_146 c 1 _ { ch with chainKey := some ck0 } paCur saCur hres (by decide)
-        (by dsimp only [speTagBaseWord]; decide) (by omega) (by omega))
+        (by dsimp only [speTagBaseWord]; decide) (by pm_omega) (by pm_omega))
     · rcases cur with _ | ⟨b0, rest⟩; · simp at hlen0
       simp only [List.length_cons] at hcur_lt64 hcur_bnd ⊢
       have hne : b0 :: rest ≠ [] := List.cons_ne_nil _ _
@@ -2048,14 +2688,14 @@ private theorem cm_tag3_49 (targetRem : Nat) (wt : WireType) (d1 d2 : BitVec 64)
         simp only [CMCtx.cfP, CMCtx.cfS, ProtoMergeEnv.chainFieldP, ProtoMergeEnv.chainFieldS, genDelimitedCost,
           beq_self_eq_true, ↓reduceIte, hdv, Nat.add_zero] at hpa_in hsa_in hpo hso
         exact cm_err_148_of_err0 c errPtr { ch with chainKey := some ck0 } (paCur - E.err72P) (saCur - E.err72S)
-          hres (by omega) (by omega)
+          hres (by pm_omega) (by pm_omega)
       have hafter_sublen : ∀ (subLen : BitVec 64) (cur1 : List (BitVec 8)),
           decodeVarint (b0 :: rest) = some (subLen, cur1) → cur1.length ≤ c.bs.length →
           cur1 = c.bs.drop (c.bs.length - cur1.length) →
           c.state c.ab0 { ch with chainKey := some ck0 } cur1 paCur saCur ⊢
             c.wp 98 [.i64 c.bufPtrPtr, .i64 subLen, .i64 (BitVec.ofNat 64 targetRem), .i64 c.chainPtr,
               .i64 d2, .i64 1#64, .i64 d1] := fun subLen cur1 hdv hcur1_le hcur1_drop => by
-        have hcur1_lt64 : cur1.length < 2 ^ 64 := by omega
+        have hcur1_lt64 : cur1.length < 2 ^ 64 := by pm_omega
         cm_sublen_cs (
           rw [bv64_sub_ofNat hcur1_lt64 hge]
           have hfp : c.cfP ch 3 .lengthDelimited (b0 :: rest) =
@@ -2065,12 +2705,12 @@ private theorem cm_tag3_49 (targetRem : Nat) (wt : WireType) (d1 d2 : BitVec 64)
               E.errS + c.ckCostS (cur1.length - subLen.toNat) (cur1.length + 1) ck0 cur1 := by
             unfold CMCtx.cfS ProtoMergeEnv.chainFieldS genDelimitedCost; simp [hdv, Nat.not_lt.mpr hge, ck0]
           iDestruct (pack_cursor_u64 hbp8' hsl16' hcur1_bnd) with [hbp hs0 hs1] as hcur1
-          cm_apply (cm_ck_loop_102 c targetRem (cur1.length - subLen.toNat) d1 d2 ch hd2_eq (by omega)
-            (cur1.length + 1) ck0 cur1 paCur saCur (by omega) hcur1_le hcur1_drop
-            (by rw [hfp] at hpa_in; omega) (by rw [hfs] at hsa_in; omega)
+          cm_apply (cm_ck_loop_102 c targetRem (cur1.length - subLen.toNat) d1 d2 ch hd2_eq (by pm_omega)
+            (cur1.length + 1) ck0 cur1 paCur saCur (by pm_omega) hcur1_le hcur1_drop
+            (by rw [hfp] at hpa_in; pm_omega) (by rw [hfs] at hsa_in; pm_omega)
             (fun hn => by
               obtain ⟨hres, hpo, hso⟩ := herr_out (by unfold mergeChainField mergeLengthDelimited; simp [hdv, Nat.not_lt.mpr hge, hn, ck0])
-              rw [hfp] at hpo; rw [hfs] at hso; exact ⟨hres, by omega, by omega⟩)
+              rw [hfp] at hpo; rw [hfs] at hso; exact ⟨hres, by pm_omega, by pm_omega⟩)
             (fun ck' cur' hs => by
               have hmf_s : mergeChainField c.depth ch 3 .lengthDelimited (b0 :: rest) =
                   some ({ ch with chainKey := some ck' }, cur') := by
@@ -2080,14 +2720,14 @@ private theorem cm_tag3_49 (targetRem : Nat) (wt : WireType) (d1 d2 : BitVec 64)
               obtain ⟨hcur'_le, hcur'_drop⟩ := cm_delim_drop_chain (mergeChainKeyField_some_drop (c.depth - 2)) hcur_le hdrop hmd_s
               refine ⟨decodeSubmessageLoop_len_eq _ _ _ _ _ _ _ hs, fun pa' sa' hpa' hsa' => ?_⟩
               dsimp only [CMCtx.tagOk] at hok_out; rw [hfp, hfs] at hok_out
-              exact hok_out { ch with chainKey := some ck' } cur' hmf_s hcur'_le hcur'_drop pa' sa' (by omega) (by omega)))
+              exact hok_out { ch with chainKey := some ck' } cur' hmf_s hcur'_le hcur'_drop pa' sa' (by pm_omega) (by pm_omega)))
         ) (
           obtain ⟨hres, hpo, hso⟩ := herr_out (by unfold mergeChainField mergeLengthDelimited; simp [hdv, hlt])
           simp only [CMCtx.cfP, CMCtx.cfS, ProtoMergeEnv.chainFieldP, ProtoMergeEnv.chainFieldS, genDelimitedCost,
             beq_self_eq_true, ↓reduceIte, hdv, hlt, Nat.add_zero] at hpa_in hpo hsa_in hso
           wp_jump; wp_steps; wp_jump; iMod (forget_u64_pair c.slicePtr _ _) with [hs0 hs1] as hsl
           cm_apply (cm_err_146 c 7 _ { ch with chainKey := some ck0 } paCur saCur hres (by decide)
-            (by dsimp only [speTagBaseWord]; decide) (by omega) (by omega)))
+            (by dsimp only [speTagBaseWord]; decide) (by pm_omega) (by pm_omega)))
       have hslice_sub : (11 ≤ (b0 :: rest).length ∨ ((b0 :: rest).getLast hne).getLsbD 7 = false) →
           (□ ctx ∗ (c.ab0 ∗ c.chain { ch with chainKey := some ck0 } ∗ c.sliceBuf (b0 :: rest) ∗ ptsTo c.dataPtr c.dq c.bs ∗ E.Heap paCur saCur)) ⊢
           c.wp 94 [.i64 (c.dataPtr + BitVec.ofNat 64 (c.bs.length - (rest.length + 1))),
@@ -2123,10 +2763,10 @@ private theorem cm_tag3_47 (targetRem : Nat) (wt : WireType) (d1 d2 : BitVec 64)
     obtain ⟨hv24, hvLe, hv63, hvNz, hvBd⟩ := hvP
     wp_steps
     wp_branch hne_m1
-    · rw [show c.chainPtr + BitVec.ofNat 64 (72 + 8) = (c.chainPtr + 72#64) + 8#64 by bv_omega,
-        show c.chainPtr + BitVec.ofNat 64 (72 + 16) = (c.chainPtr + 72#64) + 16#64 by bv_omega,
-        show c.chainPtr + BitVec.ofNat 64 (72 + 24) = c.chainPtr + 96#64 by bv_omega,
-        show c.chainPtr + BitVec.ofNat 64 (72 + 28) = c.chainPtr + 100#64 by bv_omega]
+    · rw [show c.chainPtr + BitVec.ofNat 64 (72 + 8) = (c.chainPtr + 72#64) + 8#64 by fast_bv,
+        show c.chainPtr + BitVec.ofNat 64 (72 + 16) = (c.chainPtr + 72#64) + 16#64 by fast_bv,
+        show c.chainPtr + BitVec.ofNat 64 (72 + 24) = c.chainPtr + 96#64 by fast_bv,
+        show c.chainPtr + BitVec.ofNat 64 (72 + 28) = c.chainPtr + 100#64 by fast_bv]
       have hpack := SessionClone0.pack_rustVecU8Src (block := E.Block)
         (ptr := c.chainPtr + 72#64) (bufPtr := vPtr) (dq := .full) (cap := vCap) (bs := ck.key) ⟨hv24, hvLe, hv63, hvNz, hvBd⟩
       simp only [ptsToU64] at hpack
@@ -2154,7 +2794,7 @@ private theorem cm_tag3_47 (targetRem : Nat) (wt : WireType) (d1 d2 : BitVec 64)
     iDestruct (Entails.rfl) with [hab0 hsrk hsrkp hmks hcur hdata hheap hpadMem] as hfr
     wp_steps; wp_jump; rw [show BitVec.ofNat 64 (72 + 8) = 80#64 from rfl]
     iDestruct hfr as [hab0 [hsrk [hsrkp [hmks [hcur [hdata [hheap hpadMem]]]]]]]
-    have hhv0 := pack_empty_vec_u8 E.Block (c.chainPtr + 72#64) (by omega)
+    have hhv0 := pack_empty_vec_u8 E.Block (c.chainPtr + 72#64) (by pm_omega)
     simp only [ptsToU64, BitVec.add_assoc, BitVec.reduceAdd] at hhv0
     iApply (ipm_grab (P := RustVecU8Own E.Block (c.chainPtr + 72#64) .full []))
     iSplitR [hab0 hsrk hsrkp hmks hcur hdata hheap u96 hpadMem]; · iApply (hhv0); iFrame
@@ -2168,8 +2808,8 @@ private theorem cm_tag3_47 (targetRem : Nat) (wt : WireType) (d1 d2 : BitVec 64)
 set_option hygiene false in
 local macro "cm_outer_bytes_arm" tagN:num addr:term:max hvec:ident curBs:term:max upd:term:max
     err_jump:tactic : tactic => `(tactic| (
-  have hpa_b : E.bytesP wt cur1 ≤ paCur := by have h1 := hcostP_ge; simp only [ProtoMergeEnv.chainFieldP] at h1; omega
-  have hsa_b : E.bytesS wt cur1 ≤ saCur := by have h1 := hcostS_ge; simp only [ProtoMergeEnv.chainFieldS] at h1; omega
+  have hpa_b : E.bytesP wt cur1 ≤ paCur := by have h1 := hcostP_ge; simp only [ProtoMergeEnv.chainFieldP] at h1; pm_omega
+  have hsa_b : E.bytesS wt cur1 ≤ saCur := by have h1 := hcostS_ge; simp only [ProtoMergeEnv.chainFieldS] at h1; pm_omega
   dsimp only [CMCtx.chain]; rw [protoChainModeOwn_eq]; iDestruct hch as [%hch104 [hsrk [hsrkp [hmks hckOpt]]]]
   cm_bytes_call $addr $hvec $curBs hwt_tr8
     (cm_z_branch; cm_z_branch
@@ -2179,7 +2819,7 @@ local macro "cm_outer_bytes_arm" tagN:num addr:term:max hvec:ident curBs:term:ma
      iIntros hch'
      cm_apply (hrec ($upd val) cur2 _ _ (E.bytesP wt cur1) (E.bytesS wt cur1) $tagN wt hdk
        (by unfold mergeChainField; simp [hmb]) rfl rfl hcur2_le hcur2_drop
-       (by simp [hdrop2, List.length_drop]; omega) (Nat.le_refl _) (Nat.le_refl _)))
+       (by simp [hdrop2, List.length_drop]; pm_omega) (Nat.le_refl _) (Nat.le_refl _)))
     (obtain ⟨hres, hpo, hso⟩ := hcf_none (E.bytesP wt cur1) (E.bytesS wt cur1)
        (by unfold mergeChainField; simp [hmb]) rfl rfl
      cm_nz_err_branch; $err_jump
@@ -2191,7 +2831,7 @@ local macro "cm_outer_bytes_arm" tagN:num addr:term:max hvec:ident curBs:term:ma
      iIntros hch'
      dsimp only [ptsToU64]
      cm_apply (cm_err_160_of_err0 c r0 _ _ _ _ ch (paCur - E.bytesP wt cur1 + E.errPushP)
-       (saCur - E.bytesS wt cur1 + E.errPushS) hres (by omega) (by omega)))))
+       (saCur - E.bytesS wt cur1 + E.errPushS) hres (by pm_omega) (by pm_omega)))))
 
 private theorem cm_outer_field_28 (targetRem fuel : Nat) (key d1 d2 : BitVec 64)
     (ch : ProtoChainData) (cur cur1 : List (BitVec 8)) (paCur saCur : Nat)
@@ -2240,8 +2880,8 @@ private theorem cm_outer_field_28 (targetRem fuel : Nat) (key d1 d2 : BitVec 64)
     wp_steps; rw [htag_tr32]
     wp_branch heq3
     · have ht3 := tag_eq_of_eq32 htag29 (by decide) heq3; subst ht3; rw [hwt_bv64]
-      cm_apply (cm_tag3_47 c targetRem wt d1 d2 ch cur1 paCur saCur hd2_eq hcur1_le hcur1_drop (by omega) (by omega)
-        (fun hn => by obtain ⟨hr, hp, hs⟩ := hcf_none _ _ hn rfl rfl; exact ⟨hr, by omega, by omega⟩)
+      cm_apply (cm_tag3_47 c targetRem wt d1 d2 ch cur1 paCur saCur hd2_eq hcur1_le hcur1_drop (by pm_omega) (by pm_omega)
+        (fun hn => by obtain ⟨hr, hp, hs⟩ := hcf_none _ _ hn rfl rfl; exact ⟨hr, by pm_omega, by pm_omega⟩)
         (fun ch' cur2 hmf hcur2_le hcur2_drop pa' sa' hpa' hsa' => by
           have ⟨⟨_, _, hdrop2⟩, _⟩ := mergeChainField_some_drop hmf
           have hmk_eq : ch'.messageKeys = ch.messageKeys := by
@@ -2251,7 +2891,7 @@ private theorem cm_outer_field_28 (targetRem fuel : Nat) (key d1 d2 : BitVec 64)
             · simp at hmf
             · simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hmf; rw [← hmf.1]
           exact hrec ch' cur2 pa' sa' _ _ 3 wt hdk hmf rfl rfl hcur2_le hcur2_drop
-            (by rw [hmk_eq, hdrop2, List.length_drop]; omega) hpa' hsa'))
+            (by rw [hmk_eq, hdrop2, List.length_drop]; pm_omega) hpa' hsa'))
     · have hne3 : tag ≠ 3 := fun h => by subst h; simp at heq3
       wp_steps; rw [htag_tr32]
       wp_branch hne4
@@ -2259,21 +2899,21 @@ private theorem cm_outer_field_28 (targetRem fuel : Nat) (key d1 d2 : BitVec 64)
         have ⟨hfp, hfs, hmf_sk⟩ : c.cfP ch tag wt cur1 = E.errP ∧ c.cfS ch tag wt cur1 = E.errS ∧
             mergeChainField c.depth ch tag wt cur1 = (skipUnknownAt (c.depth - 1) tag wt cur1).map (fun r => (ch, r)) := by
           unfold CMCtx.cfP CMCtx.cfS ProtoMergeEnv.chainFieldP ProtoMergeEnv.chainFieldS mergeChainField
-          match tag, (by omega : tag ≠ 1), (by omega : tag ≠ 2), hne3, hne4' with
+          match tag, (by pm_omega : tag ≠ 1), (by pm_omega : tag ≠ 2), hne3, hne4' with
           | 0, _, _, _, _ | _ + 5, _, _, _, _ => exact ⟨rfl, rfl, rfl⟩
         cm_skip_call (c.depth - 1) hwt_tr8 (by rw [← hd1_eq]; clear *- ; bv_solve)
           (cm_z_branch
            cm_apply (hrec ch cur2 paCur saCur E.errP E.errS tag wt hdk
              (by rw [hmf_sk, hsk]; rfl) hfp.symm hfs.symm hcur2_le hcur2_drop
-             (by rw [hdrop2, List.length_drop]; omega) (by omega) (by omega)))
+             (by rw [hdrop2, List.length_drop]; pm_omega) (by pm_omega) (by pm_omega)))
           (obtain ⟨hres, hpo, hso⟩ := hcf_none E.errP E.errS (by rw [hmf_sk, hsk]; rfl) hfp.symm hfs.symm
            wp_steps; wp_branch hz <;> first | (exfalso; exact hr0_nz (by simpa using hz)) | skip
            wp_jump; iDestruct (prostDecodeErrLe_of_err0 E.Block 2 r0) with [herr] as herr; dsimp only [ptsToU64]
-           cm_apply (cm_exit_err_17 c 0 r0 ch (paCur - E.err72P) (saCur - E.err72S) hres (by omega) (by omega) (by omega)))
+           cm_apply (cm_exit_err_17 c 0 r0 ch (paCur - E.err72P) (saCur - E.err72S) hres (by pm_omega) (by pm_omega) (by pm_omega)))
       · have ht4 := tag_eq_of_not_ne32 htag29 (by decide) hne4; subst ht4; rw [hwt_bv64]
         cm_apply (cm_tag4_38 c targetRem wt d1 d2 ch cur1 paCur saCur hd2_eq hcur1_le hcur1_drop
-          (by omega) (by omega) (by omega)
-          (fun hn => by obtain ⟨hr, hp, hs⟩ := hcf_none _ _ hn rfl rfl; exact ⟨hr, by omega, by omega⟩)
+          (by pm_omega) (by pm_omega) (by pm_omega)
+          (fun hn => by obtain ⟨hr, hp, hs⟩ := hcf_none _ _ hn rfl rfl; exact ⟨hr, by pm_omega, by pm_omega⟩)
           (fun ch' cur2 hmf hcur2_le hcur2_drop pa' sa' hpa' hsa' => by
             have ⟨⟨_, _, hdrop2⟩, _⟩ := mergeChainField_some_drop hmf
             have hmk_len : ch'.messageKeys.length = ch.messageKeys.length + 1 := by
@@ -2285,7 +2925,7 @@ private theorem cm_outer_field_28 (targetRem fuel : Nat) (key d1 d2 : BitVec 64)
             cm_unfold; iStart as [#hctx [hab0 [hch' [hcur2 [hdata hheap]]]]]
             cm_z_branch
             cm_apply (hrec ch' cur2 pa' sa' _ _ 4 wt hdk hmf rfl rfl hcur2_le hcur2_drop
-              (by rw [hmk_len, hdrop2, List.length_drop]; omega) hpa' hsa')))
+              (by rw [hmk_len, hdrop2, List.length_drop]; pm_omega) hpa' hsa')))
   · have hle2 := tag_le2_of_not_slt htag29 hgt2
     wp_steps; rw [htag_tr32]
     wp_branch heq1
@@ -2295,7 +2935,7 @@ private theorem cm_outer_field_28 (targetRem fuel : Nat) (key d1 d2 : BitVec 64)
       wp_steps; rw [htag_tr32]
       wp_branch hne2
       · exfalso; have hne2' : tag ≠ 2 := fun h => by subst h; simp at hne2
-        omega
+        pm_omega
       · have ht2 := tag_eq_of_not_ne32 htag29 (by decide) hne2; subst ht2
         cm_outer_bytes_arm 2 (c.chainPtr + 24#64) hsrkp (ch.senderRatchetKeyPrivate)
           (fun v => { ch with senderRatchetKeyPrivate := v }) wp_jump
@@ -2317,11 +2957,11 @@ private theorem cm_outer_loop_19 (targetRem : Nat) (d1 d2 : BitVec 64)
     (have hres_n : c.res = none := by rw [hres_eq]; simp [CMCtx.chLoop, decodeSubmessageLoop, hle, hneq]
      simp only [CMCtx.chCostP, CMCtx.chCostS, genLoopCost, hle, hneq, ↓reduceIte] at hpa_in hpo hsa_in hso
      wp_steps; wp_jump; iMod (forget_u64_pair c.slicePtr _ _) with [hs0 hs1] as hsl
-     cm_apply (cm_err_15 c 8 _ st paCur saCur hres_n (by decide) (by dsimp only [speTagBaseWord]; decide) (by omega) (by omega)))
+     cm_apply (cm_err_15 c 8 _ st paCur saCur hres_n (by decide) (by dsimp only [speTagBaseWord]; decide) (by pm_omega) (by pm_omega)))
     (have hres_s : c.res = some (st, cur) := by rw [hres_eq]; simp [CMCtx.chLoop, decodeSubmessageLoop, heq]
      simp only [CMCtx.chCostP, CMCtx.chCostS, genLoopCost, heq, Nat.le_refl, ↓reduceIte] at hpo hso
      wp_steps; wp_jump; iDestruct (pack_cursor_u64 hbp8 hsl16 hcur_bnd) with [hbp hs0 hs1] as hcur
-     cm_apply (cm_exit_ok c st cur paCur saCur hres_s (by omega) (by omega)))
+     cm_apply (cm_exit_ok c st cur paCur saCur hres_s (by pm_omega) (by pm_omega)))
     (have herr_dv : ∀ errPtr, decodeVarint (b0 :: rest) = none →
          c.errState c.ab0 st (ProstDecodeErr0Own E.Block errPtr ∗ E.ErrHeap 0 (paCur - E.err72P) (saCur - E.err72S)) ⊢
          c.wp 17 [.i64 errPtr] := fun errPtr hdv => by
@@ -2331,7 +2971,7 @@ private theorem cm_outer_loop_19 (targetRem : Nat) (d1 d2 : BitVec 64)
        rw [genLoopCost_none_of_dk _ _ _ targetRem f hnle hdk] at hpo; rw [genLoopCost_none_of_dk _ _ _ targetRem f hnle hdk] at hso
        cm_unfold; iStart as [#hc [ha [hch' [heb [herr hh]]]]]
        iDestruct (prostDecodeErrLe_of_err0 E.Block 2 errPtr) with [herr] as herr
-       cm_apply (cm_exit_err_17 c 0 errPtr st (paCur - E.err72P) (saCur - E.err72S) hrn (by omega) (by omega) (by omega)))
+       cm_apply (cm_exit_err_17 c 0 errPtr st (paCur - E.err72P) (saCur - E.err72S) hrn (by pm_omega) (by pm_omega) (by pm_omega)))
     (have hafter_key := fun key cur1 hdv hcur1_le hcur1_drop => by
        obtain ⟨_, hcur1_lt, _⟩ := decodeVarint_len_drop hdv
        exact cm_outer_field_28 c targetRem f key d1 d2 st (b0 :: rest) cur1 paCur saCur
@@ -2340,12 +2980,12 @@ private theorem cm_outer_loop_19 (targetRem : Nat) (d1 d2 : BitVec 64)
            have ⟨⟨_, _, hdrop2⟩, _⟩ := mergeChainField_some_drop hmf
            cm_loop_ih_eqs (mergeChainField c.depth) (E.chainFieldP c.mode c.depth) (E.chainFieldS c.mode c.depth) targetRem hmf
            dsimp only [CMCtx.cfP, CMCtx.cfS] at hfP hfS; rw [← hfP] at hcp; rw [← hfS] at hcs
-           exact ih ch' cur2 pa' sa' (by rw [hdrop2, List.length_drop]; omega) hcur2_le hcur2_drop hmks2
-             (by dsimp only [CMCtx.chCostP] at hpa_in ⊢; rw [hcp] at hpa_in; omega)
-             (by dsimp only [CMCtx.chCostS] at hsa_in ⊢; rw [hcs] at hsa_in; omega)
+           exact ih ch' cur2 pa' sa' (by rw [hdrop2, List.length_drop]; pm_omega) hcur2_le hcur2_drop hmks2
+             (by dsimp only [CMCtx.chCostP] at hpa_in ⊢; rw [hcp] at hpa_in; pm_omega)
+             (by dsimp only [CMCtx.chCostS] at hsa_in ⊢; rw [hcs] at hsa_in; pm_omega)
              (by dsimp only [CMCtx.chLoop] at hres_eq ⊢; rwa [hlp] at hres_eq)
-             (by dsimp only [CMCtx.chCostP] at hpo ⊢; rw [hcp] at hpo; omega)
-             (by dsimp only [CMCtx.chCostS] at hso ⊢; rw [hcs] at hso; omega))
+             (by dsimp only [CMCtx.chCostP] at hpo ⊢; rw [hcp] at hpo; pm_omega)
+             (by dsimp only [CMCtx.chCostS] at hso ⊢; rw [hcs] at hso; pm_omega))
     (have hslice_sub : (11 ≤ (b0 :: rest).length ∨ ((b0 :: rest).getLast hne).getLsbD 7 = false) →
          (□ ctx ∗ (c.ab0 ∗ c.chain st ∗ c.sliceBuf (b0 :: rest) ∗ ptsTo c.dataPtr c.dq c.bs ∗ E.Heap paCur saCur)) ⊢
          c.wp 24 [.i64 (c.dataPtr + BitVec.ofNat 64 (c.bs.length - (rest.length + 1))),
@@ -2367,7 +3007,7 @@ private theorem cm_entry_after_13 (ch : ProtoChainData) (pa0 sa0 : Nat) (subLen 
     (hcur1_drop : cur1 = c.bs.drop (c.bs.length - cur1.length)) :
     c.state c.ab0 ch cur1 pa0 sa0 ⊢
       c.wp 13 [.i64 c.bufPtrPtr, .i64 subLen, .i64 v3', .i64 c.chainPtr] := by
-  have hbs_lt64 := c.hbs_lt64; have hsum := E.err_sum_eq; have hcur1_lt64 : cur1.length < 2 ^ 64 := by omega
+  have hbs_lt64 := c.hbs_lt64; have hsum := E.err_sum_eq; have hcur1_lt64 : cur1.length < 2 ^ 64 := by pm_omega
   cm_sublen_cs (
     simp only [CMCtx.cmP, CMCtx.cmS, ProtoMergeEnv.chainMergeP, ProtoMergeEnv.chainMergeS, genDelimitedCost,
       beq_self_eq_true, ↓reduceIte, hdv, Nat.not_lt.mpr hge] at hpa_in hsa_in hpo hso
@@ -2380,17 +3020,17 @@ private theorem cm_entry_after_13 (ch : ProtoChainData) (pa0 sa0 : Nat) (subLen 
     cm_apply (cm_outer_loop_19 c (cur1.length - subLen.toNat)
       (BitVec.zeroExtend 64 (BitVec.truncate 32 v3' - 1#32))
       (BitVec.zeroExtend 64 (BitVec.truncate 32 v3' - 2#32))
-      (sub_depth_tr32 hv3' c.hd32 (by omega)) (sub_depth_tr32 hv3' c.hd32 hd2)
-      (by omega) (cur1.length + 1) ch cur1 pa0 sa0 (by omega) hcur1_le hcur1_drop (by omega)
-      (by dsimp only [CMCtx.chCostP]; omega) (by dsimp only [CMCtx.chCostS]; omega) hres'
-      (by dsimp only [CMCtx.chCostP]; omega) (by dsimp only [CMCtx.chCostS]; omega))
+      (sub_depth_tr32 hv3' c.hd32 (by pm_omega)) (sub_depth_tr32 hv3' c.hd32 hd2)
+      (by pm_omega) (cur1.length + 1) ch cur1 pa0 sa0 (by pm_omega) hcur1_le hcur1_drop (by pm_omega)
+      (by dsimp only [CMCtx.chCostP]; pm_omega) (by dsimp only [CMCtx.chCostS]; pm_omega) hres'
+      (by dsimp only [CMCtx.chCostP]; pm_omega) (by dsimp only [CMCtx.chCostS]; pm_omega))
   ) (
     have hres_n : c.res = none := by rw [hres_eq]; unfold mergeChain mergeLengthDelimited; simp [hdv, hlt]
     simp only [CMCtx.cmP, CMCtx.cmS, ProtoMergeEnv.chainMergeP, ProtoMergeEnv.chainMergeS, genDelimitedCost,
       beq_self_eq_true, ↓reduceIte, hdv, hlt, Nat.add_zero] at hpa_in hsa_in hpo hso
     wp_steps; wp_jump; iMod (forget_u64_pair c.slicePtr _ _) with [hs0 hs1] as hsl
     cm_apply (cm_err_15 c 7 _ ch pa0 sa0 hres_n (by decide)
-      (by dsimp only [speTagBaseWord]; decide) (by omega) (by omega)))
+      (by dsimp only [speTagBaseWord]; decide) (by pm_omega) (by pm_omega)))
 
 private theorem cm_entry_0 (wt : WireType) (v0 v3 : BitVec 64) (ch : ProtoChainData) (paCur saCur : Nat)
     (hwt : v0.truncate 8 = BitVec.ofNat 8 wt.toNat) (hv3 : v3.truncate 32 = BitVec.ofNat 32 c.depth)
@@ -2408,7 +3048,7 @@ private theorem cm_entry_0 (wt : WireType) (v0 v3 : BitVec 64) (ch : ProtoChainD
     have h8 : (BitVec.truncate 32 v0 &&& 0xff#32).toNat = (v0.truncate 8).toNat := by
       simp [BitVec.toNat_and, BitVec.toNat_setWidth]
       rw [Nat.and_two_pow_sub_one_eq_mod _ 8, Nat.mod_mod_of_dvd _ (by decide)]
-    apply BitVec.eq_of_toNat_eq; rw [h8, hwt, BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega
+    apply BitVec.eq_of_toNat_eq; rw [h8, hwt, BitVec.toNat_ofNat, BitVec.toNat_ofNat]; pm_omega
   cm_unfold; iStart as [#hctx [hab0 [hch [hcur [hdata hheap]]]]]
   dsimp only [ProstBufCursorOwn, ptsToU64]
   iDestruct hcur as [%hcurP [hbp [hs0 hs1]]]; obtain ⟨hbp8, hsl16, hbnd⟩ := hcurP
@@ -2421,8 +3061,8 @@ private theorem cm_entry_0 (wt : WireType) (v0 v3 : BitVec 64) (ch : ProtoChainD
     iMod (forget_u64_pair c.slicePtr _ _) with [hs0 hs1] as hsl
     cm_ab0_wt_err cm_err_16 ch (BitVec.truncate 8 v0) hres_n
   · have hwt2 := wt_eq_ld_of_not_ne hne2; subst hwt2
-    have hpa_ve : E.errP ≤ paCur := by simp only [CMCtx.cmP, ProtoMergeEnv.chainMergeP, genDelimitedCost] at hpa_in; omega
-    have hsa_ve : E.errS ≤ saCur := by simp only [CMCtx.cmS, ProtoMergeEnv.chainMergeS, genDelimitedCost] at hsa_in; omega
+    have hpa_ve : E.errP ≤ paCur := by simp only [CMCtx.cmP, ProtoMergeEnv.chainMergeP, genDelimitedCost] at hpa_in; pm_omega
+    have hsa_ve : E.errS ≤ saCur := by simp only [CMCtx.cmS, ProtoMergeEnv.chainMergeS, genDelimitedCost] at hsa_in; pm_omega
     wp_steps
     wp_branch hlen0
     · have hbs0 : c.bs = [] := List.eq_nil_of_length_eq_zero ((ofNat64_eq_zero_iff hbs_lt64).mp hlen0)
@@ -2431,7 +3071,7 @@ private theorem cm_entry_0 (wt : WireType) (v0 v3 : BitVec 64) (ch : ProtoChainD
         hbs0, beq_self_eq_true, ↓reduceIte, decodeVarint] at hpa_in hsa_in hpo hso
       wp_steps; wp_jump; iMod (forget_u64_pair c.slicePtr _ _) with [hs0 hs1] as hsl
       cm_apply (cm_err_15 c 1 _ ch paCur saCur hres_n (by decide)
-        (by dsimp only [speTagBaseWord]; decide) (by omega) (by omega))
+        (by dsimp only [speTagBaseWord]; decide) (by pm_omega) (by pm_omega))
     · obtain ⟨b0, rest, hbs_eq⟩ : ∃ b0 rest, c.bs = b0 :: rest := by
         cases h : c.bs with | nil => simp [h] at hlen0 | cons b r => exact ⟨b, r, rfl⟩
       have hne : b0 :: rest ≠ [] := List.cons_ne_nil _ _
@@ -2459,7 +3099,7 @@ private theorem cm_entry_0 (wt : WireType) (v0 v3 : BitVec 64) (ch : ProtoChainD
           beq_self_eq_true, ↓reduceIte, hdv', Nat.add_zero] at hpa_in hsa_in hpo hso
         cm_unfold; iStart as [#hc [ha [hch' [heb [herr hh]]]]]
         iDestruct (prostDecodeErrLe_of_err0 E.Block 2 errPtr) with [herr] as herr
-        cm_apply (cm_exit_err_17 c 0 errPtr ch (paCur - E.err72P) (saCur - E.err72S) hres_n (by omega) (by omega) (by omega))
+        cm_apply (cm_exit_err_17 c 0 errPtr ch (paCur - E.err72P) (saCur - E.err72S) hres_n (by pm_omega) (by pm_omega) (by pm_omega))
       have hslice_sub : (11 ≤ (b0 :: rest).length ∨ ((b0 :: rest).getLast hne).getLsbD 7 = false) →
           (□ ctx ∗ (c.ab0 ∗ c.chain ch ∗ c.sliceBuf (b0 :: rest) ∗ ptsTo c.dataPtr c.dq c.bs ∗ E.Heap paCur saCur)) ⊢
           c.wp 8 [.i64 (c.dataPtr + BitVec.ofNat 64 (c.bs.length - (rest.length + 1))),
@@ -2612,7 +3252,7 @@ theorem chain_merge_plus128_ok :
   have hStk := E.chainSubStack_eq_of_stacks m depth rfl rfl rfl
   refine AbiCallOk.conseq
     (spec := uChainMergeSpec E .any wt depth chainPtr bufPtrPtr slicePtr dataPtr dq ch bs physAvail slotsAvail)
-    (by dsimp only [uChainMergeSpec, chainMergePlus128Spec]; omega) (fun rb => ?_) (fun _ rb' => ?_)
+    (by dsimp only [uChainMergeSpec, chainMergePlus128Spec]; pm_omega) (fun rb => ?_) (fun _ rb' => ?_)
     (chain_merge_unified_ok E .any wt depth chainPtr bufPtrPtr slicePtr dataPtr dq ch bs physAvail slotsAvail hpl hcode hrt)
   · dsimp only [chainMergePlus128Spec, chainMergeSpec, uChainMergeSpec, E]; rw [hP, hS]; exact Entails.rfl
   · dsimp only [uChainMergeSpec, chainMergePlus128Spec, E]; rw [hP, hS]
@@ -2642,10 +3282,10 @@ theorem chain_merge_atom_ok :
   cases mergeChain depth wt ch bs with
   | some _ =>
     exact sepExists_mono fun _ => sepExists_mono fun _ =>
-      pure_sepConj_elim_left fun ⟨hr0, hp, hs⟩ => pure_sepConj_intro_left ⟨hr0, by omega, by omega⟩ Entails.rfl
+      pure_sepConj_elim_left fun ⟨hr0, hp, hs⟩ => pure_sepConj_intro_left ⟨hr0, by pm_omega, by pm_omega⟩ Entails.rfl
   | none =>
     exact sepExists_mono fun _ => sepExists_mono fun _ => sepExists_mono fun _ =>
-      pure_sepConj_elim_left fun ⟨hp, hs⟩ => pure_sepConj_intro_left ⟨by omega, by omega⟩ Entails.rfl
+      pure_sepConj_elim_left fun ⟨hp, hs⟩ => pure_sepConj_intro_left ⟨by pm_omega, by pm_omega⟩ Entails.rfl
 
 end ChainMergeExports
 

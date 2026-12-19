@@ -438,6 +438,37 @@ private theorem with_subAtom {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
 
 /-! ## 3. FO Select (`+0xdcec .. +0xdd14`) & Epilogue (`+0xdd14 .. +0xdd48`) -/
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true := by rfl) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private def winSelect : List (BitVec 8) :=
+  slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0xdcec 0x005c
+
+private theorem winSelect_eq :
+    winSelect = (decapsulateNeonAtom.bytes.drop 0xdcec).take 0x005c :=
+  fast_slice_eq rfl rfl
+
+private theorem select_slice_eq {sub : List (BitVec 8)} {start len : Nat}
+    (hge : 0xdcec ≤ start := by decide)
+    (hbnd : start - 0xdcec + len ≤ 0x005c := by decide)
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub
+      (AtomSep.Process.fastDropBytes (start - 0xdcec) winSelect)).isSome = true := by rfl) :
+    sub = (decapsulateNeonAtom.bytes.drop start).take len := by
+  have hsub := fast_slice_eq (xs := winSelect) (start := start - 0xdcec) (len := len) hlen hm
+  rw [winSelect_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega), show 0xdcec + (start - 0xdcec) = start by omega] at hsub
+  exact hsub
+
 private def segSelectPrepBytes : List (BitVec 8) :=
   slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0xdcec 0x0024
 
@@ -445,11 +476,12 @@ private theorem segSelectPrep_sub {pl : LinkPlacement} :
     CodeAtomLoaded decapsulateNeonAtom pl ⊢
       CodeAtomLoaded (subAtom 670 segSelectPrepBytes)
         (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + BitVec.ofNat 64 0xdcec)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x0024) rfl
+  codeAtomLoaded_subslice_noRelocs (len := 0x0024) select_slice_eq
     (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 
 private theorem hw_dd10 : word32OfBytesLE decapsulateNeonAtom.bytes 0xdd10 &&& 0xfc000000#32 = 0x94000000#32 := by
-  decide
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  rfl
 
 private def segEpilogue : CodeAtom :=
   subAtom 671 (slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0xdd14 0x0034)
@@ -457,7 +489,7 @@ private def segEpilogue : CodeAtom :=
 private theorem segEpilogue_sub (pl : LinkPlacement) :
     CodeAtomLoaded decapsulateNeonAtom pl ⊢
       CodeAtomLoaded segEpilogue (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + BitVec.ofNat 64 0xdd14)) :=
-  codeAtomLoaded_subslice_noRelocs (start := 0xdd14) (len := 0x0034) rfl
+  codeAtomLoaded_subslice_noRelocs (start := 0xdd14) (len := 0x0034) select_slice_eq
     (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 
 section SelectIrred

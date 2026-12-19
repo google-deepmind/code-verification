@@ -203,6 +203,18 @@ private theorem encURowRegs_zero {pl : LinkPlacement} {spF : BitVec 64} {rb : Ma
   exact ⟨hsp, h0, h1, h2, h9, h10, h11, h12, h13, h14, h16, h17, h18, h19, h20,
     h21, h22, h23, h24, h25, h26, h29, h30, hv0, hv11, hv23⟩
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true := by rfl) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
 @[expose] def encUL2PrepAtom : CodeAtom :=
   subAtom 5200 (lit_slice_bytes% kyberEncapsNeonAtom 0x6bb8 0x08)
 
@@ -214,7 +226,7 @@ private theorem step_enc_u_l2_prep {onExit : ProcessOutcome → Prop} {pl : Link
     Reaches onExit (pl.atomAddr kyberEncapsNeonAtom.id + 0x6bb8#64)
       (CodeAtomLoaded kyberEncapsNeonAtom pl ∗ regsOwn rb ∗ R) post := by
   refine reaches_enter_named_subAtom encUL2PrepAtom rfl (start := 0x6bb8) (len := 0x08)
-    kyberEncapsNeonAtom_bytes_len (by decide +kernel) fun pl' hlink => ?_
+    kyberEncapsNeonAtom_bytes_len fast_slice_eq fun pl' hlink => ?_
   cases rb; rename_i simd; cases simd
   mlkem_step; mlkem_step
   exact reaches_exit_named_subAtom encUL2PrepAtom rfl hlink (endOff := 0x6bc0) (by decide) hcont
@@ -233,7 +245,7 @@ private theorem step_enc_u_l4_prep {onExit : ProcessOutcome → Prop} {pl : Link
       (CodeAtomLoaded kyberEncapsNeonAtom pl ∗ regsOwn rb ∗
        ptsToUninit (spF + 0x7d0#64) 16 ∗ R) post := by
   refine reaches_enter_named_subAtom encUL4PrepAtom rfl (start := 0x6c2c) (len := 0x0c)
-    kyberEncapsNeonAtom_bytes_len (by decide +kernel) fun pl' hlink => ?_
+    kyberEncapsNeonAtom_bytes_len fast_slice_eq fun pl' hlink => ?_
   have hsp_b : ((spF &&& 0b1111#64) == 0#64) = true := (bv64_aligned16_iff_mod16 spF).mpr hsp_al
   rcases rb with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rsp, _, _, simd⟩
   cases simd; dsimp only at hrsp ⊢; subst rsp
@@ -259,7 +271,7 @@ private theorem step_enc_u_row_end {onExit : ProcessOutcome → Prop} {pl : Link
       (CodeAtomLoaded kyberEncapsNeonAtom pl ∗ regsOwn rb ∗
        ptsTo (spF + 0x9a0#64) .full (leBytes64 (BitVec.ofNat 64 (0x800 * (row + 1)))) ∗ R) post := by
   refine reaches_enter_named_subAtom encURowEndAtom rfl (start := 0x82d8) (len := 0x18)
-    kyberEncapsNeonAtom_bytes_len (by decide +kernel) fun pl' hlink => ?_
+    kyberEncapsNeonAtom_bytes_len fast_slice_eq fun pl' hlink => ?_
   have hsp_b : ((spF &&& 0b1111#64) == 0#64) = true := (bv64_aligned16_iff_mod16 spF).mpr hsp_al
   rcases rb with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rsp, _, _, simd⟩
   cases simd; dsimp only at hrsp ⊢; subst rsp
@@ -270,7 +282,7 @@ private theorem step_enc_u_row_end {onExit : ProcessOutcome → Prop} {pl : Link
     exact reaches_exit_named_subAtom encURowEndAtom rfl hlink (endOff := 0x82f0) (by decide) hcont
 
 private theorem enc_w82f0 : word32OfBytesLE kyberEncapsNeonAtom.bytes 0x82f0 = 0x54ff2b21#32 := by
-  decide +kernel
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]; rfl
 
 private theorem enc_rel82f0 : relocSiteAt kyberEncapsNeonAtom.relocs 0x82f0 = none := by
   decide +kernel
@@ -334,7 +346,7 @@ private theorem step_enc_u_row_next {onExit : ProcessOutcome → Prop} {pl : Lin
       (CodeAtomLoaded kyberEncapsNeonAtom pl ∗ regsOwn rb ∗
        ptsTo (spF + 0x9a0#64) .full (leBytes64 (BitVec.ofNat 64 (0x800 * (row + 1)))) ∗ R) post := by
   refine reaches_enter_named_subAtom encURowNextAtom rfl (start := 0x6854) (len := 0x18)
-    kyberEncapsNeonAtom_bytes_len (by decide +kernel) fun pl' hlink => ?_
+    kyberEncapsNeonAtom_bytes_len fast_slice_eq fun pl' hlink => ?_
   have hsp_b : ((spF &&& 0b1111#64) == 0#64) = true := (bv64_aligned16_iff_mod16 spF).mpr hsp_al
   rcases rb with ⟨_, _, _, _, _, _, _, _, x8v, _, _, _, _, x13v, _, _, _, _, _, _, _, x21v, _, _, _, _, _, _, _, _, _, rsp, _, _, simd⟩
   cases simd; dsimp only at hrsp hx8 hx13 hx21 ⊢

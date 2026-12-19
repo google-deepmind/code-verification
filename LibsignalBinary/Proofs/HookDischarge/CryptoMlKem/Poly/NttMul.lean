@@ -88,9 +88,13 @@ private theorem abs_mul_le {a b A B : Int}
     rw [hmul] at h
     exact h
 
-private theorem getD_ofFn_256 {α : Type} (g : Fin 256 → α) (i : Nat) (d : α) (hi : i < 256) :
+private theorem getD_ofFn {α : Type} {n : Nat} (g : Fin n → α) (i : Nat) (d : α) (hi : i < n) :
     (Array.ofFn g).getD i d = g ⟨i, hi⟩ := by
   simp [Array.getD, hi]
+
+private theorem getD_ofFn_256 {α : Type} (g : Fin 256 → α) (i : Nat) (d : α) (hi : i < 256) :
+    (Array.ofFn g).getD i d = g ⟨i, hi⟩ :=
+  getD_ofFn g i d hi
 
 /-! ## 2. Exact `neonPolyNttMul16` Soundness & Signed Bound (`≤ 2176`) -/
 
@@ -145,6 +149,18 @@ private theorem nat_mul_mod_cast (u v g : Nat) :
   simp only [mlkemQ, Int.natCast_mul, Int.natCast_emod, Nat.cast_ofNat]
   conv => rhs; rw [Int.mul_emod, Int.emod_emod, ← Int.mul_emod]
 
+private theorem signExtend32_mul_toInt {x y : BitVec 16}
+    (hlo : -2147483648 ≤ x.toInt * y.toInt) (hhi : x.toInt * y.toInt < 2147483648) :
+    (x.signExtend 32 * y.signExtend 32).toInt = x.toInt * y.toInt := by
+  rw [BitVec.toInt_mul, BitVec.toInt_signExtend_of_le (by decide),
+    BitVec.toInt_signExtend_of_le (by decide), Int.bmod_eq_of_le] <;> omega
+
+private theorem add32_toInt_of_eq {u v : BitVec 32} {a b : Int}
+    (hu : u.toInt = a) (hv : v.toInt = b)
+    (hlo : -2147483648 ≤ a + b) (hhi : a + b < 2147483648) :
+    (u + v).toInt = a + b := by
+  rw [BitVec.toInt_add, hu, hv, Int.bmod_eq_of_le] <;> omega
+
 /-- Main soundness & range theorem for `Spec.neonPolyNttMul16`:
     for inputs bounded by `4095` representing `f` and `g` mod `3329`, `neonPolyNttMul16 lhs rhs`
     is bounded by `2176` (`≤ 3328`) and represents `Spec.polyNttMul f g` in the `R⁻¹` domain! -/
@@ -153,15 +169,16 @@ theorem neonPolyNttMul16_spec {lhs rhs : Poly16} {f g : Poly}
     (hlhs_r : PolyRepresents lhs f) (hrhs_r : PolyRepresents rhs g) :
     PolyBounded16 2176 (neonPolyNttMul16 lhs rhs) ∧
     PolyRepresentsMontInv (neonPolyNttMul16 lhs rhs) (polyNttMul f g) := by
-  have hsize : (neonPolyNttMul16 lhs rhs).size = 256 := by simp [neonPolyNttMul16]
+  have hsize : (neonPolyNttMul16 lhs rhs).size = 256 := Array.size_ofFn
   suffices hlane : ∀ idx < 256,
       let out := (neonPolyNttMul16 lhs rhs).getD idx 0#16
       (-2176 ≤ out.toInt ∧ out.toInt ≤ 2176) ∧
       (out.toInt * 65536) % 3329 = (((polyNttMul f g).getD idx 0 : Nat) : Int) % 3329 by
-    refine ⟨⟨hsize, fun i hi => (hlane i hi).1⟩, ⟨hsize, fun i hi => (hlane i hi).2⟩⟩
+    exact ⟨⟨hsize, fun i hi => (hlane i hi).1⟩, ⟨hsize, fun i hi => (hlane i hi).2⟩⟩
+  clear hsize
   intro idx hidx
   dsimp only
-  rw [neonPolyNttMul16, getD_ofFn_256 _ _ _ hidx, polyNttMul, getD_ofFn_256 _ _ _ hidx]
+  rw [neonPolyNttMul16, getD_ofFn _ _ _ hidx, polyNttMul, getD_ofFn _ _ _ hidx]
   dsimp only
   let p := idx / 2
   have hp0 : 2 * p < 256 := by omega
@@ -179,6 +196,7 @@ theorem neonPolyNttMul16_spec {lhs rhs : Poly16} {f g : Poly}
   have hra1 := hlhs_r.2 (2 * p + 1) hp1
   have hrb0 := hrhs_r.2 (2 * p) hp0
   have hrb1 := hrhs_r.2 (2 * p + 1) hp1
+  clear hlhs_b hrhs_b hlhs_r hrhs_r hp0 hp1
   by_cases heven : idx % 2 == 0
   · simp only [heven, ↓reduceIte]
     let baseZ := zetasTimesMontgomeryR.getD (64 + p / 2) 0#16
@@ -206,26 +224,21 @@ theorem neonPolyNttMul16_spec {lhs rhs : Poly16} {f g : Poly}
     change -4095 ≤ b0.toInt ∧ b0.toInt ≤ 4095 at hb0
     let prod32 : BitVec 32 :=
       a1b1.signExtend 32 * z.signExtend 32 + a0.signExtend 32 * b0.signExtend 32
-    have ht1_b := abs_mul_le hlo_a1b1 hhi_a1b1 hz_bounds.1 hz_bounds.2 (by omega) (by omega)
-    have ht2_b := abs_mul_le ha0.1 ha0.2 hb0.1 hb0.2 (by omega) (by omega)
+    have ht1_b := abs_mul_le hlo_a1b1 hhi_a1b1 hz_bounds.1 hz_bounds.2 (by decide) (by decide)
+    have ht2_b := abs_mul_le ha0.1 ha0.2 hb0.1 hb0.2 (by decide) (by decide)
     have hprod32_int : prod32.toInt = a1b1.toInt * z.toInt + a0.toInt * b0.toInt := by
-      dsimp [prod32]
-      have hm1 : (a1b1.signExtend 32 * z.signExtend 32).toInt = a1b1.toInt * z.toInt := by
-        rw [BitVec.toInt_mul, BitVec.toInt_signExtend_of_le (by omega),
-          BitVec.toInt_signExtend_of_le (by omega), Int.bmod_eq_of_le] <;> omega
-      have hm2 : (a0.signExtend 32 * b0.signExtend 32).toInt = a0.toInt * b0.toInt := by
-        rw [BitVec.toInt_mul, BitVec.toInt_signExtend_of_le (by omega),
-          BitVec.toInt_signExtend_of_le (by omega), Int.bmod_eq_of_le] <;> omega
-      rw [BitVec.toInt_add, hm1, hm2, Int.bmod_eq_of_le] <;> omega
+      exact add32_toInt_of_eq
+        (signExtend32_mul_toInt (Int.le_trans (by decide) ht1_b.1) (Int.lt_of_le_of_lt ht1_b.2 (by decide)))
+        (signExtend32_mul_toInt (Int.le_trans (by decide) ht2_b.1) (Int.lt_of_le_of_lt ht2_b.2 (by decide)))
+        (Int.le_trans (by decide) (Int.add_le_add ht1_b.1 ht2_b.1))
+        (Int.lt_of_le_of_lt (Int.add_le_add ht1_b.2 ht2_b.2) (by decide))
     have hred := neonMontgomeryReduce16_prod32 prod32 (B := 19963905)
-      (by rw [hprod32_int]; omega) (by rw [hprod32_int]; omega) (by omega)
+      (by rw [hprod32_int]; exact Int.le_trans (by decide) (Int.add_le_add ht1_b.1 ht2_b.1))
+      (by rw [hprod32_int]; exact Int.le_trans (Int.add_le_add ht1_b.2 ht2_b.2) (by decide))
+      (by decide)
     have hred_b : -1969 ≤ (neonMontgomeryReduce16 (prod32.truncate 16) ((prod32 >>> 16).truncate 16)).toInt ∧
         (neonMontgomeryReduce16 (prod32.truncate 16) ((prod32 >>> 16).truncate 16)).toInt ≤ 1969 := hred.2
-    refine ⟨⟨?_, ?_⟩, ?_⟩
-    · change -2176 ≤ (neonMontgomeryReduce16 (prod32.truncate 16) ((prod32 >>> 16).truncate 16)).toInt
-      omega
-    · change (neonMontgomeryReduce16 (prod32.truncate 16) ((prod32 >>> 16).truncate 16)).toInt ≤ 2176
-      omega
+    refine ⟨⟨Int.le_trans (by decide) hred_b.1, Int.le_trans hred_b.2 (by decide)⟩, ?_⟩
     change ((neonMontgomeryReduce16 (prod32.truncate 16) ((prod32 >>> 16).truncate 16)).toInt *
       65536) % 3329 = _
     rw [hred.1, hprod32_int]
@@ -267,19 +280,18 @@ theorem neonPolyNttMul16_spec {lhs rhs : Poly16} {f g : Poly}
     change b1.toInt % 3329 = _ at hrb1
     let prod32 : BitVec 32 :=
       a0.signExtend 32 * b1.signExtend 32 + a1.signExtend 32 * b0.signExtend 32
-    have ht1_b := abs_mul_le ha0.1 ha0.2 hb1.1 hb1.2 (by omega) (by omega)
-    have ht2_b := abs_mul_le ha1.1 ha1.2 hb0.1 hb0.2 (by omega) (by omega)
+    have ht1_b := abs_mul_le ha0.1 ha0.2 hb1.1 hb1.2 (by decide) (by decide)
+    have ht2_b := abs_mul_le ha1.1 ha1.2 hb0.1 hb0.2 (by decide) (by decide)
     have hprod32_int : prod32.toInt = a0.toInt * b1.toInt + a1.toInt * b0.toInt := by
-      dsimp [prod32]
-      have hm1 : (a0.signExtend 32 * b1.signExtend 32).toInt = a0.toInt * b1.toInt := by
-        rw [BitVec.toInt_mul, BitVec.toInt_signExtend_of_le (by omega),
-          BitVec.toInt_signExtend_of_le (by omega), Int.bmod_eq_of_le] <;> omega
-      have hm2 : (a1.signExtend 32 * b0.signExtend 32).toInt = a1.toInt * b0.toInt := by
-        rw [BitVec.toInt_mul, BitVec.toInt_signExtend_of_le (by omega),
-          BitVec.toInt_signExtend_of_le (by omega), Int.bmod_eq_of_le] <;> omega
-      rw [BitVec.toInt_add, hm1, hm2, Int.bmod_eq_of_le] <;> omega
+      exact add32_toInt_of_eq
+        (signExtend32_mul_toInt (Int.le_trans (by decide) ht1_b.1) (Int.lt_of_le_of_lt ht1_b.2 (by decide)))
+        (signExtend32_mul_toInt (Int.le_trans (by decide) ht2_b.1) (Int.lt_of_le_of_lt ht2_b.2 (by decide)))
+        (Int.le_trans (by decide) (Int.add_le_add ht1_b.1 ht2_b.1))
+        (Int.lt_of_le_of_lt (Int.add_le_add ht1_b.2 ht2_b.2) (by decide))
     have hred := neonMontgomeryReduce16_prod32 prod32 (B := 33538050)
-      (by rw [hprod32_int]; omega) (by rw [hprod32_int]; omega) (by omega)
+      (by rw [hprod32_int]; exact Int.le_trans (by decide) (Int.add_le_add ht1_b.1 ht2_b.1))
+      (by rw [hprod32_int]; exact Int.le_trans (Int.add_le_add ht1_b.2 ht2_b.2) (by decide))
+      (by decide)
     have hred_b : -2176 ≤ (neonMontgomeryReduce16 (prod32.truncate 16) ((prod32 >>> 16).truncate 16)).toInt ∧
         (neonMontgomeryReduce16 (prod32.truncate 16) ((prod32 >>> 16).truncate 16)).toInt ≤ 2176 := hred.2
     refine ⟨hred_b, ?_⟩

@@ -98,14 +98,30 @@ theorem DecMidRegs.of_calleeSaved {pl : LinkPlacement} {sp fp : BitVec 64} {i : 
          hcs.x24_eq.trans h6, hcs.x25_eq.trans h7, hcs.x26_eq.trans h8,
          hcs.x27_eq.trans h9, hcs.x29_eq.trans h10⟩
 
-set_option maxRecDepth 4000 in
-private theorem dec_reloc_4164 : relocSiteAt kyberDecapsNeonAtom.relocs 0x4164 = some ⟨0x4164, .call26, .sym "memset" false, 0⟩ := by decide +kernel
-set_option maxRecDepth 4000 in
-private theorem dec_w0_4164 : (word32OfBytesLE kyberDecapsNeonAtom.bytes 0x4164) &&& 0xfc000000#32 = 0x94000000#32 := by decide +kernel
-set_option maxRecDepth 4000 in
-private theorem dec_reloc_491c : relocSiteAt kyberDecapsNeonAtom.relocs 0x491c = some ⟨0x491c, .call26, .sym "memset" false, 0⟩ := by decide +kernel
-set_option maxRecDepth 4000 in
-private theorem dec_w0_491c : (word32OfBytesLE kyberDecapsNeonAtom.bytes 0x491c) &&& 0xfc000000#32 = 0x94000000#32 := by decide +kernel
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true := by rfl) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private theorem fast_call26_word {off : Nat}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off kyberDecapsNeonAtom.bytes) &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    word32OfBytesLE kyberDecapsNeonAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
+private theorem dec_reloc_4164 : relocSiteAt kyberDecapsNeonAtom.relocs 0x4164 = some ⟨0x4164, .call26, .sym "memset" false, 0⟩ := rfl
+set_option maxRecDepth 8000 in
+private theorem dec_w0_4164 : (word32OfBytesLE kyberDecapsNeonAtom.bytes 0x4164) &&& 0xfc000000#32 = 0x94000000#32 := fast_call26_word
+private theorem dec_reloc_491c : relocSiteAt kyberDecapsNeonAtom.relocs 0x491c = some ⟨0x491c, .call26, .sym "memset" false, 0⟩ := rfl
+set_option maxRecDepth 8000 in
+private theorem dec_w0_491c : (word32OfBytesLE kyberDecapsNeonAtom.bytes 0x491c) &&& 0xfc000000#32 = 0x94000000#32 := fast_call26_word
 
 local macro "def_dec_sub0b" nm:ident id:num off:num len:num : command => do
   let lenNm := Lean.mkIdent (nm.getId.appendAfter "_len")
@@ -113,17 +129,18 @@ local macro "def_dec_sub0b" nm:ident id:num off:num len:num : command => do
   let alNm := Lean.mkIdent (nm.getId.appendAfter "_align")
   let subNm := Lean.mkIdent (nm.getId.appendAfter "_sub")
   `(@[expose] def $nm : CodeAtom := subAtom $id (slice_atom_bytes% kyberDecapsNeonAtom $off $len)
-    theorem $lenNm : ($nm).bytes.length = $len := by decide +kernel
+    theorem $lenNm : ($nm).bytes.length = $len := by
+      rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
     theorem $nrNm : ($nm).relocs = [] := rfl
     theorem $alNm : Nat.max ($nm).align 4 % 4 = 0 := rfl
-    set_option maxRecDepth 2000 in
+    set_option maxRecDepth 8000 in
     theorem $subNm (pl : LinkPlacement) :
         CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
           CodeAtomLoaded $nm (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + BitVec.ofNat 64 $off)) := by
       rw [show $nm = subAtom $id ($nm).bytes from rfl]
       exact codeAtomLoaded_subslice_noRelocs (start := $off) (len := $len)
-        kyberDecapsNeonAtom_bytes_len (by decide +kernel) (by decide +kernel) (by decide +kernel)
-        rfl (by decide +kernel) rfl)
+        kyberDecapsNeonAtom_bytes_len fast_slice_eq (by decide) (by decide)
+        rfl (by decide) rfl)
 
 def_dec_sub0b decPreMemset1Atom 1201 0x4144 0x20
 def_dec_sub0b decPreK0Atom 1202 0x4168 0x88

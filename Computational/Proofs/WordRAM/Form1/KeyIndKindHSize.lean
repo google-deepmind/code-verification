@@ -14,6 +14,8 @@ public import Computational.Proofs.LegacySpec.Pqxdh.Security.Headline -- proof-s
 public import Computational.Proofs.SignalPqxdh.AtomicLift -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgs -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgsH -- proof-setup: allow-public-import
+import Computational.Proofs.WordRAM.Compile.Auto.AstMetric
+meta import Computational.Proofs.WordRAM.Compile.Auto.AstTactic
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindSigBoundsCost
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDhProofs
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyInd1KeySigWire
@@ -52,58 +54,23 @@ open _root_.SignalPqxdh.Security (stepCostBudget)
 open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps sigAndDdhOracle gapDhDdhOracle
   pqChalIface pqPrimIface pqGapDhIface pqSamplers ChallengerOracle)
 open _root_.SignalPqxdh.Security.ReductionDsl.KeyInd (
-  Ext PT v letV bindV caseOptV caseSumV findMV mapMV foldMV anyMV
-  isSomeE eCaseOpt eCaseSum eAny eFind eMap eLet eLet2 litB rNone liftBase gPrim
+  Ext PT v letV bindV liftBase gPrim s1Prim
   keyIndRespTy gdhState2Ty keyIndStateTy simTy paramsTy params2Ty
-  s1Prim s1Forgery s1Fg s1Pk s1Upd s1Mk s1Base s1Target s1Budget
-  emptySimE emptyStE smMk smUpd stMk stUpd smBase paMk pa2Mk
-  paU paV paUp paPrinFlag paPrinIdx paSpkIdx paOpkMode paOpkIdx paMode paDhFlag paEphIdx
-  pa2U pa2V pa2Up pa2PrinTarget pa2DhFlag pa2EphTarget pa2SpkTarget pa2OpkMode pa2OpkTarget
+  emptySimE emptyStE smMk smUpd stMk stUpd smBase paMk
   liftGdhToSigDdh wrapBase2 wrapSim2 genOpkGdh2B
   corruptB testB revealB registerGdhB revealSpkB chooseArm2C bernoulliRatioGdhC
-  sBool sIndex sBytes32 sRandom64 sDrKey96
-  qX25519 qX25519Base qPow8 qIsCanonical qSigSign qSigVerify
-  qKemKeyGen qKemEncaps qKemDecaps qHkdfDerive96 qSigDdhSign ddhQ
-  bits_0 bits_1 bits_2 bits_3 bits_32 bits_eq_log2_succ
-  peMk peUpd peSecIKA0 peSecIKAsign peIkAPk peIkSignPk peCorrupted
-  sbMk sbUpd sbSpkSk sbSpkPk sbSpkSig sbPqspkSk sbPqspkPk sbPqspkSig sbRevealed
-  oeMk oeOpkSk oeOpkPk oeConsumed oeUpd
-  buMk buIkB buSpkId buSpkB buSpkSig buOpkB buPqspkId buPqspkB buPqspkSig
-  hdMk hdIkAPk hdEkAPk hdSpkId hdOpkId hdPqspkId hdKemCt
-  seMk seUpd seSid seHonestPeer sePeerIk sePeerSpk sePeerOpk sePeerPqspk
-  seSpkHon seOpkHon sePqspkHon seEkASk seFresh seDrReal seDrRand seHdr seTested seRevealed
-  reMk reUpd reSid reRespIk reSpk reOpk rePqspk reHdr reSenderHonest
-  reDrReal reDrRand reTested reRevealed
-  stPrin stSpks stOpks stSess stResps stUsedO stUsedN stKyb stRo stAdv stSecb
-  smFgL smRaw smLog smPows feMk feDk fePos1 fePos2 fePos3 fePos4 feSs
-  rs rCorr rAccFresh rDh rInitPrin rBundle rPk rHdr rInitUnfresh rDrKey rSpkSk
-  qK qJ qO qHdr qKJO freshE buildSecretsE catB consB eqU32
-  isAdvPowsE isAdvRegC chooseRespRandC recordRespC hkdfOrRoC acceptKeysC ephSidMatchesE
-  natEq nat2Eq nat3Eq sidEq orE mulRight optBytesEq optU32Eq kyberEq kyberCheckE nonZero32
-  optFst optSnd initSidE getDBytes u32OfNat encEC encKEM widenEC widenB eqB lenB
-  slice32 takeKB dropB
-  koskBundleOkPowsC koskSenderOkPowsC resolveSigPkC lookupSpkSkC honestPeerC checkProvC
-  isGameSpkC isGameOpkC findHonestC chooseInitRandC partnerC finishAcceptGdhC
-  computePosC computeOptPosInitC mkSecretPosC mkPairPosC entryMatchesC ddhEqC ddhEqOptC
-  logFindC spkPowsC findMapStepC initDh1CandC respDh1CandC lookupFromPowsE respBundleKeyE
-  findHonestHC isGameSpkHC isGameOpkHC resolveSigPkHC honestPeerHC checkProvHC
-  koskBundleOkPowsHC lookupSpkSkHC partnerHC recordRespHC chooseRespRandHC chooseInitRandHC
-  initDh1CandHC finishAcceptGdhHC koskSenderOkPowsHC bundleP8C)
-open _root_.SignalPqxdh.Security.ReductionDsl.KeyIndGapDh (
-  bits_64 bits_96 bits_128 bits_160 bits_192)
-open _root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh (liftGdhComp sigChalQ_dsl
-  encEC_size encKEM_size letV_size bindV_size caseOptV_size caseSumV_size findMV_size anyMV_size
-  eLet_size eCaseOpt_size eCaseSum_size eAny_size eFind_size eMap_size liftBase_size gPrim_size
-  litB_size takeKB_size dropB_size lenB_size eqB_size u32OfNat_size eqU32_size
-  sBytes32_size sDrKey96_size ddhQ_size qX25519_size qX25519Base_size qIsCanonical_size
-  qPow8_size qSigVerify_size qKemEncaps_size qKemDecaps_size v_size)
+  sBool sIndex bits_0 bits_1 bits_2 bits_3 bits_eq_log2_succ
+  smFgL smRaw smLog smPows feMk feDk rDrKey natEq
+  isSomeE s1Forgery s1Fg s1Upd s1Mk s1Target s1Pk s1Budget s1Base)
+open _root_.SignalPqxdh.Security.ReductionDsl.KeyIndGapDh (bits_160 bits_192)
+open _root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh (liftGdhComp
+  takeKB_size lenB_size eqB_size litB_size v_size)
 open Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyActiveProgs (
-  activeSigBudget fgActiveTotalIndexCount optNatMatchesE gdh1KeyActiveStateTy
-  saTP saInner sig1KeyActiveInitPrinB initPrin1KeyActiveGdhB genOpkActiveGdhB)
+  activeSigBudget fgActiveTotalIndexCount gdh1KeyActiveStateTy saTP saInner)
 open Computational.Proofs.SignalPqxdh.AtomicLift (
   mapExpr mapComp tlSigDdhKeyInd tlSigDdhKeyInd_sizeLe embedTy
   compRename_size exprRename_size mapExpr_size mapComp_size_le
-  compLitSize exprLitSize pqOpLitSize pqxdhOps_opSize finSidToNatExpr)
+  compLitSize exprLitSize pqOpLitSize finSidToNatExpr)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs (
   avlHeightCap aop)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableCost (
@@ -115,48 +82,118 @@ open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapD
   KeyIndKFuels keyIndKFuelsOfBudget fgShadowAtomicTy fgSessCtrTy seqFgEntryTy gdhLift1Key
   liftGdhAtomic runAt1 roParsedShadowAtomicC roRawFallbackShadowAtomicC
   roParsedPostPosShadowAtomicC roParsedPrePos160C roParsedPrePos192C fgSessScanPackC
-  fgSessScanC sessScanMinPredC sampleDrKey96LiftC fgPatchShadowC emptyFgShadowE
+  sampleDrKey96LiftC emptyFgShadowE
   roNotPrefixE roLenEqE seqFgEntryDkE roHitRespSimE rawMissRespSimE parsedMissRespSimE)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndGapDhKH (
-  extractMode0KCH gdhFinishKH initiateGdh2ShadowBH initiateGdhActiveShadowInnerBH
-  acceptOpkGdhCoreShadowBH acceptOpkGdh2ShadowBH acceptNoOpkGdhShadowBH)
+  gdhFinishKH acceptOpkGdhCoreShadowBH acceptNoOpkGdhShadowBH)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgs (
   initParams1KeyKindC sigKindRoArm sigKindInitPrinLeg sigWrapGdh2NoFgLeg
   sigHasForgeryAtomicE sigGetFgAtomicE sigSetFgAtomicE
   gdhKindInitPrinLeg gdhKindGenOpkLeg gdhWrapDelegNoFgLeg gdh1KeyActiveKindStateTy
   liftSigDdhNoFgArm liftSigDdhSessArm gdhKindRoArm gdh1KeyKindBaseInit gdh1KeyKindInitC)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgsH (
-  sig1KeyTargetGenSpkBH genSpkGdh2BH sigKindGenSpkLegH extract1KeyActiveHC
-  sigKindInitiateSessLegH sigKindAcceptOpkSessLegH sigKindAcceptNoOpkSessLegH
+  sigKindGenSpkLegH sigKindInitiateSessLegH sigKindAcceptOpkSessLegH sigKindAcceptNoOpkSessLegH
   sig1KeyKindHandleCH sigKeyInd1KeyKindAtomicProgH
-  genSpkGdhActiveBH genSpk1KeyActiveGdhBH gdhKindGenSpkLegH
-  gdhKindInitiateSessLegH gdhKindAcceptOpkSessLegH gdhKindAcceptNoOpkSessLegH
+  gdhKindGenSpkLegH gdhKindInitiateSessLegH gdhKindAcceptOpkSessLegH gdhKindAcceptNoOpkSessLegH
   gdh1KeyKindHandleCH gdh1KeyKindFinishCH fgKeyInd1KeyGapDhKindAtomicProgH)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindSigBoundsCost (
   sigInitFinish_size_le)
+open Computational.Proofs.WordRAM.Compile.Auto.AstMetric (AstCostSpec astCompM astExprM)
 
 set_option allowUnsafeReducibility true in
 attribute [local implicit_reducible] sigAndDdhOracle gapDhDdhOracle pqChalIface pqPrimIface
   pqGapDhIface _root_.SignalPqxdh.LegacyCosted.pqSigAndDdhIface pqSamplers
 
-/-! ## 1. Shared size & literal-size lemmas -/
+/-! ## 1. `AstMetric` specs & shared size lemmas -/
+
+private def szLitSpec {ι : Type} {T : OracleSpec ι} (I : Iface pqSig T) :
+    AstCostSpec pqSig pqxdhOps I where
+  cVar := 10; cUnit := 10; cBool := 10; cNat := fun k => 10 * bits k
+  cNone := 10; cNil := 10
+  cOp := fun o => 10 * (pqxdhOps.opSize o + 1) + pqOpLitSize o
+  cNot := 10; cFst := 10; cSnd := 10; cInl := 10; cInr := 10; cSome := 10; cLen := 10; cTconst := 10
+  cMulK := fun k => 10 * bits k; cDivK := fun k => 10 * bits k; cModK := fun k => 10 * bits k
+  cAdd := 10; cSub := 10; cLt := 10; cEqN := 10; cAnd := 10; cPair := 10; cCons := 10
+  cTake := 10; cTget := 10; cLetE := 10
+  cAppendL := fun k => 10 * (bits k + 1); cFindB := fun k => 10 * (bits k + 1)
+  cAnyB := fun k => 10 * (bits k + 1); cMapB := fun k => 10 * (bits k + 1)
+  cIte := 10; cCaseOpt := 10; cCaseSum := 10; cTset := 10; cFoldrB := fun k => 10 * (bits k + 1)
+  cRet := 10; cBind := 10; cCIte := 10; cCCaseOpt := 10; cCCaseSum := 10
+  cSample := fun _ => 10; cQuery := fun _ => 10
+  cIter := fun k => 10 * (bits k + 1); cFindM := fun k => 10 * (bits k + 1)
+  cAnyM := fun k => 10 * (bits k + 1); cMapM := fun k => 10 * (bits k + 1)
+  cConsumeFirstM := fun k => 10 * (bits k + 1); cFoldM := fun k => 10 * (bits k + 1)
+
+private theorem ten_expr_size_add_lit_eq_ast {ι : Type} {T : OracleSpec ι} (I : Iface pqSig T)
+    {Γ : List (Ty pqSig)} {t : Ty pqSig} (e : Expr pqxdhOps Γ t) :
+    10 * e.size + exprLitSize e = astExprM (szLitSpec I) e := by
+  induction e <;>
+    simp only [Expr.size, exprLitSize, astExprM, *] <;>
+    dsimp only [szLitSpec] at * <;> omega
+
+private theorem ten_comp_size_add_lit_le_ast {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List (Ty pqSig)} {t : Ty pqSig} (c : Comp pqxdhOps I Γ t) :
+    10 * c.size + compLitSize c ≤ astCompM (szLitSpec I) c := by
+  induction c <;>
+    simp only [Comp.size, compLitSize, astCompM, ← ten_expr_size_add_lit_eq_ast I, *] <;>
+    dsimp only [szLitSpec] at * <;> omega
+
+private theorem ast_liftBase {C : ChallengerOracle} {Γ : List PT} {t : PT}
+    (c : Comp pqxdhOps pqPrimIface Γ t) :
+    astCompM (szLitSpec (pqChalIface C)) (liftBase (C := C) c) =
+      astCompM (szLitSpec pqPrimIface) c := by
+  induction c <;>
+    simp_all only [liftBase, astCompM, ← ten_expr_size_add_lit_eq_ast] <;> rfl
+
+private theorem ast_s1Prim {Γ : List PT} {t : PT}
+    (c : Comp pqxdhOps pqPrimIface Γ t) :
+    astCompM (szLitSpec _root_.SignalPqxdh.LegacyCosted.pqSigAndDdhIface) (s1Prim c) =
+      astCompM (szLitSpec pqPrimIface) c :=
+  ast_liftBase c
+
+private theorem ast_gPrim {Γ : List PT} {t : PT}
+    (c : Comp pqxdhOps pqPrimIface Γ t) :
+    astCompM (szLitSpec pqGapDhIface) (gPrim c) =
+      astCompM (szLitSpec pqPrimIface) c :=
+  ast_liftBase c
+
+private theorem ast_liftGdhToSigDdh {Γ : List PT} {t : PT}
+    (c : Comp pqxdhOps pqGapDhIface Γ t) :
+    astCompM (szLitSpec _root_.SignalPqxdh.LegacyCosted.pqSigAndDdhIface) (liftGdhToSigDdh c) =
+      astCompM (szLitSpec pqGapDhIface) c := by
+  induction c with
+  | query g e =>
+    rcases g with _ | u
+    · simp only [liftGdhToSigDdh, astCompM, ← ten_expr_size_add_lit_eq_ast]; rfl
+    · cases u; simp only [liftGdhToSigDdh, astCompM, ← ten_expr_size_add_lit_eq_ast]; rfl
+  | sample _ e => simp only [liftGdhToSigDdh, astCompM, ← ten_expr_size_add_lit_eq_ast]; rfl
+  | _ => simp_all only [liftGdhToSigDdh, astCompM, ← ten_expr_size_add_lit_eq_ast]; rfl
+
+private theorem ast_liftGdhComp {Γ : List PT} {t : PT}
+    (c : Comp pqxdhOps pqGapDhIface Γ t) :
+    astCompM (szLitSpec _root_.SignalPqxdh.LegacyCosted.pqSigAndDdhIface) (liftGdhComp c) =
+      astCompM (szLitSpec pqGapDhIface) c := by
+  induction c with
+  | query g e =>
+    rcases g with _ | u
+    · simp only [liftGdhComp, astCompM, ← ten_expr_size_add_lit_eq_ast]; rfl
+    · cases u; simp only [liftGdhComp, astCompM, ← ten_expr_size_add_lit_eq_ast]; rfl
+  | sample _ e => simp only [liftGdhComp, astCompM, ← ten_expr_size_add_lit_eq_ast]; rfl
+  | _ => simp_all only [liftGdhComp, astCompM, ← ten_expr_size_add_lit_eq_ast]; rfl
+
+local macro "with_pq_ast_lifts" : tactic => `(tactic| (
+  have _hLB := @ast_liftBase
+  have _hS1 := @ast_s1Prim
+  have _hGP := @ast_gPrim
+  have _hLG := @ast_liftGdhToSigDdh
+  have _hLC := @ast_liftGdhComp))
 
 @[local simp] private theorem sz_liftBase {C : ChallengerOracle} {Γ : List PT} {t : PT}
     (c : Comp pqxdhOps pqPrimIface Γ t) : (liftBase (C := C) c).size = c.size := by
   induction c <;> simp_all [liftBase, Comp.size, pqChalIface, pqPrimIface]
 
-@[local simp] private theorem sz_s1Prim {Γ : List PT} {t : PT}
-    (c : Comp pqxdhOps pqPrimIface Γ t) : (s1Prim c).size = c.size := sz_liftBase c
-
 @[local simp] private theorem sz_gPrim {Γ : List PT} {t : PT}
     (c : Comp pqxdhOps pqPrimIface Γ t) : (gPrim c).size = c.size := sz_liftBase c
-
-@[local simp] private theorem sz_liftGdhToSigDdh {Γ : List PT} {t : PT}
-    (c : Comp pqxdhOps pqGapDhIface Γ t) : (liftGdhToSigDdh c).size = c.size := by
-  induction c with
-  | query g _ => rcases g with _ | ⟨⟩ <;> rfl
-  | sample _ _ => rfl
-  | _ => simp_all [liftGdhToSigDdh, Comp.size]
 
 @[local simp] private theorem sz_liftGdhComp {Γ : List PT} {t : PT}
     (c : Comp pqxdhOps pqGapDhIface Γ t) : (liftGdhComp c).size = c.size := by
@@ -170,20 +207,9 @@ attribute [local implicit_reducible] sigAndDdhOracle gapDhDdhOracle pqChalIface 
     compLitSize (liftBase (C := C) c) = compLitSize c := by
   induction c <;> simp_all [liftBase, compLitSize, pqChalIface, pqPrimIface]
 
-@[local simp] private theorem lit_s1Prim {Γ : List PT} {t : PT}
-    (c : Comp pqxdhOps pqPrimIface Γ t) : compLitSize (s1Prim c) = compLitSize c :=
-  lit_liftBase c
-
 @[local simp] private theorem lit_gPrim {Γ : List PT} {t : PT}
     (c : Comp pqxdhOps pqPrimIface Γ t) : compLitSize (gPrim c) = compLitSize c :=
   lit_liftBase c
-
-@[local simp] private theorem lit_liftGdhToSigDdh {Γ : List PT} {t : PT}
-    (c : Comp pqxdhOps pqGapDhIface Γ t) : compLitSize (liftGdhToSigDdh c) = compLitSize c := by
-  induction c with
-  | query g _ => rcases g with _ | ⟨⟩ <;> rfl
-  | sample _ _ => rfl
-  | _ => simp_all [liftGdhToSigDdh, compLitSize]
 
 @[local simp] private theorem lit_liftGdhComp {Γ : List PT} {t : PT}
     (c : Comp pqxdhOps pqGapDhIface Γ t) : compLitSize (liftGdhComp c) = compLitSize c := by
@@ -193,8 +219,6 @@ attribute [local implicit_reducible] sigAndDdhOracle gapDhDdhOracle pqChalIface 
   | _ => simp_all [liftGdhComp, compLitSize]
 
 @[local simp] private theorem sz_F_X25519_length : F_X25519.length = 32 := rfl
-
-private theorem bits_1568 : bits 1568 = 11 := by decide
 
 private theorem dispatchKeyIndQ_size_eq {ι : Type} {T : OracleSpec ι}
     {I : Iface pqAtomicSig T} (S : Setup) {Γ : List (Ty pqAtomicSig)} {τ : Ty pqAtomicSig}
@@ -329,36 +353,19 @@ private theorem roParsedShadowAtomicC_size_le (f : KeyIndKFuels) :
       (roParsedPrePos160C (Γ := [_root_.SignalPqxdh.LegacyCosted.B 192])
         (Δ := [_root_.SignalPqxdh.LegacyCosted.B 192]) .zero))).size ≤ 2000 := by
     refine (mapComp_size_le tlSigDdhKeyInd tlSigDdhKeyInd_sizeLe _).trans ?_
-    dsimp [gdhLift1Key]; rw [sz_liftGdhComp, lit_liftGdhComp]
-    simp only [roParsedPrePos160C, mkSecretPosC, slice32, letV_size, bindV_size, liftBase_size,
-      gPrim_size, takeKB_size, dropB_size, qPow8_size, qIsCanonical_size, v_size,
-      Comp.size, Expr.size]
-    simp only [letV, bindV, lit_liftBase, lit_gPrim, takeKB, dropB, qPow8,
-      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.qIsCanonical, v,
-      bits_32, bits_64, bits_96, bits_128, bits_160, compLitSize, exprLitSize, pqOpLitSize]
-    omega
+    refine Nat.le_trans (ten_comp_size_add_lit_le_ast _) ?_
+    with_pq_ast_lifts; auto_ast
   have hPre192 : (mapComp tlSigDdhKeyInd (gdhLift1Key.liftI
       (roParsedPrePos192C (Γ := [_root_.SignalPqxdh.LegacyCosted.B 192])
         (Δ := [_root_.SignalPqxdh.LegacyCosted.B 192]) .zero))).size ≤ 2500 := by
     refine (mapComp_size_le tlSigDdhKeyInd tlSigDdhKeyInd_sizeLe _).trans ?_
-    dsimp [gdhLift1Key]; rw [sz_liftGdhComp, lit_liftGdhComp]
-    simp only [roParsedPrePos192C, mkSecretPosC, slice32, letV_size, bindV_size, liftBase_size,
-      gPrim_size, takeKB_size, dropB_size, qPow8_size, qIsCanonical_size, v_size,
-      Comp.size, Expr.size]
-    simp only [letV, bindV, lit_liftBase, lit_gPrim, takeKB, dropB, qPow8,
-      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.qIsCanonical, v,
-      bits_32, bits_64, bits_96, bits_128, bits_160, compLitSize, exprLitSize, pqOpLitSize]
-    omega
+    refine Nat.le_trans (ten_comp_size_add_lit_le_ast _) ?_
+    with_pq_ast_lifts; auto_ast
   have hScan : (mapComp tlSigDdhKeyInd (gdhLift1Key.liftI (fgSessScanPackC f.kOn))).size ≤
       20 * bits f.kOn + 6000 := by
     refine (mapComp_size_le tlSigDdhKeyInd tlSigDdhKeyInd_sizeLe _).trans ?_
-    dsimp [gdhLift1Key]; rw [sz_liftGdhComp, lit_liftGdhComp]
-    simp only [fgSessScanPackC, fgSessScanC, sessScanMinPredC, entryMatchesC, ddhEqOptC, ddhEqC,
-      fePos1, fePos2, fePos3, fePos4, feSs, feDk, orE, letV_size, bindV_size, findMV_size,
-      caseOptV_size, caseSumV_size, ddhQ_size, eqB_size, v_size, Comp.size, Expr.size]
-    simp only [letV, bindV, findMV, caseOptV, caseSumV, ddhQ, eqB, v,
-      compLitSize, exprLitSize, pqOpLitSize, Nat.add_zero, Nat.zero_add]
-    omega
+    refine Nat.le_trans (ten_comp_size_add_lit_le_ast _) ?_
+    with_pq_ast_lifts; auto_ast
   have hSmp : ∀ {Γ : List (Ty pqAtomicSig)}, (sampleDrKey96LiftC gdhLift1Key (Γ := Γ)).size ≤ 30 :=
     fun {_} => by
       unfold sampleDrKey96LiftC; rw [compRename_size]
@@ -379,16 +386,15 @@ private theorem roParsedShadowAtomicC_size_le (f : KeyIndKFuels) :
     seqFgEntryDkE, roHitRespSimE, rawMissRespSimE, parsedMissRespSimE,
     smBase, smFgL, smRaw, smLog, smPows, smMk, smUpd, feMk, feDk, rDrKey, natEq,
     compRename_size, exprRename_size, mapExpr_size,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.takeKB_size,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.lenB_size,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.eqB_size,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.litB_size,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.v_size,
+    takeKB_size, lenB_size, eqB_size, litB_size, v_size,
     Comp.size, Expr.size, aop,
     pqAtomicOps, atomicPureOps, AtomicPureOp.opSize,
     Expr.v0, Expr.v1, Expr.v2, Expr.v3, bits_0, bits_1, bits_160, bits_192] at hS1 hI1 hS2 hI2 ⊢
-  simp only [takeKB, lenB, eqB, litB, v, exprLitSize, pqOpLitSize,
-    sz_F_X25519_length, Nat.add_zero, Nat.zero_add]
+  simp only [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.takeKB,
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.lenB,
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eqB,
+    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.litB,
+    v, exprLitSize, pqOpLitSize, sz_F_X25519_length, Nat.add_zero, Nat.zero_add]
   dsimp only [gdhLift1Key] at hPre160 hPre192 hScan hSmp1 hSmp2 ⊢
   omega
 
@@ -413,77 +419,30 @@ private theorem gdhKindRoArm_size_le (S : Setup) (f : KeyIndKFuels) :
     Expr.v2]
   omega
 
-/-! ## 3. Shared `KeyInd` leg simp macro -/
+/-! ## 3. Shared hoisted `Accept` cores (`astCompM`) -/
 
-local macro "keyInd_leg_simp1" : tactic => `(tactic|
-  simp (config := { maxSteps := 2000000 }) only [
-    fgPatchShadowC, bundleP8C, koskBundleOkPowsHC, koskSenderOkPowsHC, resolveSigPkHC,
-    lookupSpkSkHC, honestPeerHC, checkProvHC, isGameSpkHC, isGameOpkHC, findHonestHC,
-    chooseInitRandHC, chooseRespRandHC, recordRespHC, partnerHC, finishAcceptGdhHC,
-    koskBundleOkPowsC, koskSenderOkPowsC, isAdvPowsE, isAdvRegC, resolveSigPkC, lookupSpkSkC,
-    honestPeerC, checkProvC, isGameSpkC, isGameOpkC, findHonestC, chooseInitRandC,
-    chooseRespRandC, recordRespC, partnerC, finishAcceptGdhC, hkdfOrRoC, acceptKeysC,
-    computePosC, computeOptPosInitC, mkSecretPosC, mkPairPosC, entryMatchesC, ddhEqC, ddhEqOptC,
-    saTP, saInner, s1Fg, s1Target, s1Pk, s1Budget, s1Forgery, s1Base, s1Mk, s1Upd,
-    pa2Mk, pa2U, pa2V, pa2Up, pa2PrinTarget, pa2DhFlag, pa2EphTarget, pa2SpkTarget,
-    pa2OpkMode, pa2OpkTarget, paU, paV, paUp, paPrinFlag, paPrinIdx, paSpkIdx, paOpkMode,
-    paOpkIdx, paMode, paDhFlag, paEphIdx, ephSidMatchesE, optNatMatchesE,
-    smBase, smFgL, smRaw, smLog, smPows, smMk, smUpd])
+private theorem acceptOpkGdhCoreShadowBH_ast (S : Setup) (f : KeyIndKFuels)
+    {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ]
+    (opkModeB : Var Γ₁ .bool) (sm : Var Γ₂ simTy) (bSt : Var Γ₃ keyIndStateTy)
+    (fgSh : Var Γ₅ fgSessCtrTy) (x : Var Γ₄ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.accQTy) :
+    astCompM (szLitSpec pqGapDhIface) (acceptOpkGdhCoreShadowBH S f (Δ := Δ) opkModeB sm bSt fgSh x) ≤
+      360 * bits f.kOn + 20 * bits f.kFg + 55500 := by
+  have h1 : bits (min f.kOn S.N_dh) ≤ bits f.kOn := bits_mono (Nat.min_le_left _ _)
+  have h1' : f.kOn.min S.N_dh = min f.kOn S.N_dh := rfl
+  with_pq_ast_lifts; auto_ast
 
-local macro "keyInd_leg_simp2" : tactic => `(tactic|
-  simp (config := { maxSteps := 2000000 }) only [
-    stPrin, stSpks, stOpks, stSess, stResps, stUsedO, stUsedN, stKyb, stRo, stAdv, stSecb,
-    stMk, stUpd, peSecIKA0, peIkAPk, peSecIKAsign, peIkSignPk, peCorrupted, peMk, peUpd,
-    sbSpkSk, sbSpkPk, sbSpkSig, sbPqspkSk, sbPqspkPk, sbPqspkSig, sbRevealed, sbMk, sbUpd,
-    oeOpkSk, oeOpkPk, oeConsumed, oeMk, oeUpd,
-    buIkB, buSpkId, buSpkB, buSpkSig, buOpkB, buPqspkId, buPqspkB, buPqspkSig, buMk,
-    hdIkAPk, hdEkAPk, hdSpkId, hdOpkId, hdPqspkId, hdKemCt, hdMk,
-    seHonestPeer, sePeerIk, sePeerOpk, sePeerPqspk, seSpkHon, seOpkHon, sePqspkHon, seEkASk,
-    seFresh, seDrReal, seDrRand, seTested, seRevealed, seSid, sePeerSpk, seHdr, seMk, seUpd,
-    reSid, reRespIk, reSpk, reOpk, rePqspk, reHdr, reSenderHonest, reDrReal, reDrRand,
-    reTested, reRevealed, reMk, reUpd, fePos1, fePos2, fePos3, fePos4, feSs, feDk, feMk,
-    buildSecretsE, qK, qJ, qO, qHdr, qKJO, rs, slice32, freshE,
-    rNone, rInitPrin, rPk, rCorr, rBundle, rHdr, rInitUnfresh, rAccFresh, rDrKey, rSpkSk, rDh])
-
-local macro "keyInd_leg_simp3" : tactic => `(tactic| (
-  simp (config := { maxSteps := 2000000 }) only [
-    initSidE, isSomeE, optFst, optSnd, natEq, nat2Eq, nat3Eq, sidEq, optU32Eq, optBytesEq,
-    getDBytes, kyberEq, kyberCheckE, nonZero32, orE, mulRight, eLet2,
-    encEC_size, encKEM_size, widenEC, widenB, catB, consB,
-    letV_size, bindV_size, caseOptV_size, caseSumV_size, findMV_size, anyMV_size,
-    eLet_size, eCaseOpt_size, eCaseSum_size, eAny_size, eFind_size, eMap_size,
-    sz_s1Prim, sz_gPrim, sz_liftBase, sz_liftGdhToSigDdh, sz_liftGdhComp,
-    liftBase_size, gPrim_size, sigChalQ_dsl,
-    litB_size, takeKB_size, dropB_size, lenB_size, eqB_size, u32OfNat_size, eqU32_size,
-    sBytes32_size, sDrKey96_size, ddhQ_size,
-    qX25519_size, qX25519Base_size, qIsCanonical_size, qPow8_size,
-    qSigVerify_size, qKemEncaps_size, qKemDecaps_size, v_size, Comp.size, Expr.size,
-    bits_0, bits_1, bits_2, bits_3, bits_32, bits_64, bits_96, bits_128, bits_160, bits_192,
-    bits_1568, ↓reduceIte, Bool.false_eq_true, pqxdhOps_opSize];
-    (try simp (config := { maxSteps := 2000000 }) only [
-      encEC, encKEM, widenEC, widenB, catB, consB, u32OfNat, eqU32, lenB, takeKB, dropB, eqB, litB,
-      letV, bindV, caseOptV, caseSumV, findMV, anyMV, mapMV, foldMV,
-      eLet, eLet2, eCaseOpt, eCaseSum, eAny, eFind, eMap,
-      lit_s1Prim, lit_gPrim, lit_liftBase, lit_liftGdhToSigDdh, lit_liftGdhComp,
-      s1Prim, gPrim, liftBase, liftGdhToSigDdh, liftGdhComp,
-      sBytes32, sRandom64, sDrKey96, ddhQ, qSigDdhSign,
-      qX25519, qX25519Base, qIsCanonical, qPow8, qSigSign, qSigVerify,
-      qKemKeyGen, qKemEncaps, qKemDecaps, qHkdfDerive96,
-      v, Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize, sz_F_X25519_length,
-      _root_.SignalPqxdh.TAG_EC_DJB, _root_.SignalPqxdh.TAG_KYBER_1024,
-      bits_0, bits_1, bits_2, bits_3, bits_32, bits_64, bits_96, bits_128, bits_160, bits_192,
-      bits_1568, ↓reduceIte, Bool.false_eq_true,
-      List.length_nil, List.length_cons, List.length_replicate, Nat.add_zero, Nat.zero_add]);
-    (try simp only [pqxdhOps, _root_.SignalPqxdh.LegacyCosted.pqBytesOps,
-      _root_.SignalPqxdh.LegacyCosted.pqU32Ops, _root_.ReductionDsl.Ops.sum,
-      Sum.elim_inl, Sum.elim_inr])))
-
-local macro "keyInd_leg_simp" : tactic => `(tactic| (
-  (try keyInd_leg_simp1); (try keyInd_leg_simp2); keyInd_leg_simp3))
+private theorem acceptNoOpkGdhShadowBH_ast (S : Setup) (f : KeyIndKFuels)
+    {Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT} [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ]
+    (sm : Var Γ₂ simTy) (bSt : Var Γ₃ keyIndStateTy)
+    (fgSh : Var Γ₅ fgSessCtrTy) (x : Var Γ₄ _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.accQTy) :
+    astCompM (szLitSpec pqGapDhIface) (acceptNoOpkGdhShadowBH S f (Δ := Δ) sm bSt fgSh x) ≤
+      200 * bits f.kOn + 10 * bits f.kFg + 30500 := by
+  have h1 : bits (min f.kOn S.N_dh) ≤ bits f.kOn := bits_mono (Nat.min_le_left _ _)
+  have h1' : f.kOn.min S.N_dh = min f.kOn S.N_dh := rfl
+  with_pq_ast_lifts; auto_ast
 
 /-! ## 4. Hoisted `Sig` size bound -/
 
-set_option linter.unusedSimpArgs false in
 private theorem sigNoFgLegs_size_le (K : ℕ) :
     (mapComp tlSigDdhKeyInd (sigKindInitPrinLeg K)).size ≤ 120 * bits K + 16000 ∧
     (mapComp tlSigDdhKeyInd (sigWrapGdh2NoFgLeg fun pa sm bSt u =>
@@ -501,47 +460,36 @@ private theorem sigNoFgLegs_size_le (K : ℕ) :
       wrapBase2 pa sm (revealSpkB K bSt x))).size ≤ 120 * bits K + 16000 := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> {
     refine (mapComp_size_le tlSigDdhKeyInd tlSigDdhKeyInd_sizeLe _).trans ?_
-    simp only [sigKindInitPrinLeg, sigKindGenSpkLegH, sigWrapGdh2NoFgLeg,
-      sig1KeyActiveInitPrinB, sig1KeyTargetGenSpkBH, wrapBase2, wrapSim2, corruptB,
-      genSpkGdh2BH, genOpkGdh2B, testB, revealB, registerGdhB, revealSpkB]
-    keyInd_leg_simp; omega }
+    refine Nat.le_trans (ten_comp_size_add_lit_le_ast _) ?_
+    with_pq_ast_lifts; auto_ast }
 
-set_option linter.unusedSimpArgs false in
 private theorem sigInitiateSessLegH_size_le (S : Setup) (f : KeyIndKFuels) (hasOpk : Bool) :
     (mapComp tlSigDdhKeyInd (sigKindInitiateSessLegH S f hasOpk)).size ≤
       630 * bits f.kOn + 30 * bits f.kFg + 75000 := by
+  have h1 : bits (min f.kOn S.N_dh) ≤ bits f.kOn := bits_mono (Nat.min_le_left _ _)
+  have h2 : bits (min f.kOn S.N_sess_tot) ≤ bits f.kOn := bits_mono (Nat.min_le_left _ _)
+  have h1' : f.kOn.min S.N_dh = min f.kOn S.N_dh := rfl
+  have h2' : f.kOn.min S.N_sess_tot = min f.kOn S.N_sess_tot := rfl
   cases hasOpk <;> {
     refine (mapComp_size_le tlSigDdhKeyInd tlSigDdhKeyInd_sizeLe _).trans ?_
-    simp only [sigKindInitiateSessLegH, extract1KeyActiveHC, initiateGdh2ShadowBH]
-    keyInd_leg_simp
-    have h1 : bits (min f.kOn S.N_dh) ≤ bits f.kOn := bits_mono (Nat.min_le_left _ _)
-    have h2 : bits (min f.kOn S.N_sess_tot) ≤ bits f.kOn := bits_mono (Nat.min_le_left _ _)
-    have h1' : f.kOn.min S.N_dh = min f.kOn S.N_dh := rfl
-    have h2' : f.kOn.min S.N_sess_tot = min f.kOn S.N_sess_tot := rfl
-    omega }
+    refine Nat.le_trans (ten_comp_size_add_lit_le_ast _) ?_
+    with_pq_ast_lifts; auto_ast }
 
-set_option linter.unusedSimpArgs false in
 private theorem sigAcceptOpkSessLegH_size_le (S : Setup) (f : KeyIndKFuels) :
     (mapComp tlSigDdhKeyInd (sigKindAcceptOpkSessLegH S f)).size ≤
       630 * bits f.kOn + 30 * bits f.kFg + 75000 := by
   refine (mapComp_size_le tlSigDdhKeyInd tlSigDdhKeyInd_sizeLe _).trans ?_
-  simp only [sigKindAcceptOpkSessLegH, extract1KeyActiveHC, acceptOpkGdh2ShadowBH,
-    acceptOpkGdhCoreShadowBH]
-  keyInd_leg_simp
-  have h1 : bits (min f.kOn S.N_dh) ≤ bits f.kOn := bits_mono (Nat.min_le_left _ _)
-  have h1' : f.kOn.min S.N_dh = min f.kOn S.N_dh := rfl
-  omega
+  refine Nat.le_trans (ten_comp_size_add_lit_le_ast _) ?_
+  have _hCore := @acceptOpkGdhCoreShadowBH_ast S f
+  with_pq_ast_lifts; auto_ast
 
-set_option linter.unusedSimpArgs false in
 private theorem sigAcceptNoOpkSessLegH_size_le (S : Setup) (f : KeyIndKFuels) :
     (mapComp tlSigDdhKeyInd (sigKindAcceptNoOpkSessLegH S f)).size ≤
       630 * bits f.kOn + 30 * bits f.kFg + 75000 := by
   refine (mapComp_size_le tlSigDdhKeyInd tlSigDdhKeyInd_sizeLe _).trans ?_
-  simp only [sigKindAcceptNoOpkSessLegH, extract1KeyActiveHC, acceptNoOpkGdhShadowBH]
-  keyInd_leg_simp
-  have h1 : bits (min f.kOn S.N_dh) ≤ bits f.kOn := bits_mono (Nat.min_le_left _ _)
-  have h1' : f.kOn.min S.N_dh = min f.kOn S.N_dh := rfl
-  omega
+  refine Nat.le_trans (ten_comp_size_add_lit_le_ast _) ?_
+  have _hCore := @acceptNoOpkGdhShadowBH_ast S f
+  with_pq_ast_lifts; auto_ast
 
 private theorem sigSessLegsH_size_le (S : Setup) (f : KeyIndKFuels) :
     (∀ hasOpk, (mapComp tlSigDdhKeyInd (sigKindInitiateSessLegH S f hasOpk)).size ≤
@@ -708,7 +656,6 @@ private theorem gdh1KeyKindInitC_size_le (S : Setup) (b : QueryBudget) :
     omega
   unfold gdh1KeyKindInitC; simp only [Comp.size, Expr.size]; omega
 
-set_option linter.unusedSimpArgs false in
 private theorem gdhNoFgLegs_size_le (K : ℕ) :
     (mapComp tlSigDdhKeyInd (gdhKindInitPrinLeg K)).size ≤ 120 * bits K + 16000 ∧
     (mapComp tlSigDdhKeyInd (gdhKindGenSpkLegH K)).size ≤ 120 * bits K + 16000 ∧
@@ -725,26 +672,21 @@ private theorem gdhNoFgLegs_size_le (K : ℕ) :
       wrapBase2 pa sm (revealSpkB K bSt x))).size ≤ 120 * bits K + 16000 := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> {
     refine (mapComp_size_le tlSigDdhKeyInd tlSigDdhKeyInd_sizeLe _).trans ?_
-    simp only [gdhKindInitPrinLeg, gdhKindGenSpkLegH, gdhKindGenOpkLeg, gdhWrapDelegNoFgLeg,
-      initPrin1KeyActiveGdhB, genSpk1KeyActiveGdhBH, genSpkGdhActiveBH, genOpkActiveGdhB,
-      wrapBase2, wrapSim2, corruptB, testB, revealB, registerGdhB, revealSpkB]
-    keyInd_leg_simp; omega }
+    refine Nat.le_trans (ten_comp_size_add_lit_le_ast _) ?_
+    with_pq_ast_lifts; auto_ast }
 
-set_option linter.unusedSimpArgs false in
 private theorem gdh1KeyKindFinishCH_size_le (S : Setup) (b : QueryBudget) :
     let f := keyIndKFuelsOfBudget S b
     (gdh1KeyKindFinishCH S b).size ≤ 200 * bits f.kOff + 250 * bits f.kOn + 21000 := by
   intro f
   have hFin : 10 * (gdhFinishKH S f).size + compLitSize (gdhFinishKH S f) ≤
       200 * bits f.kOff + 250 * bits f.kOn + 20500 := by
-    simp only [gdhFinishKH, extractMode0KCH, logFindC, spkPowsC, findMapStepC,
-      initDh1CandHC, respDh1CandC, lookupFromPowsE, respBundleKeyE]
-    keyInd_leg_simp
     have h1 : bits (min f.kOn S.N_dh) ≤ bits f.kOn := bits_mono (Nat.min_le_left _ _)
     have h2 : bits (min f.kOn S.N_sess_tot) ≤ bits f.kOn := bits_mono (Nat.min_le_left _ _)
     have h1' : f.kOn.min S.N_dh = min f.kOn S.N_dh := rfl
     have h2' : f.kOn.min S.N_sess_tot = min f.kOn S.N_sess_tot := rfl
-    omega
+    refine Nat.le_trans (ten_comp_size_add_lit_le_ast _) ?_
+    with_pq_ast_lifts; auto_ast
   have hMap := mapComp_size_le tlSigDdhKeyInd tlSigDdhKeyInd_sizeLe (liftGdhComp (gdhFinishKH S f))
   rw [sz_liftGdhComp, lit_liftGdhComp] at hMap
   have hEq : f = keyIndKFuelsOfBudget S b := rfl
@@ -753,41 +695,33 @@ private theorem gdh1KeyKindFinishCH_size_le (S : Setup) (b : QueryBudget) :
     Comp.size, compRename_size, exprRename_size, Expr.size, Expr.v0, Expr.v1]
   omega
 
-set_option linter.unusedSimpArgs false in
 private theorem gdhInitiateSessLegH_size_le (S : Setup) (f : KeyIndKFuels) (hasOpk : Bool) :
     (mapComp tlSigDdhKeyInd (gdhKindInitiateSessLegH S f hasOpk)).size ≤
       80 * bits f.kFg + 400 * bits f.kOn + 60000 := by
+  have h1 : bits (min f.kOn S.N_dh) ≤ bits f.kOn := bits_mono (Nat.min_le_left _ _)
+  have h2 : bits (min f.kOn S.N_sess_tot) ≤ bits f.kOn := bits_mono (Nat.min_le_left _ _)
+  have h1' : f.kOn.min S.N_dh = min f.kOn S.N_dh := rfl
+  have h2' : f.kOn.min S.N_sess_tot = min f.kOn S.N_sess_tot := rfl
   cases hasOpk <;> {
     refine (mapComp_size_le tlSigDdhKeyInd tlSigDdhKeyInd_sizeLe _).trans ?_
-    simp only [gdhKindInitiateSessLegH, initiateGdhActiveShadowInnerBH]
-    keyInd_leg_simp
-    have h1 : bits (min f.kOn S.N_dh) ≤ bits f.kOn := bits_mono (Nat.min_le_left _ _)
-    have h2 : bits (min f.kOn S.N_sess_tot) ≤ bits f.kOn := bits_mono (Nat.min_le_left _ _)
-    have h1' : f.kOn.min S.N_dh = min f.kOn S.N_dh := rfl
-    have h2' : f.kOn.min S.N_sess_tot = min f.kOn S.N_sess_tot := rfl
-    omega }
+    refine Nat.le_trans (ten_comp_size_add_lit_le_ast _) ?_
+    with_pq_ast_lifts; auto_ast }
 
-set_option linter.unusedSimpArgs false in
 private theorem gdhAcceptOpkSessLegH_size_le (S : Setup) (f : KeyIndKFuels) :
     (mapComp tlSigDdhKeyInd (gdhKindAcceptOpkSessLegH S f)).size ≤
       80 * bits f.kFg + 400 * bits f.kOn + 60000 := by
   refine (mapComp_size_le tlSigDdhKeyInd tlSigDdhKeyInd_sizeLe _).trans ?_
-  simp only [gdhKindAcceptOpkSessLegH, acceptOpkGdh2ShadowBH, acceptOpkGdhCoreShadowBH]
-  keyInd_leg_simp
-  have h1 : bits (min f.kOn S.N_dh) ≤ bits f.kOn := bits_mono (Nat.min_le_left _ _)
-  have h1' : f.kOn.min S.N_dh = min f.kOn S.N_dh := rfl
-  omega
+  refine Nat.le_trans (ten_comp_size_add_lit_le_ast _) ?_
+  have _hCore := @acceptOpkGdhCoreShadowBH_ast S f
+  with_pq_ast_lifts; auto_ast
 
-set_option linter.unusedSimpArgs false in
 private theorem gdhAcceptNoOpkSessLegH_size_le (S : Setup) (f : KeyIndKFuels) :
     (mapComp tlSigDdhKeyInd (gdhKindAcceptNoOpkSessLegH S f)).size ≤
       80 * bits f.kFg + 400 * bits f.kOn + 60000 := by
   refine (mapComp_size_le tlSigDdhKeyInd tlSigDdhKeyInd_sizeLe _).trans ?_
-  simp only [gdhKindAcceptNoOpkSessLegH, acceptNoOpkGdhShadowBH]
-  keyInd_leg_simp
-  have h1 : bits (min f.kOn S.N_dh) ≤ bits f.kOn := bits_mono (Nat.min_le_left _ _)
-  have h1' : f.kOn.min S.N_dh = min f.kOn S.N_dh := rfl
-  omega
+  refine Nat.le_trans (ten_comp_size_add_lit_le_ast _) ?_
+  have _hCore := @acceptNoOpkGdhShadowBH_ast S f
+  with_pq_ast_lifts; auto_ast
 
 private theorem gdhSessLegsH_size_le (S : Setup) (f : KeyIndKFuels) :
     (∀ hasOpk, (mapComp tlSigDdhKeyInd (gdhKindInitiateSessLegH S f hasOpk)).size ≤
@@ -860,5 +794,4 @@ theorem fgKeyInd1KeyGapDhKindAtomicProgH_size_le (S : Setup) (b : QueryBudget) :
   omega
 
 end
-
 end Computational.Proofs.WordRAM.Form1.KeyIndKindHSize

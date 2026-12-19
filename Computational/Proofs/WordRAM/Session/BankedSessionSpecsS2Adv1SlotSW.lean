@@ -610,13 +610,62 @@ private theorem swOpMacro_exprOpWeight_le {ℓ : ℕ} {Pt : Type} [DecidableEq P
     (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) :
     ∀ o, exprOpWeight (nonPureFsOpW ℓ Pt C encT)
       (swOpMacro (Pt := Pt) C ℓ encT idOf o) ≤ swOpQB o := by
+  have hRen : ∀ {Γ₁ Γ₂ t} (ξ : ∀ ⦃u⦄, Var Γ₁ u → Var Γ₂ u)
+      (e : Expr (atomicFsOps ℓ Pt C encT) Γ₁ t),
+      exprOpWeight (nonPureFsOpW ℓ Pt C encT) (e.renameM ξ) =
+        exprOpWeight (nonPureFsOpW ℓ Pt C encT) e := by
+    intro Γ₁ Γ₂ t ξ e
+    induction e generalizing Γ₂ <;> simp only [Expr.renameM, exprOpWeight, *]
+  have hPure : ∀ {Γ} (p : AtomicPureOp) (e : Expr (atomicFsOps ℓ Pt C encT) Γ _),
+      exprOpWeight (nonPureFsOpW ℓ Pt C encT) (opPure ℓ Pt C encT p e) =
+        exprOpWeight (nonPureFsOpW ℓ Pt C encT) e := by
+    intro Γ p e; dsimp only [opPure, exprOpWeight, nonPureFsOpW]; exact Nat.add_zero _
+  have hSym : ∀ {Γ} (s : AtomicSymOp) (e : Expr (atomicFsOps ℓ Pt C encT) Γ _),
+      exprOpWeight (nonPureFsOpW ℓ Pt C encT) (opSym ℓ Pt C encT s e) =
+        exprOpWeight (nonPureFsOpW ℓ Pt C encT) e + 1 := fun _ _ => rfl
+  have hPtEnc : ∀ {Γ} (e : Expr (atomicFsOps ℓ Pt C encT) Γ _),
+      exprOpWeight (nonPureFsOpW ℓ Pt C encT) (opPtEncPk ℓ Pt C encT e) =
+        exprOpWeight (nonPureFsOpW ℓ Pt C encT) e + 1 := fun _ => rfl
+  have hSalt : ∀ {Γ} (e : Expr (atomicFsOps ℓ Pt C encT) Γ _),
+      exprOpWeight (nonPureFsOpW ℓ Pt C encT) (saltOfSlotAdExpr ℓ Pt C encT e) =
+        exprOpWeight (nonPureFsOpW ℓ Pt C encT) e := fun _ => rfl
+  have hLIds : ∀ {Γ} (e : Expr (atomicFsOps ℓ Pt C encT) Γ .nat),
+      exprOpWeight (nonPureFsOpW ℓ Pt C encT) (lIdsExpr ℓ Pt C encT idOf e) =
+        exprOpWeight (nonPureFsOpW ℓ Pt C encT) e := by
+    intro Γ e
+    dsimp only [lIdsExpr, idKeyLitExpr, exprOpWeight]
+    simp only [hPure, exprOpWeight, Nat.max_self, Nat.add_zero]
+  have hLHdr : ∀ {Γ} (e : Expr (atomicFsOps ℓ Pt C encT) Γ _),
+      exprOpWeight (nonPureFsOpW ℓ Pt C encT) (lHeaderExpr ℓ Pt C encT e) =
+        exprOpWeight (nonPureFsOpW ℓ Pt C encT) e + 1 := by
+    intro Γ e
+    dsimp only [lHeaderExpr, pkLitExpr, exprOpWeight]
+    simp only [hPure, hPtEnc, exprOpWeight, Nat.zero_add, Nat.add_zero]; rfl
   intro o
-  rcases o with (_ | _ | _ | _ | _ | _ | _) | ((_ | _ | _ | _ | _ | _ | _) | (_ | _ | _ | _)) <;>
-  · simp only [swOpMacro, swOpQB, aeadKEncExpr, aeadKDecExpr, aeadREncExpr, aeadRDecExpr,
-      eqSlotAdExpr, eqFig8PubAdExpr, optPtEqExpr, eqLpubExpr, eqPlainExpr, eqWireSaltCtExpr,
-      eqSaltExpr, lIdsExpr, lHeaderExpr, eqWireSignalHdrExpr, fitPlainExpr, pkLitExpr,
-      idKeyLitExpr, saltOfSlotAdExpr, optBytesEqExpr, exprWkTop1, Expr.renameM,
-      opSym, opPure, opPtEncPk, exprOpWeight, nonPureFsOpW]; omega
+  rcases o with (o | o | o)
+  · cases o <;> (
+      dsimp only [swOpMacro, swOpQB, saltWireOps, Ops.sum, Sum.elim,
+        aeadKEncExpr, aeadKDecExpr, fitPlainExpr,
+        eqSlotAdExpr, eqFig8PubAdExpr, optPtEqExpr, eqLpubExpr,
+        eqWireSaltCtExpr, eqSaltExpr, eqPlainExpr, pkLitExpr, idKeyLitExpr,
+        eqWireSignalHdrExpr, optBytesEqExpr, exprOpWeight]
+      simp only [hPure, hSym, hPtEnc, hRen, hSalt, hLHdr,
+        exprOpWeight, Nat.zero_add, Nat.add_zero]
+      decide)
+  · cases o <;> (
+      dsimp only [swOpMacro, swOpQB, saltWireOps, Ops.sum, Sum.elim,
+        aeadREncExpr, aeadRDecExpr, aeadKEncExpr, aeadKDecExpr,
+        eqSlotAdExpr, eqFig8PubAdExpr, optPtEqExpr, eqLpubExpr,
+        fitPlainExpr, eqWireSaltCtExpr, eqSaltExpr, eqPlainExpr, pkLitExpr, idKeyLitExpr,
+        eqWireSignalHdrExpr, optBytesEqExpr, exprOpWeight]
+      simp only [hPure, hSym, hPtEnc, hRen, hSalt, hLHdr,
+        exprOpWeight, Nat.zero_add, Nat.add_zero]
+      decide)
+  · cases o <;> (
+      dsimp only [swOpMacro, swOpQB, saltWireOps, Ops.sum, Sum.elim,
+        eqWireSignalHdrExpr, optBytesEqExpr, fitPlainExpr, exprOpWeight]
+      simp only [hPure, hRen, hLIds, hLHdr, exprOpWeight, Nat.zero_add, Nat.add_zero]
+      decide)
 
 private theorem slotSwSampMacro_compOpWeight_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) :
@@ -793,6 +842,143 @@ private theorem compNodes_elimDyn_slotSw_le {ℓ w : ℕ} {Pt : Type}
     (fun s => by dsimp only [slotSwMacroBundleExt]; erw [elimDynComp_liftStaticC, tightCN_renameM tbl]; exact slotSwSampMacro_tightCN_le C encT defaultIdOf s)
     (fun g => by dsimp only [slotSwMacroBundleExt]; erw [elimDynComp_liftStaticC, tightCN_renameM tbl]; exact slotSwQueryMacro_tightCN_le C encT defaultIdOf g) c
 
+private theorem slotDynLift_slotRedHandleC_eq {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
+    [Zero Pt] (hw0 : 0 < w) (C : Crypto) (encT : Pt → PublicKey)
+    {slTy srTy : Ty (saltWireSig Pt ℓ)} (k : ℕ)
+    (encL : ∀ {Γ}, SWComp ℓ Pt C encT defaultIdOf (slTy :: .prod (slotAdTy Pt ℓ) (.base .plain) :: Γ) (.prod (.opt (lctTy Pt ℓ)) slTy))
+    (decL : ∀ {Γ}, SWComp ℓ Pt C encT defaultIdOf (slTy :: .prod (slotAdTy Pt ℓ) (lctTy Pt ℓ) :: Γ) (.prod (.opt (.base .plain)) slTy))
+    (encR : ∀ {Γ}, SWComp ℓ Pt C encT defaultIdOf (srTy :: .prod (slotAdTy Pt ℓ) (.base .plain) :: Γ) (.prod (.opt (lctTy Pt ℓ)) srTy))
+    (decR : ∀ {Γ}, SWComp ℓ Pt C encT defaultIdOf (srTy :: .prod (slotAdTy Pt ℓ) (lctTy Pt ℓ) :: Γ) (.prod (.opt (.base .plain)) srTy)) :
+    slotDynLiftC hw0 C encT (compilePureComp (slotSwMacroBundleExt (Pt := Pt) ℓ C encT)
+      (slotRedHandleC (slTy := slTy) (srTy := srTy) C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 k
+        encL decL encR decR)) =
+    .caseSum (.var (.succ .zero))
+      (slotDynLiftC hw0 C encT (compilePureComp (slotSwMacroBundleExt (Pt := Pt) ℓ C encT)
+        (slotRedEncC (slTy := slTy) (srTy := srTy) C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 k
+          encL encR (Γ := [(CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ).Q]))))
+      (slotDynLiftC hw0 C encT (compilePureComp (slotSwMacroBundleExt (Pt := Pt) ℓ C encT)
+        (slotRedDecC (slTy := slTy) (srTy := srTy) C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 k
+          decL decR (Γ := [(CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ).Q])))) := rfl
+
+private theorem slotDynLift_slotRedEncC_eq {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
+    [Zero Pt] (hw0 : 0 < w) (C : Crypto) (encT : Pt → PublicKey)
+    {slTy srTy : Ty (saltWireSig Pt ℓ)} (k : ℕ)
+    (encL : ∀ {Γ}, SWComp ℓ Pt C encT defaultIdOf (slTy :: .prod (slotAdTy Pt ℓ) (.base .plain) :: Γ) (.prod (.opt (lctTy Pt ℓ)) slTy))
+    (encR : ∀ {Γ}, SWComp ℓ Pt C encT defaultIdOf (srTy :: .prod (slotAdTy Pt ℓ) (.base .plain) :: Γ) (.prod (.opt (lctTy Pt ℓ)) srTy))
+    {Γ : List (Ty (saltWireSig Pt ℓ))} :
+    slotDynLiftC hw0 C encT (compilePureComp (slotSwMacroBundleExt (Pt := Pt) ℓ C encT)
+      (slotRedEncC (slTy := slTy) (srTy := srTy) C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 k
+        encL encR (Γ := Γ))) =
+    .ite (.eqN (.fst (.fst (.var .zero))) (.nat (k + 1)))
+      (slotDynLiftC hw0 C encT (compilePureComp (slotSwMacroBundleExt (Pt := Pt) ℓ C encT)
+        (Γ := .prod (slotAdTy Pt ℓ) (.base .plain) :: .prod (.tbl slTy) (.tbl srTy) :: Γ)
+        (t := .prod (CryptoGames.Ratchet.LibsignalInst.Costed.slotReplyTy (Pt := Pt) ℓ) (.prod (.tbl slTy) (.tbl srTy)))
+        (.bind (querySlotEncC C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 (.var .zero))
+          (.ret (.pair (.inl (.var .zero)) (.var (.succ (.succ .zero))))))))
+      (.ite (.and (.not (.lt (.fst (.fst (.var .zero))) (.nat 1))) (.not (.lt (.nat k) (.fst (.fst (.var .zero))))))
+        (.bind (.ret (.tget (.snd (.var (.succ .zero))) (.fst (.fst (.var .zero)))))
+          (.bind (slotDynLiftC hw0 C encT (compilePureComp (slotSwMacroBundleExt (Pt := Pt) ℓ C encT)
+              (encR (Γ := .prod (.tbl slTy) (.tbl srTy) :: Γ))))
+            (.ret (.pair (.inl (.fst (.var .zero))) (.pair (.fst (.var (.succ (.succ (.succ .zero)))))
+              (.tset (.snd (.var (.succ (.succ (.succ .zero))))) (.fst (.fst (.var (.succ (.succ .zero))))) (.snd (.var .zero))))))))
+        (slotDynLiftC hw0 C encT (compilePureComp (slotSwMacroBundleExt (Pt := Pt) ℓ C encT)
+          (Γ := .prod (slotAdTy Pt ℓ) (.base .plain) :: .prod (.tbl slTy) (.tbl srTy) :: Γ)
+          (t := .prod (CryptoGames.Ratchet.LibsignalInst.Costed.slotReplyTy (Pt := Pt) ℓ) (.prod (.tbl slTy) (.tbl srTy)))
+          (.bind (.ret (.tget (.fst (.var (.succ .zero))) (.fst (.fst (.var .zero)))))
+            (.bind (encL (Γ := .prod (.tbl slTy) (.tbl srTy) :: Γ))
+              (.ret (.pair (.inl (.fst (.var .zero))) (.pair (.tset (.fst (.var (.succ (.succ (.succ .zero)))))
+              (.fst (.fst (.var (.succ (.succ .zero))))) (.snd (.var .zero))) (.snd (.var (.succ (.succ (.succ .zero))))))))))))) :=
+  (slotDynLift_ite_qFree hw0 C encT _ _ _ rfl).trans
+    (congrArg (Comp.ite _ _)
+      ((slotDynLift_ite_qFree hw0 C encT _ _ _ rfl).trans
+        (congrArg (fun x => Comp.ite _ x _)
+          ((slotDynLift_bind hw0 C encT _ _).trans
+            (congrArg₂ Comp.bind (slotDynLift_ret_qFree hw0 C encT _ rfl)
+              ((slotDynLift_bind hw0 C encT _ _).trans
+                (congrArg (Comp.bind _) (slotDynLift_ret_qFree hw0 C encT _ rfl))))))))
+
+private theorem srcTightCN_slotKeyOfC_le {ℓ q : ℕ} {Pt : Type} [DecidableEq Pt]
+    (C : Crypto) (encT : Pt → PublicKey) {Γ} :
+    srcTightCN swOpBExt swOpNExt slotSwSB slotSwQB
+      (slotKeyOfC C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 q (Γ := Γ)) ≤ 460 := by
+  dsimp only [slotKeyOfC, sampleSlotMsgKeyC, eqSaltE, Expr.v0, Expr.v1, Expr.v2, Expr.v3]
+  simp only [srcTightCN, srcTightEN, exprNoOp, srcExprN, swOpNExt, slotSwSB,
+    Bool.and_self, ite_true]
+  omega
+
+private theorem srcTightCN_slotSaltEncC_le {ℓ q : ℕ} {Pt : Type} [DecidableEq Pt]
+    (C : Crypto) (encT : Pt → PublicKey) (b : Bool) {Γ} :
+    srcTightCN swOpBExt swOpNExt slotSwSB slotSwQB
+      (slotSaltEncC C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 b q (Γ := Γ)) ≤ 1600 := by
+  have hK := srcTightCN_slotKeyOfC_le (ℓ := ℓ) (q := q) (Pt := Pt) C encT
+    (Γ := .prod (slotAdTy Pt ℓ) (.base .plain) :: Γ)
+  dsimp only [slotSaltEncC, sampleSlotIdealC, isSomeE, saltOfE, encKE,
+    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4]
+  simp only [srcTightCN, srcTightEN, exprNoOp, srcExprN, swOpBExt, swOpNExt, swOpB, slotSwSB,
+    Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ite_true, ite_false]
+  clear * - hK; omega
+
+private theorem srcTightCN_slotSaltDecC_le {ℓ q : ℕ} {Pt : Type} [DecidableEq Pt]
+    (C : Crypto) (encT : Pt → PublicKey) (nf b : Bool) {Γ} :
+    srcTightCN swOpBExt swOpNExt slotSwSB slotSwQB
+      (slotSaltDecC C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 nf b q (Γ := Γ)) ≤
+      if nf then 1800 else 1580 := by
+  have hK := srcTightCN_slotKeyOfC_le (ℓ := ℓ) (q := q) (Pt := Pt) C encT
+    (Γ := .prod (slotAdTy Pt ℓ) (lctTy Pt ℓ) :: Γ)
+  cases nf <;> (
+    dsimp only [slotSaltDecC, isSlotChalSaltE, orE, eqChalSomeE, eqADE, eqCE, eqSaltE, saltOfE,
+      decKE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]
+    simp only [srcTightCN, srcTightEN, exprNoOp, srcExprN, swOpBExt, swOpB,
+      Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ite_true, ite_false]
+    clear * - hK; omega)
+
+private theorem srcTightCN_otImplEncC_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
+    (C : Crypto) (encT : Pt → PublicKey) {Γ} :
+    srcTightCN swOpBExt swOpNExt slotSwSB slotSwQB
+      (otImplEncC C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 (Γ := Γ)) ≤ 1600 := by
+  dsimp only [otImplEncC, sampleSlotIdealC, isSomeE, encRE, Expr.v0, Expr.v1, Expr.v2, Expr.v3]
+  simp only [srcTightCN, srcTightEN, exprNoOp, srcExprN, swOpBExt, swOpNExt, swOpB, slotSwSB,
+    Bool.and_self, Bool.and_false, Bool.false_eq_true, ite_true, ite_false]
+  omega
+
+private theorem srcTightCN_otImplDecC_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
+    (C : Crypto) (encT : Pt → PublicKey) {Γ} :
+    srcTightCN swOpBExt swOpNExt slotSwSB slotSwQB
+      (otImplDecC C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 (Γ := Γ)) ≤ 1580 := by
+  dsimp only [otImplDecC, orE, eqChalSomeE, eqADE, eqCE, decRE, Expr.v0, Expr.v1, Expr.v2, Expr.v3]
+  simp only [srcTightCN, srcTightEN, exprNoOp, srcExprN, swOpBExt, swOpNExt, swOpB,
+    Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ite_true, ite_false]
+  omega
+
+private theorem srcTightCN_slotRedEncC_le {ℓ k : ℕ} {Pt : Type} [DecidableEq Pt]
+    (C : Crypto) (encT : Pt → PublicKey) {slTy srTy : Ty (saltWireSig Pt ℓ)}
+    (encL : ∀ {Γ}, SWComp ℓ Pt C encT defaultIdOf (slTy :: .prod (slotAdTy Pt ℓ) (.base .plain) :: Γ) (.prod (.opt (lctTy Pt ℓ)) slTy))
+    (encR : ∀ {Γ}, SWComp ℓ Pt C encT defaultIdOf (srTy :: .prod (slotAdTy Pt ℓ) (.base .plain) :: Γ) (.prod (.opt (lctTy Pt ℓ)) srTy))
+    {Γ}
+    (hL : srcTightCN swOpBExt swOpNExt slotSwSB slotSwQB (encL (Γ := .prod (.tbl slTy) (.tbl srTy) :: Γ)) ≤ 1600)
+    (hR : srcTightCN swOpBExt swOpNExt slotSwSB slotSwQB (encR (Γ := .prod (.tbl slTy) (.tbl srTy) :: Γ)) ≤ 1600) :
+    srcTightCN swOpBExt swOpNExt slotSwSB slotSwQB
+      (slotRedEncC (slTy := slTy) (srTy := srTy) C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 k
+        encL encR (Γ := Γ)) ≤ 3500 := by
+  dsimp only [slotRedEncC, querySlotEncC, leE, Expr.v0, Expr.v1, Expr.v2, Expr.v3]
+  simp only [Bool.and_self, ↓reduceIte, srcTightCN, srcTightEN, exprNoOp, srcExprN, slotSwQB]
+  clear * - hL hR; omega
+
+private theorem srcTightCN_slotRedDecC_le {ℓ k bL bR : ℕ} {Pt : Type} [DecidableEq Pt]
+    (C : Crypto) (encT : Pt → PublicKey) {slTy srTy : Ty (saltWireSig Pt ℓ)}
+    (decL : ∀ {Γ}, SWComp ℓ Pt C encT defaultIdOf (slTy :: .prod (slotAdTy Pt ℓ) (lctTy Pt ℓ) :: Γ) (.prod (.opt (.base .plain)) slTy))
+    (decR : ∀ {Γ}, SWComp ℓ Pt C encT defaultIdOf (srTy :: .prod (slotAdTy Pt ℓ) (lctTy Pt ℓ) :: Γ) (.prod (.opt (.base .plain)) srTy))
+    {Γ}
+    (hL : srcTightCN swOpBExt swOpNExt slotSwSB slotSwQB (decL (Γ := .prod (.tbl slTy) (.tbl srTy) :: Γ)) ≤ bL)
+    (hR : srcTightCN swOpBExt swOpNExt slotSwSB slotSwQB (decR (Γ := .prod (.tbl slTy) (.tbl srTy) :: Γ)) ≤ bR)
+    (hSum : bL + bR ≤ 3390) :
+    srcTightCN swOpBExt swOpNExt slotSwSB slotSwQB
+      (slotRedDecC (slTy := slTy) (srTy := srTy) C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 k
+        decL decR (Γ := Γ)) ≤ 3500 := by
+  dsimp only [slotRedDecC, querySlotDecC, leE, Expr.v0, Expr.v1, Expr.v2, Expr.v3]
+  simp only [Bool.and_self, ↓reduceIte, srcTightCN, srcTightEN, exprNoOp, srcExprN, slotSwQB]
+  clear * - hL hR hSum; omega
+
 private theorem slotSw_four_dyn_arms_nodes {ℓ w q m : ℕ} {Pt : Type}
     [BitCodec Pt] [DecidableEq Pt] [Zero Pt] (hw0 : 0 < w) (C : Crypto) (encT : Pt → PublicKey) :
     let Γ_q := [(CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ).Q]
@@ -819,19 +1005,19 @@ private theorem slotSw_four_dyn_arms_nodes {ℓ w q m : ℕ} {Pt : Type}
         C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 (m / 2)
         (fun {Γ} => slotSaltDecC C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 true false (fsQ q) (Γ := Γ))
         (fun {Γ} => slotSaltDecC C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 false true (fsQ q) (Γ := Γ))
-        (Γ := Γ_q)))) ≤ 3500 := by
-  intro Γ_q
-  refine ⟨(compNodes_elimDyn_slotSw_le hw0 C encT _).trans ?_,
-    (compNodes_elimDyn_slotSw_le hw0 C encT _).trans ?_,
-    (compNodes_elimDyn_slotSw_le hw0 C encT _).trans ?_,
-    (compNodes_elimDyn_slotSw_le hw0 C encT _).trans ?_⟩ <;>
-  · dsimp only [slotRedEncC, slotRedDecC, querySlotEncC, querySlotDecC, leE, isSlotChalSaltE,
-      otImplEncC, otImplDecC, slotSaltEncC, slotSaltDecC, slotKeyOfC, sampleSlotMsgKeyC,
-      sampleSlotIdealC, isSomeE, orE, eqChalSomeE, eqADE, eqCE, eqSaltE, saltOfE, encKE, decKE,
-      encRE, decRE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
-    simp only [Bool.false_eq_true, Bool.and_self, Bool.and_true, Bool.and_false, ↓reduceIte,
-      srcTightCN, srcTightEN, exprNoOp, srcExprN, swOpBExt, swOpNExt, swOpB, slotSwSB, slotSwQB]
-    omega
+        (Γ := Γ_q)))) ≤ 3500 :=
+  ⟨(compNodes_elimDyn_slotSw_le hw0 C encT _).trans
+      (srcTightCN_slotRedEncC_le C encT _ _ (srcTightCN_otImplEncC_le C encT)
+        (srcTightCN_slotSaltEncC_le C encT false)),
+   (compNodes_elimDyn_slotSw_le hw0 C encT _).trans
+      (srcTightCN_slotRedDecC_le C encT _ _ (srcTightCN_otImplDecC_le C encT)
+        (srcTightCN_slotSaltDecC_le C encT false false) (by decide)),
+   (compNodes_elimDyn_slotSw_le hw0 C encT _).trans
+      (srcTightCN_slotRedEncC_le C encT _ _ (srcTightCN_slotSaltEncC_le C encT false)
+        (srcTightCN_slotSaltEncC_le C encT true)),
+   (compNodes_elimDyn_slotSw_le hw0 C encT _).trans
+      (srcTightCN_slotRedDecC_le C encT _ _ (srcTightCN_slotSaltDecC_le C encT true false)
+        (srcTightCN_slotSaltDecC_le C encT false true) (by decide))⟩
 
 private theorem dynSlotSaltRed_genHTSum {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     [DecidableEq Pt] [Zero Pt] (C : Crypto) (encT : Pt → PublicKey)
@@ -1341,6 +1527,39 @@ private theorem slotLiftCOpq_slotRedHandleC_eq {Pt : Type} [BitCodec Pt] [Decida
       (slotLiftCOpq hw0 C encT (slotCompileC C ℓ encT idOf
         (slotRedDecC C clampedProtoSignalCodec ℓ encT idOf 1 1 k decL decR (Γ := [(CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ).Q])))) :=
   slotLiftC_slotRedHandleC_eq hw0 C encT idOf k encL decL encR decR
+
+private theorem slotLiftC_slotSaltEncC_true_eq {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
+    {ℓ w q : ℕ} (hw0 : 0 < w) (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
+    {Γ : List (Ty (saltWireSig Pt ℓ))} :
+    ∃ (saltE : Expr (atomicFsOps ℓ Pt C encT) (mapPureCtx (S₁ := saltWireSig Pt ℓ) swBaseTy (saltSlotStTy ℓ :: .prod (slotAdTy Pt ℓ) (.base .plain) :: Γ)) BV256)
+      (idC : Comp (atomicFsOps ℓ Pt C encT) (slotPadI ℓ Pt C encT w hw0)
+        (mapPureCtx (S₁ := saltWireSig Pt ℓ) swBaseTy (.prod (.base .msgKey) (saltSlotStTy ℓ) :: .base .salt :: saltSlotStTy ℓ :: .prod (slotAdTy Pt ℓ) (.base .plain) :: Γ))
+        wireSaltCtT)
+      (deadBr : Comp (atomicFsOps ℓ Pt C encT) (slotPadI ℓ Pt C encT w hw0)
+        (mapPureCtx (S₁ := saltWireSig Pt ℓ) swBaseTy (.prod (.base .msgKey) (saltSlotStTy ℓ) :: .base .salt :: saltSlotStTy ℓ :: .prod (slotAdTy Pt ℓ) (.base .plain) :: Γ))
+        (.prod (.opt wireSaltCtT) (saltSlotStAT ℓ Pt))),
+      slotLiftC hw0 C encT (slotCompileC C ℓ encT idOf
+        (slotSaltEncC C clampedProtoSignalCodec ℓ encT idOf 1 1 true q (Γ := Γ))) =
+      .ite (.caseOpt (.fst (.var .zero)) (.bool false) (.bool true))
+        (.ret (.pair .none (.var .zero)))
+        (.bind (.ret saltE)
+          (.bind (slotLiftC hw0 C encT (slotCompileC C ℓ encT idOf
+            (slotKeyOfC C clampedProtoSignalCodec ℓ encT idOf 1 1 q (Γ := .prod (slotAdTy Pt ℓ) (.base .plain) :: Γ))))
+            (.ite (.bool true)
+              (.bind idC (.ret (.pair (.some (.var .zero))
+                (.pair (.some (.pair (.fst (.var (.succ (.succ (.succ (.succ .zero)))))) (.var .zero)))
+                  (.snd (.snd (.var (.succ .zero))))))))
+              deadBr))) :=
+  ⟨_, _, _, (slotLiftC_ite_qFree hw0 C encT _ _ _ rfl).trans
+    (congrArg₂ (Comp.ite _) (slotLiftC_ret_eq hw0 C encT _)
+      ((slotLiftC_bind_eq hw0 C encT _ _).trans
+        (congrArg₂ Comp.bind (slotLiftC_ret_eq hw0 C encT _)
+          ((slotLiftC_bind_eq hw0 C encT _ _).trans
+            (congrArg (Comp.bind _)
+              ((slotLiftC_ite_qFree hw0 C encT _ _ _ rfl).trans
+                (congrArg (fun x => Comp.ite (.bool true) x _)
+                  ((slotLiftC_bind_eq hw0 C encT _ _).trans
+                    (congrArg (Comp.bind _) (slotLiftC_ret_eq hw0 C encT _))))))))))⟩
 
 section SaltTightHandle
 attribute [local irreducible] slotLiftCOpq slotCompileC slotCompileE
@@ -2214,7 +2433,8 @@ private theorem dynFsSlotSaltRed_active_costs_nodes {ℓ w n_red q m : ℕ} {Pt 
             C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 (m / 2)
             (fun {Γ} => otImplDecC C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 (Γ := Γ))
             (fun {Γ} => slotSaltDecC C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 false false (fsQ q) (Γ := Γ))
-            (Γ := [(CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ).Q]))))) := hPh.2.1
+            (Γ := [(CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ).Q]))))) :=
+      hPh.2.1.trans (congrArg dynHandleWrap (slotDynLift_slotRedHandleC_eq hw0 C encT (m / 2) _ _ _ _))
     rw [hHdlEqS]
     have hArms := slotSw_four_dyn_arms_nodes (ℓ := ℓ) (q := q) (m := m) hw0 C encT
     exact mkSlotHandleLayoutOK hWin C encT _ _ hArms.1 hArms.2.1
@@ -2682,6 +2902,35 @@ private theorem compFitsW_wireFinish {ℓ w n_red q m : ℕ} {Pt : Type} [BitCod
 
 attribute [local irreducible] compFitsW compQFit
 
+private theorem mem_gsupp_wireEval_caseSum_inl {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {A : AnsPred I} {Γ : List (Ty S)} {a b t : Ty S}
+    {e : Expr O Γ (.sum a b)} {l : Comp O I (a :: Γ) t} {r : Comp O I (b :: Γ) t}
+    {ρ : Env Γ} {va : a.denote} {v : t.denote}
+    (he : e.eval ρ = .inl va)
+    (h : v ∈ gsupp I A (wireEval (.caseSum e l r) ρ)) :
+    v ∈ gsupp I A (wireEval l (.cons va ρ)) := by
+  dsimp only [wireEval] at h; rw [he] at h; exact h
+
+private theorem mem_gsupp_wireEval_caseSum_inr {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {A : AnsPred I} {Γ : List (Ty S)} {a b t : Ty S}
+    {e : Expr O Γ (.sum a b)} {l : Comp O I (a :: Γ) t} {r : Comp O I (b :: Γ) t}
+    {ρ : Env Γ} {vb : b.denote} {v : t.denote}
+    (he : e.eval ρ = .inr vb)
+    (h : v ∈ gsupp I A (wireEval (.caseSum e l r) ρ)) :
+    v ∈ gsupp I A (wireEval r (.cons vb ρ)) := by
+  dsimp only [wireEval] at h; rw [he] at h; exact h
+
+private theorem mem_gsupp_wireEval_ite {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} {A : AnsPred I} {Γ : List (Ty S)} {t : Ty S}
+    {b : Expr O Γ .bool} {c₁ c₂ : Comp O I Γ t} {ρ : Env Γ} {v : t.denote}
+    (h : v ∈ gsupp I A (wireEval (.ite b c₁ c₂) ρ)) :
+    (b.eval ρ = true ∧ v ∈ gsupp I A (wireEval c₁ ρ)) ∨
+    (b.eval ρ = false ∧ v ∈ gsupp I A (wireEval c₂ ρ)) := by
+  dsimp only [wireEval] at h
+  cases hb : b.eval ρ <;> simp only [hb, Bool.false_eq_true, ↓reduceIte] at h
+  · exact Or.inr ⟨rfl, h⟩
+  · exact Or.inl ⟨rfl, h⟩
+
 private theorem dynFsSlotWireRed_active_hWR_step {ℓ w n_red qep q m : ℕ} {Pt : Type}
     [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (hWin : RAMWordWindow w) (hPtFixed : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
@@ -2713,57 +2962,67 @@ private theorem dynFsSlotWireRed_active_hWR_step {ℓ w n_red qep q m : ℕ} {Pt
     (slotLiftCOpq_slotRedHandleC_eq hw0 C encT (idsOf idA idB) (m / 2) _ _ _ _)) hv0
   rcases t with ⟨a, pm⟩ | ⟨a, c⟩
   · have hadB := slotQueryFit_enc_bound (n := n_red) a pm htP.1
-    dsimp only [wireEval, slotOtccaCodec, Expr.eval, env_get_succ, env_get_zero, slotLiftCOpq] at hv0
+    replace hv0 := mem_gsupp_wireEval_caseSum_inl (va := (slotAdV a, pm)) rfl hv0
+    dsimp only [slotLiftCOpq] at hv0
     replace hv0 := mem_gsupp_wireEval_congr (slotLiftC_slotRedEncC_eq hw0 C encT (idsOf idA idB) (m / 2)
       (fun {Γ} => slotSaltEncC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 false (fsQ q) (Γ := Γ))
       (fun {Γ} => slotSaltEncC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 true (fsQ q) (Γ := Γ)) (Γ := Γ_q)) hv0
-    dsimp only [wireEval] at hv0; split_ifs at hv0
-    · replace hv0 := mem_gsupp_wireEval_congr (slotLiftC_bind_eq hw0 C encT _ _) hv0
+    rcases mem_gsupp_wireEval_ite hv0 with ⟨_, hv0⟩ | ⟨_, hv0⟩
+    · replace hv0 := mem_gsupp_wireEval_congr
+        ((slotLiftC_bind_eq hw0 C encT _ _).trans (congrArg (Comp.bind _) (slotLiftC_ret_eq hw0 C encT _))) hv0
       dsimp only [wireEval] at hv0
       obtain ⟨_, _, hv1⟩ := mem_gsupp_bind hv0
       cases mem_gsupp_pure hv1
       exact ⟨fun i => hbEq ▸ saltSlotOK_mono (Nat.le_succ _) (hWR.1 i), fun i => hbEq ▸ saltSlotOK_mono (Nat.le_succ _) (hWR.2 i)⟩
-    · replace hv0 := mem_gsupp_wireEval_congr ((slotLiftC_bind_eq hw0 C encT _ _).trans (congrArg (Comp.bind _) (slotLiftC_bind_eq hw0 C encT _ _))) hv0
-      dsimp only [wireEval] at hv0
-      obtain ⟨sr0, hsr0, hv1⟩ := mem_gsupp_bind hv0; cases mem_gsupp_pure hsr0
-      obtain ⟨yR, hyR, hv2⟩ := mem_gsupp_bind hv1; cases mem_gsupp_pure hv2
-      have hyR_ok : SaltSlotOK (b0 + 1) yR.2 := by
-        replace hyR := mem_gsupp_wireEval_congr ((slotLiftC_ite_qFree hw0 C encT _ _ _ rfl).trans
-          (congrArg (Comp.ite _ _) ((slotLiftC_bind_eq hw0 C encT _ _).trans (congrArg (Comp.bind _) (slotLiftC_bind_eq hw0 C encT _ _))))) hyR
-        dsimp only [wireEval] at hyR; split_ifs at hyR
-        · cases mem_gsupp_pure hyR; exact saltSlotOK_mono (Nat.le_succ _) (hWR.2 a.1)
-        · obtain ⟨s0, _, hyR1⟩ := mem_gsupp_bind hyR
-          obtain ⟨kv, hkv, hyR2⟩ := mem_gsupp_bind hyR1
-          have hkvPost := (slotLiftC_slotKeyOfC_ok (n := n_red) hWin hw0 hℓ hWRAM C encT (idsOf idA idB) (fsQ q) b0
-            hqR32 hb32 (Γ := .prod (slotAdTy Pt ℓ) (.base .plain) :: .prod (.tbl slTy) (.tbl slTy) :: Γ_q)).post
-            (.cons s0 (.cons (st.2 a.1) (.cons (slotAdV a, pm) (.cons st (.cons (Sum.inl (slotAdV a, pm)) .nil)))))
-            (hWR.2 a.1) ⟨Computational.Proofs.WordRAM.Session.FsSimSlotBase.valFitsW_bv256 hWin.1 s0, hEnv.1.2 a.1 hEnv.2.1.1.1, hEnv.2.1, hEnv.1, hEnv.2.1, trivial⟩ kv hkv
-          replace hyR2 := mem_gsupp_wireEval_congr (slotLiftC_ite_qFree hw0 C encT _ _ _ rfl) hyR2
-          dsimp only [wireEval, slotCompileE, compilePureExpr, Expr.eval] at hyR2
-          simp only [↓reduceIte] at hyR2
-          replace hyR2 := mem_gsupp_wireEval_congr (slotLiftC_bind_eq hw0 C encT _ _) hyR2
-          dsimp only [wireEval] at hyR2; obtain ⟨ct, _, hyR3⟩ := mem_gsupp_bind hyR2
-          change yR ∈ gsupp I_pad A (pure (Option.some ct, (Option.some (slotAdV (ℓ := ℓ) (Pt := Pt) a, ct), kv.2.2))) at hyR3
-          cases mem_gsupp_pure hyR3
-          change (BitCodec.encode (Option.some (wireSaltCtOfV ct))).length ≤ fsSlotAnsCap ℓ .enc at hResp
-          rw [encode_option_some_len, encode_wireSaltCtOfV_len (ℓ := ℓ) (Pt := Pt) ct] at hResp
-          exact ⟨⟨hadB, by dsimp only [WireSaltCtBound]; clear * - hResp; omega⟩, hkvPost.2⟩
-      refine ⟨fun i => hbEq ▸ saltSlotOK_mono (Nat.le_succ _) (hWR.1 i), fun i => ?_⟩
-      dsimp only [Expr.eval, Env.get]; change SaltSlotOK (fsQ q - k) (if i = a.1 then yR.2 else st.2 i)
-      split_ifs; exact hbEq ▸ hyR_ok; exact hbEq ▸ saltSlotOK_mono (Nat.le_succ _) (hWR.2 i)
-    · replace hv0 := mem_gsupp_wireEval_congr ((slotLiftC_bind_eq hw0 C encT _ _).trans (congrArg (Comp.bind _) (slotLiftC_bind_eq hw0 C encT _ _))) hv0
-      dsimp only [wireEval] at hv0
-      obtain ⟨sl0, hsl0, hv1⟩ := mem_gsupp_bind hv0; cases mem_gsupp_pure hsl0
-      obtain ⟨yL, hyL, hv2⟩ := mem_gsupp_bind hv1; cases mem_gsupp_pure hv2
-      have hyL_ok := ((slotLiftC_slotSaltEncC_false_ok (n := n_red) hWin hw0 hPtLe hPtEq hℓ hWRAM C encT (idsOf idA idB)
-        (fsQ q) b0 hqR32 hb32 (Γ := .prod (.tbl slTy) (.tbl slTy) :: Γ_q)).post
-        (.cons (st.1 a.1) (.cons (slotAdV a, pm) (.cons st (.cons (Sum.inl (slotAdV a, pm)) .nil))))
-        ⟨hWR.1 a.1, hadB⟩ ⟨hEnv.1.1 a.1 hEnv.2.1.1.1, hEnv.2.1, hEnv.1, hEnv.2.1, trivial⟩ yL hyL).1
-      refine ⟨fun i => ?_, fun i => hbEq ▸ saltSlotOK_mono (Nat.le_succ _) (hWR.2 i)⟩
-      dsimp only [Expr.eval, Env.get]; change SaltSlotOK (fsQ q - k) (if i = a.1 then yL.2 else st.1 i)
-      split_ifs; exact hbEq ▸ hyL_ok; exact hbEq ▸ saltSlotOK_mono (Nat.le_succ _) (hWR.1 i)
+    · rcases mem_gsupp_wireEval_ite hv0 with ⟨_, hv0⟩ | ⟨_, hv0⟩
+      · replace hv0 := mem_gsupp_wireEval_congr
+          ((slotLiftC_bind_eq hw0 C encT _ _).trans
+            (congrArg₂ Comp.bind (slotLiftC_ret_eq hw0 C encT _)
+              ((slotLiftC_bind_eq hw0 C encT _ _).trans
+                (congrArg (Comp.bind _) (slotLiftC_ret_eq hw0 C encT _))))) hv0
+        dsimp only [wireEval] at hv0
+        obtain ⟨sr0, hsr0, hv1⟩ := mem_gsupp_bind hv0; cases mem_gsupp_pure hsr0
+        obtain ⟨yR, hyR, hv2⟩ := mem_gsupp_bind hv1; cases mem_gsupp_pure hv2
+        have hyR_ok : SaltSlotOK (b0 + 1) yR.2 := by
+          obtain ⟨saltE, idC, deadBr, hEncEq⟩ := slotLiftC_slotSaltEncC_true_eq (q := fsQ q) hw0 C encT
+            (idsOf idA idB) (Γ := .prod (.tbl slTy) (.tbl slTy) :: Γ_q)
+          replace hyR := mem_gsupp_wireEval_congr hEncEq hyR
+          rcases mem_gsupp_wireEval_ite hyR with ⟨_, hyR⟩ | ⟨_, hyR⟩
+          · cases mem_gsupp_pure hyR; exact saltSlotOK_mono (Nat.le_succ _) (hWR.2 a.1)
+          · obtain ⟨s0, _, hyR1⟩ := mem_gsupp_bind hyR
+            obtain ⟨kv, hkv, hyR2⟩ := mem_gsupp_bind hyR1
+            have hkvPost := (slotLiftC_slotKeyOfC_ok (n := n_red) hWin hw0 hℓ hWRAM C encT (idsOf idA idB) (fsQ q) b0
+              hqR32 hb32 (Γ := .prod (slotAdTy Pt ℓ) (.base .plain) :: .prod (.tbl slTy) (.tbl slTy) :: Γ_q)).post
+              (.cons s0 (.cons (st.2 a.1) (.cons (slotAdV a, pm) (.cons st (.cons (Sum.inl (slotAdV a, pm)) .nil)))))
+              (hWR.2 a.1) ⟨Computational.Proofs.WordRAM.Session.FsSimSlotBase.valFitsW_bv256 hWin.1 s0, hEnv.1.2 a.1 hEnv.2.1.1.1, hEnv.2.1, hEnv.1, hEnv.2.1, trivial⟩ kv hkv
+            rcases mem_gsupp_wireEval_ite hyR2 with ⟨_, hyR2⟩ | ⟨hF, _⟩
+            · obtain ⟨ct, _, hyR3⟩ := mem_gsupp_bind hyR2
+              cases mem_gsupp_pure hyR3
+              simp only [Expr.eval, Env.get_cons_zero] at hResp ⊢
+              change (BitCodec.encode (Option.some (wireSaltCtOfV ct))).length ≤ fsSlotAnsCap ℓ .enc at hResp
+              rw [encode_option_some_len, encode_wireSaltCtOfV_len (ℓ := ℓ) (Pt := Pt) ct] at hResp
+              exact ⟨⟨hadB, by dsimp only [WireSaltCtBound]; clear * - hResp; omega⟩, hkvPost.2⟩
+            · exact Bool.noConfusion hF
+        refine ⟨fun i => hbEq ▸ saltSlotOK_mono (Nat.le_succ _) (hWR.1 i), fun i => ?_⟩
+        dsimp only [Expr.eval, Env.get]; change SaltSlotOK (fsQ q - k) (if i = a.1 then yR.2 else st.2 i)
+        split_ifs; exact hbEq ▸ hyR_ok; exact hbEq ▸ saltSlotOK_mono (Nat.le_succ _) (hWR.2 i)
+      · replace hv0 := mem_gsupp_wireEval_congr
+          ((slotLiftC_bind_eq hw0 C encT _ _).trans
+            (congrArg₂ Comp.bind (slotLiftC_ret_eq hw0 C encT _)
+              ((slotLiftC_bind_eq hw0 C encT _ _).trans
+                (congrArg (Comp.bind _) (slotLiftC_ret_eq hw0 C encT _))))) hv0
+        dsimp only [wireEval] at hv0
+        obtain ⟨sl0, hsl0, hv1⟩ := mem_gsupp_bind hv0; cases mem_gsupp_pure hsl0
+        obtain ⟨yL, hyL, hv2⟩ := mem_gsupp_bind hv1; cases mem_gsupp_pure hv2
+        have hyL_ok := ((slotLiftC_slotSaltEncC_false_ok (n := n_red) hWin hw0 hPtLe hPtEq hℓ hWRAM C encT (idsOf idA idB)
+          (fsQ q) b0 hqR32 hb32 (Γ := .prod (.tbl slTy) (.tbl slTy) :: Γ_q)).post
+          (.cons (st.1 a.1) (.cons (slotAdV a, pm) (.cons st (.cons (Sum.inl (slotAdV a, pm)) .nil))))
+          ⟨hWR.1 a.1, hadB⟩ ⟨hEnv.1.1 a.1 hEnv.2.1.1.1, hEnv.2.1, hEnv.1, hEnv.2.1, trivial⟩ yL hyL).1
+        refine ⟨fun i => ?_, fun i => hbEq ▸ saltSlotOK_mono (Nat.le_succ _) (hWR.2 i)⟩
+        dsimp only [Expr.eval, Env.get]; change SaltSlotOK (fsQ q - k) (if i = a.1 then yL.2 else st.1 i)
+        split_ifs; exact hbEq ▸ hyL_ok; exact hbEq ▸ saltSlotOK_mono (Nat.le_succ _) (hWR.1 i)
   · have hbd := slotPairFit_dec_bounds a c htP
-    dsimp only [wireEval, slotOtccaCodec, Expr.eval, env_get_succ, env_get_zero] at hv0
+    replace hv0 := mem_gsupp_wireEval_caseSum_inr (vb := (slotAdV a, wireSaltCtV c)) rfl hv0
     have hDecOK := sessOK_to_opq hw0 C encT (slotLiftC_slotRedDecC_cap_ok (slTy := slTy) (srTy := slTy)
       hWin hw0 hℓ C encT (idsOf idA idB) (capFs ℓ n_red) (m / 2) hk32
       (SaltSlotOK b0) (SaltSlotOK (b0 + 1)) (SaltSlotOK b0) (SaltSlotOK (b0 + 1))
@@ -3302,13 +3561,10 @@ private theorem dynFsSlotWireRed_active_XS {ℓ w n_red qep q m : ℕ} {Pt : Typ
         (.tset (.snd (.var (.succ (.succ (.succ .zero))))) (.fst (.fst (.var (.succ (.succ .zero))))) (.snd (.var .zero)))))))
   have hCencEq : C_enc = .ite (.eqN (.fst (.fst (.var .zero))) (.nat (m / 2 + 1))) C_encExt
       (.ite (.and (.not (.lt (.fst (.fst (.var .zero))) (.nat 1))) (.not (.lt (.nat (m / 2)) (.fst (.fst (.var .zero)))))) C_encR C_encL) :=
-    (slotDynLift_ite_qFree hw0 C encT _ _ _ rfl).trans
-      (congrArg (Comp.ite (.eqN (.fst (.fst (.var .zero))) (.nat (m / 2 + 1))) C_encExt)
-        ((slotDynLift_ite_qFree hw0 C encT _ _ _ rfl).trans
-          (congrArg (fun x => Comp.ite (.and (.not (.lt (.fst (.fst (.var .zero))) (.nat 1))) (.not (.lt (.nat (m / 2)) (.fst (.fst (.var .zero)))))) x C_encL)
-            ((slotDynLift_bind hw0 C encT _ _).trans
-              (congrArg₂ Comp.bind (slotDynLift_ret_qFree hw0 C encT _ rfl)
-                ((slotDynLift_bind hw0 C encT _ _).trans (congrArg (Comp.bind C_encRBody) (slotDynLift_ret_qFree hw0 C encT _ rfl))))))))
+    slotDynLift_slotRedEncC_eq hw0 C encT (m / 2)
+      (fun {Γ} => slotSaltEncC C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 false (fsQ q) (Γ := Γ))
+      (fun {Γ} => slotSaltEncC C clampedProtoSignalCodec ℓ encT defaultIdOf 1 1 true (fsQ q) (Γ := Γ))
+      (Γ := Γ_q)
   obtain ⟨X_encR, hEncRSum, hEncR_eq⟩ :=
     dynFsSlotWireRed_encR_sum (n_red := n_red) (qep := qep) (q := q) (m := m) hWin hLaw hPtFixed hℓ hq32 hWRAM C encT hm_le
   let X_encInner : Env Γ_encD → ℕ := fun ρ =>
@@ -3331,7 +3587,8 @@ private theorem dynFsSlotWireRed_active_XS {ℓ w n_red qep q m : ℕ} {Pt : Typ
         dsimp only [exprExtra, Expr.eval, envHd, envTl]
         simp only [Env.get_cons_zero, Env.get_cons_succ]
         cases qv <;> simp only [Sum.elim_inl, Sum.elim_inr, Nat.zero_add, le_rfl]
-  have hHdlEq : R_dyn.handle = dynHandleWrap C_core := hPh.2.1
+  have hHdlEq : R_dyn.handle = dynHandleWrap C_core :=
+    hPh.2.1.trans (congrArg dynHandleWrap (slotDynLift_slotRedHandleC_eq hw0 C encT (m / 2) _ _ _ _))
   have hLayH : LayoutOK (fsFB ℓ n_red) (fsHB ℓ n_red) fsDst (compReq E EC R_dyn.handle) := by
     rw [hHdlEq]; have hArms := slotSw_four_dyn_arms_nodes (ℓ := ℓ) (q := q) (m := m) hw0 C encT
     exact mkSlotHandleLayoutOK hWin C encT C_enc C_dec hArms.2.2.1 hArms.2.2.2

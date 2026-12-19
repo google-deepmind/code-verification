@@ -86,6 +86,7 @@ import Computational.Proofs.WordRAM.Session.LiftCompilePad
 import Computational.Proofs.WordRAM.Session.LinkSlices
 import Computational.Proofs.WordRAM.Session.PrependConstIds
 import Computational.Proofs.WordRAM.Session.SpkSessOKLib
+meta import Lean
 
 /-!
 # Shared Dynamic FS Transfer, `1`-Lipschitz `compReq`, & Bridges (`Session/DynSpkRegimeFsTransfer`)
@@ -219,6 +220,130 @@ open Computational.Proofs.WordRAM.Session.WireSurjIso (WireSurj)
 open Computational.Proofs.WordRAM.Session.WireTransport (eval1_transport eval2_transport)
 
 namespace Computational.Proofs.WordRAM.Session.DynSpkRegimeFsTransfer
+
+private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
+
+private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
+  let ty := ty.cleanupAnnotations
+  let h := ty.getAppFn
+  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
+     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
+    let args := ty.getAppArgs
+    args.size >= 1 && isNatLikeType args[0]!
+  else if h.isConstOf ``Not then
+    let args := ty.getAppArgs
+    args.size == 1 && isArithProp args[0]!
+  else if h.isConstOf ``And || h.isConstOf ``Or then
+    let args := ty.getAppArgs
+    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
+  else false
+
+private meta def hasRamAccess (e : Lean.Expr) : Bool :=
+  (e.find? fun t => match t with
+    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
+    | _ => false).isSome
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  if (← Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.refl; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
+  let g ← if isFalseGoal then pure g else do
+    let some g' ← g.falseOrByContra | return
+    pure g'
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    let mut negFVar? : Option Lean.FVarId := none
+    if !isFalseGoal then
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        negFVar? := some decl.fvarId
+    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if some decl.fvarId == negFVar? then continue
+      let ty := decl.type
+      let ty ← if ty.hasExprMVar then Lean.instantiateMVars ty else pure ty
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      let isRam := hasRamAccess ty
+      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
+    if let some negFVar := negFVar? then
+      let negExpr := Lean.mkFVar negFVar
+      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+      if (← tryFacts [negExpr]) then return
+      let goalRam := hasRamAccess negTy
+      let seed0 := (Lean.collectFVars {} negTy).fvarSet
+      let mut t1a : Array Lean.Expr := #[negExpr]
+      let mut t1b : Array Lean.Expr := #[negExpr]
+      let mut fvs1 := seed0
+      for (e, fvs, nonAnd, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
+          t1b := t1b.push e
+          if nonAnd then t1a := t1a.push e
+          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
+      if t1a.size > 1 && (← tryFacts t1a.toList) then return
+      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+      let mut t2 : Array Lean.Expr := #[negExpr]
+      for (e, fvs, _, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
+          t2 := t2.push e
+      if t2.size > t1b.size && (← tryFacts t2.toList) then return
+      let mut t3 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > t2.size && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if (← tryFacts t4.toList) then return
+    else
+      let mut t3 : Array Lean.Expr := #[]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > 0 && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if t4.size > 0 && (← tryFacts t4.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    let prf ← Lean.instantiateMVars g'
+    g.assign prf
+
+local syntax (name := pmOmegaTac) "pm_omega" : tactic
+
+@[local tactic pmOmegaTac]
+private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
+  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
 
 /-! ## §1. `liftPadC` Phase Wrappers, Transfers, & Phase-Map Evaluation -/
 
@@ -627,7 +752,7 @@ private theorem ElimDynTransfer.bindRet
   gsupp := by cases hval; simp only [wireEval, pure_bind]; exact hk.gsupp
   fits hρ hStat := by cases hval; exact compFitsW_bind_ret heF (heV hρ) (hk.fits hρ hStat)
   qfit hQs := by cases hval; exact compQFit_bind_ret (hk.qfit hQs)
-  cost := by have := hk.cost; simp only [Comp.cost]; omega
+  cost := by have := hk.cost; simp only [Comp.cost]; pm_omega
   exactX := by cases hval; exact (exactX_bind_ret_zero A E EC e k heX ρD).trans hk.exactX
   xbSum hno X₀ hX₀ := compXBSum_bind_ret_zero e k heX (hk.xbSum hno X₀ hX₀)
 
@@ -643,7 +768,7 @@ private theorem ElimDynTransfer.cast
   gsupp := h.gsupp
   fits := h.fits
   qfit := h.qfit
-  cost := h.cost.trans (by omega)
+  cost := h.cost.trans (by pm_omega)
   exactX := h.exactX
   xbSum hno X₀ hX₀ := CompXBSum.mono (h.xbSum hno X₀ hX₀) fun ρ' => by rw [he ρ']
 
@@ -668,7 +793,7 @@ private theorem ElimDynTransfer.pairTail
     exact ⟨compFitsW_val w (aEnc ℓ Pt) A _ ρS hρ hStat p hp,
       by simp [compFitsW, exprFitsW, Expr.v0]⟩⟩
   qfit hQs := ⟨h.qfit hQs, fun _ _ => trivial⟩
-  cost := by have := h.cost; simp only [Comp.cost, Expr.cost, Expr.v0]; omega
+  cost := by have := h.cost; simp only [Comp.cost, Expr.cost, Expr.v0]; pm_omega
   exactX := (exactX_bind_zero_tail A E EC _ _ (fun _ _ => rfl) _).trans h.exactX
   xbSum hno X₀ hX₀ := compXBSum_bind_zero_tail _ _ (h.xbSum hno X₀ hX₀)
     (compXBSum_ret_zero A E EC _ fun _ => rfl)
@@ -771,7 +896,7 @@ theorem elimDynInit_transfer {rIn aIn σ : Ty (atomicSig ℓ Pt)}
       (.cons ((idA, idB), x) .nil) (.cons x .nil) (fun p => (p.1, (p.2, (idA, idB)))) 32
       (fun ρ' => ((ρ'.get .zero).1, .cons (ρ'.get .zero).2 .nil)) := by
   have hids : ValFitsW w (aEnc ℓ Pt) (IdsT ℓ Pt) (idA, idB) :=
-    valFitsW_idsT (by have := hWin.1; omega) idA idB
+    valFitsW_idsT (by have := hWin.1; pm_omega) idA idB
   dsimp only [elimDynRed_init]; simp only [liftPadC_bind, liftPadC_renameM]
   exact (((elimDynCore_transfer emb hWin I f Emb tbl hTbl Rt A Q hfin E EC idA idB c (.cons x .nil)
       (.cons x (.cons (t := IdsT ℓ Pt) (idA, idB) (.cons (t := dynInTy rIn) ((idA, idB), x) .nil)))
@@ -786,7 +911,7 @@ theorem elimDynHandle_transfer {σ tQ tR : Ty (atomicSig ℓ Pt)}
       (fun p => (p.1, (p.2, (idA, idB)))) 32
       (fun ρ' => ((ρ'.get .zero).2, .cons (ρ'.get .zero).1 (.cons (ρ'.get (.succ .zero)) .nil))) := by
   have hids : ValFitsW w (aEnc ℓ Pt) (IdsT ℓ Pt) (idA, idB) :=
-    valFitsW_idsT (by have := hWin.1; omega) idA idB
+    valFitsW_idsT (by have := hWin.1; pm_omega) idA idB
   dsimp only [elimDynRed_handle]; simp only [liftPadC_bind, liftPadC_renameM]
   exact ((((elimDynCore_transfer emb hWin I f Emb tbl hTbl Rt A Q hfin E EC idA idB c
       (.cons s (.cons qv .nil))
@@ -802,7 +927,7 @@ theorem elimDynFinish1_transfer {σ aOut out : Ty (atomicSig ℓ Pt)}
       (.cons (s, (idA, idB)) (.cons b .nil)) (.cons s (.cons b .nil)) id 32
       (fun ρ' => ((ρ'.get .zero).2, .cons (ρ'.get .zero).1 (.cons (ρ'.get (.succ .zero)) .nil))) := by
   have hids : ValFitsW w (aEnc ℓ Pt) (IdsT ℓ Pt) (idA, idB) :=
-    valFitsW_idsT (by have := hWin.1; omega) idA idB
+    valFitsW_idsT (by have := hWin.1; pm_omega) idA idB
   dsimp only [elimDynRed_finish]; simp only [liftPadC_bind, liftPadC_renameM]
   exact ((((elimDynCore_transfer emb hWin I f Emb tbl hTbl Rt A Q hfin E EC idA idB c
       (.cons s (.cons b .nil))
@@ -821,7 +946,7 @@ theorem elimDynHandlePre_transfer {σ π tQ tR ch : Ty (atomicSig ℓ Pt)}
         (fun p => (p.1, (p.2.1, (p.2.2, (idA, idB)))))) 32
       (fun ρ' => ((ρ'.get .zero).2, .cons (ρ'.get .zero).1 (.cons (ρ'.get (.succ .zero)) .nil))) := by
   have hids : ValFitsW w (aEnc ℓ Pt) (IdsT ℓ Pt) (idA, idB) :=
-    valFitsW_idsT (by have := hWin.1; omega) idA idB
+    valFitsW_idsT (by have := hWin.1; pm_omega) idA idB
   let ρk : Env [σ, tQ, IdsT ℓ Pt, .prod σ (IdsT ℓ Pt), tQ] :=
     .cons s (.cons qv (.cons (t := IdsT ℓ Pt) (idA, idB)
       (.cons (t := .prod σ (IdsT ℓ Pt)) (s, (idA, idB)) (.cons qv .nil))))
@@ -854,7 +979,7 @@ theorem elimDynHandlePre_transfer {σ π tQ tR ch : Ty (atomicSig ℓ Pt)}
         rcases o with _ | _ <;> simp [compFitsW, exprFitsW, Expr.eval, Expr.v0, Expr.v4]⟩
       qfit := fun hQs => ⟨hCore.qfit hQs, fun o _ => by
         rcases o with _ | _ <;> simp [compQFit, Expr.eval, Expr.v0]⟩
-      cost := by have := hCore.cost; simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v4]; omega
+      cost := by have := hCore.cost; simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v4]; pm_omega
       exactX := (exactX_bind_zero_tail A E EC _ _ (fun x _ => by
         rcases x with _ | _ <;> rfl) _).trans hCore.exactX
       xbSum := fun hno X₀ hX₀ => compXBSum_bind_zero_tail _ _ (hCore.xbSum hno X₀ hX₀)
@@ -875,7 +1000,7 @@ theorem elimDynResume_transfer {σ π rIn2 tR : Ty (atomicSig ℓ Pt)}
       (fun ρ' => ((ρ'.get .zero).2, .cons (ρ'.get .zero).1
         (.cons (ρ'.get (.succ .zero)) (.cons (ρ'.get (.succ (.succ .zero))) .nil)))) := by
   have hids : ValFitsW w (aEnc ℓ Pt) (IdsT ℓ Pt) (idA, idB) :=
-    valFitsW_idsT (by have := hWin.1; omega) idA idB
+    valFitsW_idsT (by have := hWin.1; pm_omega) idA idB
   dsimp only [elimDynRed2_resume]; simp only [liftPadC_bind, liftPadC_renameM]
   exact (((((elimDynCore_transfer emb hWin I f Emb tbl hTbl Rt A Q hfin E EC idA idB c
       (.cons s (.cons pv (.cons y .nil)))
@@ -894,7 +1019,7 @@ theorem elimDynFinish2_transfer {σ aOut rIn2 out : Ty (atomicSig ℓ Pt)}
       (fun ρ' => ((ρ'.get .zero).2, .cons (ρ'.get .zero).1
         (.cons (ρ'.get (.succ .zero)) (.cons (ρ'.get (.succ (.succ .zero))) .nil)))) := by
   have hids : ValFitsW w (aEnc ℓ Pt) (IdsT ℓ Pt) (idA, idB) :=
-    valFitsW_idsT (by have := hWin.1; omega) idA idB
+    valFitsW_idsT (by have := hWin.1; pm_omega) idA idB
   dsimp only [elimDynRed2_finish]; simp only [liftPadC_bind, liftPadC_renameM]
   exact (((((elimDynCore_transfer emb hWin I f Emb tbl hTbl Rt A Q hfin E EC idA idB c
       (.cons s (.cons b (.cons y .nil)))
@@ -1173,7 +1298,7 @@ private theorem tblStdReq_compMFTbl (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : �
     | (intro o io h _
        cases o <;> simp only [atomicFixedLitTbl, atomicBv512LitTbl, atomicWordConvExtraTbl,
          reduceCtorEq] at h
-       all_goals first | (cases h; rfl) | (split at h <;> (cases h; try rfl)))
+       all_goals first | (cases h; rfl) | (split at h <;> cases h; rfl))
 
 private abbrev Lip1 (f : ℕ → ℕ) : Prop := ∀ a b, a ≤ b + 1 → f a ≤ f b + 1
 private abbrev Lip2 (f : ℕ → ℕ → ℕ) : Prop :=
@@ -1195,13 +1320,13 @@ private theorem oneLipE_sumInl_inline {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
     rcases o with o | _
     · dsimp only [ExtCode.sumInl, inlineE, withInlineE]
       cases hto : t o with
-      | some io => simp only [ht o io hto a, ht o io hto b]; omega
+      | some io => simp only [ht o io hto a, ht o io hto b]; pm_omega
       | none => exact hab
-    · dsimp only [ExtCode.sumInl]; omega
-  findB _ _ _ _ _ h1 h2 := by dsimp only [ExtCode.sumInl, inlineE, withInlineE, loopBase, findBReq]; omega
-  anyB _ _ _ _ _ h1 h2 := by dsimp only [ExtCode.sumInl, inlineE, withInlineE, loopBase, anyBReq]; omega
-  mapB _ _ _ _ _ h1 h2 := by dsimp only [ExtCode.sumInl, inlineE, withInlineE, loopBase, mapBReq]; omega
-  foldrB _ _ _ _ _ _ _ h1 h2 h3 := by dsimp only [ExtCode.sumInl, inlineE, withInlineE, loopBase, foldrBReq]; omega
+    · dsimp only [ExtCode.sumInl]; pm_omega
+  findB _ _ _ _ _ h1 h2 := by dsimp only [ExtCode.sumInl, inlineE, withInlineE, loopBase, findBReq]; pm_omega
+  anyB _ _ _ _ _ h1 h2 := by dsimp only [ExtCode.sumInl, inlineE, withInlineE, loopBase, anyBReq]; pm_omega
+  mapB _ _ _ _ _ h1 h2 := by dsimp only [ExtCode.sumInl, inlineE, withInlineE, loopBase, mapBReq]; pm_omega
+  foldrB _ _ _ _ _ _ _ h1 h2 h3 := by dsimp only [ExtCode.sumInl, inlineE, withInlineE, loopBase, foldrBReq]; pm_omega
 
 private theorem inlineE_opReq_of_covers {S : Sig} {O : Ops S} {t : InlineTbl O}
     (ht : tblStdReq t) {o : O.Op} (hc : t.Covers o) (r : ℕ) :
@@ -1248,7 +1373,7 @@ private theorem oneLipEC_asm {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec �
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
     (intro; dsimp [Lip1, Lip2, Lip3, asmExtCodeC, concreteCompMapCfmCode,
       mkExtCodeC, mkCompListHoles, findMReq, anyMReq, mapMReq, consumeFirstMReq, foldMReq];
-     intros; omega)
+     intros; pm_omega)
 
 private theorem compReq_liftE_op_some {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι}
     {T' : OracleSpec ι'} (I : Iface S T) (Emb : TEmbed T T') (tbl : OpQTbl O T')
@@ -1299,19 +1424,105 @@ private theorem exprReq_elimDynExpr_le_of_noLIds (hE : OneLipE E) :
     · have := ih hno; dsimp only [elimDynExpr, instDynExpr]
       rw [exprReq_mkPure emb E, exprReq_mkPure emb E, hIdKey,
         hPbytes _ (by simp [CryptoVerification.E2E.vecU8])]
-      cases isB <;> simp only [↓reduceIte, Bool.false_eq_true, exprReq] <;> omega
+      cases isB <;> simp only [↓reduceIte, Bool.false_eq_true, exprReq] <;> pm_omega
     · exact Bool.noConfusion hno
   | ite c a b ihc iha ihb | caseOpt c a b ihc iha ihb | caseSum c a b ihc iha ihb
   | tset c a b ihc iha ihb =>
     simp only [noLIdsE, Bool.and_eq_true] at hno
     have := ihc hno.1.1; have := iha hno.1.2; have := ihb hno.2
-    simp only [elimDynExpr, instDynExpr, exprReq]; omega
-  | _ => simp_all [noLIdsE, elimDynExpr, instDynExpr, exprReq] <;> omega
+    simp only [elimDynExpr, instDynExpr, exprReq]; pm_omega
+  | var _ | unit | bool _ | nat _ | none | nil =>
+    simp only [elimDynExpr, instDynExpr, exprReq]; exact Nat.le_succ _
+  | mulK _ a ih | divK _ a ih | modK _ a ih | not a ih | fst a ih | snd a ih
+  | inl a ih | inr a ih | some a ih | len a ih | tconst a ih =>
+    have := ih hno; simp only [elimDynExpr, instDynExpr, exprReq]; pm_omega
+  | letE a b iha ihb | add a b iha ihb | sub a b iha ihb | lt a b iha ihb
+  | eqN a b iha ihb | and a b iha ihb | pair a b iha ihb | cons a b iha ihb
+  | take a b iha ihb | appendL _ a b iha ihb | tget a b iha ihb =>
+    simp only [noLIdsE, Bool.and_eq_true] at hno
+    have := iha hno.1; have := ihb hno.2
+    simp only [elimDynExpr, instDynExpr, exprReq]; pm_omega
 
 variable {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
   (I : Iface (atomicSig ℓ Pt) T) (Emb : TEmbed T T') (tbl : OpQTbl O T')
   (stbl : SampQTbl I T') (hTbl : ∀ p, (tbl (emb.toOp p)).isSome = false)
   {EC : ExtCodeC O (withOpQ I Emb tbl stbl)}
+
+private theorem max_le_add1 {a a' b b' : ℕ} (ha : a ≤ a' + 1) (hb : b ≤ b' + 1) :
+    max a b ≤ max a' b' + 1 :=
+  max_le (ha.trans (Nat.add_le_add_right (le_max_left _ _) 1))
+         (hb.trans (Nat.add_le_add_right (le_max_right _ _) 1))
+
+private theorem add_le_add1 {a a' k : ℕ} (ha : a ≤ a' + 1) :
+    a + k ≤ (a' + k) + 1 :=
+  (Nat.add_le_add_right ha k).trans (Nat.le_of_eq (Nat.add_right_comm a' 1 k))
+
+private meta def splitAddNat? (e : Lean.Expr) : Option (Lean.Expr × Lean.Expr) :=
+  let e := e.consumeMData
+  if e.isAppOfArity ``HAdd.hAdd 6 then some (e.getArg! 4, e.getArg! 5)
+  else if e.isAppOfArity ``Nat.add 2 then some (e.getArg! 0, e.getArg! 1)
+  else none
+
+private meta def splitAdd1Rhs? (e : Lean.Expr) : Option Lean.Expr :=
+  match splitAddNat? e with
+  | some (r, k) =>
+    let k := k.consumeMData
+    if k.isAppOfArity ``OfNat.ofNat 3 && (k.getArg! 1).consumeMData == Lean.mkRawNatLit 1 then
+      some r
+    else if k == Lean.mkRawNatLit 1 then some r
+    else none
+  | none => none
+
+private meta partial def synthAdd1 (hyps : Array (Lean.Expr × Lean.Expr × Lean.Expr))
+    (lhs rhs : Lean.Expr) : Lean.MetaM (Option Lean.Expr) := do
+  let lhs := lhs.consumeMData
+  let rhs := rhs.consumeMData
+  if lhs == rhs then
+    return some (Lean.mkApp (Lean.mkConst ``Nat.le_succ) lhs)
+  for (hl, hr, prf) in hyps do
+    if hl == lhs && hr == rhs then
+      return some prf
+  if lhs.isAppOfArity ``Max.max 4 && rhs.isAppOfArity ``Max.max 4 then
+    let a := lhs.getArg! 2; let b := lhs.getArg! 3
+    let a' := rhs.getArg! 2; let b' := rhs.getArg! 3
+    if let some pa ← synthAdd1 hyps a a' then
+      if let some pb ← synthAdd1 hyps b b' then
+        return some (Lean.mkAppN (Lean.mkConst ``max_le_add1) #[a, a', b, b', pa, pb])
+  if let some (a, k) := splitAddNat? lhs then
+    if let some (a', k') := splitAddNat? rhs then
+      if k == k' then
+        if let some pa ← synthAdd1 hyps a a' then
+          return some (Lean.mkAppN (Lean.mkConst ``add_le_add1) #[a, a', k, pa])
+  for (hl, hr, prf) in hyps do
+    if (← Lean.Meta.withTransparency .reducible (Lean.Meta.isDefEq hl lhs)) &&
+       (← Lean.Meta.withTransparency .reducible (Lean.Meta.isDefEq hr rhs)) then
+      return some prf
+  return none
+
+private meta def closeAdd1Core (g : Lean.MVarId) : Lean.MetaM Unit := g.withContext do
+  let ty := (← Lean.instantiateMVars (← g.getType)).consumeMData
+  if ty.isAppOfArity ``LE.le 4 then
+    let lhs := (ty.getArg! 2).consumeMData
+    if let some rhs := splitAdd1Rhs? (ty.getArg! 3) then
+      let lctx ← Lean.getLCtx
+      let mut hyps : Array (Lean.Expr × Lean.Expr × Lean.Expr) := #[]
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        let dty := decl.type.consumeMData
+        if dty.isAppOfArity ``LE.le 4 then
+          if let some hr := splitAdd1Rhs? (dty.getArg! 3) then
+            hyps := hyps.push ((dty.getArg! 2).consumeMData, hr.consumeMData, decl.toExpr)
+      if let some prf ← synthAdd1 hyps lhs rhs then
+        g.assign prf
+        return
+  pmOmegaCore g
+
+local syntax (name := closeAdd1Tac) "close_add1" : tactic
+
+@[local tactic closeAdd1Tac]
+private meta def elabCloseAdd1 : Lean.Elab.Tactic.Tactic
+  | `(tactic| close_add1) => Lean.Elab.Tactic.liftMetaFinishingTactic closeAdd1Core
+  | _ => Lean.Elab.throwUnsupportedSyntax
 
 include emb hTbl hIdKey hPbytes in
 private theorem compReq_liftE_elimDynExpr_le_of_noLIds
@@ -1331,7 +1542,7 @@ private theorem compReq_liftE_elimDynExpr_le_of_noLIds
     have := hER a hno; have := ih hno
     simp only [elimDynExpr, instDynExpr, liftE, guardQ, qFree,
       qFree_elimDynExpr_eq L tbl hPure idA idB]
-    split_ifs with hq <;> simp only [hq, Bool.false_eq_true, ↓reduceIte, compReq, exprReq] <;> omega
+    split_ifs with hq <;> simp only [hq, Bool.false_eq_true, ↓reduceIte, compReq, exprReq] <;> close_add1
   | letE a b iha ihb | add a b iha ihb | sub a b iha ihb | lt a b iha ihb
   | eqN a b iha ihb | and a b iha ihb | pair a b iha ihb | cons a b iha ihb
   | take a b iha ihb | appendL _ a b iha ihb | tget a b iha ihb =>
@@ -1341,7 +1552,7 @@ private theorem compReq_liftE_elimDynExpr_le_of_noLIds
       qFree_elimDynExpr_eq L tbl hPure idA idB]
     split_ifs with hq <;>
       simp only [hq, Bool.false_eq_true, ↓reduceIte, compReq, exprReq, Comp.wk1,
-        compReq_renameM] <;> omega
+        compReq_renameM] <;> close_add1
   | ite c a b ihc iha ihb | caseOpt c a b ihc iha ihb | caseSum c a b ihc iha ihb =>
     simp only [noLIdsE, Bool.and_eq_true] at hno
     have := hER c hno.1.1; have := hER a hno.1.2; have := hER b hno.2
@@ -1349,11 +1560,11 @@ private theorem compReq_liftE_elimDynExpr_le_of_noLIds
     simp only [elimDynExpr, instDynExpr, liftE, guardQ, qFree,
       qFree_elimDynExpr_eq L tbl hPure idA idB]
     split_ifs with hq
-    · simp only [hq, ↓reduceIte, compReq, exprReq]; omega
+    · simp only [hq, ↓reduceIte, compReq, exprReq]; close_add1
     · simp only [hq, Bool.false_eq_true, ↓reduceIte, compReq, exprReq, Comp.wk1, compReq_renameM]
-      first | (have := hEC.ite 1 1 _ _ _ _ (by omega) ha hb; omega)
-            | (have := hEC.caseOpt 1 1 _ _ _ _ (by omega) ha hb; omega)
-            | (have := hEC.caseSum 1 1 _ _ _ _ (by omega) ha hb; omega)
+      first | (have := hEC.ite 1 1 _ _ _ _ (Nat.le_succ 1) ha hb; close_add1)
+            | (have := hEC.caseOpt 1 1 _ _ _ _ (Nat.le_succ 1) ha hb; close_add1)
+            | (have := hEC.caseSum 1 1 _ _ _ _ (Nat.le_succ 1) ha hb; close_add1)
   | findB k a b iha ihb | anyB k a b iha ihb | mapB k a b iha ihb =>
     simp only [noLIdsE, Bool.and_eq_true] at hno
     have haE := hER a hno.1; have hbE := hER b hno.2; have ha := iha hno.1; have hb := ihb hno.2
@@ -1364,9 +1575,9 @@ private theorem compReq_liftE_elimDynExpr_le_of_noLIds
       first | exact hE.findB k _ _ _ _ haE hbE | exact hE.anyB k _ _ _ _ haE hbE
             | exact hE.mapB k _ _ _ _ haE hbE
     · simp only [hq, Bool.false_eq_true, ↓reduceIte, compReq, compReq_renameM, exprReq]
-      first | (have := hEC.findM k 1 1 _ _ (by omega) hb; omega)
-            | (have := hEC.anyM k 1 1 _ _ (by omega) hb; omega)
-            | (have := hEC.mapM k 1 1 _ _ (by omega) hb; omega)
+      first | (have := hEC.findM k 1 1 _ _ (Nat.le_succ 1) hb; close_add1)
+            | (have := hEC.anyM k 1 1 _ _ (Nat.le_succ 1) hb; close_add1)
+            | (have := hEC.mapM k 1 1 _ _ (Nat.le_succ 1) hb; close_add1)
   | foldrB k a b c iha ihb ihc =>
     simp only [noLIdsE, Bool.and_eq_true] at hno
     have haE := hER a hno.1.1; have hbE := hER b hno.1.2; have hcE := hER c hno.2
@@ -1376,7 +1587,7 @@ private theorem compReq_liftE_elimDynExpr_le_of_noLIds
     split_ifs with hq
     · simp only [hq, ↓reduceIte, compReq]; exact hE.foldrB k _ _ _ _ _ _ haE hbE hcE
     · simp only [hq, Bool.false_eq_true, ↓reduceIte, compReq, Comp.wk2, compReq_renameM, exprReq]
-      have := hEC.foldM k 1 1 1 1 _ _ (by omega) (by omega) hc; omega
+      have := hEC.foldM k 1 1 1 1 _ _ (Nat.le_succ 1) (Nat.le_succ 1) hc; close_add1
   | tset c a b ihc iha ihb =>
     simp only [noLIdsE, Bool.and_eq_true] at hno
     have := hER c hno.1.1; have := hER a hno.1.2; have := hER b hno.2
@@ -1385,20 +1596,20 @@ private theorem compReq_liftE_elimDynExpr_le_of_noLIds
       qFree_elimDynExpr_eq L tbl hPure idA idB]
     split_ifs with hq <;>
       simp only [hq, Bool.false_eq_true, ↓reduceIte, compReq, Comp.wk1, Comp.wk2,
-        compReq_renameM, exprReq] <;> omega
+        compReq_renameM, exprReq] <;> close_add1
   | @op Γ₀ o a ih =>
     rcases o with o | (isB | odd)
     · dsimp only [dynExtOps] at a ih hno ⊢
       by_cases ho : (tbl o).isSome = true
       · have := ih hno; dsimp only [elimDynExpr, instDynExpr]
         rw [compReq_liftE_op_some I Emb tbl stbl E EC o ho,
-          compReq_liftE_op_some I Emb tbl stbl E EC o ho]; omega
+          compReq_liftE_op_some I Emb tbl stbl E EC o ho]; close_add1
       · have haE := hER a hno; have := ih hno; dsimp only [elimDynExpr, instDynExpr, liftE]
         simp only [ho, Bool.false_eq_true, ↓reduceDIte, guardQ, qFree, Bool.not_false,
           Bool.true_and, qFree_elimDynExpr_eq L tbl hPure idA idB]
         split_ifs <;> simp only [compReq, exprReq]
         · exact hE.op o _ _ haE
-        · omega
+        · close_add1
     · by_cases hq : qFree tbl (instDynExpr L idA idB (.op (Sum.inr (.idKey isB)) a)) = true
       · rw [liftE_of_qFree_gen I Emb tbl stbl _
             ((qFree_elimDynExpr_eq L tbl hPure idA idB _).trans hq),
@@ -1416,7 +1627,7 @@ private theorem compReq_liftE_elimDynExpr_le_of_noLIds
         dsimp only [compReq]
         rw [exprReq_mkPure emb E, exprReq_mkPure emb E, hIdKey,
           hPbytes _ (by simp [CryptoVerification.E2E.vecU8])]
-        cases isB <;> simp only [↓reduceIte, Bool.false_eq_true, exprReq] <;> omega
+        cases isB <;> simp only [↓reduceIte, Bool.false_eq_true, exprReq] <;> pm_omega
     · exact Bool.noConfusion hno
 
 include emb hTbl hIdKey hPbytes in
@@ -1435,7 +1646,7 @@ private theorem compReq_liftC_elimDynComp_le_of_noLIds
   | ret e => exact hLR e hno
   | bind _ _ ihc ihk =>
     simp only [noLIdsC, Bool.and_eq_true] at hno; have := ihc hno.1; have := ihk hno.2
-    simp only [elimDynComp, instDynComp, liftC, compReq]; omega
+    simp only [elimDynComp, instDynComp, liftC, compReq]; close_add1
   | ite b _ _ ihc ihd | caseOpt b _ _ ihc ihd | caseSum b _ _ ihc ihd =>
     simp only [noLIdsC, Bool.and_eq_true] at hno
     have hbE := hER b hno.1.1; have := hLR b hno.1.1; have hc := ihc hno.1.2; have hd := ihd hno.2
@@ -1445,9 +1656,9 @@ private theorem compReq_liftC_elimDynComp_le_of_noLIds
       first | exact hEC.ite _ _ _ _ _ _ hbE hc hd | exact hEC.caseOpt _ _ _ _ _ _ hbE hc hd
             | exact hEC.caseSum _ _ _ _ _ _ hbE hc hd
     · simp only [compReq, exprReq, Comp.wk1, compReq_renameM]
-      first | (have := hEC.ite 1 1 _ _ _ _ (by omega) hc hd; omega)
-            | (have := hEC.caseOpt 1 1 _ _ _ _ (by omega) hc hd; omega)
-            | (have := hEC.caseSum 1 1 _ _ _ _ (by omega) hc hd; omega)
+      first | (have := hEC.ite 1 1 _ _ _ _ (Nat.le_succ 1) hc hd; close_add1)
+            | (have := hEC.caseOpt 1 1 _ _ _ _ (Nat.le_succ 1) hc hd; close_add1)
+            | (have := hEC.caseSum 1 1 _ _ _ _ (Nat.le_succ 1) hc hd; close_add1)
   | sample s e =>
     have heE := hER e hno; have := hLR e hno
     simp only [elimDynComp, instDynComp, liftC, qFree_elimDynExpr_eq L tbl hPure idA idB]
@@ -1455,13 +1666,13 @@ private theorem compReq_liftC_elimDynComp_le_of_noLIds
       (by_cases hq : qFree tbl (instDynExpr L idA idB e) = true
        · simp only [hq, ↓reduceIte, compReq]
          first | exact hEC.query (.inr (.inl ⟨s, hs⟩)) _ _ heE | exact hEC.sample s _ _ heE
-       · simp only [hq, Bool.false_eq_true, ↓reduceIte, compReq, exprReq]; omega)
+       · simp only [hq, Bool.false_eq_true, ↓reduceIte, compReq, exprReq]; close_add1)
   | query g e =>
     have heE := hER e hno; have := hLR e hno
     simp only [elimDynComp, instDynComp, liftC, qFree_elimDynExpr_eq L tbl hPure idA idB]
     by_cases hq : qFree tbl (instDynExpr L idA idB e) = true
     · simp only [hq, ↓reduceIte, compReq]; exact hEC.query (.inr (.inr g)) _ _ heE
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, compReq, exprReq]; omega
+    · simp only [hq, Bool.false_eq_true, ↓reduceIte, compReq, exprReq]; close_add1
   | iter k e _ ih | findM k e _ ih | anyM k e _ ih | mapM k e _ ih =>
     simp only [noLIdsC, Bool.and_eq_true] at hno
     have heE := hER e hno.1; have := hLR e hno.1; have hb := ih hno.2
@@ -1471,10 +1682,10 @@ private theorem compReq_liftC_elimDynComp_le_of_noLIds
       first | exact hEC.iter k _ _ _ _ heE hb | exact hEC.findM k _ _ _ _ heE hb
             | exact hEC.anyM k _ _ _ _ heE hb | exact hEC.mapM k _ _ _ _ heE hb
     · simp only [compReq, compReq_renameM, exprReq]
-      first | (have := hEC.iter k 1 1 _ _ (by omega) hb; omega)
-            | (have := hEC.findM k 1 1 _ _ (by omega) hb; omega)
-            | (have := hEC.anyM k 1 1 _ _ (by omega) hb; omega)
-            | (have := hEC.mapM k 1 1 _ _ (by omega) hb; omega)
+      first | (have := hEC.iter k 1 1 _ _ (Nat.le_succ 1) hb; close_add1)
+            | (have := hEC.findM k 1 1 _ _ (Nat.le_succ 1) hb; close_add1)
+            | (have := hEC.anyM k 1 1 _ _ (Nat.le_succ 1) hb; close_add1)
+            | (have := hEC.mapM k 1 1 _ _ (Nat.le_succ 1) hb; close_add1)
   | consumeFirstM k l p mk ih =>
     simp only [noLIdsC, Bool.and_eq_true] at hno
     have hlE := hER l hno.1.1; have hmkE := hER mk hno.2
@@ -1483,20 +1694,20 @@ private theorem compReq_liftC_elimDynComp_le_of_noLIds
     split_ifs
     · simp only [compReq]; exact hEC.consumeM k _ _ _ _ _ _ hlE hp hmkE
     · simp only [compReq, compReq_renameM, exprReq]
-      have := hEC.mapM k 1 1 _ _ (by omega)
+      have := hEC.mapM k 1 1 _ _ (Nat.le_succ 1)
         (show max 3 (max (compReq E EC (liftE I Emb tbl stbl (elimDynExpr L mk)) + 1)
           (max 3 (max (1 + 1) (1 + 2)) + 2)) ≤
           max 3 (max (compReq E EC (liftE I Emb tbl stbl (instDynExpr L idA idB mk)) + 1)
-          (max 3 (max (1 + 1) (1 + 2)) + 2)) + 1 by omega)
+          (max 3 (max (1 + 1) (1 + 2)) + 2)) + 1 by close_add1)
       have := hEC.consumeM k 1 1 _ _
         (max 3 (max (max 2 (1 + 1) + 1) (max 2 (1 + 1) + 2)))
-        (max 3 (max (max 2 (1 + 1) + 1) (max 2 (1 + 1) + 2))) (by omega)
+        (max 3 (max (max 2 (1 + 1) + 1) (max 2 (1 + 1) + 2))) (Nat.le_succ 1)
         (show max 3 (max (max 2 (1 + 1) + 1)
             (compReq E EC (liftC I Emb tbl stbl (elimDynComp L p)) + 2)) ≤
           max 3 (max (max 2 (1 + 1) + 1)
-            (compReq E EC (liftC I Emb tbl stbl (instDynComp L idA idB p)) + 2)) + 1 by omega)
-        (by omega)
-      omega
+            (compReq E EC (liftC I Emb tbl stbl (instDynComp L idA idB p)) + 2)) + 1 by close_add1)
+        (Nat.le_succ _)
+      close_add1
   | foldM k l z _ ih =>
     simp only [noLIdsC, Bool.and_eq_true] at hno
     have hlE := hER l hno.1.1; have hzE := hER z hno.1.2
@@ -1505,7 +1716,7 @@ private theorem compReq_liftC_elimDynComp_le_of_noLIds
     split_ifs
     · simp only [compReq]; exact hEC.foldM k _ _ _ _ _ _ hlE hzE hf
     · simp only [compReq, Comp.wk1, compReq_renameM, exprReq]
-      have := hEC.foldM k 1 1 1 1 _ _ (by omega) (by omega) hf; omega
+      have := hEC.foldM k 1 1 1 1 _ _ (Nat.le_succ 1) (Nat.le_succ 1) hf; close_add1
 
 end OneLipRec
 
@@ -1579,7 +1790,7 @@ theorem compReq_elimDynPhases_fs_le_gen {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] 
     rw [compReq_renameM]
     try rw [show ∀ a b, EC.caseSumReq 1 a b = max 4 (max 2 (max (a + 3) (b + 3))) from
       fun _ _ => rfl]
-    omega
+    pm_omega
 
 end OneLipCompReq
 
@@ -1789,16 +2000,16 @@ theorem desInit_dynOneStage {qep : ℕ}
   refine ⟨fun bs v => bs = BitCodec.encode xU ∧ v = xU, ?_, ⟨rfl, rfl⟩, ?_⟩
   · have hblk := blockAt_initN_des w E EC RL cc (fsFB ℓ n) (fsHB ℓ n) fsDst xMax xMax xMax
     dsimp only [cc, dynOneStageGameCodecCode] at hblk ⊢
-    rw [show tD = 3 + (tD - 3) by omega]
+    rw [show tD = 3 + (tD - 3) by pm_omega]
     refine phaseDesCode_desOK_flat hw0 hPt (dynInTy .unit) rfl rfl RAMMacros.none _ 1 (fsHB ℓ n)
       (tD - 3) (fun bs v => bs = BitCodec.encode xU ∧ v = xU) (fun bs v ⟨hbs, hv⟩ => ?_) hblk
     subst hbs; subst hv
     refine ⟨(sLayPt_layEnc (dynInTy .unit) ⟨⟨trivial, trivial⟩, trivial⟩ xU).symm,
-      ⟨valFitsW_idsT (by omega) idA idB, trivial⟩, ?_⟩
-    rw [hLenX]; dsimp only [dynInTy, IdsT, flatDesConst]; omega
+      ⟨valFitsW_idsT (by pm_omega) idA idB, trivial⟩, ?_⟩
+    rw [hLenX]; dsimp only [dynInTy, IdsT, flatDesConst]; pm_omega
   · refine inOK_of_len_le_slot hWin hℓ hW _ ?_
     change (BitCodec.encode xU).length ≤ sessQueryMaxSlot ℓ n
-    rw [hLenX]; unfold sessQueryMaxSlot; omega
+    rw [hLenX]; unfold sessQueryMaxSlot; pm_omega
 
 theorem serInit_dynOneStage (htS : 2 ^ 10 ≤ tS)
     (hlI : ∀ offs dst o, ((compileComp w E EC RL.init) offs dst o).length =
@@ -1829,7 +2040,7 @@ theorem serInit_dynOneStage (htS : 2 ^ 10 ≤ tS)
   have h0 : ((flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13 .unit rfl []).bits v).length = 0 :=
     rfl
   have hc0 : flatTimeConst (S := atomicSig ℓ Pt) .unit [] = 0 := rfl
-  rw [h0, hc0] at ht; omega
+  rw [h0, hc0] at ht; pm_omega
 
 end DynOneStageCodec
 
@@ -1880,7 +2091,7 @@ theorem slotSalt_encDecArm_nodes {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zer
       decKE, decRE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
     simp only [Bool.false_eq_true, Bool.and_self, Bool.and_true, Bool.and_false, ↓reduceIte,
       srcTightCN, srcTightEN, exprNoOp, srcExprN, swOpB, swOpN, slotSwSB, slotSwQB]
-    omega
+    pm_omega
 
 private theorem cDepth_castHandle_local {S : Sig} {O : Ops S} {ι : Type}
     {T : OracleSpec.{0, 0} ι} {I : Iface S T} {σ Q₁ R₁ Q₂ R₂ : Ty S}
@@ -1917,8 +2128,8 @@ theorem lWire_handle_cDepth {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     · simp [fsTblAdv, Computational.Proofs.ReductionDsl.OpQuerySess.fsTbl,
         Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.sum,
         Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.none'] at h
-    · cases o; show 1 ≤ 2; omega
-    · cases o <;> (show 1 ≤ 2; omega)
+    · cases o; show 1 ≤ 2; pm_omega
+    · cases o <;> (show 1 ≤ 2; pm_omega)
   refine (cDepth_liftC_le _ _ _ hpost _).trans ?_
   rw [cDepth_reSampC, fsSim2_cDepth_eq]; dsimp only [fsLWireRedAtomic, compilePureRed]
   rw [cDepth_castHandle_local]

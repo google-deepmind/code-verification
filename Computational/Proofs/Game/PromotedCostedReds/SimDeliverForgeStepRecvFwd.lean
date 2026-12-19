@@ -191,6 +191,11 @@ private theorem eval_ret_none {m : Type → Type} [Monad m] [LawfulMonad m]
       pure (none, st) := by
   rw [map_pure, fwdNoneOutE_eval, hst]
 
+omit [SampleableType Pt] in
+private theorem eval_pair_local {Γ : List (Ty ASig)} {a b : Ty ASig}
+    (e1 : Expr AOps Γ a) (e2 : Expr AOps Γ b) (ρ : Env Γ) :
+    (Expr.pair e1 e2).eval ρ = (e1.eval ρ, e2.eval ρ) := rfl
+
 theorem fwdAnswerC_eval (qep Lq T : ℕ) (_hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
     (stE : Expr AOps Γ (dfStepT ℓ Pt)) (qBE : Expr AOps Γ .bool) (wE : Expr AOps Γ (B 32))
     (isDelE : Expr AOps Γ .bool) (ci?E : Expr AOps Γ (.opt .nat)) (pkE : Expr AOps Γ PK)
@@ -261,18 +266,19 @@ theorem fwdAnswerC_eval (qep Lq T : ℕ) (_hℓ : ℓ < 10 ^ 6) {Γ : List (Ty A
       rfl rfl rfl rfl rfl rfl rfl rfl (hmE _ _ (by cases pm? <;> rfl)) rfl
       hbnd.base (hextra.2.1 Q).1 (hextra.2.1 Q).2]
     simp only [pure_bind, Comp.eval, map_pure]; clear hmE
+    rw [eval_pair_local, eval_pair_local]
+    dsimp only [dfRecvOutDec, dfStepDec]
     rcases pm? with _ | ⟨_, m⟩ <;> dsimp only [Option.map, Option.getD]
     on_goal 1 => rcases onAcceptPure qep Q w isDel t i default ci? pk pq' sC.base with ⟨rr, base'⟩
     on_goal 2 => rcases onAcceptPure qep Q w isDel t i m ci? pk pq' sC.base with ⟨rr, base'⟩
     all_goals
-      dsimp only [dfRecvOutDec, dfStepDec, Expr.eval]
       rw [fwdScAcceptUpdateE_eval C K idA idB Dh encPt encT decT lam T _ (.snd .v0) _ _
           _ sC base' Q c' rfl rfl rfl rfl]
       refine congrArg pure (Prod.ext ?_ (Prod.ext rfl ?_))
       · rcases rr with _ | r0
-        · simp [Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get_cons_zero]
-        · simp [Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get_cons_zero]
-          exact smRrDec_id_smRrEnc_id r0
+        · rfl
+        · dsimp only [Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get_cons_zero, Option.map]
+          exact congrArg some (smRrDec_id_smRrEnc_id r0)
       · simp [Expr.eval, Expr.v4, _root_.ReductionDsl.Env.get_cons_succ,
           _root_.ReductionDsl.Env.get_cons_zero, tupV, dfStepEnc, List.map_map,
           Function.comp_def, SimFig8LoopAndCost.fig8CtOfV_fig8CtV]
@@ -376,7 +382,7 @@ theorem fwdHookC_eval (qep q : ℕ) (hℓ : ℓ < 10 ^ 6) {Γ : List (Ty ASig)}
             (Expr.v0 (O := AOps)).eval (.cons x ρ') = x from fun _ _ => rfl]; dsimp only
         refine fwdResyncC_eval C K idA idB Dh encPt encT decT lam qep q (50000 * q) hℓ
           _ _ _ _ _ _ .v2 .v0 _ sC ex Q w ci? pk pq' c r ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hbnd hextra
-        all_goals try rfl
+        all_goals rfl
 
 theorem fwdRecvNewC_eval (qep q : ℕ) (hℓ : ℓ < 10 ^ 6)
     (sC : LibsignalToModularSchemeSimState Bytes Pt ℓ) (ex : List (Fig8C Pt))

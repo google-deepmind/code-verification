@@ -81,10 +81,6 @@ private theorem bv64_add_const_fold (x a b c : BitVec 64) (h : (a + b == c) = tr
     (x + a) + b = x + c := by rw [BitVec.add_assoc, beq_iff_eq.mp h]
 private theorem bv64_add_const_zero (x a b : BitVec 64) (h : (a + b == 0#64) = true) :
     (x + a) + b = x := by rw [BitVec.add_assoc, beq_iff_eq.mp h, BitVec.add_zero]
-private theorem bv32_and_eq (a b c : BitVec 32) (h : (a &&& b == c) = true) : a &&& b = c :=
-  beq_iff_eq.mp h
-private theorem bv32_or_eq (a b c : BitVec 32) (h : (a ||| b == c) = true) : a ||| b = c :=
-  beq_iff_eq.mp h
 
 private theorem ptsTo_drop_split4 (addr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
     (off : Nat) (h : off + 4 ≤ bs.length) (hbnd : bs.length ≤ 2 ^ 64) :
@@ -160,6 +156,177 @@ private theorem wpOps_storePair32_uninit4 {callees ab aIdx vIdx rest env P R add
     rw [hle, AtomSep.ptsTo_append (by simp [AtomSep.Pure.leBytes32_length]),
         AtomSep.Pure.leBytes32_length, haddr2, sepConj_assoc]; exact hnext
 
+/-! ### Zero-Reduction `envGet` & Specialized `wpOps` Lemmas -/
+
+private theorem envGet_0 {v : VDec.IR.Val} {t : List VDec.IR.Val} :
+    VDec.IR.envGet (v :: t) 0 = v := rfl
+private theorem envGet_1 {v0 v : VDec.IR.Val} {t : List VDec.IR.Val} :
+    VDec.IR.envGet (v0 :: v :: t) 1 = v := rfl
+private theorem envGet_2 {v0 v1 v : VDec.IR.Val} {t : List VDec.IR.Val} :
+    VDec.IR.envGet (v0 :: v1 :: v :: t) 2 = v := rfl
+private theorem envGet_3 {v0 v1 v2 v : VDec.IR.Val} {t : List VDec.IR.Val} :
+    VDec.IR.envGet (v0 :: v1 :: v2 :: v :: t) 3 = v := rfl
+private theorem envGet_skip4 {v0 v1 v2 v3 : VDec.IR.Val} {t : List VDec.IR.Val} {i : Nat} {r : VDec.IR.Val}
+    (h : VDec.IR.envGet t i = r) : VDec.IR.envGet (v0 :: v1 :: v2 :: v3 :: t) (i + 4) = r := h
+private theorem envGet_skip16
+    {v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v13 v14 v15 : VDec.IR.Val}
+    {t : List VDec.IR.Val} {i : Nat} {r : VDec.IR.Val}
+    (h : VDec.IR.envGet t i = r) :
+    VDec.IR.envGet (v0 :: v1 :: v2 :: v3 :: v4 :: v5 :: v6 :: v7 ::
+      v8 :: v9 :: v10 :: v11 :: v12 :: v13 :: v14 :: v15 :: t) (i + 16) = r := h
+
+private theorem as32_of_i32 {env : List VDec.IR.Val} {i : Nat} {x : BitVec 32}
+    (h : VDec.IR.envGet env i = .i32 x) : (VDec.IR.envGet env i).as32 = x := by rw [h]
+private theorem as32_of_zext {env : List VDec.IR.Val} {i : Nat} {x : BitVec 32}
+    (h : VDec.IR.envGet env i = .i64 (BitVec.zeroExtend 64 x)) : (VDec.IR.envGet env i).as32 = x := by
+  rw [h]; exact trunc32_zext64 x
+private theorem as32_of_val {env : List VDec.IR.Val} {i : Nat} {v : VDec.IR.Val}
+    (h : VDec.IR.envGet env i = v) : (VDec.IR.envGet env i).as32 = v.as32 := by rw [h]
+private theorem as64_of_i64 {env : List VDec.IR.Val} {i : Nat} {x : BitVec 64}
+    (h : VDec.IR.envGet env i = .i64 x) : (VDec.IR.envGet env i).as64 = x := by rw [h]
+private theorem as64_of_val {env : List VDec.IR.Val} {i : Nat} {v : VDec.IR.Val}
+    (h : VDec.IR.envGet env i = v) : (VDec.IR.envGet env i).as64 = v.as64 := by rw [h]
+
+private theorem wpOps_const32 {callees ab v rest env P k}
+    (h : VDec.IR.wpOps callees ab rest (.i32 v :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure (.const32 v) [] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro h
+private theorem wpOps_const64 {callees ab v rest env P k}
+    (h : VDec.IR.wpOps callees ab rest (.i64 v :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure (.const64 v) [] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro h
+private theorem wpOps_allocaAddr_zero {callees ab slot off rest env P k}
+    (hoff : BitVec.ofInt 64 off = 0#64)
+    (h : VDec.IR.wpOps callees ab rest (.i64 (ab slot) :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure (.allocaAddr slot off) [] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [hoff, BitVec.add_zero]) h
+private theorem wpOps_allocaAddr {callees ab slot off offN rest env P k}
+    (hoff : BitVec.ofInt 64 off = BitVec.ofNat 64 offN)
+    (h : VDec.IR.wpOps callees ab rest (.i64 (ab slot + BitVec.ofNat 64 offN) :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure (.allocaAddr slot off) [] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [hoff]) h
+private theorem wpOps_add64 {callees ab i j rest env P k a b}
+    (ha : (VDec.IR.envGet env i).as64 = a) (hb : (VDec.IR.envGet env j).as64 = b)
+    (h : VDec.IR.wpOps callees ab rest (.i64 (a + b) :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .add64 [i, j] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, hb]) h
+private theorem wpOps_add64_eq {callees ab i j rest env P k a b c}
+    (ha : (VDec.IR.envGet env i).as64 = a) (hb : (VDec.IR.envGet env j).as64 = b)
+    (hc : a + b = c)
+    (h : VDec.IR.wpOps callees ab rest (.i64 c :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .add64 [i, j] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, hb, hc]) h
+private theorem wpOps_zext32to64 {callees ab i rest env P k a}
+    (ha : (VDec.IR.envGet env i).as32 = a)
+    (h : VDec.IR.wpOps callees ab rest (.i64 (a.zeroExtend 64) :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .zext32to64 [i] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha]) h
+private theorem wpOps_shl64Imm {callees ab n m i rest env P k a}
+    (hm : n % 64 = m) (ha : (VDec.IR.envGet env i).as64 = a)
+    (h : VDec.IR.wpOps callees ab rest (.i64 (a <<< m) :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure (.shl64Imm n) [i] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, hm]) h
+private theorem wpOps_lsr64Imm {callees ab n m i rest env P k a}
+    (hm : n % 64 = m) (ha : (VDec.IR.envGet env i).as64 = a)
+    (h : VDec.IR.wpOps callees ab rest (.i64 (a >>> m) :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure (.lsr64Imm n) [i] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, hm]) h
+private theorem wpOps_or64 {callees ab i j rest env P k a b}
+    (ha : (VDec.IR.envGet env i).as64 = a) (hb : (VDec.IR.envGet env j).as64 = b)
+    (h : VDec.IR.wpOps callees ab rest (.i64 (a ||| b) :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .or64 [i, j] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, hb]) h
+private theorem wpOps_trunc64to32_zext {callees ab i rest env P k} {a : BitVec 32}
+    (ha : (VDec.IR.envGet env i).as64 = BitVec.zeroExtend 64 a)
+    (h : VDec.IR.wpOps callees ab rest (.i32 a :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .trunc64to32 [i] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, trunc32_zext64]) h
+private theorem wpOps_trunc64to32_pairLo {callees ab i rest env P k} {v1 v2 : BitVec 32}
+    (ha : (VDec.IR.envGet env i).as64 = BitVec.zeroExtend 64 v1 ||| (BitVec.zeroExtend 64 v2 <<< 32))
+    (h : VDec.IR.wpOps callees ab rest (.i32 v1 :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .trunc64to32 [i] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, VDec.IR.packPair32_lo]) h
+private theorem wpOps_trunc64to32_pairHi {callees ab i rest env P k} {v1 v2 : BitVec 32}
+    (ha : (VDec.IR.envGet env i).as64 = (BitVec.zeroExtend 64 v1 ||| (BitVec.zeroExtend 64 v2 <<< 32)) >>> 32)
+    (h : VDec.IR.wpOps callees ab rest (.i32 v2 :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .trunc64to32 [i] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, VDec.IR.packPair32_hi]) h
+private theorem wpOps_trunc64to32_raw {callees ab i rest env P k a}
+    (ha : (VDec.IR.envGet env i).as64 = a)
+    (h : VDec.IR.wpOps callees ab rest (.i32 (BitVec.truncate 32 a) :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .trunc64to32 [i] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha]) h
+private theorem wpOps_or32 {callees ab i j rest env P k a b}
+    (ha : (VDec.IR.envGet env i).as32 = a) (hb : (VDec.IR.envGet env j).as32 = b)
+    (h : VDec.IR.wpOps callees ab rest (.i32 (a ||| b) :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .or32 [i, j] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, hb]) h
+private theorem wpOps_or32_zero {callees ab i j rest env P k a b}
+    (ha : (VDec.IR.envGet env i).as32 = a) (ha0 : a = 0#32) (hb : (VDec.IR.envGet env j).as32 = b)
+    (h : VDec.IR.wpOps callees ab rest (.i32 b :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .or32 [i, j] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, ha0, hb, BitVec.zero_or]) h
+private theorem wpOps_or32_const {callees ab i j rest env P k a b c}
+    (ha : (VDec.IR.envGet env i).as32 = a) (hb : (VDec.IR.envGet env j).as32 = b)
+    (hc : (a ||| b == c) = true)
+    (h : VDec.IR.wpOps callees ab rest (.i32 c :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .or32 [i, j] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, hb, beq_iff_eq.mp hc]) h
+private theorem wpOps_and32 {callees ab i j rest env P k a b}
+    (ha : (VDec.IR.envGet env i).as32 = a) (hb : (VDec.IR.envGet env j).as32 = b)
+    (h : VDec.IR.wpOps callees ab rest (.i32 (a &&& b) :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .and32 [i, j] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, hb]) h
+private theorem wpOps_and32_const {callees ab i j rest env P k a b c}
+    (ha : (VDec.IR.envGet env i).as32 = a) (hb : (VDec.IR.envGet env j).as32 = b)
+    (hc : (a &&& b == c) = true)
+    (h : VDec.IR.wpOps callees ab rest (.i32 c :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .and32 [i, j] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, hb, beq_iff_eq.mp hc]) h
+private theorem wpOps_xor32 {callees ab i j rest env P k a b}
+    (ha : (VDec.IR.envGet env i).as32 = a) (hb : (VDec.IR.envGet env j).as32 = b)
+    (h : VDec.IR.wpOps callees ab rest (.i32 (a ^^^ b) :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .xor32 [i, j] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, hb]) h
+private theorem wpOps_bic32 {callees ab i j rest env P k a b}
+    (ha : (VDec.IR.envGet env i).as32 = a) (hb : (VDec.IR.envGet env j).as32 = b)
+    (h : VDec.IR.wpOps callees ab rest (.i32 (a &&& ~~~b) :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .bic32 [i, j] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, hb]) h
+private theorem wpOps_lsr32Imm {callees ab n m i rest env P k a}
+    (hm : n % 32 = m) (ha : (VDec.IR.envGet env i).as32 = a)
+    (h : VDec.IR.wpOps callees ab rest (.i32 (a >>> m) :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure (.lsr32Imm n) [i] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, hm]) h
+private theorem wpOps_ror32 {callees ab i j rest env P k a b} {n : Nat}
+    (ha : (VDec.IR.envGet env i).as32 = a) (hb : (VDec.IR.envGet env j).as32 = b)
+    (hn : b.toNat % 32 = n)
+    (h : VDec.IR.wpOps callees ab rest (.i32 (BitVec.rotateRight a n) :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .ror32 [i, j] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, hb, hn]) h
+private theorem wpOps_extr32 {callees ab n m i j rest env P k a b}
+    (hm : n % 32 = m) (ha : (VDec.IR.envGet env i).as32 = a) (hb : (VDec.IR.envGet env j).as32 = b)
+    (h : VDec.IR.wpOps callees ab rest (.i32 (BitVec.setWidth 32 ((a ++ b) >>> m)) :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure (.extr32 n) [i, j] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, hb, hm]) h
+private theorem wpOps_rev32_eq {callees ab i rest env P k a c}
+    (ha : (VDec.IR.envGet env i).as32 = a)
+    (hc : (Arm64.rev32_64 (a.zeroExtend 64)).truncate 32 = c)
+    (h : VDec.IR.wpOps callees ab rest (.i32 c :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .rev32 [i] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, hc]) h
+private theorem wpOps_add32 {callees ab i j rest env P k a b}
+    (ha : (VDec.IR.envGet env i).as32 = a) (hb : (VDec.IR.envGet env j).as32 = b)
+    (h : VDec.IR.wpOps callees ab rest (.i32 (a + b) :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .add32 [i, j] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, hb]) h
+private theorem wpOps_add32_eq {callees ab i j rest env P k a b c}
+    (ha : (VDec.IR.envGet env i).as32 = a) (hb : (VDec.IR.envGet env j).as32 = b)
+    (hc : a + b = c)
+    (h : VDec.IR.wpOps callees ab rest (.i32 c :: env) P k) :
+    VDec.IR.wpOps callees ab (.pure .add32 [i, j] :: rest) env P k :=
+  VDec.IR.wpOps_pure_intro_eq (by dsimp only [VDec.IR.envGetList, VDec.IR.evalPureOp]; rw [ha, hb, hc]) h
+
 /-! ## 2. `LowIR` SHA-256 Meta Stepper & Folder -/
 
 open Lean Meta Elab Tactic
@@ -231,14 +398,6 @@ private meta def unpackI32Eq (v : Expr) : Expr × Expr × Option Expr :=
     else let raw := mkApp (mkConst ``VDec.IR.Val.as32) v; (raw, raw, none)
   else let raw := mkApp (mkConst ``VDec.IR.Val.as32) v; (raw, raw, none)
 
-private meta def optTrans (p1? p2? : Option Expr) : MetaM (Option Expr) :=
-  match p1?, p2? with
-  | none, x | x, none => return x
-  | some p1, some p2 => return some (← mkEqTrans p1 p2)
-
-private meta def congrBv32? (f : Expr → MetaM Expr) (h? : Option Expr) : MetaM (Option Expr) :=
-  h?.mapM fun h => do mkCongrArg (← withLocalDeclD `x bv32Ty fun x => do mkLambdaFVars #[x] (← f x)) h
-
 private meta def tryLemEq (lem : Name) (lhsTarget : Expr) : MetaM (Option (Expr × Expr)) := do
   let info ← getConstInfo lem; let lvls := info.levelParams.map fun _ => Level.zero
   let (mvars, _, body) ← forallMetaTelescopeReducing (info.instantiateTypeLevelParams lvls)
@@ -305,83 +464,225 @@ private meta def unpackPackedPair? (e : Expr) : Option (Expr × Expr) :=
       some (l.getArg! 2, ((r.getArg! 4).cleanupAnnotations).getArg! 2) else none
   else none
 
-private meta def finishVal (ctor : Name) (res : Expr) (h? : Option Expr) : MetaM (Expr × Expr) := do
-  let v := mkApp (mkConst ctor) res
-  match h? with | none => return (v, mkRefl valTy v) | some h => return (v, ← mkAppM ``congrArg #[mkConst ctor, h])
+private meta partial def mkEnvGetPrf (env : Expr) (idx : Nat) : Expr × Expr :=
+  let rec peel (n : Nat) (e : Expr) (acc : Array Expr) : Array Expr × Expr :=
+    if n == 0 then (acc, e)
+    else
+      let ec := e.cleanupAnnotations
+      peel (n - 1) (ec.getArg! 2) (acc.push (ec.getArg! 1))
+  if idx >= 16 then
+    let (vs, tail) := peel 16 env #[]
+    let (val, h) := mkEnvGetPrf tail (idx - 16)
+    (val, mkAppN (mkConst ``envGet_skip16) (vs ++ #[tail, mkNatLit (idx - 16), val, h]))
+  else if idx >= 4 then
+    let (vs, tail) := peel 4 env #[]
+    let (val, h) := mkEnvGetPrf tail (idx - 4)
+    (val, mkAppN (mkConst ``envGet_skip4) (vs ++ #[tail, mkNatLit (idx - 4), val, h]))
+  else
+    let (vs, tail) := peel (idx + 1) env #[]
+    let val := vs[idx]!
+    let nm := match idx with
+      | 0 => ``envGet_0 | 1 => ``envGet_1 | 2 => ``envGet_2 | _ => ``envGet_3
+    (val, mkAppN (mkConst nm) (vs.push tail))
+
+private meta def mkAs32Prf (env : Expr) (idx : Nat) : Expr × Expr :=
+  let (v, hv) := mkEnvGetPrf env idx
+  let vc := v.cleanupAnnotations
+  let idxE := mkNatLit idx
+  if vc.isAppOfArity ``VDec.IR.Val.i32 1 then
+    let x := vc.appArg!
+    (x, mkApp4 (mkConst ``as32_of_i32) env idxE x hv)
+  else if vc.isAppOfArity ``VDec.IR.Val.i64 1 then
+    let inner := vc.appArg!.cleanupAnnotations
+    if inner.isAppOfArity ``BitVec.zeroExtend 3 && getNat? (inner.getArg! 0) == some 32 then
+      let x := inner.getArg! 2
+      (x, mkApp4 (mkConst ``as32_of_zext) env idxE x hv)
+    else
+      (mkApp (mkConst ``VDec.IR.Val.as32) v, mkApp4 (mkConst ``as32_of_val) env idxE v hv)
+  else
+    (mkApp (mkConst ``VDec.IR.Val.as32) v, mkApp4 (mkConst ``as32_of_val) env idxE v hv)
+
+private meta def mkAs64Prf (env : Expr) (idx : Nat) : Expr × Expr :=
+  let (v, hv) := mkEnvGetPrf env idx
+  let vc := v.cleanupAnnotations
+  let idxE := mkNatLit idx
+  if vc.isAppOfArity ``VDec.IR.Val.i64 1 then
+    let x := vc.appArg!
+    (x, mkApp4 (mkConst ``as64_of_i64) env idxE x hv)
+  else
+    (mkApp (mkConst ``VDec.IR.Val.as64) v, mkApp4 (mkConst ``as64_of_val) env idxE v hv)
 
 private meta def stepPureOp (callees ab po argsE rest env P k hblock : Expr) (g : MVarId) : TacticM Unit := do
-  let vs := (getNatList? argsE).get!.map fun i => (envNth? env i).get!
+  let idxs := (getNatList? argsE).get!
   let po := po.cleanupAnnotations
-  let un32 (ctor : Name) (f : Expr → MetaM Expr) (out? : Option (Expr × Expr) := none) : MetaM (Expr × Expr) := do
-    let (_, a, ha?) := unpackI32Eq vs[0]!
-    let h? ← optTrans (← congrBv32? f ha?) (out?.map Prod.snd)
-    finishVal ctor (out?.map Prod.fst |>.getD (← f a)) h?
-  let bin32 (f : Expr → Expr → MetaM Expr) (post? : Expr → Expr → Expr → MetaM (Option (Expr × Expr)) := fun _ _ _ => pure none) : MetaM (Expr × Expr) := do
-    let (_, a, ha?) := unpackI32Eq vs[0]!; let (rawB, b, hb?) := unpackI32Eq vs[1]!
-    let res ← f a b; let out? ← post? a b res
-    let h12? ← optTrans (← congrBv32? (fun x => f x rawB) ha?) (← congrBv32? (f a) hb?)
-    finishVal ``VDec.IR.Val.i32 (out?.map Prod.fst |>.getD res) (← optTrans h12? (out?.map Prod.snd))
-  let (newVal, hv) ← match po.getAppFn.constName! with
-    | ``VDec.IR.PureOp.const32 => finishVal ``VDec.IR.Val.i32 po.appArg! none
-    | ``VDec.IR.PureOp.const64 => finishVal ``VDec.IR.Val.i64 po.appArg! none
-    | ``VDec.IR.PureOp.allocaAddr =>
-      let base := mkApp ab (po.getArg! 0); let offN := ((getIntLit? (po.getArg! 1)).getD 0 % (2 ^ 64 : Int)).toNat
-      if offN == 0 then finishVal ``VDec.IR.Val.i64 base (some (← mkAppOptM ``BitVec.add_zero #[mkNatLit 64, base]))
-      else finishVal ``VDec.IR.Val.i64 (← mkAddC64 base offN) none
-    | ``VDec.IR.PureOp.add64 =>
-      let a := unpackI64 vs[0]!; let b := unpackI64 vs[1]!
-      match getBvLit? 64 b with
-      | some kb =>
-        let (base, ka) := splitAddr a; let kc := (ka + kb) % (2 ^ 64)
-        if ka == 0 && kb == 0 then finishVal ``VDec.IR.Val.i64 base (some (← mkAppOptM ``BitVec.add_zero #[mkNatLit 64, base]))
-        else if ka == 0 then finishVal ``VDec.IR.Val.i64 (← mkAddC64 base kc) none
-        else if kc == 0 then finishVal ``VDec.IR.Val.i64 base (some (mkApp4 (mkConst ``bv64_add_const_zero) base (mkBv 64 ka) b mkTrueRefl))
-        else finishVal ``VDec.IR.Val.i64 (← mkAddC64 base kc) (some (mkApp5 (mkConst ``bv64_add_const_fold) base (mkBv 64 ka) b (mkBv 64 kc) mkTrueRefl))
-      | none => finishVal ``VDec.IR.Val.i64 (← mkAppM ``HAdd.hAdd #[a, b]) none
-    | ``VDec.IR.PureOp.zext32to64 => un32 ``VDec.IR.Val.i64 (pure ∘ mkZext32)
-    | ``VDec.IR.PureOp.shl64Imm => finishVal ``VDec.IR.Val.i64 (← mkAppM ``HShiftLeft.hShiftLeft #[unpackI64 vs[0]!, mkNatLit ((getNat? po.appArg!).getD 0 % 64)]) none
-    | ``VDec.IR.PureOp.lsr64Imm => finishVal ``VDec.IR.Val.i64 (← mkAppM ``HShiftRight.hShiftRight #[unpackI64 vs[0]!, mkNatLit ((getNat? po.appArg!).getD 0 % 64)]) none
-    | ``VDec.IR.PureOp.or64 => finishVal ``VDec.IR.Val.i64 (← mkAppM ``HOr.hOr #[unpackI64 vs[0]!, unpackI64 vs[1]!]) none
-    | ``VDec.IR.PureOp.trunc64to32 =>
-      let a := unpackI64 vs[0]!; let ac := a.cleanupAnnotations
-      if ac.isAppOfArity ``BitVec.zeroExtend 3 && getNat? (ac.getArg! 0) == some 32 then
-        finishVal ``VDec.IR.Val.i32 (ac.getArg! 2) (some (mkApp (mkConst ``trunc32_zext64) (ac.getArg! 2)))
-      else if let some (v1, v2) := unpackPackedPair? ac then
-        finishVal ``VDec.IR.Val.i32 v1 (some (mkApp2 (mkConst ``VDec.IR.packPair32_lo) v1 v2))
-      else if let some (v1, v2) := (if ac.isAppOfArity ``HShiftRight.hShiftRight 6 then unpackPackedPair? (ac.getArg! 4) else none) then
-        finishVal ``VDec.IR.Val.i32 v2 (some (mkApp2 (mkConst ``VDec.IR.packPair32_hi) v1 v2))
-      else finishVal ``VDec.IR.Val.i32 (mkTrunc32 a) none
-    | ``VDec.IR.PureOp.or32 => bin32 (fun x y => mkAppM ``HOr.hOr #[x, y]) fun a b _ => do
-        match getBvLit? 32 a, getBvLit? 32 b with
-        | some 0, _ => return some (b, ← mkAppOptM ``BitVec.zero_or #[mkNatLit 32, b])
-        | some na, some nb => let r := mkBv 32 (na ||| nb); return some (r, mkApp4 (mkConst ``bv32_or_eq) a b r mkTrueRefl)
-        | _, _ => return none
-    | ``VDec.IR.PureOp.and32 => bin32 (fun x y => mkAppM ``HAnd.hAnd #[x, y]) fun a b _ => do
-        match getBvLit? 32 a, getBvLit? 32 b with
-        | some na, some nb => let r := mkBv 32 (na &&& nb); return some (r, mkApp4 (mkConst ``bv32_and_eq) a b r mkTrueRefl)
-        | _, _ => return none
-    | ``VDec.IR.PureOp.xor32 => bin32 fun x y => mkAppM ``HXor.hXor #[x, y]
-    | ``VDec.IR.PureOp.bic32 => bin32 fun x y => do mkAppM ``HAnd.hAnd #[x, ← mkAppM ``Complement.complement #[y]]
-    | ``VDec.IR.PureOp.lsr32Imm => un32 ``VDec.IR.Val.i32 fun x => mkAppM ``HShiftRight.hShiftRight #[x, mkNatLit ((getNat? po.appArg!).getD 0 % 32)]
-    | ``VDec.IR.PureOp.ror32 =>
-      let n := (getBvLit? 32 (unpackI32Eq vs[1]!).2.1).getD 0 % 32
-      un32 ``VDec.IR.Val.i32 fun x => pure (mkApp3 (mkConst ``BitVec.rotateRight) (mkNatLit 32) x (mkNatLit n))
-    | ``VDec.IR.PureOp.extr32 =>
-      let n := (getNat? po.appArg!).getD 0 % 32
-      bin32 fun x y => do pure (mkApp3 (mkConst ``BitVec.setWidth) (mkNatLit 64) (mkNatLit 32)
-        (← mkAppM ``HShiftRight.hShiftRight #[← mkAppM ``HAppend.hAppend #[x, y], mkNatLit n]))
-    | ``VDec.IR.PureOp.rev32 =>
-      let ac := (unpackI32Eq vs[0]!).2.1.cleanupAnnotations
-      let blk := ac.getArg! 0; let off := (getNat? (ac.getArg! 1)).getD 0; let idx := off / 4
-      let prf := mkApp6 (mkConst ``sha256W_init_off) blk (mkNatLit off) (mkNatLit idx) hblock
-        (← mkDecideProof (← mkAppM ``LT.lt #[mkNatLit idx, mkNatLit 16])) (mkRefl (mkConst ``Nat) (mkNatLit off))
-      un32 ``VDec.IR.Val.i32 (fun x => pure (mkTrunc32 (mkApp (mkConst ``Arm64.rev32_64) (mkZext32 x))))
-        (some (mkApp2 (mkConst ``sha256W) blk (mkNatLit idx), prf))
-    | ``VDec.IR.PureOp.add32 => bin32 (fun x y => mkAppM ``HAdd.hAdd #[x, y]) tryFoldAdd32
-    | nm => throwError "ir_hacl: unhandled pure op {nm}"
-  let next ← mkFreshExprSyntheticOpaqueMVar (mkApp6 (mkConst ``VDec.IR.wpOps) callees ab rest (mkValCons newVal env) P k)
-  g.assign (mkAppN (mkConst ``VDec.IR.wpOps_pure_intro_eq) #[callees, ab, po, argsE, rest, env, P, k, newVal, hv, next])
-  setGoals [next.mvarId!]
+  let commitVal (newVal : Expr) (mkPrf : Expr → Expr) : TacticM Unit := do
+    let next ← mkFreshExprSyntheticOpaqueMVar (mkApp6 (mkConst ``VDec.IR.wpOps) callees ab rest (mkValCons newVal env) P k)
+    g.assign (mkPrf next)
+    setGoals [next.mvarId!]
+  match po.getAppFn.constName! with
+  | ``VDec.IR.PureOp.const32 =>
+    let v := po.appArg!
+    commitVal (mkApp (mkConst ``VDec.IR.Val.i32) v) fun next =>
+      mkAppN (mkConst ``wpOps_const32) #[callees, ab, v, rest, env, P, k, next]
+  | ``VDec.IR.PureOp.const64 =>
+    let v := po.appArg!
+    commitVal (mkApp (mkConst ``VDec.IR.Val.i64) v) fun next =>
+      mkAppN (mkConst ``wpOps_const64) #[callees, ab, v, rest, env, P, k, next]
+  | ``VDec.IR.PureOp.allocaAddr =>
+    let slot := po.getArg! 0; let offE := po.getArg! 1
+    let base := mkApp ab slot
+    let offN := ((getIntLit? offE).getD 0 % (2 ^ 64 : Int)).toNat
+    if offN == 0 then
+      commitVal (mkApp (mkConst ``VDec.IR.Val.i64) base) fun next =>
+        mkAppN (mkConst ``wpOps_allocaAddr_zero) #[callees, ab, slot, offE, rest, env, P, k, mkRefl bv64Ty (mkBv 64 0), next]
+    else
+      let res ← mkAddC64 base offN
+      commitVal (mkApp (mkConst ``VDec.IR.Val.i64) res) fun next =>
+        mkAppN (mkConst ``wpOps_allocaAddr) #[callees, ab, slot, offE, mkNatLit offN, rest, env, P, k, mkRefl bv64Ty (mkBv 64 offN), next]
+  | ``VDec.IR.PureOp.add64 =>
+    let i := idxs[0]!; let j := idxs[1]!
+    let (a, ha) := mkAs64Prf env i; let (b, hb) := mkAs64Prf env j
+    match getBvLit? 64 b with
+    | some kb =>
+      let (base, ka) := splitAddr a; let kc := (ka + kb) % (2 ^ 64)
+      if ka == 0 && kb == 0 then
+        let hc ← mkAppOptM ``BitVec.add_zero #[mkNatLit 64, base]
+        commitVal (mkApp (mkConst ``VDec.IR.Val.i64) base) fun next =>
+          mkAppN (mkConst ``wpOps_add64_eq) #[callees, ab, mkNatLit i, mkNatLit j, rest, env, P, k, a, b, base, ha, hb, hc, next]
+      else if ka == 0 then
+        let res ← mkAddC64 base kc
+        commitVal (mkApp (mkConst ``VDec.IR.Val.i64) res) fun next =>
+          mkAppN (mkConst ``wpOps_add64) #[callees, ab, mkNatLit i, mkNatLit j, rest, env, P, k, a, b, ha, hb, next]
+      else if kc == 0 then
+        let hc := mkApp4 (mkConst ``bv64_add_const_zero) base (mkBv 64 ka) b mkTrueRefl
+        commitVal (mkApp (mkConst ``VDec.IR.Val.i64) base) fun next =>
+          mkAppN (mkConst ``wpOps_add64_eq) #[callees, ab, mkNatLit i, mkNatLit j, rest, env, P, k, a, b, base, ha, hb, hc, next]
+      else
+        let res ← mkAddC64 base kc
+        let hc := mkApp5 (mkConst ``bv64_add_const_fold) base (mkBv 64 ka) b (mkBv 64 kc) mkTrueRefl
+        commitVal (mkApp (mkConst ``VDec.IR.Val.i64) res) fun next =>
+          mkAppN (mkConst ``wpOps_add64_eq) #[callees, ab, mkNatLit i, mkNatLit j, rest, env, P, k, a, b, res, ha, hb, hc, next]
+    | none =>
+      let res ← mkAppM ``HAdd.hAdd #[a, b]
+      commitVal (mkApp (mkConst ``VDec.IR.Val.i64) res) fun next =>
+        mkAppN (mkConst ``wpOps_add64) #[callees, ab, mkNatLit i, mkNatLit j, rest, env, P, k, a, b, ha, hb, next]
+  | ``VDec.IR.PureOp.zext32to64 =>
+    let i := idxs[0]!; let (a, ha) := mkAs32Prf env i
+    commitVal (mkApp (mkConst ``VDec.IR.Val.i64) (mkZext32 a)) fun next =>
+      mkAppN (mkConst ``wpOps_zext32to64) #[callees, ab, mkNatLit i, rest, env, P, k, a, ha, next]
+  | ``VDec.IR.PureOp.shl64Imm =>
+    let nE := po.appArg!; let m := (getNat? nE).getD 0 % 64; let mE := mkNatLit m
+    let i := idxs[0]!; let (a, ha) := mkAs64Prf env i
+    let res ← mkAppM ``HShiftLeft.hShiftLeft #[a, mE]
+    commitVal (mkApp (mkConst ``VDec.IR.Val.i64) res) fun next =>
+      mkAppN (mkConst ``wpOps_shl64Imm) #[callees, ab, nE, mE, mkNatLit i, rest, env, P, k, a, mkRefl (mkConst ``Nat) mE, ha, next]
+  | ``VDec.IR.PureOp.lsr64Imm =>
+    let nE := po.appArg!; let m := (getNat? nE).getD 0 % 64; let mE := mkNatLit m
+    let i := idxs[0]!; let (a, ha) := mkAs64Prf env i
+    let res ← mkAppM ``HShiftRight.hShiftRight #[a, mE]
+    commitVal (mkApp (mkConst ``VDec.IR.Val.i64) res) fun next =>
+      mkAppN (mkConst ``wpOps_lsr64Imm) #[callees, ab, nE, mE, mkNatLit i, rest, env, P, k, a, mkRefl (mkConst ``Nat) mE, ha, next]
+  | ``VDec.IR.PureOp.or64 =>
+    let i := idxs[0]!; let j := idxs[1]!
+    let (a, ha) := mkAs64Prf env i; let (b, hb) := mkAs64Prf env j
+    let res ← mkAppM ``HOr.hOr #[a, b]
+    commitVal (mkApp (mkConst ``VDec.IR.Val.i64) res) fun next =>
+      mkAppN (mkConst ``wpOps_or64) #[callees, ab, mkNatLit i, mkNatLit j, rest, env, P, k, a, b, ha, hb, next]
+  | ``VDec.IR.PureOp.trunc64to32 =>
+    let i := idxs[0]!; let (a, ha) := mkAs64Prf env i; let ac := a.cleanupAnnotations
+    if ac.isAppOfArity ``BitVec.zeroExtend 3 && getNat? (ac.getArg! 0) == some 32 then
+      let x := ac.getArg! 2
+      commitVal (mkApp (mkConst ``VDec.IR.Val.i32) x) fun next =>
+        mkAppN (mkConst ``wpOps_trunc64to32_zext) #[callees, ab, mkNatLit i, rest, env, P, k, x, ha, next]
+    else if let some (v1, v2) := unpackPackedPair? ac then
+      commitVal (mkApp (mkConst ``VDec.IR.Val.i32) v1) fun next =>
+        mkAppN (mkConst ``wpOps_trunc64to32_pairLo) #[callees, ab, mkNatLit i, rest, env, P, k, v1, v2, ha, next]
+    else if let some (v1, v2) := (if ac.isAppOfArity ``HShiftRight.hShiftRight 6 then unpackPackedPair? (ac.getArg! 4) else none) then
+      commitVal (mkApp (mkConst ``VDec.IR.Val.i32) v2) fun next =>
+        mkAppN (mkConst ``wpOps_trunc64to32_pairHi) #[callees, ab, mkNatLit i, rest, env, P, k, v1, v2, ha, next]
+    else
+      commitVal (mkApp (mkConst ``VDec.IR.Val.i32) (mkTrunc32 a)) fun next =>
+        mkAppN (mkConst ``wpOps_trunc64to32_raw) #[callees, ab, mkNatLit i, rest, env, P, k, a, ha, next]
+  | ``VDec.IR.PureOp.or32 =>
+    let i := idxs[0]!; let j := idxs[1]!
+    let (a, ha) := mkAs32Prf env i; let (b, hb) := mkAs32Prf env j
+    match getBvLit? 32 a, getBvLit? 32 b with
+    | some 0, _ =>
+      commitVal (mkApp (mkConst ``VDec.IR.Val.i32) b) fun next =>
+        mkAppN (mkConst ``wpOps_or32_zero) #[callees, ab, mkNatLit i, mkNatLit j, rest, env, P, k, a, b, ha, mkRefl bv32Ty a, hb, next]
+    | some na, some nb =>
+      let r := mkBv 32 (na ||| nb)
+      commitVal (mkApp (mkConst ``VDec.IR.Val.i32) r) fun next =>
+        mkAppN (mkConst ``wpOps_or32_const) #[callees, ab, mkNatLit i, mkNatLit j, rest, env, P, k, a, b, r, ha, hb, mkTrueRefl, next]
+    | _, _ =>
+      let res ← mkAppM ``HOr.hOr #[a, b]
+      commitVal (mkApp (mkConst ``VDec.IR.Val.i32) res) fun next =>
+        mkAppN (mkConst ``wpOps_or32) #[callees, ab, mkNatLit i, mkNatLit j, rest, env, P, k, a, b, ha, hb, next]
+  | ``VDec.IR.PureOp.and32 =>
+    let i := idxs[0]!; let j := idxs[1]!
+    let (a, ha) := mkAs32Prf env i; let (b, hb) := mkAs32Prf env j
+    match getBvLit? 32 a, getBvLit? 32 b with
+    | some na, some nb =>
+      let r := mkBv 32 (na &&& nb)
+      commitVal (mkApp (mkConst ``VDec.IR.Val.i32) r) fun next =>
+        mkAppN (mkConst ``wpOps_and32_const) #[callees, ab, mkNatLit i, mkNatLit j, rest, env, P, k, a, b, r, ha, hb, mkTrueRefl, next]
+    | _, _ =>
+      let res ← mkAppM ``HAnd.hAnd #[a, b]
+      commitVal (mkApp (mkConst ``VDec.IR.Val.i32) res) fun next =>
+        mkAppN (mkConst ``wpOps_and32) #[callees, ab, mkNatLit i, mkNatLit j, rest, env, P, k, a, b, ha, hb, next]
+  | ``VDec.IR.PureOp.xor32 =>
+    let i := idxs[0]!; let j := idxs[1]!
+    let (a, ha) := mkAs32Prf env i; let (b, hb) := mkAs32Prf env j
+    let res ← mkAppM ``HXor.hXor #[a, b]
+    commitVal (mkApp (mkConst ``VDec.IR.Val.i32) res) fun next =>
+      mkAppN (mkConst ``wpOps_xor32) #[callees, ab, mkNatLit i, mkNatLit j, rest, env, P, k, a, b, ha, hb, next]
+  | ``VDec.IR.PureOp.bic32 =>
+    let i := idxs[0]!; let j := idxs[1]!
+    let (a, ha) := mkAs32Prf env i; let (b, hb) := mkAs32Prf env j
+    let res ← mkAppM ``HAnd.hAnd #[a, ← mkAppM ``Complement.complement #[b]]
+    commitVal (mkApp (mkConst ``VDec.IR.Val.i32) res) fun next =>
+      mkAppN (mkConst ``wpOps_bic32) #[callees, ab, mkNatLit i, mkNatLit j, rest, env, P, k, a, b, ha, hb, next]
+  | ``VDec.IR.PureOp.lsr32Imm =>
+    let nE := po.appArg!; let m := (getNat? nE).getD 0 % 32; let mE := mkNatLit m
+    let i := idxs[0]!; let (a, ha) := mkAs32Prf env i
+    let res ← mkAppM ``HShiftRight.hShiftRight #[a, mE]
+    commitVal (mkApp (mkConst ``VDec.IR.Val.i32) res) fun next =>
+      mkAppN (mkConst ``wpOps_lsr32Imm) #[callees, ab, nE, mE, mkNatLit i, rest, env, P, k, a, mkRefl (mkConst ``Nat) mE, ha, next]
+  | ``VDec.IR.PureOp.ror32 =>
+    let i := idxs[0]!; let j := idxs[1]!
+    let (a, ha) := mkAs32Prf env i; let (b, hb) := mkAs32Prf env j
+    let n := (getBvLit? 32 b).getD 0 % 32; let nE := mkNatLit n
+    let res := mkApp3 (mkConst ``BitVec.rotateRight) (mkNatLit 32) a nE
+    commitVal (mkApp (mkConst ``VDec.IR.Val.i32) res) fun next =>
+      mkAppN (mkConst ``wpOps_ror32) #[callees, ab, mkNatLit i, mkNatLit j, rest, env, P, k, a, b, nE, ha, hb, mkRefl (mkConst ``Nat) nE, next]
+  | ``VDec.IR.PureOp.extr32 =>
+    let nE := po.appArg!; let m := (getNat? nE).getD 0 % 32; let mE := mkNatLit m
+    let i := idxs[0]!; let j := idxs[1]!
+    let (a, ha) := mkAs32Prf env i; let (b, hb) := mkAs32Prf env j
+    let res := mkApp3 (mkConst ``BitVec.setWidth) (mkNatLit 64) (mkNatLit 32)
+      (← mkAppM ``HShiftRight.hShiftRight #[← mkAppM ``HAppend.hAppend #[a, b], mE])
+    commitVal (mkApp (mkConst ``VDec.IR.Val.i32) res) fun next =>
+      mkAppN (mkConst ``wpOps_extr32) #[callees, ab, nE, mE, mkNatLit i, mkNatLit j, rest, env, P, k, a, b, mkRefl (mkConst ``Nat) mE, ha, hb, next]
+  | ``VDec.IR.PureOp.rev32 =>
+    let i := idxs[0]!; let (a, ha) := mkAs32Prf env i
+    let ac := a.cleanupAnnotations
+    let blk := ac.getArg! 0; let off := (getNat? (ac.getArg! 1)).getD 0; let idx := off / 4
+    let w := mkApp2 (mkConst ``sha256W) blk (mkNatLit idx)
+    let prf := mkApp6 (mkConst ``sha256W_init_off) blk (mkNatLit off) (mkNatLit idx) hblock
+      (← mkDecideProof (← mkAppM ``LT.lt #[mkNatLit idx, mkNatLit 16])) (mkRefl (mkConst ``Nat) (mkNatLit off))
+    commitVal (mkApp (mkConst ``VDec.IR.Val.i32) w) fun next =>
+      mkAppN (mkConst ``wpOps_rev32_eq) #[callees, ab, mkNatLit i, rest, env, P, k, a, w, ha, prf, next]
+  | ``VDec.IR.PureOp.add32 =>
+    let i := idxs[0]!; let j := idxs[1]!
+    let (a, ha) := mkAs32Prf env i; let (b, hb) := mkAs32Prf env j
+    let sumE ← mkAppM ``HAdd.hAdd #[a, b]
+    if let some (folded, hfold) ← tryFoldAdd32 a b sumE then
+      commitVal (mkApp (mkConst ``VDec.IR.Val.i32) folded) fun next =>
+        mkAppN (mkConst ``wpOps_add32_eq) #[callees, ab, mkNatLit i, mkNatLit j, rest, env, P, k, a, b, folded, ha, hb, hfold, next]
+    else
+      commitVal (mkApp (mkConst ``VDec.IR.Val.i32) sumE) fun next =>
+        mkAppN (mkConst ``wpOps_add32) #[callees, ab, mkNatLit i, mkNatLit j, rest, env, P, k, a, b, ha, hb, next]
+  | nm => throwError "ir_hacl: unhandled pure op {nm}"
 
 private meta def pull1 (P a : Expr) : MetaM (Expr × Expr) := do
   let res ← AtomSep.pullAtomsToFront P a (dupPersistent := false)
@@ -407,33 +708,40 @@ private meta def mkAdd4Eq (addr1 addr2 : Expr) : Expr :=
   if k == 0 then mkRefl bv64Ty addr2
   else mkApp5 (mkConst ``bv64_add_const_fold) base (mkBv 64 k) (mkBv 64 4) (mkBv 64 (k + 4)) mkTrueRefl
 
-private meta def stepMemOp (callees ab op rest env P k : Expr) (g : MVarId) : TacticM Unit := do
-  let op := op.cleanupAnnotations; let atoms := collectAtoms P
-  let commit (newEnv newP : Expr) (mkPrf : Expr → MetaM Expr) : TacticM Unit := do
-    let next ← mkFreshExprSyntheticOpaqueMVar (mkApp6 (mkConst ``VDec.IR.wpOps) callees ab rest newEnv newP k)
-    g.assign (← mkPrf next); setGoals [next.mvarId!]
+private meta def stepMemOp (callees ab op rest env pVal k : Expr) (g : MVarId) : TacticM Expr := do
+  let op := op.cleanupAnnotations; let atoms := collectAtoms pVal
+  let commit (newEnv newP : Expr) (mkPrf : Expr → MetaM Expr) : TacticM Expr := do
+    let nextRaw ← mkFreshExprSyntheticOpaqueMVar (mkApp6 (mkConst ``VDec.IR.wpOps) callees ab rest newEnv newP k)
+    g.assign (← mkPrf nextRaw)
+    let g1 ← nextRaw.mvarId!.define `hP (mkConst ``AtomSep.SepProp) newP
+    let (pf, g2) ← g1.intro1P
+    let next ← g2.withContext do
+      mkFreshExprSyntheticOpaqueMVar (mkApp6 (mkConst ``VDec.IR.wpOps) callees ab rest newEnv (mkFVar pf) k)
+    g2.assign next
+    setGoals [next.mvarId!]
+    return newP
   let mkU32 (addr v : Expr) := mkApp3 (mkConst ``AtomSep.ptsToU32) addr (mkConst ``AtomSep.Dfrac.full) v
   if op.isAppOfArity ``VDec.IR.Op.load 4 then
     let w := (op.getArg! 0).cleanupAnnotations; let aIdxE := op.getArg! 3
     let target := unpackI64 (envNth? env (getNat? aIdxE).get!).get!
     if w.isConstOf ``Arm64.MemWidth.W32 then
       let some a ← findAtom atoms ``AtomSep.ptsToU32 3 target | throwError "ir_hacl: load32 @ {target}"
-      let (r, hent) ← pull1 P a
+      let (r, hent) ← pull1 pVal a
       commit (mkValCons (mkApp (mkConst ``VDec.IR.Val.i32) (a.getArg! 2)) env) (mkSep a r)
-        fun next => mkAppOptM ``VDec.IR.wpOps_load32_u32 #[callees, ab, aIdxE, rest, env, P, r, a.getArg! 1, a.getArg! 2, k, hent, next]
+        fun next => mkAppOptM ``VDec.IR.wpOps_load32_u32 #[callees, ab, aIdxE, rest, env, pVal, r, a.getArg! 1, a.getArg! 2, k, hent, next]
     else if let some a ← findAtom atoms ``AtomSep.ptsToU64 3 target then
-      let (r, hent) ← pull1 P a
+      let (r, hent) ← pull1 pVal a
       commit (mkValCons (mkApp (mkConst ``VDec.IR.Val.i64) (a.getArg! 2)) env) (mkSep a r)
-        fun next => mkAppOptM ``VDec.IR.wpOps_load64 #[callees, ab, aIdxE, rest, env, P, r, a.getArg! 1, a.getArg! 2, k, hent, next]
+        fun next => mkAppOptM ``VDec.IR.wpOps_load64 #[callees, ab, aIdxE, rest, env, pVal, r, a.getArg! 1, a.getArg! 2, k, hent, next]
     else
       let (base, off) := splitAddr target; let target2 ← mkAddC64 base (off + 4)
       let some a1 ← findAtom atoms ``AtomSep.ptsToU32 3 target | throwError "ir_hacl: loadP1 @ {target}"
       let some a2 ← findAtom atoms ``AtomSep.ptsToU32 3 target2 | throwError "ir_hacl: loadP2 @ {target2}"
-      let (r, hent) ← pull2 P a1 a2; let v1 := a1.getArg! 2; let v2 := a2.getArg! 2
+      let (r, hent) ← pull2 pVal a1 a2; let v1 := a1.getArg! 2; let v2 := a2.getArg! 2
       let packed ← mkAppM ``HOr.hOr #[mkZext32 v1, ← mkAppM ``HShiftLeft.hShiftLeft #[mkZext32 v2, mkNatLit 32]]
       commit (mkValCons (mkApp (mkConst ``VDec.IR.Val.i64) packed) env) (mkSep a1 (mkSep a2 r))
         fun next => mkAppOptM ``VDec.IR.wpOps_loadPair32_as64_pair
-          #[callees, ab, aIdxE, rest, env, P, r, a1.getArg! 0, a2.getArg! 0, a1.getArg! 1, v1, v2, k,
+          #[callees, ab, aIdxE, rest, env, pVal, r, a1.getArg! 0, a2.getArg! 0, a1.getArg! 1, v1, v2, k,
             mkRefl bv64Ty (a1.getArg! 0), mkAdd4Eq (a1.getArg! 0) (a2.getArg! 0), hent, next]
   else if op.isAppOfArity ``VDec.IR.Op.store 3 then
     let w := (op.getArg! 0).cleanupAnnotations; let aIdxE := op.getArg! 1; let vIdxE := op.getArg! 2
@@ -442,89 +750,119 @@ private meta def stepMemOp (callees ab op rest env P k : Expr) (g : MVarId) : Ta
       let (_, newV, hv?) := unpackI32Eq (envNth? env (getNat? vIdxE).get!).get!
       let hvPrf := hv?.getD (mkRefl bv32Ty newV)
       if let some a ← findAtom atoms ``AtomSep.ptsToU32 3 target then
-        let (r, hent) ← pull1 P a
+        let (r, hent) ← pull1 pVal a
         commit env (mkSep (mkU32 (a.getArg! 0) newV) r) fun next => mkAppOptM ``wpOps_store32_k
-          #[callees, ab, aIdxE, vIdxE, rest, env, P, r, a.getArg! 2, newV, k, hvPrf, hent, next]
+          #[callees, ab, aIdxE, vIdxE, rest, env, pVal, r, a.getArg! 2, newV, k, hvPrf, hent, next]
       else if let some a ← findAtom atoms ``AtomSep.ptsToUninit 2 target (some 4) then
-        let (r, hent) ← pull1 P a
+        let (r, hent) ← pull1 pVal a
         commit env (mkSep (mkU32 (a.getArg! 0) newV) r) fun next => mkAppOptM ``wpOps_store32_uninit_k
-          #[callees, ab, aIdxE, vIdxE, rest, env, P, r, newV, k, hvPrf, hent, next]
+          #[callees, ab, aIdxE, vIdxE, rest, env, pVal, r, newV, k, hvPrf, hent, next]
       else throwError "ir_hacl: store32 @ {target}"
     else
       let val64 := unpackI64 (envNth? env (getNat? vIdxE).get!).get!
       if let some a ← findAtom atoms ``AtomSep.ptsToUninit 2 target (some 8) then
-        let (r, hent) ← pull1 P a
+        let (r, hent) ← pull1 pVal a
         commit env (mkSep (mkApp3 (mkConst ``AtomSep.ptsToU64) (a.getArg! 0) (mkConst ``AtomSep.Dfrac.full) val64) r)
-          fun next => mkAppOptM ``VDec.IR.wpOps_store64_uninit #[callees, ab, aIdxE, vIdxE, rest, env, P, r, k, hent, next]
+          fun next => mkAppOptM ``VDec.IR.wpOps_store64_uninit #[callees, ab, aIdxE, vIdxE, rest, env, pVal, r, k, hent, next]
       else
         let some (v1, v2) := unpackPackedPair? val64 | throwError "ir_hacl: storePair32 val {val64}"
         let hv1 := mkApp2 (mkConst ``VDec.IR.packPair32_lo) v1 v2; let hv2 := mkApp2 (mkConst ``VDec.IR.packPair32_hi) v1 v2
         let (base, off) := splitAddr target; let target2 ← mkAddC64 base (off + 4)
         if let (some a1, some a2) := (← findAtom atoms ``AtomSep.ptsToU32 3 target, ← findAtom atoms ``AtomSep.ptsToU32 3 target2) then
-          let (r, hent) ← pull2 P a1 a2; let ad1 := a1.getArg! 0; let ad2 := a2.getArg! 0
+          let (r, hent) ← pull2 pVal a1 a2; let ad1 := a1.getArg! 0; let ad2 := a2.getArg! 0
           commit env (mkSep (mkU32 ad1 v1) (mkSep (mkU32 ad2 v2) r)) fun next => mkAppOptM ``VDec.IR.wpOps_storePair32_as64_pair
-            #[callees, ab, aIdxE, vIdxE, rest, env, P, r, ad1, ad2, a1.getArg! 2, a2.getArg! 2, v1, v2, k,
+            #[callees, ab, aIdxE, vIdxE, rest, env, pVal, r, ad1, ad2, a1.getArg! 2, a2.getArg! 2, v1, v2, k,
               mkRefl bv64Ty ad1, mkAdd4Eq ad1 ad2, hv1, hv2, hent, next]
         else if let (some a1, some a2) := (← findAtom atoms ``AtomSep.ptsToUninit 2 target (some 4), ← findAtom atoms ``AtomSep.ptsToUninit 2 target2 (some 4)) then
-          let (r, hent) ← pull2 P a1 a2; let ad1 := a1.getArg! 0; let ad2 := a2.getArg! 0
+          let (r, hent) ← pull2 pVal a1 a2; let ad1 := a1.getArg! 0; let ad2 := a2.getArg! 0
           commit env (mkSep (mkU32 ad1 v1) (mkSep (mkU32 ad2 v2) r)) fun next => mkAppOptM ``wpOps_storePair32_uninit4
-            #[callees, ab, aIdxE, vIdxE, rest, env, P, r, ad1, ad2, v1, v2, k,
+            #[callees, ab, aIdxE, vIdxE, rest, env, pVal, r, ad1, ad2, v1, v2, k,
               mkRefl bv64Ty ad1, mkAdd4Eq ad1 ad2, hv1, hv2, hent, next]
         else throwError "ir_hacl: storePair32 @ {target}"
   else throwError "ir_hacl: unhandled op {op}"
 
 local elab "ir_hacl_run " hb:ident : tactic => withMainContext do
   let hblock ← getFVarFromUserName hb.getId
+  let valListTy := mkApp (mkConst ``List [0]) valTy
+  let sepTy := mkConst ``AtomSep.SepProp
+  let kTy ← withLocalDeclD `_e valListTy fun e =>
+    withLocalDeclD `_Q sepTy fun Q => mkForallFVars #[e, Q] (mkSort 0)
+  let mut curPVal : Expr := default
+  let mut curKVal : Expr := default
   for _ in [0:5000] do
-    let g ← getMainGoal; let gTy := (← instantiateMVars (← g.getType)).cleanupAnnotations
+    let g ← getMainGoal
+    let gTy ← g.withContext do return (← instantiateMVars (← g.getType)).cleanupAnnotations
     if gTy.isAppOfArity ``VDec.IR.IRReaches 8 then
       let some bid := getNat? (gTy.getArg! 4) | break
       let blkConst := mkConst (`GeneratedLean.VDec.HaclSha256UpdateDecomp ++ Name.mkSimple s!"haclSha256Update_ir_{bid}")
       let fn := gTy.getArg! 0; let callees := gTy.getArg! 1; let ab := gTy.getArg! 2
       let post := gTy.getArg! 3; let bidE := gTy.getArg! 4; let args := gTy.getArg! 5; let P := gTy.getArg! 6
       let tailPost := gTy.getArg! 7
+      if !P.isFVar then curPVal := P
       let hbPrf := mkRefl (mkApp (mkConst ``Option [0]) (mkConst ``VDec.IR.BasicBlock))
         (mkApp2 (mkConst ``Option.some [0]) (mkConst ``VDec.IR.BasicBlock) blkConst)
       let blkVal := peelLet (← getConstInfo blkConst.constName!).value!
       let mut revVals : List Expr := []; let mut cur := args.cleanupAnnotations
       while cur.isAppOfArity ``List.cons 3 do revVals := cur.getArg! 1 :: revVals; cur := (cur.getArg! 2).cleanupAnnotations
       let envE := revVals.foldr mkValCons mkValNil
-      let valListTy := mkApp (mkConst ``List [0]) valTy
-      let sepTy := mkConst ``AtomSep.SepProp
-      let mkRet (f : Expr) := withLocalDeclD `rv valListTy fun rv =>
-        withLocalDeclD `Q sepTy fun Q => mkLambdaFVars #[rv, Q] (mkApp2 (mkConst ``AtomSep.Entails) Q (mkApp f rv))
-      let onJ ← withLocalDeclD `nextBid (mkConst ``VDec.IR.BlockId) fun nextBid =>
-        withLocalDeclD `nextArgs valListTy fun nextArgs =>
-        withLocalDeclD `P' sepTy fun P' =>
-          mkLambdaFVars #[nextBid, nextArgs, P']
-            (mkAppN (mkConst ``VDec.IR.IRReaches) #[fn, callees, ab, post, nextBid, nextArgs, P', tailPost])
-      let onR ← mkRet post; let onTR ← mkRet tailPost
-      let allocas := mkApp (mkConst ``VDec.IR.IRFn.allocas) fn
-      let k ← withLocalDeclD `e valListTy fun e =>
-        withLocalDeclD `Q sepTy fun Q =>
-          mkLambdaFVars #[e, Q] (mkAppN (mkConst ``VDec.IR.wpTerm) #[callees, onJ, onR, blkVal.getArg! 2, e, Q, allocas, ab, onTR])
-      let next ← mkFreshExprSyntheticOpaqueMVar (mkApp6 (mkConst ``VDec.IR.wpOps) callees ab (blkVal.getArg! 1) envE P k)
-      g.assign (← mkAppOptM ``VDec.IR.IRReaches.step #[fn, callees, ab, post, tailPost, bidE, args, P, blkConst, hbPrf, next])
+      let k ← g.withContext do
+        let mkRet (f : Expr) := withLocalDeclD `rv valListTy fun rv =>
+          withLocalDeclD `Q sepTy fun Q => mkLambdaFVars #[rv, Q] (mkApp2 (mkConst ``AtomSep.Entails) Q (mkApp f rv))
+        let onJ ← withLocalDeclD `nextBid (mkConst ``VDec.IR.BlockId) fun nextBid =>
+          withLocalDeclD `nextArgs valListTy fun nextArgs =>
+          withLocalDeclD `P' sepTy fun P' =>
+            mkLambdaFVars #[nextBid, nextArgs, P']
+              (mkAppN (mkConst ``VDec.IR.IRReaches) #[fn, callees, ab, post, nextBid, nextArgs, P', tailPost])
+        let onR ← mkRet post; let onTR ← mkRet tailPost
+        let allocas := mkApp (mkConst ``VDec.IR.IRFn.allocas) fn
+        withLocalDeclD `e valListTy fun e =>
+          withLocalDeclD `Q sepTy fun Q =>
+            mkLambdaFVars #[e, Q] (mkAppN (mkConst ``VDec.IR.wpTerm) #[callees, onJ, onR, blkVal.getArg! 2, e, Q, allocas, ab, onTR])
+      curKVal := k
+      let nextRaw ← g.withContext do
+        mkFreshExprSyntheticOpaqueMVar (mkApp6 (mkConst ``VDec.IR.wpOps) callees ab (blkVal.getArg! 1) envE P k)
+      g.assign (← g.withContext do mkAppOptM ``VDec.IR.IRReaches.step #[fn, callees, ab, post, tailPost, bidE, args, P, blkConst, hbPrf, nextRaw])
+      let g1 ← nextRaw.mvarId!.define `hk kTy k
+      let (kf, g2) ← g1.intro1P
+      let (pArg, gWork) ←
+        if P.isFVar then pure (P, g2)
+        else
+          let g3 ← g2.define `hP sepTy P
+          let (pf, g4) ← g3.intro1P
+          pure (mkFVar pf, g4)
+      let next ← gWork.withContext do
+        mkFreshExprSyntheticOpaqueMVar (mkApp6 (mkConst ``VDec.IR.wpOps) callees ab (blkVal.getArg! 1) envE pArg (mkFVar kf))
+      gWork.assign next
       setGoals [next.mvarId!]
     else if gTy.isAppOfArity ``VDec.IR.wpOps 6 then
       let callees := gTy.getArg! 0; let ab := gTy.getArg! 1; let ops := peelLet (gTy.getArg! 2)
       let env := gTy.getArg! 3; let P := gTy.getArg! 4; let k := gTy.getArg! 5
       if ops.isAppOfArity ``List.cons 3 then
         let op := peelLet (ops.getArg! 1); let rest := ops.getArg! 2
-        if op.isAppOfArity ``VDec.IR.Op.pure 2 then stepPureOp callees ab (op.getArg! 0) (op.getArg! 1) rest env P k hblock g
-        else stepMemOp callees ab op rest env P k g
+        if op.isAppOfArity ``VDec.IR.Op.pure 2 then
+          g.withContext do stepPureOp callees ab (op.getArg! 0) (op.getArg! 1) rest env P k hblock g
+        else
+          curPVal ← g.withContext do stepMemOp callees ab op rest env curPVal k g
       else if ops.isAppOfArity ``List.nil 1 then
-        let body := k.bindingBody!.bindingBody!.cleanupAnnotations
+        let body := curKVal.bindingBody!.bindingBody!.cleanupAnnotations
         let termE := peelLet (body.getArg! 3)
         if termE.isAppOfArity ``VDec.IR.Term.jump 2 then
           let tgt := termE.getArg! 0; let argIdxsE := termE.getArg! 1
           let some idxs := getNatList? argIdxsE | break
           let nextArgs := idxs.foldr (fun i acc => mkValCons (envNth? env i).get! acc) mkValNil
-          let next ← mkFreshExprSyntheticOpaqueMVar (mkApp3 (body.getArg! 1) tgt nextArgs P).headBeta
-          g.assign (← mkAppOptM ``VDec.IR.wpOps_nil_jump_intro
-            #[callees, ab, body.getArg! 7, env, P, body.getArg! 1, body.getArg! 2, body.getArg! 6, body.getArg! 8, tgt, argIdxsE, next])
+          let next ← g.withContext do
+            mkFreshExprSyntheticOpaqueMVar (mkApp3 (body.getArg! 1) tgt nextArgs P).headBeta
+          let prf ← g.withContext do
+            mkAppOptM ``VDec.IR.wpOps_nil_jump_intro
+              #[callees, ab, body.getArg! 7, env, P, body.getArg! 1, body.getArg! 2, body.getArg! 6, body.getArg! 8, tgt, argIdxsE, next]
+          g.assign prf
           setGoals [next.mvarId!]
-        else break
+        else
+          let next ← g.withContext do
+            mkFreshExprSyntheticOpaqueMVar (mkApp6 (mkConst ``VDec.IR.wpOps) callees ab ops env curPVal curKVal)
+          g.assign next
+          setGoals [next.mvarId!]
+          break
       else break
     else break
 

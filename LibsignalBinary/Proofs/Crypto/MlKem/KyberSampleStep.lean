@@ -158,8 +158,7 @@ def decodeCachedInstr? (wU32 : UInt32)
   let res ← if decW.isAppOfArity ``Option.some 2 then
     let ie0 ← AtomSep.SymExecImpl.preReduceConcreteRegs (decW.getArg! 1)
     let ie := toRawNatLits ie0
-    let someInst := mkApp2 (mkConst ``Option.some [0]) (mkConst ``Arm64.Instr) ie
-    let hd ← mkExpectedTypeHint (← mkEqRefl someInst) (← mkEq decCall someInst)
+    let hd ← LibsignalBinary.Proofs.Crypto.MlKem.SimdStep.mkFastDecodeProofOrRefl wU32 wLit ie
     Pure.pure (some (ie, hd))
   else Pure.pure none
   decCacheRef.modify (·.insert wU32 res)
@@ -262,9 +261,9 @@ def tryFastGprPureMVar? (subGoal : MVarId) (onExit midPost : Expr)
     let offLit := mkNatLit curOff
     let off4Lit := mkNatLit (curOff + 4)
     let wLit := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wU32.toNat)
-    let hw ← mkExpectedTypeHint (← mkEqRefl wLit)
-      (← mkEq (mkApp2 (mkConst ``Arm64.word32OfBytesLE) atomBytesExpr offLit) wLit)
-    let hoffAl ← mkDecideProof (← mkEq (← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]) (mkNatLit 0))
+    let hw ← LibsignalBinary.Proofs.Crypto.MlKem.SimdStep.mkFastWord32EqProof atomConst atomBytesExpr curOff wLit
+    let hoffAl ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit 0))
+      (← mkEq (← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]) (mkNatLit 0))
     let hoffBnd ← mkDecideProof (← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[offLit, mkNatLit 4], segLenExpr])
     let hoff4 ← mkEqRefl off4Lit
     let nextPc := mkApp2 pcC.appFn!.appFn! baseExpr (AtomSep.SymExecImpl.mkBv64OfNat (curOff + 4))
@@ -315,9 +314,9 @@ def tryFastSampleMemMVar? (subGoal0 : MVarId) (onExit midPost : Expr)
     let offLit := mkNatLit curOff
     let off4Lit := mkNatLit (curOff + 4)
     let wLit := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wU32.toNat)
-    let hw ← mkExpectedTypeHint (← mkEqRefl wLit)
-      (← mkEq (mkApp2 (mkConst ``Arm64.word32OfBytesLE) atomBytesExpr offLit) wLit)
-    let hoffAl ← mkDecideProof (← mkEq (← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]) (mkNatLit 0))
+    let hw ← LibsignalBinary.Proofs.Crypto.MlKem.SimdStep.mkFastWord32EqProof atomConst atomBytesExpr curOff wLit
+    let hoffAl ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit 0))
+      (← mkEq (← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]) (mkNatLit 0))
     let hoffBnd ← mkDecideProof (← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[offLit, mkNatLit 4], segLenExpr])
     let hoff4 ← mkEqRefl off4Lit
     let nextPc := mkApp2 pcC.appFn!.appFn! baseExpr (AtomSep.SymExecImpl.mkBv64OfNat (curOff + 4))
@@ -690,6 +689,39 @@ def runSampleSegChunk (mvarId0 : MVarId) (atomConst atomBytesExpr segLenExpr : E
     curGoal.assign (mkApp (Expr.lam `_hChunk chunkTy cutBody .default) chunkPrf)
     return (← latchSegRegsAndFpsr mNext.mvarId!, stepsDone, reachedStop)
 
+private def decodeSpQ128OpcodeFast? (wU32 : UInt32) :
+    MetaM (Option (Bool × Expr × Nat × Nat × Expr × Expr)) := do
+  let masked := wU32 &&& 0xffc003e0
+  let isLdr := masked == 0x3dc003e0
+  let isStr := masked == 0x3d8003e0
+  unless isLdr || isStr do return none
+  let vtIdx := (wU32 &&& 0x1f).toNat
+  let immNat := (((wU32 >>> 10) &&& 0xfff).toNat) * 16
+  let wLit := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wU32.toNat)
+  let vtCanon := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 5) (mkNatLit vtIdx)
+  let immCanon := AtomSep.SymExecImpl.mkBv64OfNat immNat
+  let addrCanon := mkApp2 (mkConst ``Arm64.AddrMode.Offset) (mkConst ``Arm64.Reg.sp) immCanon
+  let ieCanon := mkApp3
+    (mkConst (if isLdr then ``Arm64.Instr.ldrSimd else ``Arm64.Instr.strSimd))
+    (mkConst ``Arm64.SimdMemSize.Q128) vtCanon addrCanon
+  let hDecLit ← LibsignalBinary.Proofs.Crypto.MlKem.SimdStep.mkFastDecodeProofOrRefl wU32 wLit ieCanon
+  return some (isLdr, vtCanon, vtIdx, immNat, immCanon, hDecLit)
+
+private def preseedSampleWordCaches (rawBytes : Array UInt8)
+    (decCacheRef : IO.Ref (Std.HashMap UInt32 (Option (Expr × Expr))))
+    (spDecCacheRef : IO.Ref (Std.HashMap UInt32 (Option (Bool × Expr × Nat × Nat × Expr × Expr)))) :
+    MetaM Unit := do
+  let nWords := rawBytes.size / 4
+  for k in [0 : nWords] do
+    let off := 4 * k
+    let wU32 : UInt32 :=
+      rawBytes[off]!.toUInt32 ||| (rawBytes[off + 1]!.toUInt32 <<< 8) |||
+      (rawBytes[off + 2]!.toUInt32 <<< 16) ||| (rawBytes[off + 3]!.toUInt32 <<< 24)
+    if (← spDecCacheRef.get)[wU32]?.isNone then
+      if let some spEntry ← decodeSpQ128OpcodeFast? wU32 then
+        spDecCacheRef.modify (·.insert wU32 (some spEntry))
+    let _ ← decodeCachedInstr? wU32 decCacheRef
+
 def symSampleSegCore (mvarId0 : MVarId) (atomNm : Name)
     (hlenPrf hnorelPrf halPrf hsp16Prf : Expr) (stopOff : Nat)
     (chunkSize : Nat := 64) : MetaM MVarId :=
@@ -699,6 +731,7 @@ def symSampleSegCore (mvarId0 : MVarId) (atomNm : Name)
     let atomBytesExpr := mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.bytes) atomConst
     let decCacheRef ← IO.mkRef ({} : Std.HashMap UInt32 (Option (Expr × Expr)))
     let spDecCacheRef ← IO.mkRef ({} : Std.HashMap UInt32 (Option (Bool × Expr × Nat × Nat × Expr × Expr)))
+    preseedSampleWordCaches rawBytes decCacheRef spDecCacheRef
     let mut curGoal ← AtomSep.SymExecImpl.normGoalRegsInPlace mvarId0 (etaBareFVar := false)
     for _ in [0 : 128] do
       let (nextGoal, stepsInChunk, reachedStop) ←

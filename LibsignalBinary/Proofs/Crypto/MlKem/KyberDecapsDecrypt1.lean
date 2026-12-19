@@ -114,22 +114,40 @@ private theorem segDecHashF_len : segDecHashF.bytes.length = 0x001c := rfl
 private theorem segDecHashF_norel : segDecHashF.relocs = [] := rfl
 private theorem segDecHashF_al : Nat.max segDecHashF.align 4 % 4 = 0 := rfl
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true := by rfl) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private theorem fast_call26_word {off : Nat}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off kyberDecapsNeonAtom.bytes) &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    Arm64.word32OfBytesLE kyberDecapsNeonAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
 private theorem subslice_decHashC (pl : LinkPlacement) :
     CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
       CodeAtomLoaded segDecHashC (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x3b44#64)) :=
-  codeAtomLoaded_subslice_noRelocs (start := 0x3b44) (len := 0x002c) kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+  codeAtomLoaded_subslice_noRelocs (start := 0x3b44) (len := 0x002c) kyberDecapsNeonAtom_bytes_len fast_slice_eq (hrel := by decide +kernel)
 private theorem subslice_decHashD (pl : LinkPlacement) :
     CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
       CodeAtomLoaded segDecHashD (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x3b74#64)) :=
-  codeAtomLoaded_subslice_noRelocs (start := 0x3b74) (len := 0x0020) kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+  codeAtomLoaded_subslice_noRelocs (start := 0x3b74) (len := 0x0020) kyberDecapsNeonAtom_bytes_len fast_slice_eq (hrel := by decide +kernel)
 private theorem subslice_decHashE (pl : LinkPlacement) :
     CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
       CodeAtomLoaded segDecHashE (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x3b98#64)) :=
-  codeAtomLoaded_subslice_noRelocs (start := 0x3b98) (len := 0x0048) kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+  codeAtomLoaded_subslice_noRelocs (start := 0x3b98) (len := 0x0048) kyberDecapsNeonAtom_bytes_len fast_slice_eq (hrel := by decide +kernel)
 private theorem subslice_decHashF (pl : LinkPlacement) :
     CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
       CodeAtomLoaded segDecHashF (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x3be4#64)) :=
-  codeAtomLoaded_subslice_noRelocs (start := 0x3be4) (len := 0x001c) kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+  codeAtomLoaded_subslice_noRelocs (start := 0x3be4) (len := 0x001c) kyberDecapsNeonAtom_bytes_len fast_slice_eq (hrel := by decide +kernel)
 
 private theorem step_dec_hashC {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {kr : List (BitVec 8)} {rb : MachineRegs} {spF : BitVec 64}
@@ -579,7 +597,7 @@ theorem step_decaps_hashes {onExit : ProcessOutcome → Prop}
     (keccak2_72_06SingleSpec_frameX30 .full .full (spF + 0xa00#64) (m' ++ hPk))
     hcode (by decide +kernel) (hpl.veneer_decaps 0x3b40) (BitVec.add_zero _)
     (kyberCtx_keccak2_72_06_single_ok hk .full .full (spF + 0xa00#64) (m' ++ hPk))
-    (hndef := rfl) (hw0 := by decide +kernel) (hsp := by rw [hsp4]; exact hspF_al)
+    (hndef := rfl) (hw0 := fast_call26_word) (hsp := by rw [hsp4]; exact hspF_al)
     (hcap := by dsimp [keccak2_72_06SingleSpec]; decide)
     (hpre := by
       dsimp -zeta only [keccak2_72_06SingleSpec]
@@ -628,7 +646,7 @@ theorem step_decaps_hashes {onExit : ProcessOutcome → Prop}
       (StackBelow spF 1136 ∗ ptsToUninit (spF + 0x3900#64) 0x620 ∗ _))
     (by sep_rw [h38_resplit]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memset_demote hpl hcode 0x3b70 0x620 (by decide +kernel) (hpl.veneer_decaps 0x3b70)
-    (by decide +kernel) hsp6 hspF_al hx0_6 hx1_6 (by rw [hx2_6]; rfl)
+    fast_call26_word hsp6 hspF_al hx0_6 hx1_6 (by rw [hx2_6]; rfl)
     (sp_off_va hspF_va 0x3900 0x620 (by decide)) fun rb7 hcs7 => ?_
   -- 4. Segment D (+0x3b74 .. +0x3b94) & BL memcpy(0xaa0, ctPtr, 0x620) (+0x3b94)
   have hsp7 : rb7.sp = spF := hcs7.sp_eq.trans hsp6
@@ -657,7 +675,7 @@ theorem step_decaps_hashes {onExit : ProcessOutcome → Prop}
         ptsTo ctPtr dqCt ct.toList ∗ _))
     (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memcpy_keep hpl hcode 0x3b94 0x620 (by decide +kernel) (hpl.veneer_decaps 0x3b94)
-    (by decide +kernel) hsp8 hspF_al hx0_8 hx1_8 (by rw [hx2_8]; rfl) hct_len
+    fast_call26_word hsp8 hspF_al hx0_8 hx1_8 (by rw [hx2_8]; rfl) hct_len
     (sp_off_va hspF_va 0xaa0 0x620 (by decide)) hct_va64 fun rb9 hcs9 => ?_
   -- 5. Segment E (+0x3b98 .. +0x3be0) & BL keccak2_136_1f (+0x3be0)
   have hm_zct :
@@ -697,7 +715,7 @@ theorem step_decaps_hashes {onExit : ProcessOutcome → Prop}
     (keccak2_136_1fSingleSpec_frameX30 32 .full .full (spF + 0xa80#64) (z ++ ct.toList))
     hcode (by decide +kernel) (hpl.veneer_decaps 0x3be0) (BitVec.add_zero _)
     (kyberCtx_keccak2_136_1f_single_ok hk 32 .full .full (spF + 0xa80#64) (z ++ ct.toList))
-    (hndef := rfl) (hw0 := by decide +kernel) (hsp := by rw [hsp10]; exact hspF_al)
+    (hndef := rfl) (hw0 := fast_call26_word) (hsp := by rw [hsp10]; exact hspF_al)
     (hcap := by dsimp [keccak2_136_1fSingleSpec]; decide)
     (hpre := by
       dsimp -zeta only [keccak2_136_1fSingleSpec]
@@ -744,7 +762,7 @@ theorem step_decaps_hashes {onExit : ProcessOutcome → Prop}
       (StackBelow spF 1136 ∗ ptsToUninit (spF + 0x38e0#64) 0x2800 ∗ _))
     (by sep_rw [hm38_2800]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memset_zero hpl hcode 0x3c00 0x2800 (by decide +kernel) (hpl.veneer_decaps 0x3c00)
-    (by decide +kernel) hsp12 hspF_al hx0_12 hx1_12 (by rw [hx2_12]; rfl)
+    fast_call26_word hsp12 hspF_al hx0_12 hx1_12 (by rw [hx2_12]; rfl)
     (sp_off_va hspF_va 0x38e0 0x2800 (by decide)) fun rbOut hcsOut => ?_
   have hrep_split :
       ptsTo (spF + 0x38e0#64) .full (List.replicate 0x2800 0#8) =

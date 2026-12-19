@@ -618,21 +618,14 @@ private theorem pubRed_tight_ser_and_post_t4 {Pt : Type} [BitCodec Pt] [Inhabite
     pubRedProg, pubHandle, pubMacroBundle,
     compilePureComp, compilePureExpr, castHandle,
     mapTy, pubBaseTy,
-    fsaeadPubCodec]
+    fsaeadPubCodec, liftC, liftE, guardQ, reSampC, Comp.inlR, ReductionDsl.Expr.wkTop1,
+    lPubOfExpr_renameM_local, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v7,
+    withPubE, pubCodec, fsaeadIface, compWkTop1, mapPureVar, mapPureCtx,
+    Comp.renameM, Expr.renameM, fsTblAdv, fsTbl]
+  simp only [qFree_lPubOfExpr, qFree, Bool.and_self, ↓reduceIte, Comp.inlR]
   rcases t4 with (((⟨h, p, msg⟩ | ⟨h, ⟨p0, m0⟩, ⟨p1, m1⟩⟩) | ⟨⟩) | ⟨⟩)
   all_goals
-    dsimp only [liftC, liftE, guardQ, reSampC, Comp.inlR, compilePureExpr, ReductionDsl.Expr.wkTop1,
-      lPubOfExpr_renameM_local, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v7,
-      withPubE, pubCodec,
-      fsaeadIface,
-      compWkTop1,
-      mapPureVar,
-      mapPureCtx,
-      mapTy,
-      pubBaseTy,
-      Comp.renameM, Expr.renameM, fsTblAdv, fsTbl]
-    simp only [qFree_lPubOfExpr, qFree,
-      Bool.and_self, ↓reduceIte, Comp.inlR, Expr.eval, wireEval, h1_s, h1_z]
+    simp only [Expr.eval, wireEval, h1_s, h1_z]
     dsimp only [compQFit, wireEval, Expr.eval, Env.get]
   · -- `.tr`
     have hPred : sessPubQPred ℓ n_red (.inl (.inl (.inl (.inl (.inl ((h, p), msg)))))) := by
@@ -1757,10 +1750,8 @@ private theorem lWire_static_handle_enc_tight_x {Pt : Type} [BitCodec Pt] [Inhab
           have hxq := wireQC_XQ_enc_le (Pt := Pt) (ℓ := ℓ) (n := n_red) hw0 C encT (ids, (hdr, m1))
           dsimp only [sessSendMaxSlot, fsWireAnsCap, LinkSlices.sessSendMaxSlot] at ha_m_le hxq ⊢; omega
         · simp only [exprExtra, Expr.eval, Env.get]; cases rOut <;> exact le_rfl
-  · dsimp only [reSampC, liftC, liftE, guardQ, Comp.wk1]
-    simp only [qFree_renameM, hqf_hdr, qFree_saltOfSlotAdExpr, qFree_eqSaltExpr, qFree_lIdsExpr, qFree,
-      Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-    dsimp only [Comp.wk1, Comp.renameM, Expr.renameM]
+  · dsimp only [reSampC, liftC, liftE, guardQ, qFree, Comp.wk1]
+    simp only [Bool.and_self, ↓reduceIte]
     exact ⟨fun v hv => wireEval_ite_cases _ _ _ _ v (fun _ hv' => by cases mem_gsupp_pure hv'; dsimp only [lWireReach] at hReach; simp only [lWireReach, Expr.eval, Env.get]; exact ⟨by have := hReach.1; omega, hReach.2⟩) (fun h => Bool.noConfusion h) hv,
       exactX_ite_le A₀ E EC₀ _ _ _ _ _ (fun _ => by simp only [exactX, exprExtra]; exact Nat.zero_le _) (fun h => Bool.noConfusion h)⟩
 
@@ -2108,10 +2099,13 @@ private theorem lWireRed_queries_bounds {ℓ w q : ℕ} {Pt : Type} [BitCodec Pt
     exact hEq
   have hStaticQ0 : cHdl_stat.queries wPrim0 (fun _ => 0) ≤ 2 ∧ cHdl_stat.queries wGame0 (fun _ => 0) ≤ 1 := by
     have hqf_hdr : qFree (fsTblAdv ℓ Pt C encT (WireG ℓ)) (lHeaderExpr ℓ Pt C encT (Γ := [slotAdT]) (.var .zero)) = false := rfl
-    refine ⟨?_, ?_⟩ <;> (
+    have hAny : ∀ (wQ0 : I_op_w.Tag → ℕ) (a : ℕ), (∀ p, wQ0 (.inl p) = a) →
+        cHdl_stat.queries wQ0 (fun _ => 0) ≤
+          max (a + wQ0 (.inr (.inr .enc)))
+            (a + (a + wQ0 (.inr (.inr .dec)))) := fun wQ0 a ha => by
       dsimp only [cHdl_stat, LW_Lift, I_op_w, LW_I_op, LW_I_R, wireOtccaTargetIfaceR,
         wireOtccaTargetIface, reSampI,
-        wPrim0, wGame0, fsLWireRedAtomic, compilePureRed, lWireRedProg,
+        fsLWireRedAtomic, compilePureRed, lWireRedProg,
         lWireEncC, lWireDecC,
         wireSlotE, queryWireEncC,
         queryWireDecC, saltOfE,
@@ -2137,7 +2131,16 @@ private theorem lWireRed_queries_bounds {ℓ w q : ℕ} {Pt : Type} [BitCodec Pt
         qFree_eqWireSignalHdrExpr, qFree_fitPlainExpr, qFree, Bool.and_self, Bool.and_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
       dsimp only [Comp.wk1, Comp.renameM, Expr.renameM]
       simp only [liftE_renameM_eq, liftE_eqWireSignalHdrExpr_eq, liftE_lHeaderExpr_eq]
-      dsimp only [Comp.renameM]; simp only [Comp.queries]; omega)
+      dsimp only [Comp.renameM]
+      dsimp only [I_op_w, LW_I_op, LW_I_R, wireOtccaTargetIfaceR, wireOtccaTargetIface, reSampI,
+        wireRedIface, wireIface, ReductionDsl.Iface.withSamp, saltWireOps, wireOps,
+        ReductionDsl.Ops.sum,
+        Computational.Proofs.SpecLemmas.Reductions.Primitives.OTCCA.CostedTables.otccaOps] at ha
+      simp only [Comp.queries, ha, Nat.zero_add, Nat.add_zero, Nat.max_self,
+        Nat.zero_max, Nat.max_zero]
+      clear * -; omega
+    exact ⟨(hAny wPrim0 1 (fun _ => rfl)).trans (by dsimp only [wPrim0]; omega),
+      (hAny wGame0 0 (fun _ => rfl)).trans (by dsimp only [wGame0]; omega)⟩
   rw [hR_eq]
   exact ⟨by rw [hInit0]; exact ⟨trivial, trivial, trivial, trivial⟩,
     by rw [hFin0]; exact ⟨trivial, trivial, trivial, ⟨trivial, trivial⟩, trivial⟩,
@@ -2231,7 +2234,7 @@ private theorem lWire_static_cDepth_bounds {Pt : Type} [BitCodec Pt] [DecidableE
     rintro (e | (_ | _ | e)) <;> first | exact nomatch e | (dsimp only [M, lWireMacroBundle, FsSim2Base.cDepth, FsSim2Base.eDepth]; omega)
   have hQuery : ∀ g, FsSim2Base.cDepth (M.queryMacro g) ≤ 5 := by
     intro g; cases g <;> (dsimp only [M, lWireMacroBundle, FsSim2Base.cDepth, FsSim2Base.eDepth]; omega)
-  refine ⟨(cDepth_compilePureComp_le_src M dOp 5 hOp hSamp hQuery _).trans (by dsimp only [lWireRedProg, srcCDepth, srcEDepth]; omega),
+  refine ⟨(cDepth_compilePureComp_le_src M dOp 5 hOp hSamp hQuery _).trans (by dsimp only [lWireRedProg, srcCDepth, srcEDepth]; decide),
     (cDepth_compilePureComp_le_src M dOp 5 hOp hSamp hQuery _).trans (by
       dsimp only [lWireRedProg, lWireEncC,
         lWireDecC, wireSlotE,
@@ -2240,10 +2243,10 @@ private theorem lWire_static_cDepth_bounds {Pt : Type} [BitCodec Pt] [DecidableE
         idsOfE, hdrOfE,
         eqHdrE, fitPlainE,
         orE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, Expr.v7, dOp, srcCDepth, srcEDepth]
-      omega),
+      decide),
     (cDepth_compilePureComp_le_src M dOp 5 hOp hSamp hQuery _).trans (by
       dsimp only [lWireRedProg, lWireFinishC,
-        orE, sampleWireBoolC, Expr.v0, Expr.v1, srcCDepth, srcEDepth]; omega)⟩
+        orE, sampleWireBoolC, Expr.v0, Expr.v1, srcCDepth, srcEDepth]; decide)⟩
 
 private theorem lWireRed_dyn_cost_and_layout {ℓ w n_red q : ℕ} {Pt : Type}
     [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -2323,19 +2326,22 @@ private theorem lWireRed_dyn_cost_and_layout {ℓ w n_red q : ℕ} {Pt : Type}
     have hEq := congr_instDynRed_reSampC_init_sigma L f defaultIdKey defaultIdKey (σ₀ := LW_σ ℓ Pt)
       rfl rfl hInst0 (fun _ _ c => (LW_Lift C encT hw0 c).cost)
     rw [hEq, hMaxLIds.1] at h1
-    dsimp only [LW_Lift, LW_I_R, wireOtccaTargetIfaceR, f, L, C_max] at h1 hStI ⊢; omega
+    dsimp only [LW_Lift, LW_I_R, wireOtccaTargetIfaceR, f, L, C_max] at h1 hStI ⊢
+    clear * - h1 hStI; omega
   · rw [hR0_S]; refine hWrap.1.2.1.trans ?_; erw [cost_inlR]
     have h1 := hCostPh X₀.handle
     have hEq := congr_instDynRed_reSampC_handle_sigma L f defaultIdKey defaultIdKey (σ₀ := LW_σ ℓ Pt)
       rfl rfl hInst0 (fun _ _ c => (LW_Lift C encT hw0 c).cost)
     rw [hEq] at h1; have hm := hMaxLIds.2.1
-    dsimp only [LW_Lift, LW_I_R, wireOtccaTargetIfaceR, f, L, X₀, C_max] at h1 hStS hm ⊢; omega
+    dsimp only [LW_Lift, LW_I_R, wireOtccaTargetIfaceR, f, L, X₀, C_max] at h1 hStS hm ⊢
+    clear * - h1 hStS hm; omega
   · rw [hR0_F]; refine hWrap.1.2.2.trans ?_; erw [cost_inlR]
     have h1 := hCostPh X₀.finish
     have hEq := congr_instDynRed_reSampC_finish_sigma L f defaultIdKey defaultIdKey (σ₀ := LW_σ ℓ Pt)
       rfl rfl hInst0 (fun _ _ c => (LW_Lift C encT hw0 c).cost)
     rw [hEq, hMaxLIds.2.2] at h1
-    dsimp only [LW_Lift, LW_I_R, wireOtccaTargetIfaceR, f, L, C_max] at h1 hStF ⊢; omega
+    dsimp only [LW_Lift, LW_I_R, wireOtccaTargetIfaceR, f, L, C_max] at h1 hStF ⊢
+    clear * - h1 hStF; omega
   · rw [hR0_I]
     dsimp only [dynInitWrap, Expr.v0, Expr.v1, Expr.v2,
       ElimDynTransferBase.cDepth,
@@ -2349,7 +2355,9 @@ private theorem lWireRed_dyn_cost_and_layout {ℓ w n_red q : ℕ} {Pt : Type}
     rw [hEq] at h1
     have h2 := hDepSt (fsLWireRedAtomic (Pt := Pt) C ℓ encT
       (idsOf defaultIdKey defaultIdKey) (fsQ q)).init
-    have h3 := hStD.1; dsimp only [LW_Lift, LW_I_R, wireOtccaTargetIfaceR, f, L] at h1 h2 ⊢; omega
+    have h3 := hStD.1
+    dsimp only [LW_Lift, LW_I_R, wireOtccaTargetIfaceR, f, L] at h1 h2 ⊢
+    clear * - h1 h2 h3; omega
   · rw [hR0_S]
     dsimp only [dynHandleWrap, Expr.v0, Expr.v2, Expr.v3,
       ElimDynTransferBase.cDepth,
@@ -2363,7 +2371,9 @@ private theorem lWireRed_dyn_cost_and_layout {ℓ w n_red q : ℕ} {Pt : Type}
     rw [hEq] at h1
     have h2 := hDepSt (fsLWireRedAtomic (Pt := Pt) C ℓ encT
       (idsOf defaultIdKey defaultIdKey) (fsQ q)).handle
-    have h3 := hStD.2.1; dsimp only [LW_Lift, LW_I_R, wireOtccaTargetIfaceR, f, L] at h1 h2 ⊢; omega
+    have h3 := hStD.2.1
+    dsimp only [LW_Lift, LW_I_R, wireOtccaTargetIfaceR, f, L] at h1 h2 ⊢
+    clear * - h1 h2 h3; omega
   · rw [hR0_F]
     dsimp only [dynFinishWrap, Expr.v0, Expr.v2,
       ElimDynTransferBase.cDepth,
@@ -2377,7 +2387,9 @@ private theorem lWireRed_dyn_cost_and_layout {ℓ w n_red q : ℕ} {Pt : Type}
     rw [hEq] at h1
     have h2 := hDepSt (fsLWireRedAtomic (Pt := Pt) C ℓ encT
       (idsOf defaultIdKey defaultIdKey) (fsQ q)).finish
-    have h3 := hStD.2.2; dsimp only [LW_Lift, LW_I_R, wireOtccaTargetIfaceR, f, L] at h1 h2 ⊢; omega
+    have h3 := hStD.2.2
+    dsimp only [LW_Lift, LW_I_R, wireOtccaTargetIfaceR, f, L] at h1 h2 ⊢
+    clear * - h1 h2 h3; omega
 
 private theorem lWireR0_sigma_eq {ℓ w q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt]
     (hw0 : 0 < w) (C : Crypto) (encT : Pt → PublicKey) :

@@ -21,9 +21,13 @@ public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DotCommon -- proof-setu
 import GeneratedLean.CryptoAtoms
 import LibsignalBinary.Proofs.Crypto.MlKem.AutoMlKemEngine
 import LibsignalBinary.Proofs.Crypto.MlKem.AutoDotEngine
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
+meta import Lean
+meta import ProofLib
 meta import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdStep
 meta import LibsignalBinary.Proofs.Crypto.MlKem.AutoMlKemEngine
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 
 /-!
 # Unified Kyber-1024 NEON Dot Products (`Ntt1024Dot`)
@@ -35,9 +39,520 @@ Unified `AutoDotEngine` proofs for all 5 Kyber-1024 NEON dot-product loops:
 
 set_option autoImplicit false
 
-public section
-
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot
+
+private theorem dot_shift8_or_eq_add (a b : Nat) (hb : b < 256) :
+    a <<< 8 ||| b = a * 256 + b := by
+  apply Nat.eq_of_testBit_eq; intro i
+  rw [Nat.testBit_or, Nat.testBit_shiftLeft, show a * 256 + b = 2 ^ 8 * a + b by omega,
+      Nat.testBit_two_pow_mul_add a (show b < 2 ^ 8 by omega) i]
+  by_cases hi : i < 8
+  · have hge : ¬(i ≥ 8) := by omega
+    simp [hi, hge]
+  · have hge : i ≥ 8 := by omega
+    have hb0 : b.testBit i = false := Nat.testBit_lt_two_pow (by
+      have hpow : 2 ^ 8 ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) hge; omega)
+    simp [hi, hge, hb0]
+
+private theorem dot_fastWordEq (b0 b1 b2 b3 : BitVec 8) (w : BitVec 32) :
+    Nat.beq
+      (Nat.add b0.toFin.val
+        (Nat.mul 256 (Nat.add b1.toFin.val
+          (Nat.mul 256 (Nat.add b2.toFin.val (Nat.mul 256 b3.toFin.val))))))
+      w.toFin.val = ((b3 ++ b2 ++ b1 ++ b0) == w) := by
+  have hval : (b3 ++ b2 ++ b1 ++ b0).toNat =
+      b0.toFin.val + 256 * (b1.toFin.val + 256 * (b2.toFin.val + 256 * b3.toFin.val)) := by
+    simp only [BitVec.toNat_append]
+    rw [dot_shift8_or_eq_add _ _ b2.isLt, dot_shift8_or_eq_add _ _ b1.isLt, dot_shift8_or_eq_add _ _ b0.isLt]
+    change _ = b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)); omega
+  change Nat.beq _ w.toNat = ((b3 ++ b2 ++ b1 ++ b0) == w)
+  have hbeq : ((b3 ++ b2 ++ b1 ++ b0) == w) = Nat.beq (b3 ++ b2 ++ b1 ++ b0).toNat w.toNat := by
+    cases h : ((b3 ++ b2 ++ b1 ++ b0) == w)
+    · symm; cases hb : Nat.beq (b3 ++ b2 ++ b1 ++ b0).toNat w.toNat
+      · rfl
+      · have heq := BitVec.eq_of_toNat_eq (Nat.eq_of_beq_eq_true hb); subst heq; simp at h
+    · symm; rw [beq_iff_eq] at h; subst h; exact Nat.beq_refl _
+  rw [hbeq, hval]; rfl
+
+private inductive VerifyBsDot where
+  | err | ok (bs : List (BitVec 8))
+
+private noncomputable def fastVerifyNoRelDot :
+    AtomSep.ObjLink.CodeWordTree → Nat → List (BitVec 8) → VerifyBsDot :=
+  @AtomSep.ObjLink.CodeWordTree.rec (fun _ => Nat → List (BitVec 8) → VerifyBsDot)
+    (fun span bs => @Bool.rec (fun _ => VerifyBsDot) .err (.ok bs) (Nat.beq span 0))
+    (fun w? span bs =>
+      @Bool.rec (fun _ => VerifyBsDot) .err
+        (@List.rec (BitVec 8) (fun _ => VerifyBsDot) .err
+          (fun b0 bs1 _ => @List.rec (BitVec 8) (fun _ => VerifyBsDot) .err
+            (fun b1 bs2 _ => @List.rec (BitVec 8) (fun _ => VerifyBsDot) .err
+              (fun b2 bs3 _ => @List.rec (BitVec 8) (fun _ => VerifyBsDot) .err
+                (fun b3 bs' _ =>
+                  @Option.rec (BitVec 32) (fun _ => VerifyBsDot) .err
+                    (fun w => @Bool.rec (fun _ => VerifyBsDot) .err (.ok bs')
+                      (Nat.beq (Nat.add b0.toFin.val (Nat.mul 256 (Nat.add b1.toFin.val
+                        (Nat.mul 256 (Nat.add b2.toFin.val (Nat.mul 256 b3.toFin.val)))))) w.toFin.val))
+                    w?) bs3) bs2) bs1) bs) (Nat.beq span 1))
+    (fun w span bs =>
+      @Bool.rec (fun _ => VerifyBsDot) .err
+        (@List.rec (BitVec 8) (fun _ => VerifyBsDot) .err
+          (fun b0 bs1 _ => @List.rec (BitVec 8) (fun _ => VerifyBsDot) .err
+            (fun b1 bs2 _ => @List.rec (BitVec 8) (fun _ => VerifyBsDot) .err
+              (fun b2 bs3 _ => @List.rec (BitVec 8) (fun _ => VerifyBsDot) .err
+                (fun b3 bs' _ => @Bool.rec (fun _ => VerifyBsDot) .err (.ok bs')
+                  (Nat.beq (Nat.add b0.toFin.val (Nat.mul 256 (Nat.add b1.toFin.val
+                    (Nat.mul 256 (Nat.add b2.toFin.val (Nat.mul 256 b3.toFin.val)))))) w.toFin.val))
+                bs3) bs2) bs1) bs) (Nat.beq span 1))
+    (fun half _ _ ihl ihr span bs =>
+      @Bool.rec (fun _ => VerifyBsDot) .err
+        (@VerifyBsDot.rec (fun _ => VerifyBsDot) .err (fun bs1 => ihr (Nat.sub span half) bs1) (ihl half bs))
+        (Nat.ble half span))
+
+private theorem fastVerifyNoRelDot_sound :
+    ∀ (t : AtomSep.ObjLink.CodeWordTree) (span off : Nat) (bs bs' : List (BitVec 8)),
+      fastVerifyNoRelDot t span bs = .ok bs' →
+      AtomSep.ObjLink.verifyCodeWordTreeFor AtomSep.ObjLink.arm64RelocArch t span off bs [] = some (bs', [])
+  | .empty, 0, _, _, _, h => by cases h; rfl
+  | .empty, _ + 1, _, _, _, h => by cases h
+  | .leaf w?, span, off, bs, bs', h => by
+    cases span with
+    | zero => cases h
+    | succ s => cases s with
+      | succ _ => cases h
+      | zero =>
+        cases bs with | nil => cases h | cons b0 bs1 =>
+        cases bs1 with | nil => cases h | cons b1 bs2 =>
+        cases bs2 with | nil => cases h | cons b2 bs3 =>
+        cases bs3 with | nil => cases h | cons b3 bs4 =>
+        cases w? with
+        | none => cases h
+        | some w =>
+          change @Bool.rec (fun _ => VerifyBsDot) .err (.ok bs4) (Nat.beq _ w.toFin.val) = .ok bs' at h
+          rw [dot_fastWordEq] at h
+          cases hw : ((b3 ++ b2 ++ b1 ++ b0) == w)
+          · rw [hw] at h; cases h
+          · rw [hw] at h; cases h; simp [AtomSep.ObjLink.verifyCodeWordTreeFor, AtomSep.ObjLink.dropRelocsLtFor, AtomSep.ObjLink.noRelocAtHeadFor, hw]
+  | .relocLeaf w, span, off, bs, bs', h => by
+    cases span with
+    | zero => cases h
+    | succ s => cases s with
+      | succ _ => cases h
+      | zero =>
+        cases bs with | nil => cases h | cons b0 bs1 =>
+        cases bs1 with | nil => cases h | cons b1 bs2 =>
+        cases bs2 with | nil => cases h | cons b2 bs3 =>
+        cases bs3 with | nil => cases h | cons b3 bs4 =>
+        change @Bool.rec (fun _ => VerifyBsDot) .err (.ok bs4) (Nat.beq _ w.toFin.val) = .ok bs' at h
+        rw [dot_fastWordEq] at h
+        cases hw : ((b3 ++ b2 ++ b1 ++ b0) == w)
+        · rw [hw] at h; cases h
+        · rw [hw] at h; cases h; simp [AtomSep.ObjLink.verifyCodeWordTreeFor, hw]
+  | .branch half l r, span, off, bs, bs', h => by
+    change @Bool.rec (fun _ => VerifyBsDot) .err
+      (@VerifyBsDot.rec (fun _ => VerifyBsDot) .err (fun bs1 => fastVerifyNoRelDot r (Nat.sub span half) bs1)
+        (fastVerifyNoRelDot l half bs)) (Nat.ble half span) = .ok bs' at h
+    cases hle : Nat.ble half span
+    · rw [hle] at h; cases h
+    · rw [hle] at h; have hle' : half ≤ span := Nat.ble_eq.mp hle
+      cases hl : fastVerifyNoRelDot l half bs with
+      | err => rw [hl] at h; cases h
+      | ok bs1 =>
+        rw [hl] at h; unfold AtomSep.ObjLink.verifyCodeWordTreeFor
+        simp only [hle', ↓reduceIte, fastVerifyNoRelDot_sound l half off bs bs1 hl]
+        exact fastVerifyNoRelDot_sound r (span - half) (off + 4 * half) bs1 bs' h
+
+private theorem fastVerifyNoRelDotValid_sound
+    (tree : AtomSep.ObjLink.CodeWordTree) (atom : AtomSep.ObjLink.CodeAtom) (nWords : Nat)
+    (halign : (Nat.max atom.align 4 % 4 == 0) = true) (hnorel : atom.relocs = [])
+    (h : (@VerifyBsDot.rec (fun _ => Bool) false (fun _ => true) (fastVerifyNoRelDot tree nWords atom.bytes)) = true) :
+    tree.Valid atom nWords = true := by
+  unfold AtomSep.ObjLink.CodeWordTree.Valid AtomSep.ObjLink.CodeWordTree.ValidFor
+  change ((Nat.max atom.align 4 % 4 == 0 &&
+      AtomSep.ObjLink.relocsSortedFromFor AtomSep.ObjLink.arm64RelocArch 0 atom.relocs &&
+      (AtomSep.ObjLink.verifyCodeWordTreeFor AtomSep.ObjLink.arm64RelocArch tree nWords 0 atom.bytes atom.relocs).isSome) = true)
+  cases hv : fastVerifyNoRelDot tree nWords atom.bytes with
+  | err => rw [hv] at h; cases h
+  | ok bs' => rw [hnorel, fastVerifyNoRelDot_sound tree nWords 0 atom.bytes bs' hv]; simp_all [AtomSep.ObjLink.relocsSortedFromFor]
+
+local elab "#derive_wtree_norel_dot" id:ident : command => do
+  let atomDeclName ← Lean.Elab.Command.liftCoreM (Lean.Elab.realizeGlobalConstNoOverloadWithInfo id)
+  let atomExpr := Lean.mkConst atomDeclName
+  let (words, rawWords, tExpr, nWords) ← Lean.Elab.Command.liftCoreM do
+    Lean.withoutExporting do Lean.Meta.MetaM.run' do
+      let some res ← AtomSep.SymExecImpl.computeAtomWordTreeFromAtom? atomExpr (minWords := 1)
+        | throwError "failed to compute CodeWordTree for `{atomDeclName}`"
+      return res
+  let env ← Lean.getEnv; let curNs ← Lean.getCurrNamespace
+  let userDeclName := (Lean.privateToUserName? atomDeclName).getD atomDeclName
+  let baseFull := curNs ++ Lean.Name.mkSimple userDeclName.getString!
+  let defName := Lean.mkPrivateName env (baseFull.appendAfter "_wtree")
+  let okName := Lean.mkPrivateName env (baseFull.appendAfter "_wtree_ok")
+  let validCall := Lean.mkApp3 (Lean.mkConst ``AtomSep.ObjLink.CodeWordTree.Valid) (Lean.mkConst defName) atomExpr (Lean.mkNatLit nWords)
+  let okTy := Lean.mkApp3 (Lean.mkConst ``Eq [Lean.Level.one]) (Lean.mkConst ``Bool) validCall (Lean.mkConst ``Bool.true)
+  let okPrf := Lean.mkAppN (Lean.mkConst ``fastVerifyNoRelDotValid_sound)
+    #[Lean.mkConst defName, atomExpr, Lean.mkNatLit nWords,
+      Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Bool) (Lean.mkConst ``Bool.true),
+      Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one])
+        (Lean.mkApp (Lean.mkConst ``List [Lean.Level.zero]) (Lean.mkConst ``AtomSep.ObjLink.RelocSite))
+        (Lean.mkApp (Lean.mkConst ``List.nil [Lean.Level.zero]) (Lean.mkConst ``AtomSep.ObjLink.RelocSite)),
+      Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Bool) (Lean.mkConst ``Bool.true)]
+  Lean.Elab.Command.liftCoreM do
+    Lean.withExporting (isExporting := false) do
+      Lean.addDecl (.defnDecl (Lean.mkDefinitionValEx defName [] (Lean.mkConst ``AtomSep.ObjLink.CodeWordTree) tExpr (.regular 0) .safe [defName]))
+      Lean.enableRealizationsForConst defName
+      Lean.Meta.MetaM.run' (Lean.Meta.check okTy)
+      Lean.addDecl (.thmDecl { name := okName, levelParams := [], type := okTy, value := okPrf })
+      Lean.enableRealizationsForConst okName
+      AtomSep.registerCodeWordTreeDecl { atomName := atomDeclName, treeDef := defName, treeOk := okName, nWords := nWords, isPublic := false }
+    AtomSep.atomWordTreeDataCache.modify fun m => m.insert atomDeclName (some (words, tExpr, nWords))
+    AtomSep.SymExecImpl.atomRawWordsCache.modify fun m => m.insert atomDeclName (some rawWords)
+
+private meta def evalDotNat? (e : Lean.Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  match ec with
+  | .lit (.natVal n) => some n
+  | _ =>
+    if ec.isAppOfArity ``OfNat.ofNat 3 then
+      match (ec.getArg! 1).cleanupAnnotations with
+      | .lit (.natVal n) => some n
+      | _ => none
+    else none
+
+private meta def evalDotBv32? (e : Lean.Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  if ec.isAppOfArity ``BitVec.ofNat 2 then
+    if evalDotNat? (ec.getArg! 0) == some 32 then evalDotNat? (ec.getArg! 1) else none
+  else if ec.isAppOfArity ``OfNat.ofNat 3 then
+    evalDotNat? (ec.getArg! 1)
+  else none
+
+private meta def mkDotWord32FromTreeProof (atomExpr treeConst treeOkConst : Lean.Expr)
+    (nWords : Nat) (offExpr wExpr : Lean.Expr) : Lean.MetaM Lean.Expr := do
+  let bv32Ty := Lean.mkApp (Lean.mkConst ``BitVec) (Lean.mkNatLit 32)
+  let optBv32 := Lean.mkApp (Lean.mkConst ``Option [Lean.Level.zero]) bv32Ty
+  let modExpr ← Lean.Meta.mkAppM ``HMod.hMod #[offExpr, Lean.mkNatLit 4]
+  let hAlign ← Lean.Meta.mkExpectedTypeHint
+    (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Nat) (Lean.mkNatLit 0))
+    (← Lean.Meta.mkEq modExpr (Lean.mkNatLit 0))
+  let divExpr ← Lean.Meta.mkAppM ``HDiv.hDiv #[offExpr, Lean.mkNatLit 4]
+  let lkpExpr := Lean.mkApp2 (Lean.mkConst ``AtomSep.ObjLink.CodeWordTree.lookupRaw) treeConst divExpr
+  let someW := Lean.mkApp2 (Lean.mkConst ``Option.some [Lean.Level.zero]) bv32Ty wExpr
+  let hLookup ← Lean.Meta.mkExpectedTypeHint
+    (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) optBv32 someW)
+    (← Lean.Meta.mkEq lkpExpr someW)
+  return Lean.mkAppN (Lean.mkConst ``AtomSep.ObjLink.CodeWordTree.word32OfBytesLE_of_lookupRaw)
+    #[atomExpr, treeConst, Lean.mkNatLit nWords, offExpr, wExpr, treeOkConst, hAlign, hLookup]
+
+private meta def rewriteDecodeFastCoreDot? (e : Lean.Expr) : Lean.MetaM (Option Lean.Expr) := do
+  let fn := e.getAppFn
+  let some nm := fn.constName? | return none
+  if nm.toString.startsWith "LibsignalBinary.Proofs.Crypto.MlKem.SimdEval.decode_" && e.getAppNumArgs ≥ 2 then
+    let wLit := (e.getArg! 0).cleanupAnnotations
+    let instExpr := e.getArg! 1
+    if wLit.isAppOfArity ``BitVec.ofNat 2 then
+      if let some nVal := (wLit.getArg! 1).cleanupAnnotations.rawNatLit? then
+        let nLit := Lean.mkRawNatLit nVal
+        let optNat := Lean.mkApp (Lean.mkConst ``Option [Lean.Level.zero]) (Lean.mkConst ``Nat)
+        let someN := Lean.mkApp2 (Lean.mkConst ``Option.some [Lean.Level.zero]) (Lean.mkConst ``Nat) nLit
+        let encCall := Lean.mkApp (Lean.mkConst ``AtomSep.FastDecode.encodeFastNat) instExpr
+        if ← Lean.Meta.isDefEq encCall someN then
+          let hEnc ← Lean.Meta.mkExpectedTypeHint
+            (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) optNat someN) (← Lean.Meta.mkEq encCall someN)
+          return some (Lean.mkApp3 (Lean.mkConst ``AtomSep.FastDecode.decode_of_encodeFastNat) instExpr nLit hEnc)
+  return none
+
+private theorem dot_readV0 (r : AtomSep.MachineRegs) : r.readVReg128 0#5 = r.simd.v0 := rfl
+private theorem dot_readV1 (r : AtomSep.MachineRegs) : r.readVReg128 1#5 = r.simd.v1 := rfl
+private theorem dot_readV2 (r : AtomSep.MachineRegs) : r.readVReg128 2#5 = r.simd.v2 := rfl
+private theorem dot_readV3 (r : AtomSep.MachineRegs) : r.readVReg128 3#5 = r.simd.v3 := rfl
+private theorem dot_readV4 (r : AtomSep.MachineRegs) : r.readVReg128 4#5 = r.simd.v4 := rfl
+private theorem dot_readV5 (r : AtomSep.MachineRegs) : r.readVReg128 5#5 = r.simd.v5 := rfl
+private theorem dot_readV6 (r : AtomSep.MachineRegs) : r.readVReg128 6#5 = r.simd.v6 := rfl
+private theorem dot_readV7 (r : AtomSep.MachineRegs) : r.readVReg128 7#5 = r.simd.v7 := rfl
+private theorem dot_readV8 (r : AtomSep.MachineRegs) : r.readVReg128 8#5 = r.simd.v8 := rfl
+private theorem dot_readV9 (r : AtomSep.MachineRegs) : r.readVReg128 9#5 = r.simd.v9 := rfl
+private theorem dot_readV10 (r : AtomSep.MachineRegs) : r.readVReg128 10#5 = r.simd.v10 := rfl
+private theorem dot_readV11 (r : AtomSep.MachineRegs) : r.readVReg128 11#5 = r.simd.v11 := rfl
+private theorem dot_readV12 (r : AtomSep.MachineRegs) : r.readVReg128 12#5 = r.simd.v12 := rfl
+private theorem dot_readV13 (r : AtomSep.MachineRegs) : r.readVReg128 13#5 = r.simd.v13 := rfl
+private theorem dot_readV14 (r : AtomSep.MachineRegs) : r.readVReg128 14#5 = r.simd.v14 := rfl
+private theorem dot_readV15 (r : AtomSep.MachineRegs) : r.readVReg128 15#5 = r.simd.v15 := rfl
+private theorem dot_readV16 (r : AtomSep.MachineRegs) : r.readVReg128 16#5 = r.simd.v16 := rfl
+private theorem dot_readV17 (r : AtomSep.MachineRegs) : r.readVReg128 17#5 = r.simd.v17 := rfl
+private theorem dot_readV18 (r : AtomSep.MachineRegs) : r.readVReg128 18#5 = r.simd.v18 := rfl
+private theorem dot_readV19 (r : AtomSep.MachineRegs) : r.readVReg128 19#5 = r.simd.v19 := rfl
+private theorem dot_readV20 (r : AtomSep.MachineRegs) : r.readVReg128 20#5 = r.simd.v20 := rfl
+private theorem dot_readV21 (r : AtomSep.MachineRegs) : r.readVReg128 21#5 = r.simd.v21 := rfl
+private theorem dot_readV22 (r : AtomSep.MachineRegs) : r.readVReg128 22#5 = r.simd.v22 := rfl
+private theorem dot_readV23 (r : AtomSep.MachineRegs) : r.readVReg128 23#5 = r.simd.v23 := rfl
+private theorem dot_readV24 (r : AtomSep.MachineRegs) : r.readVReg128 24#5 = r.simd.v24 := rfl
+private theorem dot_readV25 (r : AtomSep.MachineRegs) : r.readVReg128 25#5 = r.simd.v25 := rfl
+private theorem dot_readV26 (r : AtomSep.MachineRegs) : r.readVReg128 26#5 = r.simd.v26 := rfl
+private theorem dot_readV27 (r : AtomSep.MachineRegs) : r.readVReg128 27#5 = r.simd.v27 := rfl
+private theorem dot_readV28 (r : AtomSep.MachineRegs) : r.readVReg128 28#5 = r.simd.v28 := rfl
+private theorem dot_readV29 (r : AtomSep.MachineRegs) : r.readVReg128 29#5 = r.simd.v29 := rfl
+private theorem dot_readV30 (r : AtomSep.MachineRegs) : r.readVReg128 30#5 = r.simd.v30 := rfl
+private theorem dot_readV31 (r : AtomSep.MachineRegs) : r.readVReg128 31#5 = r.simd.v31 := rfl
+
+private meta def dotReadVNames : Array Lean.Name := #[
+  ``dot_readV0, ``dot_readV1, ``dot_readV2, ``dot_readV3, ``dot_readV4, ``dot_readV5, ``dot_readV6, ``dot_readV7,
+  ``dot_readV8, ``dot_readV9, ``dot_readV10, ``dot_readV11, ``dot_readV12, ``dot_readV13, ``dot_readV14, ``dot_readV15,
+  ``dot_readV16, ``dot_readV17, ``dot_readV18, ``dot_readV19, ``dot_readV20, ``dot_readV21, ``dot_readV22, ``dot_readV23,
+  ``dot_readV24, ``dot_readV25, ``dot_readV26, ``dot_readV27, ``dot_readV28, ``dot_readV29, ``dot_readV30, ``dot_readV31]
+
+private meta def evalDotBv5? (e : Lean.Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  if ec.isAppOfArity ``BitVec.ofNat 2 then
+    if evalDotNat? (ec.getArg! 0) == some 5 then evalDotNat? (ec.getArg! 1) else none
+  else if ec.isAppOfArity ``OfNat.ofNat 3 then evalDotNat? (ec.getArg! 1)
+  else none
+
+private meta partial def rewriteDotProof (atomNm : Lean.Name) (atomExpr : Lean.Expr)
+    (wtInfo? : Option (Lean.Expr × Lean.Expr × Nat)) (e : Lean.Expr) :
+    Lean.MonadCacheT Lean.ExprStructEq Lean.Expr Lean.MetaM Lean.Expr :=
+  Lean.checkCache (⟨e⟩ : Lean.ExprStructEq) fun _ => do
+    if let some prf ← rewriteDecodeFastCoreDot? e then return prf
+    if e.isAppOfArity ``of_decide_eq_true 3 then
+      let p := (e.getArg! 0).cleanupAnnotations
+      if p.isAppOfArity ``LE.le 4 && (p.getArg! 0).cleanupAnnotations.isConstOf ``Nat then
+        let a := p.getArg! 2; let b := p.getArg! 3
+        if !a.hasLooseBVars && !b.hasLooseBVars then
+          return Lean.mkApp3 (Lean.mkConst ``Nat.le_of_ble_eq_true) a b
+            (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Bool) (Lean.mkConst ``Bool.true))
+      else if p.isAppOfArity ``LT.lt 4 && (p.getArg! 0).cleanupAnnotations.isConstOf ``Nat then
+        let a := p.getArg! 2; let b := p.getArg! 3
+        if !a.hasLooseBVars && !b.hasLooseBVars then
+          let a1 := Lean.mkApp (Lean.mkConst ``Nat.succ) a
+          return Lean.mkApp3 (Lean.mkConst ``Nat.le_of_ble_eq_true) a1 b
+            (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Bool) (Lean.mkConst ``Bool.true))
+      else if p.isAppOfArity ``Eq 3 && (p.getArg! 0).cleanupAnnotations.isConstOf ``Nat then
+        let a := p.getArg! 1; let b := p.getArg! 2
+        if !a.hasLooseBVars && !b.hasLooseBVars && !a.hasFVar && !b.hasFVar then
+          return ← Lean.Meta.mkExpectedTypeHint
+            (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Nat) b) p
+    if e.isAppOfArity ``id 2 then
+      let ty := (e.getArg! 0).cleanupAnnotations
+      if let some (eqTy, lhs, rhs) := ty.eq? then
+        let lhsC := lhs.cleanupAnnotations
+        if lhsC.isAppOfArity ``AsmCore.word32OfBytesLE 2 || lhsC.isAppOfArity ``Arm64.word32OfBytesLE 2 then
+          if let some (treeConst, treeOkConst, nWords) := wtInfo? then
+            let bsArg := (lhsC.getArg! 0).cleanupAnnotations
+            let offExpr := lhsC.getArg! 1
+            if bsArg.isAppOfArity ``AtomSep.ObjLink.CodeAtom.bytes 1 &&
+               (bsArg.getArg! 0).cleanupAnnotations.isConstOf atomNm then
+              if let some offVal := evalDotNat? offExpr then
+                if offVal % 4 == 0 && offVal / 4 < nWords then
+                  return ← mkDotWord32FromTreeProof atomExpr treeConst treeOkConst nWords offExpr rhs
+        else if lhsC.isAppOfArity ``AtomSep.MachineRegs.readVReg128 2 then
+          let rbArg := lhsC.getArg! 0
+          let vtArg := lhsC.getArg! 1
+          if !rbArg.hasLooseBVars && !rhs.hasLooseBVars then
+            if let some idx := evalDotBv5? vtArg then
+              if idx < 32 then
+                return ← Lean.Meta.mkExpectedTypeHint (Lean.mkApp (Lean.mkConst dotReadVNames[idx]!) rbArg) ty
+        else if lhsC.isAppOfArity ``Arm64.decode 1 then
+          let wArg := lhsC.getArg! 0
+          if let some wNat := evalDotBv32? wArg then
+            let rhsC := rhs.cleanupAnnotations
+            if rhsC.isAppOfArity ``Option.some 2 then
+              let instExpr := rhsC.getArg! 1
+              let nLit := Lean.mkRawNatLit wNat
+              let optNat := Lean.mkApp (Lean.mkConst ``Option [Lean.Level.zero]) (Lean.mkConst ``Nat)
+              let someN := Lean.mkApp2 (Lean.mkConst ``Option.some [Lean.Level.zero]) (Lean.mkConst ``Nat) nLit
+              let encCall := Lean.mkApp (Lean.mkConst ``AtomSep.FastDecode.encodeFastNat) instExpr
+              if ← Lean.Meta.isDefEq encCall someN then
+                let hEnc ← Lean.Meta.mkExpectedTypeHint
+                  (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) optNat someN) (← Lean.Meta.mkEq encCall someN)
+                return Lean.mkApp3 (Lean.mkConst ``AtomSep.FastDecode.decode_of_encodeFastNat) instExpr nLit hEnc
+              if let some prf ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.mkFastDecodeProof wNat.toUInt32 wArg instExpr then
+                return prf
+              if let some prf ← LibsignalBinary.Proofs.Crypto.MlKem.SimdStep.mkFastDecodeProofCore? wNat.toUInt32 wArg instExpr then
+                return prf
+        else if eqTy.cleanupAnnotations.isConstOf ``AtomSep.MachineRegs then
+          if !lhs.hasLooseBVars && !rhs.hasLooseBVars then
+            if let some prf ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.mkFastWriteRbEq? lhs rhs then
+              return prf
+            if lhsC.isAppOfArity ``AtomSep.MachineRegs.writeVReg128 3 then
+              let inner := (lhsC.getArg! 0).cleanupAnnotations
+              let vt2 := lhsC.getArg! 1; let v2 := lhsC.getArg! 2
+              if inner.isAppOfArity ``AtomSep.MachineRegs.writeVReg128 3 then
+                let rb0 := (inner.getArg! 0).cleanupAnnotations
+                let vt1 := inner.getArg! 1; let v1 := inner.getArg! 2
+                if rb0.isAppOfArity ``AtomSep.MachineRegs.mk 35 then
+                  if let some idx1 := evalDotBv5? vt1 then
+                    let sr0 := (rb0.getArg! 34).cleanupAnnotations
+                    if idx1 < 32 && sr0.isAppOfArity ``AtomSep.SimdRegs.mk 32 then
+                      let midSr := Lean.mkAppN (Lean.mkConst ``AtomSep.SimdRegs.mk) (sr0.getAppArgs.set! idx1 v1)
+                      let midRb := Lean.mkAppN (Lean.mkConst ``AtomSep.MachineRegs.mk) ((rb0.getAppArgs.extract 0 34).push midSr)
+                      if let some h1 ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.mkFastWriteRbEq? inner midRb then
+                        let midWrite := Lean.mkApp3 (Lean.mkConst ``AtomSep.MachineRegs.writeVReg128) midRb vt2 v2
+                        if let some h2 ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.mkFastWriteRbEq? midWrite rhs then
+                          let mregsTy := Lean.mkConst ``AtomSep.MachineRegs
+                          let fnLam := Lean.Expr.lam `r mregsTy (Lean.mkApp3 (Lean.mkConst ``AtomSep.MachineRegs.writeVReg128) (.bvar 0) vt2 v2) .default
+                          let hStep := Lean.mkAppN (Lean.mkConst ``congrArg [Lean.Level.one, Lean.Level.one])
+                            #[mregsTy, mregsTy, inner, midRb, fnLam, h1]
+                          return Lean.mkAppN (Lean.mkConst ``Eq.trans [Lean.Level.one]) #[mregsTy, lhs, midWrite, rhs, hStep, h2]
+    match e with
+    | .app f a =>
+      let f' ← rewriteDotProof atomNm atomExpr wtInfo? f
+      let a' ← rewriteDotProof atomNm atomExpr wtInfo? a
+      return e.updateApp! f' a'
+    | .lam _ t b _ =>
+      let b' ← rewriteDotProof atomNm atomExpr wtInfo? b
+      return e.updateLambdaE! t b'
+    | .letE _ t v b _ =>
+      let v' ← rewriteDotProof atomNm atomExpr wtInfo? v
+      let b' ← rewriteDotProof atomNm atomExpr wtInfo? b
+      return e.updateLetE! t v' b'
+    | .mdata _ b =>
+      let b' ← rewriteDotProof atomNm atomExpr wtInfo? b
+      return e.updateMData! b'
+    | _ => return e
+
+private theorem nttMulZLoLit_of_eq (c : Nat) {v0 : BitVec 128} {a1 a2 a3 : BitVec 16}
+    (h0 : v0 = ((LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith.montZetaAt (64 + 4 * c)).zeroExtend 32).zeroExtend 128)
+    (h1 : a1 = LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith.montZetaAt (64 + 4 * c + 2))
+    (h2 : a2 = -LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith.montZetaAt (64 + 4 * c))
+    (h3 : a3 = -LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith.montZetaAt (64 + 4 * c + 2)) :
+    LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base.simdIns16
+      (LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base.simdIns16
+        (LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base.simdIns16 v0 1 a1) 2 a2) 3 a3 =
+      LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DotCommon.nttMulZLoLit c := by
+  unfold LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DotCommon.nttMulZLoLit; rw [h0, h1, h2, h3]
+
+private theorem nttMulZHiLit_of_eq (c : Nat) {v0 : BitVec 128} {a1 a2 a3 : BitVec 16}
+    (h0 : v0 = ((LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith.montZetaAt (64 + 4 * c + 1)).zeroExtend 32).zeroExtend 128)
+    (h1 : a1 = LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith.montZetaAt (64 + 4 * c + 3))
+    (h2 : a2 = -LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith.montZetaAt (64 + 4 * c + 1))
+    (h3 : a3 = -LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith.montZetaAt (64 + 4 * c + 3)) :
+    LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base.simdIns16
+      (LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base.simdIns16
+        (LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base.simdIns16 v0 1 a1) 2 a2) 3 a3 =
+      LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DotCommon.nttMulZHiLit c := by
+  unfold LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DotCommon.nttMulZHiLit; rw [h0, h1, h2, h3]
+
+local syntax (name := closeDotZetaTac) "close_dot_zeta_goals" : tactic
+
+@[local tactic closeDotZetaTac]
+private meta def elabCloseDotZeta : Lean.Elab.Tactic.Tactic
+  | `(tactic| close_dot_zeta_goals) => do
+    let gs ← Lean.Elab.Tactic.getGoals
+    let mut rem : List Lean.MVarId := []
+    for g in gs do
+      let closed ← g.withContext do
+        let tgt ← Lean.instantiateMVars (← g.getType)
+        if let some (_, lhs, rhs) := tgt.cleanupAnnotations.eq? then
+          let rhsC := rhs.cleanupAnnotations
+          let tagInfo? : Option (String × Bool × Nat) :=
+            if rhsC.isAppOfArity ``LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DotCommon.nttMulZLoLit 1 then
+              (evalDotNat? (rhsC.getArg! 0)).map fun c => (s!"lo_{c}", true, c)
+            else if rhsC.isAppOfArity ``LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DotCommon.nttMulZHiLit 1 then
+              (evalDotNat? (rhsC.getArg! 0)).map fun c => (s!"hi_{c}", false, c)
+            else none
+          if let some (tag, isLo, cNat) := tagInfo? then
+            let lhsC := lhs.cleanupAnnotations
+            if lhsC.isAppOfArity ``LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base.simdIns16 3 then
+              let l2 := (lhsC.getArg! 0).cleanupAnnotations
+              let a3 := lhsC.getArg! 2
+              if l2.isAppOfArity ``LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base.simdIns16 3 then
+                let l1 := (l2.getArg! 0).cleanupAnnotations
+                let a2 := l2.getArg! 2
+                if l1.isAppOfArity ``LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base.simdIns16 3 then
+                  let v0 := l1.getArg! 0
+                  let a1 := l1.getArg! 2
+                  let lemNm := if isLo then ``nttMulZLoLit_of_eq else ``nttMulZHiLit_of_eq
+                  let bv128 := Lean.mkApp (Lean.mkConst ``BitVec) (Lean.mkNatLit 128)
+                  let bv16 := Lean.mkApp (Lean.mkConst ``BitVec) (Lean.mkNatLit 16)
+                  let prf := Lean.mkAppN (Lean.mkConst lemNm)
+                    #[Lean.mkNatLit cNat, v0, a1, a2, a3,
+                      Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) bv128 v0,
+                      Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) bv16 a1,
+                      Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) bv16 a2,
+                      Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) bv16 a3]
+                  try
+                    if ← Lean.Meta.isDefEq (← Lean.Meta.inferType prf) tgt then
+                      g.assign prf
+                      return true
+                  catch _ => pure ()
+            if !lhs.hasFVar && !lhs.hasLooseBVars && !rhs.hasFVar && !rhs.hasLooseBVars then
+              let env ← Lean.getEnv
+              let curNs ← Lean.getCurrNamespace
+              let thmNm := Lean.mkPrivateName env (curNs ++ Lean.Name.mkSimple s!"_dot_zeta_cache_{tag}_{lhs.hash}")
+              if env.contains thmNm then
+                let c := Lean.mkConst thmNm
+                if ← Lean.Meta.isDefEq (← Lean.Meta.inferType c) tgt then
+                  g.assign c
+                  return true
+              else
+                let mTmp ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar tgt
+                Lean.Elab.Tactic.setGoals [mTmp.mvarId!]
+                try
+                  Lean.Elab.Tactic.evalTactic (← `(tactic| decide +kernel))
+                  let prf ← Lean.instantiateMVars mTmp
+                  Lean.withExporting (isExporting := false) do
+                    Lean.addDecl (.thmDecl { name := thmNm, levelParams := [], type := tgt, value := prf })
+                    Lean.enableRealizationsForConst thmNm
+                  g.assign (Lean.mkConst thmNm)
+                  return true
+                catch _ =>
+                  pure ()
+        return false
+      if !closed then
+        rem := rem ++ [g]
+    Lean.Elab.Tactic.setGoals rem
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+local syntax (name := dotFastBrStepTac) "dot_fast_br_step " ident : tactic
+
+@[local tactic dotFastBrStepTac]
+private meta def elabDotFastBrStep : Lean.Elab.Tactic.Tactic
+  | `(tactic| dot_fast_br_step $atomId:ident) => do
+    let atomNm ← Lean.resolveGlobalConstNoOverload atomId
+    let atomExpr := Lean.mkConst atomNm
+    let wtInfo? ← Lean.withExporting (isExporting := false) do
+      if let some (wtAtomNm, _, tExpr, nWords) ← AtomSep.SymExecImpl.getAtomWordTreeData? atomExpr then
+        let (defNm, okNm) ← AtomSep.SymExecImpl.ensureAtomWordTreeDecl wtAtomNm atomExpr tExpr nWords
+        pure (some (Lean.mkConst defNm, Lean.mkConst okNm, nWords))
+      else pure none
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let mSeg ← g.withContext do Lean.Meta.mkFreshExprSyntheticOpaqueMVar (← g.getType) (← g.getTag)
+    Lean.Elab.Tactic.setGoals [mSeg.mvarId!]
+    Lean.Elab.Tactic.evalTactic (← `(tactic| mlkem_step))
+    let remaining ← Lean.Elab.Tactic.getGoals
+    g.withContext do
+      let prf ← Lean.instantiateMVars mSeg
+      let prfFast ← (rewriteDotProof atomNm atomExpr wtInfo? prf).run
+      g.assign prfFast
+    Lean.Elab.Tactic.setGoals remaining
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+local syntax (name := dotNttSegTac)
+  "dot_ntt_seg " ident ppSpace ident ppSpace ident ppSpace ident " to " num : tactic
+
+@[local tactic dotNttSegTac]
+private meta def elabDotNttSeg : Lean.Elab.Tactic.Tactic
+  | `(tactic| dot_ntt_seg $atomId:ident $lenId:ident $norelId:ident $alignId:ident to $stopTok:num) => do
+    let atomNm ← Lean.resolveGlobalConstNoOverload atomId
+    let atomExpr := Lean.mkConst atomNm
+    let wtInfo? ← Lean.withExporting (isExporting := false) do
+      if let some (wtAtomNm, _, tExpr, nWords) ← AtomSep.SymExecImpl.getAtomWordTreeData? atomExpr then
+        let (defNm, okNm) ← AtomSep.SymExecImpl.ensureAtomWordTreeDecl wtAtomNm atomExpr tExpr nWords
+        pure (some (Lean.mkConst defNm, Lean.mkConst okNm, nWords))
+      else pure none
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let mSeg ← g.withContext do
+      Lean.Meta.mkFreshExprSyntheticOpaqueMVar (← g.getType) (← g.getTag)
+    Lean.Elab.Tactic.setGoals [mSeg.mvarId!]
+    Lean.Elab.Tactic.evalTactic (← `(tactic| sym_ntt_seg $atomId $lenId $norelId $alignId to $stopTok))
+    let remaining ← Lean.Elab.Tactic.getGoals
+    g.withContext do
+      let prf ← Lean.instantiateMVars mSeg
+      let prfFast ← (rewriteDotProof atomNm atomExpr wtInfo? prf).run
+      g.assign prfFast
+    Lean.Elab.Tactic.setGoals remaining
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+public section
 
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
@@ -106,29 +621,70 @@ private def qZetaOff : Nat → BitVec 64
 private def qIdxOff : Nat → BitVec 64
   | 0 => 0#64 | 1 => 0x80#64 | 2 => 0x100#64 | _ => 0x180#64
 
+private noncomputable def checkSlices (xs : List (BitVec 8)) (pos : Nat) :
+    List (Nat × List (BitVec 8)) → Bool
+  | [] => true
+  | (start, target) :: rest =>
+    let xs' := AtomSep.Process.fastDropBytes (start - pos) xs
+    (AtomSep.Process.fastMatchBytes target xs').isSome && checkSlices xs' start rest
+
+private def SlicesMatch (orig : List (BitVec 8)) : List (Nat × List (BitVec 8)) → Prop
+  | [] => True
+  | (start, target) :: rest =>
+    target = (orig.drop start).take target.length ∧ SlicesMatch orig rest
+
+private def slicesSorted (pos : Nat) : List (Nat × List (BitVec 8)) → Bool
+  | [] => true
+  | (start, _) :: rest => decide (pos ≤ start) && slicesSorted start rest
+
+private theorem checkSlices_sound :
+    ∀ (orig : List (BitVec 8)) (pos : Nat) (slices : List (Nat × List (BitVec 8))),
+      slicesSorted pos slices = true →
+      checkSlices (orig.drop pos) pos slices = true →
+      SlicesMatch orig slices
+  | _, _, [], _, _ => trivial
+  | orig, pos, (start, target) :: rest, hsort, hchk => by
+    simp only [slicesSorted, Bool.and_eq_true, decide_eq_true_eq] at hsort
+    simp only [checkSlices, Bool.and_eq_true] at hchk
+    have hdrop : AtomSep.Process.fastDropBytes (start - pos) (orig.drop pos) = orig.drop start := by
+      rw [AtomSep.Process.fastDropBytes_eq_drop, List.drop_drop, Nat.add_sub_cancel' hsort.1]
+    refine ⟨?_, ?_⟩
+    · have h1 := hchk.1
+      rw [hdrop] at h1
+      cases hm : AtomSep.Process.fastMatchBytes target (orig.drop start) with
+      | none => simp [hm] at h1
+      | some rem =>
+        have hs := AtomSep.Process.fastMatchBytes_sound target hm
+        rw [hs, List.take_left]
+    · exact checkSlices_sound orig start rest hsort.2 (hdrop ▸ hchk.2)
+
+private theorem slice_eq_of_len {orig target : List (BitVec 8)} {start len : Nat}
+    (hm : target = (orig.drop start).take target.length) (hl : target.length = len) :
+    target = (orig.drop start).take len := hl ▸ hm
+
 local macro "dot_step_q" mulAtom:ident mulLen:ident mulNoRel:ident mulAlign:ident
     zSlots:ident pSlots:ident qEq:ident pairFn:ident c0:num c1:num c2:num c3:num
     segEnd:num : tactic =>
   `(tactic| (
     rw [$zSlots:ident, $pSlots:ident, $pSlots:ident, $pSlots:ident]
-    iterate 4 (sym_ntt_seg $mulAtom $mulLen $mulNoRel $mulAlign to $segEnd)
+    iterate 4 (dot_ntt_seg $mulAtom $mulLen $mulNoRel $mulAlign to $segEnd)
     rw [← $zSlots:ident, ← $pSlots:ident, ← $pSlots:ident]
     refine finish_mul_q ($qEq (PolyVec128 (neonPolyNttMul16 _ _))
       ($pairFn (c := $c0) (by decide) ?_ ?_ _ _) ($pairFn (c := $c1) (by decide) ?_ ?_ _ _)
       ($pairFn (c := $c2) (by decide) ?_ ?_ _ _) ($pairFn (c := $c3) (by decide) ?_ ?_ _ _)) ?_
-    any_goals decide +kernel))
+    close_dot_zeta_goals))
 
 local macro "dot_step_q3" mulAtom:ident mulLen:ident mulNoRel:ident mulAlign:ident
     pairFn:ident segEnd:num : tactic =>
   `(tactic| (
     rw [ptsTo_zetaQ3_slots, ptsTo_polyQ3_slots, ptsTo_polyQ3_slots, ptsTo_polyQ3_slots]
-    iterate 3 (sym_ntt_seg $mulAtom $mulLen $mulNoRel $mulAlign to 0x0)
-    sym_ntt_seg $mulAtom $mulLen $mulNoRel $mulAlign to $segEnd
+    iterate 3 (dot_ntt_seg $mulAtom $mulLen $mulNoRel $mulAlign to 0x0)
+    dot_ntt_seg $mulAtom $mulLen $mulNoRel $mulAlign to $segEnd
     rw [← ptsTo_zetaQ3_slots, ← ptsTo_polyQ3_slots, ← ptsTo_polyQ3_slots]
     refine finish_mul_q (polyQ3Bytes_eq (PolyVec128 (neonPolyNttMul16 _ _))
       ($pairFn (c := 12) (by decide) ?_ ?_ _ _) ($pairFn (c := 13) (by decide) ?_ ?_ _ _)
       ($pairFn (c := 14) (by decide) ?_ ?_ _ _) ($pairFn (c := 15) (by decide) ?_ ?_ _ _)) ?_
-    any_goals decide +kernel))
+    close_dot_zeta_goals))
 
 local macro "dot_step_4q" pl:ident mulAtom:ident mulLen:ident mulNoRel:ident mulAlign:ident
     pairFn:ident segEnd:num stepWit:term : tactic =>
@@ -186,7 +742,7 @@ local macro "dot_br_back" brAtom:ident backOff:num targetOff:num : tactic =>
     rw [hlink.pc_zero $brAtom]
     have hstep := hlink.pc_sub $brAtom (back := BitVec.ofNat 64 $backOff) (target := BitVec.ofNat 64 $targetOff)
     cases rbI; rename_i simd; cases simd; dsimp only at hpst ⊢; subst hpst
-    rcases hne with hm | hm | hm <;> (subst hm; mlkem_step; rw [hstep]; exact hcont)))
+    rcases hne with hm | hm | hm <;> (subst hm; dot_fast_br_step $brAtom; rw [hstep]; exact hcont)))
 
 local macro "dot_br_exit" brAtom:ident endOff:num : tactic =>
   `(tactic| (
@@ -194,95 +750,156 @@ local macro "dot_br_exit" brAtom:ident endOff:num : tactic =>
     rw [hlink.pc_zero $brAtom]
     have hstep := hlink.pc_step $brAtom (delta := 4#64) (target := BitVec.ofNat 64 $endOff)
     cases rbI; rename_i simd; cases simd; dsimp only at hpst ⊢; subst hpst
-    mlkem_step; rw [hstep]
+    dot_fast_br_step $brAtom; rw [hstep]
     exact Reaches.mono_pre (sepConj_elim_right _ _) hcont))
 
 /-! ## 2. Sub-Atoms & Postcondition Predicates -/
 
 @[expose] def dotEncUZeroAtom : AtomSep.ObjLink.CodeAtom := subAtom 3000 (slice_atom_bytes% kyberEncapsNeonAtom 0x686c 0x90)
-theorem dotEncUZeroAtom_len : dotEncUZeroAtom.bytes.length = 0x90 := by decide +kernel
+theorem dotEncUZeroAtom_len : dotEncUZeroAtom.bytes.length = 0x90 := by rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem dotEncUZeroAtom_norel : dotEncUZeroAtom.relocs = [] := rfl
 theorem dotEncUZeroAtom_align : Nat.max dotEncUZeroAtom.align 4 % 4 = 0 := rfl
 
 @[expose] def dotEncUMulAtom : AtomSep.ObjLink.CodeAtom := subAtom 3001 (slice_atom_bytes% kyberEncapsNeonAtom 0x68fc 0x130)
-theorem dotEncUMulAtom_len : dotEncUMulAtom.bytes.length = 0x130 := by decide +kernel
+theorem dotEncUMulAtom_len : dotEncUMulAtom.bytes.length = 0x130 := by rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem dotEncUMulAtom_norel : dotEncUMulAtom.relocs = [] := rfl
 theorem dotEncUMulAtom_align : Nat.max dotEncUMulAtom.align 4 % 4 = 0 := rfl
 
 @[expose] def dotEncUAddAtom : AtomSep.ObjLink.CodeAtom := subAtom 3002 (slice_atom_bytes% kyberEncapsNeonAtom 0x6a2c 0x188)
-theorem dotEncUAddAtom_len : dotEncUAddAtom.bytes.length = 0x188 := by decide +kernel
+theorem dotEncUAddAtom_len : dotEncUAddAtom.bytes.length = 0x188 := by rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem dotEncUAddAtom_norel : dotEncUAddAtom.relocs = [] := rfl
 theorem dotEncUAddAtom_align : Nat.max dotEncUAddAtom.align 4 % 4 = 0 := rfl
 
 @[expose] def dotEncUBrAtom : AtomSep.ObjLink.CodeAtom := subAtom 3003 (slice_atom_bytes% kyberEncapsNeonAtom 0x6bb4 4)
 
 @[expose] def dotDecUZeroAtom : AtomSep.ObjLink.CodeAtom := subAtom 3004 (slice_atom_bytes% kyberDecapsNeonAtom 0xa1dc 0x90)
-theorem dotDecUZeroAtom_len : dotDecUZeroAtom.bytes.length = 0x90 := by decide +kernel
+theorem dotDecUZeroAtom_len : dotDecUZeroAtom.bytes.length = 0x90 := by rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem dotDecUZeroAtom_norel : dotDecUZeroAtom.relocs = [] := rfl
 theorem dotDecUZeroAtom_align : Nat.max dotDecUZeroAtom.align 4 % 4 = 0 := rfl
 
 @[expose] def dotDecUMulAtom : AtomSep.ObjLink.CodeAtom := subAtom 3005 (slice_atom_bytes% kyberDecapsNeonAtom 0xa26c 0x130)
-theorem dotDecUMulAtom_len : dotDecUMulAtom.bytes.length = 0x130 := by decide +kernel
+theorem dotDecUMulAtom_len : dotDecUMulAtom.bytes.length = 0x130 := by rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem dotDecUMulAtom_norel : dotDecUMulAtom.relocs = [] := rfl
 theorem dotDecUMulAtom_align : Nat.max dotDecUMulAtom.align 4 % 4 = 0 := rfl
 
 @[expose] def dotDecUAddAtom : AtomSep.ObjLink.CodeAtom := subAtom 3006 (slice_atom_bytes% kyberDecapsNeonAtom 0xa39c 0x188)
-theorem dotDecUAddAtom_len : dotDecUAddAtom.bytes.length = 0x188 := by decide +kernel
+theorem dotDecUAddAtom_len : dotDecUAddAtom.bytes.length = 0x188 := by rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem dotDecUAddAtom_norel : dotDecUAddAtom.relocs = [] := rfl
 theorem dotDecUAddAtom_align : Nat.max dotDecUAddAtom.align 4 % 4 = 0 := rfl
 
 @[expose] def dotDecUBrAtom : AtomSep.ObjLink.CodeAtom := subAtom 3007 (slice_atom_bytes% kyberDecapsNeonAtom 0xa524 4)
 
 @[expose] def dotEncVZeroAtom : AtomSep.ObjLink.CodeAtom := subAtom 3010 (slice_atom_bytes% kyberEncapsNeonAtom 0x8c4c 0x8c)
-theorem dotEncVZeroAtom_len : dotEncVZeroAtom.bytes.length = 0x8c := by decide +kernel
+theorem dotEncVZeroAtom_len : dotEncVZeroAtom.bytes.length = 0x8c := by rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem dotEncVZeroAtom_norel : dotEncVZeroAtom.relocs = [] := rfl
 theorem dotEncVZeroAtom_align : Nat.max dotEncVZeroAtom.align 4 % 4 = 0 := rfl
 
 @[expose] def dotEncVMulAtom : AtomSep.ObjLink.CodeAtom := subAtom 3011 (slice_atom_bytes% kyberEncapsNeonAtom 0x8cd8 0x12c)
-theorem dotEncVMulAtom_len : dotEncVMulAtom.bytes.length = 0x12c := by decide +kernel
+theorem dotEncVMulAtom_len : dotEncVMulAtom.bytes.length = 0x12c := by rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem dotEncVMulAtom_norel : dotEncVMulAtom.relocs = [] := rfl
 theorem dotEncVMulAtom_align : Nat.max dotEncVMulAtom.align 4 % 4 = 0 := rfl
 
 @[expose] def dotEncVAddAtom : AtomSep.ObjLink.CodeAtom := subAtom 3012 (slice_atom_bytes% kyberEncapsNeonAtom 0x8e04 0x1f4)
-theorem dotEncVAddAtom_len : dotEncVAddAtom.bytes.length = 0x1f4 := by decide +kernel
+theorem dotEncVAddAtom_len : dotEncVAddAtom.bytes.length = 0x1f4 := by rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem dotEncVAddAtom_norel : dotEncVAddAtom.relocs = [] := rfl
 theorem dotEncVAddAtom_align : Nat.max dotEncVAddAtom.align 4 % 4 = 0 := rfl
 
 @[expose] def dotEncVBrAtom : AtomSep.ObjLink.CodeAtom := subAtom 3013 (slice_atom_bytes% kyberEncapsNeonAtom 0x8ff8 4)
 
 @[expose] def dotDecStuZeroAtom : AtomSep.ObjLink.CodeAtom := subAtom 3014 (slice_atom_bytes% kyberDecapsNeonAtom 0x1abc 0x8c)
-theorem dotDecStuZeroAtom_len : dotDecStuZeroAtom.bytes.length = 0x8c := by decide +kernel
+theorem dotDecStuZeroAtom_len : dotDecStuZeroAtom.bytes.length = 0x8c := by rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem dotDecStuZeroAtom_norel : dotDecStuZeroAtom.relocs = [] := rfl
 theorem dotDecStuZeroAtom_align : Nat.max dotDecStuZeroAtom.align 4 % 4 = 0 := rfl
 
 @[expose] def dotDecStuMulAtom : AtomSep.ObjLink.CodeAtom := subAtom 3015 (slice_atom_bytes% kyberDecapsNeonAtom 0x1b48 0x12c)
-theorem dotDecStuMulAtom_len : dotDecStuMulAtom.bytes.length = 0x12c := by decide +kernel
+theorem dotDecStuMulAtom_len : dotDecStuMulAtom.bytes.length = 0x12c := by rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem dotDecStuMulAtom_norel : dotDecStuMulAtom.relocs = [] := rfl
 theorem dotDecStuMulAtom_align : Nat.max dotDecStuMulAtom.align 4 % 4 = 0 := rfl
 
 @[expose] def dotDecStuAddAtom : AtomSep.ObjLink.CodeAtom := subAtom 3016 (slice_atom_bytes% kyberDecapsNeonAtom 0x1c74 0x1f4)
-theorem dotDecStuAddAtom_len : dotDecStuAddAtom.bytes.length = 0x1f4 := by decide +kernel
+theorem dotDecStuAddAtom_len : dotDecStuAddAtom.bytes.length = 0x1f4 := by rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem dotDecStuAddAtom_norel : dotDecStuAddAtom.relocs = [] := rfl
 theorem dotDecStuAddAtom_align : Nat.max dotDecStuAddAtom.align 4 % 4 = 0 := rfl
 
 @[expose] def dotDecStuBrAtom : AtomSep.ObjLink.CodeAtom := subAtom 3017 (slice_atom_bytes% kyberDecapsNeonAtom 0x1e68 4)
 
 @[expose] def dotDecVZeroAtom : AtomSep.ObjLink.CodeAtom := subAtom 3018 (slice_atom_bytes% kyberDecapsNeonAtom 0xc5a8 0x8c)
-theorem dotDecVZeroAtom_len : dotDecVZeroAtom.bytes.length = 0x8c := by decide +kernel
+theorem dotDecVZeroAtom_len : dotDecVZeroAtom.bytes.length = 0x8c := by rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem dotDecVZeroAtom_norel : dotDecVZeroAtom.relocs = [] := rfl
 theorem dotDecVZeroAtom_align : Nat.max dotDecVZeroAtom.align 4 % 4 = 0 := rfl
 
 @[expose] def dotDecVMulAtom : AtomSep.ObjLink.CodeAtom := subAtom 3019 (slice_atom_bytes% kyberDecapsNeonAtom 0xc634 0x12c)
-theorem dotDecVMulAtom_len : dotDecVMulAtom.bytes.length = 0x12c := by decide +kernel
+theorem dotDecVMulAtom_len : dotDecVMulAtom.bytes.length = 0x12c := by rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem dotDecVMulAtom_norel : dotDecVMulAtom.relocs = [] := rfl
 theorem dotDecVMulAtom_align : Nat.max dotDecVMulAtom.align 4 % 4 = 0 := rfl
 
 @[expose] def dotDecVAddAtom : AtomSep.ObjLink.CodeAtom := subAtom 3020 (slice_atom_bytes% kyberDecapsNeonAtom 0xc760 0x1f4)
-theorem dotDecVAddAtom_len : dotDecVAddAtom.bytes.length = 0x1f4 := by decide +kernel
+theorem dotDecVAddAtom_len : dotDecVAddAtom.bytes.length = 0x1f4 := by rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 theorem dotDecVAddAtom_norel : dotDecVAddAtom.relocs = [] := rfl
 theorem dotDecVAddAtom_align : Nat.max dotDecVAddAtom.align 4 % 4 = 0 := rfl
 
 @[expose] def dotDecVBrAtom : AtomSep.ObjLink.CodeAtom := subAtom 3021 (slice_atom_bytes% kyberDecapsNeonAtom 0xc954 4)
+
+#derive_wtree_norel_dot dotEncUZeroAtom
+#derive_wtree_norel_dot dotEncUMulAtom
+#derive_wtree_norel_dot dotEncUAddAtom
+#derive_wtree_norel_dot dotEncUBrAtom
+#derive_wtree_norel_dot dotDecUZeroAtom
+#derive_wtree_norel_dot dotDecUMulAtom
+#derive_wtree_norel_dot dotDecUAddAtom
+#derive_wtree_norel_dot dotDecUBrAtom
+#derive_wtree_norel_dot dotEncVZeroAtom
+#derive_wtree_norel_dot dotEncVMulAtom
+#derive_wtree_norel_dot dotEncVAddAtom
+#derive_wtree_norel_dot dotEncVBrAtom
+#derive_wtree_norel_dot dotDecStuZeroAtom
+#derive_wtree_norel_dot dotDecStuMulAtom
+#derive_wtree_norel_dot dotDecStuAddAtom
+#derive_wtree_norel_dot dotDecStuBrAtom
+#derive_wtree_norel_dot dotDecVZeroAtom
+#derive_wtree_norel_dot dotDecVMulAtom
+#derive_wtree_norel_dot dotDecVAddAtom
+#derive_wtree_norel_dot dotDecVBrAtom
+
+set_option maxRecDepth 8000 in
+private theorem hEncSlices : SlicesMatch kyberEncapsNeonAtom.bytes
+    [(0x686c, dotEncUZeroAtom.bytes), (0x68fc, dotEncUMulAtom.bytes),
+     (0x6a2c, dotEncUAddAtom.bytes), (0x6bb4, dotEncUBrAtom.bytes),
+     (0x8c4c, dotEncVZeroAtom.bytes), (0x8cd8, dotEncVMulAtom.bytes),
+     (0x8e04, dotEncVAddAtom.bytes), (0x8ff8, dotEncVBrAtom.bytes)] :=
+  checkSlices_sound kyberEncapsNeonAtom.bytes 0 _ (by decide) rfl
+
+set_option maxRecDepth 8000 in
+private theorem hDecSlices : SlicesMatch kyberDecapsNeonAtom.bytes
+    [(0x1abc, dotDecStuZeroAtom.bytes), (0x1b48, dotDecStuMulAtom.bytes),
+     (0x1c74, dotDecStuAddAtom.bytes), (0x1e68, dotDecStuBrAtom.bytes),
+     (0xa1dc, dotDecUZeroAtom.bytes), (0xa26c, dotDecUMulAtom.bytes),
+     (0xa39c, dotDecUAddAtom.bytes), (0xa524, dotDecUBrAtom.bytes),
+     (0xc5a8, dotDecVZeroAtom.bytes), (0xc634, dotDecVMulAtom.bytes),
+     (0xc760, dotDecVAddAtom.bytes), (0xc954, dotDecVBrAtom.bytes)] :=
+  checkSlices_sound kyberDecapsNeonAtom.bytes 0 _ (by decide) rfl
+
+private theorem dotEncUZeroAtom_bs : dotEncUZeroAtom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x686c).take 0x90 := slice_eq_of_len hEncSlices.1 dotEncUZeroAtom_len
+private theorem dotEncUMulAtom_bs : dotEncUMulAtom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x68fc).take 0x130 := slice_eq_of_len hEncSlices.2.1 dotEncUMulAtom_len
+private theorem dotEncUAddAtom_bs : dotEncUAddAtom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x6a2c).take 0x188 := slice_eq_of_len hEncSlices.2.2.1 dotEncUAddAtom_len
+private theorem dotEncUBrAtom_bs : dotEncUBrAtom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x6bb4).take 4 := slice_eq_of_len hEncSlices.2.2.2.1 rfl
+private theorem dotEncVZeroAtom_bs : dotEncVZeroAtom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x8c4c).take 0x8c := slice_eq_of_len hEncSlices.2.2.2.2.1 dotEncVZeroAtom_len
+private theorem dotEncVMulAtom_bs : dotEncVMulAtom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x8cd8).take 0x12c := slice_eq_of_len hEncSlices.2.2.2.2.2.1 dotEncVMulAtom_len
+private theorem dotEncVAddAtom_bs : dotEncVAddAtom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x8e04).take 0x1f4 := slice_eq_of_len hEncSlices.2.2.2.2.2.2.1 dotEncVAddAtom_len
+private theorem dotEncVBrAtom_bs : dotEncVBrAtom.bytes = (kyberEncapsNeonAtom.bytes.drop 0x8ff8).take 4 := slice_eq_of_len hEncSlices.2.2.2.2.2.2.2.1 rfl
+
+private theorem dotDecStuZeroAtom_bs : dotDecStuZeroAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0x1abc).take 0x8c := slice_eq_of_len hDecSlices.1 dotDecStuZeroAtom_len
+private theorem dotDecStuMulAtom_bs : dotDecStuMulAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0x1b48).take 0x12c := slice_eq_of_len hDecSlices.2.1 dotDecStuMulAtom_len
+private theorem dotDecStuAddAtom_bs : dotDecStuAddAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0x1c74).take 0x1f4 := slice_eq_of_len hDecSlices.2.2.1 dotDecStuAddAtom_len
+private theorem dotDecStuBrAtom_bs : dotDecStuBrAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0x1e68).take 4 := slice_eq_of_len hDecSlices.2.2.2.1 rfl
+private theorem dotDecUZeroAtom_bs : dotDecUZeroAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xa1dc).take 0x90 := slice_eq_of_len hDecSlices.2.2.2.2.1 dotDecUZeroAtom_len
+private theorem dotDecUMulAtom_bs : dotDecUMulAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xa26c).take 0x130 := slice_eq_of_len hDecSlices.2.2.2.2.2.1 dotDecUMulAtom_len
+private theorem dotDecUAddAtom_bs : dotDecUAddAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xa39c).take 0x188 := slice_eq_of_len hDecSlices.2.2.2.2.2.2.1 dotDecUAddAtom_len
+private theorem dotDecUBrAtom_bs : dotDecUBrAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xa524).take 4 := slice_eq_of_len hDecSlices.2.2.2.2.2.2.2.1 rfl
+private theorem dotDecVZeroAtom_bs : dotDecVZeroAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xc5a8).take 0x8c := slice_eq_of_len hDecSlices.2.2.2.2.2.2.2.2.1 dotDecVZeroAtom_len
+private theorem dotDecVMulAtom_bs : dotDecVMulAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xc634).take 0x12c := slice_eq_of_len hDecSlices.2.2.2.2.2.2.2.2.2.1 dotDecVMulAtom_len
+private theorem dotDecVAddAtom_bs : dotDecVAddAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xc760).take 0x1f4 := slice_eq_of_len hDecSlices.2.2.2.2.2.2.2.2.2.2.1 dotDecVAddAtom_len
+private theorem dotDecVBrAtom_bs : dotDecVBrAtom.bytes = (kyberDecapsNeonAtom.bytes.drop 0xc954).take 4 := slice_eq_of_len hDecSlices.2.2.2.2.2.2.2.2.2.2.2.1 rfl
 
 @[expose] def DotEncUPost (rb : MachineRegs) (bEnd mEnd : BitVec 64) (rb' : MachineRegs) : Prop :=
   rb'.x0 = rb.x0 ∧ rb'.x1 = rb.x1 ∧ rb'.x2 = rb.x2 ∧ rb'.x9 = bEnd ∧
@@ -390,9 +1007,9 @@ private theorem DotDecStuPost.proj {rb rb' : MachineRegs} {kE aE bE : BitVec 64}
 /-! ## 3. Shared Mem-Acc & Hybrid-Acc Dot Proof Macros -/
 
 local macro "prove_dot_mem" parentAtom:ident parentLen:ident
-    zAtom:ident zLen:ident zNoRel:ident zAl:ident
-    mAtom:ident mLen:ident mNoRel:ident mAl:ident
-    aAtom:ident aLen:ident aNoRel:ident aAl:ident brAtom:ident
+    zAtom:ident zLen:ident zNoRel:ident zAl:ident zBs:ident
+    mAtom:ident mLen:ident mNoRel:ident mAl:ident mBs:ident
+    aAtom:ident aLen:ident aNoRel:ident aAl:ident aBs:ident brAtom:ident brBs:ident
     startOff:num mulOff:num addOff:num brOff:num endOff:num scratchOff:term:max
     PostTy:ident projFn:ident rM:ident rZ:ident rAcc:ident rIdx:ident rAPtr:ident
     pl:ident onExit:ident post:ident aBase:ident accPtr:ident dA:ident dB:ident fa:ident fb:ident
@@ -410,7 +1027,7 @@ local macro "prove_dot_mem" parentAtom:ident parentLen:ident
       $PostTy r0 bE mE r1 ∧ r1.simd.v16 = dup8x16 3329#16 ∧ r1.simd.v18 = dup8x16 62209#16
     refine step_dot4_mem_full (parentAtom := $parentAtom) (brAtom := $brAtom)
       (start := $startOff) (brOff := $brOff) (endOff := $endOff) (scratchOff := $scratchOff)
-      Post Inv rfl $parentLen (by decide +kernel)
+      Post Inv rfl $parentLen $brBs
       (fun h1 h2 => ⟨h1.1.trans h2.1, h2.2.1, h2.2.2⟩)
       ⟨$hsp, $hInitM, $hInitZ, $hInitB, $hInitA, $h16, $h17, $h18, $hInitAcc, $hv0⟩
       (fun hI hP => by
@@ -431,7 +1048,7 @@ local macro "prove_dot_mem" parentAtom:ident parentLen:ident
            ptsTo bCur $dB (poly32Bytes (PolyVec128 b)) ∗ ptsTo $accPtr .full (poly32Bytes (PolyVec128 acc)) ∗ R'))
         (by sep_perm) ?_
       refine reaches_enter_named_subAtom $zAtom rfl (start := $startOff) (len := 0x90)
-        $parentLen (by decide +kernel) fun plZ hlinkZ => ?_
+        $parentLen $zBs fun plZ hlinkZ => ?_
       have hsp_al : ((rbI.sp &&& 0b1111#64) == 0#64) = true := (bv64_aligned16_iff_mod16 rbI.sp).mpr hspI
       have hZ : ∀ rb0 : MachineRegs, $PostTy rbI bCur (mOff + 0x200#64) rb0 →
           rb0.$rIdx = 0#64 → rb0.$rAPtr = $aBase + mOff → rb0.x15 = ($pl).atomAddr zetaAtom.id + 134#64 →
@@ -454,7 +1071,7 @@ local macro "prove_dot_mem" parentAtom:ident parentLen:ident
           (start := $mulOff) (len := 0x130) (endOff := $addOff)
           (Step := fun x y => $PostTy x bCur (mOff + 0x200#64) y ∧ y.simd.v16 = dup8x16 3329#16 ∧ y.simd.v18 = dup8x16 62209#16)
           (QState := fun q r => r.$rM = mOff + 0x200#64 ∧ r.x9 = bCur ∧ r.x16 = 0xf301#64 ∧ r.x17 = 0x0d01#64 ∧ r.x18 = sBase ∧ r.$rAPtr = $aBase + mOff ∧ r.$rIdx = qIdxOff q ∧ r.x15 = ($pl).atomAddr zetaAtom.id + qZetaOff q)
-          rfl $parentLen (by decide +kernel) rfl
+          rfl $parentLen $mBs rfl
           (fun h1 h2 => ⟨h1.1.trans h2.1, h2.2.1, h2.2.2⟩)
           ⟨hm0, hb0, h16_0.trans hx16I, h17_0.trans hx17I, (h18_0.trans hx18I).trans (by rw [← hsp0]), hAPtr0, hIdx0, hx15_0⟩
           ?_ ?_ ?_ ?_ ?_
@@ -472,7 +1089,7 @@ local macro "prove_dot_mem" parentAtom:ident parentLen:ident
                ptsTo bCur $dB (poly32Bytes (PolyVec128 b)) ∗ R'))
             (by dsimp only [sBase]; rw [hsp0, ← hsp4]; sep_perm) ?_
           refine reaches_enter_named_subAtom $aAtom rfl (start := $addOff) (len := 0x188)
-            $parentLen (by decide +kernel) fun plA hlinkA => ?_
+            $parentLen $aBs fun plA hlinkA => ?_
           have hA : ∀ rbA : MachineRegs, $PostTy rb4 (bCur + 0x200#64) (mOff + 0x200#64) rbA →
               rbA.simd.v16 = rb4.simd.v16 → rbA.simd.v18 = rb4.simd.v18 →
               rbA.pstate = subPState (mOff + 0x200#64) 0x800#64 →
@@ -488,9 +1105,9 @@ local macro "prove_dot_mem" parentAtom:ident parentLen:ident
           cases simd; dsimp only at hsp_al4 hm4 hx9_4 hacc4 ⊢
           subst hm4 hx9_4 hacc4
           rw [ptsTo_poly32_slots, ptsTo_poly32_slots]
-          sym_ntt_seg $aAtom $aLen $aNoRel $aAl to 0x08
+          dot_ntt_seg $aAtom $aLen $aNoRel $aAl to 0x08
           generalize hpst : subPState (mOff + 0x200#64) 0x800#64 = savedPst
-          sym_ntt_seg $aAtom $aLen $aNoRel $aAl to 0x188
+          dot_ntt_seg $aAtom $aLen $aNoRel $aAl to 0x188
           subst hpst
           rw [ptsTo_fold_poly32_tail, ptsTo_poly32_slots_tail, poly32Bytes_add_eq (neonPolyNttMul16 a b) acc]
           exact reaches_exit_named_subAtom $aAtom rfl hlinkA (endOff := $brOff) (by decide)
@@ -499,7 +1116,7 @@ local macro "prove_dot_mem" parentAtom:ident parentLen:ident
       cases simd; dsimp only at hsp_al hmI hzI hx9I hx14I hv0I ⊢
       subst hmI hzI hx9I hx14I hv0I
       rw [ptsTo_poly32_slots]
-      sym_ntt_seg $zAtom $zLen $zNoRel $zAl to 0x90
+      dot_ntt_seg $zAtom $zLen $zNoRel $zAl to 0x90
       rw [ptsTo_poly32_slots_tail (f := fun _ => 0#128)]
       exact reaches_exit_named_subAtom $zAtom rfl hlinkZ (endOff := $mulOff) (by decide)
         (hZ _ (by unfold $PostTy; mlkem_regs_refl) rfl rfl rfl)
@@ -507,9 +1124,9 @@ local macro "prove_dot_mem" parentAtom:ident parentLen:ident
     · dot_br_exit $brAtom $endOff))
 
 local macro "prove_dot_hybrid" parentAtom:ident parentLen:ident
-    zAtom:ident zLen:ident zNoRel:ident zAl:ident
-    mAtom:ident mLen:ident mNoRel:ident mAl:ident
-    aAtom:ident aLen:ident aNoRel:ident aAl:ident brAtom:ident
+    zAtom:ident zLen:ident zNoRel:ident zAl:ident zBs:ident
+    mAtom:ident mLen:ident mNoRel:ident mAl:ident mBs:ident
+    aAtom:ident aLen:ident aNoRel:ident aAl:ident aBs:ident brAtom:ident brBs:ident
     startOff:num mulOff:num addOff:num brOff:num endOff:num
     spillOff:term:max outOff:term:max scratchOff:term:max
     PostTy:ident projFn:ident rZ:ident rF3:ident rD0:ident rScr:ident rA:ident rB:ident rIdx:ident rZCur:ident
@@ -527,7 +1144,7 @@ local macro "prove_dot_hybrid" parentAtom:ident parentLen:ident
     refine step_dot4_hybrid_full (parentAtom := $parentAtom) (brAtom := $brAtom)
       (start := $startOff) (brOff := $brOff) (endOff := $endOff)
       (spillOff := $spillOff) (outOff := $outOff) (scratchOff := $scratchOff)
-      $PostTy Inv rfl $parentLen (by decide +kernel)
+      $PostTy Inv rfl $parentLen $brBs
       (fun h1 h2 => h1.trans h2) $hzRegs
       ⟨$hsp, $hx8, $hZ0, $hF30, $hD00, $hScr0, $hA0, $hB0, $hv0⟩
       (fun hI hP => by
@@ -548,7 +1165,7 @@ local macro "prove_dot_hybrid" parentAtom:ident parentLen:ident
            ptsTo (rbI.sp + $outOff) .full (poly32Bytes outOld) ∗ R'))
         (by sep_perm) ?_
       refine reaches_enter_named_subAtom $zAtom rfl (start := $startOff) (len := 0x8c)
-        $parentLen (by decide +kernel) fun plZ hlinkZ => ?_
+        $parentLen $zBs fun plZ hlinkZ => ?_
       have hsp_al : ((rbI.sp &&& 0b1111#64) == 0#64) = true := (bv64_aligned16_iff_mod16 rbI.sp).mpr hspI
       have hZ : ∀ rb0 : MachineRegs, $PostTy rbI (kCur + 1#64) aCur bCur rb0 →
           HybridSimdPres rbI rb0 → rb0.$rIdx = 0#64 → rb0.$rZCur = ($pl).atomAddr zetaAtom.id + 134#64 →
@@ -574,7 +1191,7 @@ local macro "prove_dot_hybrid" parentAtom:ident parentLen:ident
           (start := $mulOff) (len := 0x12c) (endOff := $addOff)
           (Step := fun x y => $PostTy x (kCur + 1#64) aCur bCur y ∧ HybridSimdPres x y)
           (QState := fun q r => r.x8 = kCur + 1#64 ∧ r.$rF3 = 0xf301#64 ∧ r.$rD0 = 0x0d01#64 ∧ r.$rScr = sBase ∧ r.$rA = aCur ∧ r.$rB = bCur ∧ r.$rIdx = qIdxOff q ∧ r.$rZCur = ($pl).atomAddr zetaAtom.id + qZetaOff q)
-          rfl $parentLen (by decide +kernel) rfl
+          rfl $parentLen $mBs rfl
           (fun h1 h2 => ⟨h1.1.trans h2.1, hybridSimdPres_trans h1.2 h2.2⟩)
           ⟨hk0, hf3_0.trans hf3I, hd0_0.trans hd0I, (hscr0.trans hscrI).trans (by rw [← hsp0]), ha0', hb0', hIdx0, hZCur0⟩
           ?_ ?_ ?_ ?_ ?_
@@ -594,7 +1211,7 @@ local macro "prove_dot_hybrid" parentAtom:ident parentLen:ident
                ptsTo bCur $dB (poly32Bytes (PolyVec128 b)) ∗ R'))
             (by dsimp only [sBase]; rw [hsp0, ← hsp4]; sep_perm) ?_
           refine reaches_enter_named_subAtom $aAtom rfl (start := $addOff) (len := 0x1f4)
-            $parentLen (by decide +kernel) fun plA hlinkA => ?_
+            $parentLen $aBs fun plA hlinkA => ?_
           have hA : ∀ rbA : MachineRegs, $PostTy rb4 (kCur + 1#64) (aCur + 0x200#64) (bCur + 0x200#64) rbA →
               HybridAccRegs (polyAdd16 (neonPolyNttMul16 a b) acc) rbA →
               rbA.pstate = subPState (kCur + 1#64) 4#64 →
@@ -614,9 +1231,9 @@ local macro "prove_dot_hybrid" parentAtom:ident parentLen:ident
           dsimp only at hsp_al4 hx8_4 ha4 hb4 hv22 hv23 hv24 hv25 hv26 hv27 hv28 hv29 hv30 hv31 hv8 hv9 hv10 hv11 hv12 hv13 hv14 hv15 hv1 ⊢
           subst hx8_4 ha4 hb4 hv22 hv23 hv24 hv25 hv26 hv27 hv28 hv29 hv30 hv31 hv8 hv9 hv10 hv11 hv12 hv13 hv14 hv15 hv1
           rw [ptsTo_spill13_slots, ptsTo_poly32_slots, ptsTo_poly32_slots]
-          sym_ntt_seg $aAtom $aLen $aNoRel $aAl to 0x0c
+          dot_ntt_seg $aAtom $aLen $aNoRel $aAl to 0x0c
           generalize hpst : subPState (kCur + 1#64) 4#64 = savedPst
-          sym_ntt_seg $aAtom $aLen $aNoRel $aAl to 0x1f4
+          dot_ntt_seg $aAtom $aLen $aNoRel $aAl to 0x1f4
           subst hpst
           rw [ptsTo_fold_spill13_slots, ptsTo_fold_poly32_tail, ptsTo_poly32_slots_tail,
               spill13Bytes_add_eq (neonPolyNttMul16 a b) acc, poly32Bytes_add_eq (neonPolyNttMul16 a b) acc]
@@ -627,7 +1244,7 @@ local macro "prove_dot_hybrid" parentAtom:ident parentLen:ident
       cases simd; dsimp only at hsp_al hx8I hzI haI hbI hv0I ⊢
       subst hx8I hzI haI hbI hv0I
       rw [ptsTo_poly32_slots]
-      sym_ntt_seg $zAtom $zLen $zNoRel $zAl to 0x8c
+      dot_ntt_seg $zAtom $zLen $zNoRel $zAl to 0x8c
       rw [ptsTo_poly32_slots_tail (f := fun _ => 0#128)]
       exact reaches_exit_named_subAtom $zAtom rfl hlinkZ (endOff := $mulOff) (by decide)
         (hZ _ (by unfold $PostTy; mlkem_regs_refl) (by unfold HybridSimdPres; mlkem_regs_refl) rfl rfl)
@@ -676,9 +1293,9 @@ theorem dot_enc_u_v16_v18_ok {onExit : ProcessOutcome → Prop}
        ptsTo (bBase + 0x400#64) dB b2Bs ∗ ptsTo (bBase + 0x600#64) dB b3Bs ∗
        ptsTo accPtr .full (List.replicate 512 0#8) ∗ ptsToUninit (rb.sp + 0x3250#64) 512 ∗ R) post := by
   prove_dot_mem kyberEncapsNeonAtom kyberEncapsNeonAtom_bytes_len
-    dotEncUZeroAtom dotEncUZeroAtom_len dotEncUZeroAtom_norel dotEncUZeroAtom_align
-    dotEncUMulAtom dotEncUMulAtom_len dotEncUMulAtom_norel dotEncUMulAtom_align
-    dotEncUAddAtom dotEncUAddAtom_len dotEncUAddAtom_norel dotEncUAddAtom_align dotEncUBrAtom
+    dotEncUZeroAtom dotEncUZeroAtom_len dotEncUZeroAtom_norel dotEncUZeroAtom_align dotEncUZeroAtom_bs
+    dotEncUMulAtom dotEncUMulAtom_len dotEncUMulAtom_norel dotEncUMulAtom_align dotEncUMulAtom_bs
+    dotEncUAddAtom dotEncUAddAtom_len dotEncUAddAtom_norel dotEncUAddAtom_align dotEncUAddAtom_bs dotEncUBrAtom dotEncUBrAtom_bs
     0x686c 0x68fc 0x6a2c 0x6bb4 0x6bb8 0x3250#64 DotEncUPost DotEncUPost.proj x25 x30 x24 x27 x28
     pl onExit post aBase accPtr dA dB fa fb hsp hx25 hx30 hx9 hx14 hx16 hx17 hx18 hx24 hv0
     ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 ha0_b ha1_b ha2_b ha3_b hb0_b hb1_b hb2_b hb3_b
@@ -724,9 +1341,9 @@ theorem kyber_decaps_dot_u_full_ok {onExit : ProcessOutcome → Prop}
        ptsTo (bBase + 0x400#64) dB b2Bs ∗ ptsTo (bBase + 0x600#64) dB b3Bs ∗
        ptsTo accPtr .full (List.replicate 512 0#8) ∗ ptsToUninit (rb.sp + 0x38e0#64) 512 ∗ R) post := by
   prove_dot_mem kyberDecapsNeonAtom kyberDecapsNeonAtom_bytes_len
-    dotDecUZeroAtom dotDecUZeroAtom_len dotDecUZeroAtom_norel dotDecUZeroAtom_align
-    dotDecUMulAtom dotDecUMulAtom_len dotDecUMulAtom_norel dotDecUMulAtom_align
-    dotDecUAddAtom dotDecUAddAtom_len dotDecUAddAtom_norel dotDecUAddAtom_align dotDecUBrAtom
+    dotDecUZeroAtom dotDecUZeroAtom_len dotDecUZeroAtom_norel dotDecUZeroAtom_align dotDecUZeroAtom_bs
+    dotDecUMulAtom dotDecUMulAtom_len dotDecUMulAtom_norel dotDecUMulAtom_align dotDecUMulAtom_bs
+    dotDecUAddAtom dotDecUAddAtom_len dotDecUAddAtom_norel dotDecUAddAtom_align dotDecUAddAtom_bs dotDecUBrAtom dotDecUBrAtom_bs
     0xa1dc 0xa26c 0xa39c 0xa524 0xa528 0x38e0#64 DotDecUPost DotDecUPost.proj x1 x5 x30 x3 x4
     pl onExit post aBase accPtr dA dB fa fb hsp hx1 hx5 hx9 hx14 hx16 hx17 hx18 hx30 hv0
     ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 ha0_b ha1_b ha2_b ha3_b hb0_b hb1_b hb2_b hb3_b
@@ -776,9 +1393,9 @@ theorem kyber_decaps_dot_v_ok {onExit : ProcessOutcome → Prop}
        ptsTo (rb.sp + 0x930#64) .full (List.replicate 208 0#8) ∗
        ptsToUninit (rb.sp + 0x6f50#64) 512 ∗ ptsToUninit (rb.sp + 0x7770#64) 512 ∗ R) post := by
   prove_dot_hybrid kyberDecapsNeonAtom kyberDecapsNeonAtom_bytes_len
-    dotDecVZeroAtom dotDecVZeroAtom_len dotDecVZeroAtom_norel dotDecVZeroAtom_align
-    dotDecVMulAtom dotDecVMulAtom_len dotDecVMulAtom_norel dotDecVMulAtom_align
-    dotDecVAddAtom dotDecVAddAtom_len dotDecVAddAtom_norel dotDecVAddAtom_align dotDecVBrAtom
+    dotDecVZeroAtom dotDecVZeroAtom_len dotDecVZeroAtom_norel dotDecVZeroAtom_align dotDecVZeroAtom_bs
+    dotDecVMulAtom dotDecVMulAtom_len dotDecVMulAtom_norel dotDecVMulAtom_align dotDecVMulAtom_bs
+    dotDecVAddAtom dotDecVAddAtom_len dotDecVAddAtom_norel dotDecVAddAtom_align dotDecVAddAtom_bs dotDecVBrAtom dotDecVBrAtom_bs
     0xc5a8 0xc634 0xc760 0xc954 0xc958 0x930#64 0x6f50#64 0x7770#64
     DotDecVPost DotDecVPost.proj x9 x10 x11 x12 x19 x20 x13 x14
     pl onExit post dA dB hzRegs hsp hx8 hx9 hx10 hx11 hx12 hx19 hx20 hv0
@@ -829,9 +1446,9 @@ theorem kyber_encaps_dot_v_ok {onExit : ProcessOutcome → Prop}
        ptsTo (rb.sp + 0x8e0#64) .full (List.replicate 208 0#8) ∗
        ptsToUninit (rb.sp + 0x68c0#64) 512 ∗ ptsToUninit (rb.sp + 0x70e0#64) 512 ∗ R) post := by
   prove_dot_hybrid kyberEncapsNeonAtom kyberEncapsNeonAtom_bytes_len
-    dotEncVZeroAtom dotEncVZeroAtom_len dotEncVZeroAtom_norel dotEncVZeroAtom_align
-    dotEncVMulAtom dotEncVMulAtom_len dotEncVMulAtom_norel dotEncVMulAtom_align
-    dotEncVAddAtom dotEncVAddAtom_len dotEncVAddAtom_norel dotEncVAddAtom_align dotEncVBrAtom
+    dotEncVZeroAtom dotEncVZeroAtom_len dotEncVZeroAtom_norel dotEncVZeroAtom_align dotEncVZeroAtom_bs
+    dotEncVMulAtom dotEncVMulAtom_len dotEncVMulAtom_norel dotEncVMulAtom_align dotEncVMulAtom_bs
+    dotEncVAddAtom dotEncVAddAtom_len dotEncVAddAtom_norel dotEncVAddAtom_align dotEncVAddAtom_bs dotEncVBrAtom dotEncVBrAtom_bs
     0x8c4c 0x8cd8 0x8e04 0x8ff8 0x8ffc 0x8e0#64 0x68c0#64 0x70e0#64
     DotDecVPost DotDecVPost.proj x9 x10 x11 x12 x19 x20 x13 x14
     pl onExit post dA dB hzRegs hsp hx8 hx9 hx10 hx11 hx12 hx19 hx20 hv0
@@ -882,13 +1499,15 @@ theorem kyber_decaps_dot_stu_ok {onExit : ProcessOutcome → Prop}
        ptsTo (rb.sp + 0x930#64) .full (List.replicate 208 0#8) ∗
        ptsToUninit (rb.sp + 0x6f50#64) 512 ∗ ptsToUninit (rb.sp + 0x38e0#64) 512 ∗ R) post := by
   prove_dot_hybrid kyberDecapsNeonAtom kyberDecapsNeonAtom_bytes_len
-    dotDecStuZeroAtom dotDecStuZeroAtom_len dotDecStuZeroAtom_norel dotDecStuZeroAtom_align
-    dotDecStuMulAtom dotDecStuMulAtom_len dotDecStuMulAtom_norel dotDecStuMulAtom_align
-    dotDecStuAddAtom dotDecStuAddAtom_len dotDecStuAddAtom_norel dotDecStuAddAtom_align dotDecStuBrAtom
+    dotDecStuZeroAtom dotDecStuZeroAtom_len dotDecStuZeroAtom_norel dotDecStuZeroAtom_align dotDecStuZeroAtom_bs
+    dotDecStuMulAtom dotDecStuMulAtom_len dotDecStuMulAtom_norel dotDecStuMulAtom_align dotDecStuMulAtom_bs
+    dotDecStuAddAtom dotDecStuAddAtom_len dotDecStuAddAtom_norel dotDecStuAddAtom_align dotDecStuAddAtom_bs dotDecStuBrAtom dotDecStuBrAtom_bs
     0x1abc 0x1b48 0x1c74 0x1e68 0x1e6c 0x930#64 0x6f50#64 0x38e0#64
     DotDecStuPost DotDecStuPost.proj x10 x12 x13 x14 x9 x11 x15 x16
     pl onExit post dA dB hzRegs hsp hx8 hx10 hx12 hx13 hx14 hx9 hx11 hv0
     ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 ha0_b ha1_b ha2_b ha3_b hb0_b hb1_b hb2_b hb3_b
     ha0_r ha1_r ha2_r ha3_r hb0_r hb1_r hb2_r hb3_r hpost
+
+end
 
 end LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot

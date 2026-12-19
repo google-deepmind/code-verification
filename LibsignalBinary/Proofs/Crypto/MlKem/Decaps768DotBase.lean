@@ -99,14 +99,40 @@ theorem trunc16_zext64_16 (z : BitVec 16) : (z.zeroExtend 64).truncate 16 = z :=
   apply BitVec.eq_of_getLsbD_eq; intro k hk
   simp [BitVec.truncate_eq_setWidth, BitVec.zeroExtend, hk]
 
+private theorem zetasAtom_bytes_len : zetasAtom.bytes.length = 256 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+
+private theorem readSlice_split2 (bs : List (BitVec 8)) (off n : Nat) :
+    AtomSep.Pure.readSlice bs off (2 + n) =
+      AtomSep.Pure.readSlice bs off 2 ++ AtomSep.Pure.readSlice bs (off + 2) n := by
+  unfold AtomSep.Pure.readSlice
+  rw [← List.take_append_drop 2 ((bs.drop off).take (2 + n)),
+      List.take_take, Nat.min_eq_left (Nat.le_add_right 2 n),
+      List.drop_take, List.drop_drop, Nat.add_sub_cancel_left]
+
 private theorem zetas_slice8_eq_4u16 {c : Nat} (hc : c < 16) :
     AtomSep.Pure.readSlice zetasAtom.bytes (128 + 8 * c) 8 =
       leBytes16 (zetaTableAt (64 + 4 * c)) ++
       (leBytes16 (zetaTableAt (64 + 4 * c + 1)) ++
       (leBytes16 (zetaTableAt (64 + 4 * c + 2)) ++
        leBytes16 (zetaTableAt (64 + 4 * c + 3)))) := by
-  rcases c with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | c <;> try omega
-  all_goals decide +kernel
+  have hlen : zetasAtom.bytes.length = 256 := zetasAtom_bytes_len
+  have h2 : ∀ k, k < 128 →
+      leBytes16 (zetaTableAt k) = AtomSep.Pure.readSlice zetasAtom.bytes (2 * k) 2 := fun k hk => by
+    have heq : zetaTableAt k = word16OfBytesLE zetasAtom.bytes (2 * k) :=
+      (zetasAtom_word16_eq hk).symm
+    rw [heq]
+    exact AtomSep.Pure.leBytes16_word16OfBytesLE_eq_readSlice (by omega)
+  rw [h2 (64 + 4 * c) (by omega), h2 (64 + 4 * c + 1) (by omega),
+      h2 (64 + 4 * c + 2) (by omega), h2 (64 + 4 * c + 3) (by omega)]
+  have h0 : 2 * (64 + 4 * c) = 128 + 8 * c := by omega
+  have h1 : 2 * (64 + 4 * c + 1) = (128 + 8 * c) + 2 := by omega
+  have h2' : 2 * (64 + 4 * c + 2) = ((128 + 8 * c) + 2) + 2 := by omega
+  have h3 : 2 * (64 + 4 * c + 3) = (((128 + 8 * c) + 2) + 2) + 2 := by omega
+  rw [h0, h1, h2', h3]
+  have h8 : AtomSep.Pure.readSlice zetasAtom.bytes (128 + 8 * c) 8 =
+      AtomSep.Pure.readSlice zetasAtom.bytes (128 + 8 * c) (2 + (2 + (2 + 2))) := rfl
+  rw [h8, readSlice_split2, readSlice_split2, readSlice_split2]
 
 theorem roData_zetas_4u16 (pl0 : LinkPlacement) {c : Nat} (hc : c < 16) :
     let zPtr := pl0.atomAddr zetasAtom.id + BitVec.ofNat 64 (128 + 8 * c)
@@ -120,7 +146,7 @@ theorem roData_zetas_4u16 (pl0 : LinkPlacement) {c : Nat} (hc : c < 16) :
   conv => lhs; rw [AtomSep.pers_dup (RODataAtomLoaded zetasAtom pl0)]
   have hsize : zetasAtom.size = 256 := rfl
   have hex := AtomSep.ObjLink.roDataAtomLoaded_extract_slice
-    (atom := zetasAtom) (pl := pl0) (off := 128 + 8 * c) (len := 8) (by omega) rfl (by decide +kernel)
+    (atom := zetasAtom) (pl := pl0) (off := 128 + 8 * c) (len := 8) (by omega) rfl zetasAtom_bytes_len
   have hsl : (zetasAtom.bytes.drop (128 + 8 * c)).take 8 =
       AtomSep.Pure.readSlice zetasAtom.bytes (128 + 8 * c) 8 := rfl
   dsimp only [zPtr]

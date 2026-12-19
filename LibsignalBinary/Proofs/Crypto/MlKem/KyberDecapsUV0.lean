@@ -192,6 +192,24 @@ private theorem step_dec_u_l2_prep {onExit : ProcessOutcome → Prop} {pl : Link
   refine Reaches.mono_pre (sepConj_elim_right (CodeAtomLoaded decUL2PrepAtom plSub) _) ?_
   exact Reaches.mono_pre (Entails.of_eq (by sep_perm)) hcont
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true := by rfl) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private theorem fast_word32_eq {xs : List (BitVec 8)} {off : Nat} {w : BitVec 32}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off xs) = w := by rfl) :
+    word32OfBytesLE xs off = w := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
 @[expose] def decUL4PrepAtom : CodeAtom :=
   subAtom 5211 (lit_slice_bytes% kyberDecapsNeonAtom 0xa5a0 0x0c)
 
@@ -208,7 +226,7 @@ private theorem step_dec_u_l4_prep {onExit : ProcessOutcome → Prop} {pl : Link
       (CodeAtomLoaded kyberDecapsNeonAtom pl ∗ regsOwn rb ∗
        ptsToU128 (spF + 0x90#64) .full 0x01000100010001000302030203020302#128 ∗ R) post := by
   refine reaches_enter_named_subAtom decUL4PrepAtom rfl (start := 0xa5a0) (len := 0x0c)
-    kyberDecapsNeonAtom_bytes_len (by decide +kernel) fun pl' hlink => ?_
+    kyberDecapsNeonAtom_bytes_len fast_slice_eq fun pl' hlink => ?_
   have hsp_b : ((spF &&& 0b1111#64) == 0#64) = true := (bv64_aligned16_iff_mod16 spF).mpr hsp_al
   rcases rb with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rsp, _, _, simd⟩
   cases simd; dsimp only at hrsp ⊢; subst rsp
@@ -235,7 +253,7 @@ private theorem step_dec_u_row_end {onExit : ProcessOutcome → Prop} {pl : Link
       (CodeAtomLoaded kyberDecapsNeonAtom pl ∗ regsOwn rb ∗
        ptsToU128 (spF + 0xa0#64) .full 0x01000100050405040302030207060706#128 ∗ R) post := by
   refine reaches_enter_named_subAtom decURowEndAtom rfl (start := 0xbc3c) (len := 0x18)
-    kyberDecapsNeonAtom_bytes_len (by decide +kernel) fun pl' hlink => ?_
+    kyberDecapsNeonAtom_bytes_len fast_slice_eq fun pl' hlink => ?_
   have hsp_b : ((spF &&& 0b1111#64) == 0#64) = true := (bv64_aligned16_iff_mod16 spF).mpr hsp_al
   rcases rb with ⟨_, _, _, _, _, _, _, _, x8v, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rsp, _, _, simd⟩
   cases simd; dsimp only at hrsp hx8 ⊢; subst rsp; subst x8v
@@ -245,7 +263,8 @@ private theorem step_dec_u_row_end {onExit : ProcessOutcome → Prop} {pl : Link
     iterate 6 mlkem_step
     exact reaches_exit_named_subAtom decURowEndAtom rfl hlink (endOff := 0xbc54) (by decide) hcont
 
-private theorem dec_wbc54 : word32OfBytesLE kyberDecapsNeonAtom.bytes 0xbc54 = 0x54ff2ba1#32 := by decide +kernel
+private theorem dec_wbc54 : word32OfBytesLE kyberDecapsNeonAtom.bytes 0xbc54 = 0x54ff2ba1#32 :=
+  fast_word32_eq
 private theorem dec_relbc54 : relocSiteAt kyberDecapsNeonAtom.relocs 0xbc54 = none := by decide +kernel
 
 private theorem step_dec_u_bne {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -304,7 +323,7 @@ private theorem step_dec_u_row_next {onExit : ProcessOutcome → Prop} {pl : Lin
     Reaches onExit (pl.atomAddr kyberDecapsNeonAtom.id + 0xa1c8#64)
       (CodeAtomLoaded kyberDecapsNeonAtom pl ∗ regsOwn rb ∗ R) post := by
   refine reaches_enter_named_subAtom decURowNextAtom rfl (start := 0xa1c8) (len := 0x14)
-    kyberDecapsNeonAtom_bytes_len (by decide +kernel) fun pl' hlink => ?_
+    kyberDecapsNeonAtom_bytes_len fast_slice_eq fun pl' hlink => ?_
   rcases rb with ⟨_, _, _, _, _, _, _, _, x8v, _, _, _, x12v, _, _, _, _, _, _, _, x20v, _, _, _, _, _, _, _, _, _, _, _, _, _, simd⟩
   cases simd; dsimp only at hx8 hx12 hx20 ⊢
   subst x8v; subst x12v; subst x20v

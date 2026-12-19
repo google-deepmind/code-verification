@@ -338,8 +338,35 @@ private theorem shcrInitArmPreKH_def (S : Setup) (M K N_s : ℕ) (opk : Bool) :
           (.ret (.inr (.pair (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.fst (.snd .v0)))))))))
             (.pair .v0 .v3))))) := rfl
 
+private theorem eraseLoopsE_mapExpr {Γ : List (Ty _root_.SignalPqxdh.LegacyCosted.pqSig)}
+    {t : Ty _root_.SignalPqxdh.LegacyCosted.pqSig}
+    (e : Expr _root_.SignalPqxdh.LegacyCosted.pqxdhOps Γ t) :
+    PqCanonKiShcrCerts.eraseLoopsE (mapExpr e) = mapExpr (PqCanonKiShcrCerts.eraseLoopsE e) := by
+  induction e with
+  | op o _ ih =>
+    rcases o with (⟨_, _⟩ | ⟨_, _⟩ | ⟨_, _⟩ | ⟨_, _⟩ | ⟨_, _⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_, _⟩ | _) | (_ | _ | _ | _) <;>
+      exact congrArg _ ih
+  | _ => simp only [mapExpr, PqCanonKiShcrCerts.eraseLoopsE, *]
+
+private theorem eraseLoopsC_mapComp {Γ : List (Ty _root_.SignalPqxdh.LegacyCosted.pqSig)}
+    {t : Ty _root_.SignalPqxdh.LegacyCosted.pqSig}
+    (c : Comp _root_.SignalPqxdh.LegacyCosted.pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Γ t) :
+    eraseLoopsC (mapComp tlPrimKeyInd c) = mapComp tlPrimKeyInd (eraseLoopsC c) := by
+  induction c with
+  | sample s _ => cases s <;> rfl
+  | query g e => cases g <;> first | rfl | exact congrArg _ (eraseLoopsE_mapExpr e)
+  | _ => simp only [mapComp, eraseLoopsC, eraseLoopsE_mapExpr, *]
+
+private theorem erase_mapComp_of_eq {Γ : List (Ty _root_.SignalPqxdh.LegacyCosted.pqSig)}
+    {t : Ty _root_.SignalPqxdh.LegacyCosted.pqSig}
+    {c₁ c₂ : Comp _root_.SignalPqxdh.LegacyCosted.pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Γ t}
+    (h : eraseLoopsC c₁ = eraseLoopsC c₂) :
+    eraseLoopsC (mapComp tlPrimKeyInd c₁) = eraseLoopsC (mapComp tlPrimKeyInd c₂) := by
+  rw [eraseLoopsC_mapComp, eraseLoopsC_mapComp, h]
+
 private theorem erase_tryPause (S : Setup) (M : ℕ) (opk : Bool) :
-    eraseLoopsC (tryPauseC S M opk) = eraseLoopsC (tryPauseC kiS0 0 opk) := by cases opk <;> rfl
+    eraseLoopsC (tryPauseC S M opk) = eraseLoopsC (tryPauseC kiS0 0 opk) :=
+  erase_mapComp_of_eq (by cases opk <;> rfl)
 
 private theorem shcr1KeyKindResumeCH_eq_resume2G (S : Setup) (b : QueryBudget) :
     shcr1KeyKindResumeCH S b = resume2G S (keyIndCoreFuels S b).M_on (keyIndCoreFuels S b).roCap := rfl
@@ -585,13 +612,45 @@ private theorem armAll_wrap {S : Setup} {w N B0 : ℕ} {s : KiSt.denote} {A : Ki
     fun hsH v hv => let ⟨u, hu, hv'⟩ := mem_gsupp_bind_inv_ki _ hv
       mem_gsupp_pure_ki hv' ▸ hc.2 hsH u hu⟩
 
-local macro "kiGo" dP:ident dR:ident hA:term : tactic =>
-  `(tactic| (
-    refine (fun hA => ⟨dispatchKeyIndQ_elim _ $dP _ _ hA, dispatchKeyIndQ_elim _ $dR _ _ (armAll_wrap hA)⟩) ?_
-    exact $hA))
+private theorem dispatch_both_of_arms {S : Setup} {w N B0 : ℕ} (s : KiSt.denote) (t : KeyIndQuery S)
+    {a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13} {b4 b5}
+    (hArm : let tl := ReductionDsl.Env.cons s (.cons (kiQArg S t) .nil)
+      match t with
+      | .initPrin u => ArmAll w N B0 (PostRaw S) (PostHon S) a0 (.cons u tl) s
+      | .corruptIK u => ArmAll w N B0 (PostRaw S) (PostHon S) a1 (.cons u tl) s
+      | .genSPK u j => ArmAll w N B0 (PostRaw S) (PostHon S) a2 (.cons (u, j) tl) s
+      | .genOPK u j o => ArmAll w N B0 (PostRaw S) (PostHon S) a3 (.cons (u, j, o) tl) s
+      | .initiateOPK u i bu =>
+          ArmAll w N B0 (PostRaw S) (PostHon S) a4 (.cons (u, i, bundleV bu) tl) s ∧
+          ArmAll w N B0 (PreRaw S) (PreHon S) b4 (.cons (u, i, bundleV bu) tl) s
+      | .initiateNoOPK u i bu =>
+          ArmAll w N B0 (PostRaw S) (PostHon S) a5 (.cons (u, i, bundleV bu) tl) s ∧
+          ArmAll w N B0 (PreRaw S) (PreHon S) b5 (.cons (u, i, bundleV bu) tl) s
+      | .acceptOPK k j o hd => ArmAll w N B0 (PostRaw S) (PostHon S) a6 (.cons (k, j, o, hdrV hd) tl) s
+      | .acceptNoOPK k j l hd => ArmAll w N B0 (PostRaw S) (PostHon S) a7 (.cons (k, j, l, hdrV hd) tl) s
+      | .testSession sid => ArmAll w N B0 (PostRaw S) (PostHon S) a8 (.cons (sidV sid) tl) s
+      | .roQuery sec => ArmAll w N B0 (PostRaw S) (PostHon S) a9 (.cons sec tl) s
+      | .revealDhSecrets => ArmAll w N B0 (PostRaw S) (PostHon S) a10 (.cons () tl) s
+      | .revealSessionKey sid => ArmAll w N B0 (PostRaw S) (PostHon S) a11 (.cons (sidV sid) tl) s
+      | .registerKey sk => ArmAll w N B0 (PostRaw S) (PostHon S) a12 (.cons sk tl) s
+      | .revealSpkSk u j => ArmAll w N B0 (PostRaw S) (PostHon S) a13 (.cons (u, j) tl) s) :
+    ArmAll w N B0 (PostRaw S) (PostHon S)
+      (SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.dispatchKeyIndQ S .v1
+        a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13)
+      (.cons s (.cons (kiQArg S t) .nil)) s ∧
+    ArmAll w N B0 (PreRaw S) (PreHon S)
+      (SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.dispatchKeyIndQ S .v1
+        (wrapPreInl a0) (wrapPreInl a1) (wrapPreInl a2) (wrapPreInl a3) b4 b5
+        (wrapPreInl a6) (wrapPreInl a7) (wrapPreInl a8) (wrapPreInl a9)
+        (wrapPreInl a10) (wrapPreInl a11) (wrapPreInl a12) (wrapPreInl a13))
+      (.cons s (.cons (kiQArg S t) .nil)) s :=
+  ⟨dispatchKeyIndQ_elim _ dispatch_armAll_steps s t (by
+      cases t <;> first | exact hArm | exact hArm.1),
+   dispatchKeyIndQ_elim _ dispatch_armAll_steps s t (by
+      cases t <;> first | exact armAll_wrap hArm | exact hArm.2)⟩
 
-local macro "kL" hL:ident dP:ident dR:ident k:term:max lg0:term:max ct:term:max ok:term:max cp:term:max py:term:max : tactic =>
-  `(tactic| kiGo $dP $dR ($hL $k $lg0 $ct $ok $cp $py rfl rfl rfl rfl))
+local macro "kL" hL:ident k:term:max lg0:term:max ct:term:max ok:term:max cp:term:max py:term:max : tactic =>
+  `(tactic| exact $hL $k $lg0 $ct $ok $cp $py rfl rfl (erase_mapComp_of_eq rfl) rfl)
 
 private theorem handle_all_both {S : Setup} {b : QueryBudget} {w n nQ N : ℕ}
     (h : KiShcrWidthHyps S b w n) (hnQ : nQ ≤ 2 ^ 20) (hN0 : kiShcrNBase S b ≤ N)
@@ -630,8 +689,6 @@ private theorem handle_all_both {S : Setup} {b : QueryBudget} {w n nQ N : ℕ}
     pay_pair a.1 (pay_pair b.1 c.1 (by have := b.2; have := c.2; omega))
       (show eW w _ ρ' + (eW w _ ρ' + eW w _ ρ') ≤ 25000 by have := a.2; have := b.2; have := c.2; omega)
   obtain ⟨c0, c1, c2, c3, c8, c10, c11, c12, c13⟩ := leg_compLoopCaps S f.M_on
-  let dP := dispatch_armAll_steps (w := w) (N := N) (B0 := B0) (RawOut := PostRaw S) (HonOut := PostHon S) (s := s)
-  let dR := dispatch_armAll_steps (w := w) (N := N) (B0 := B0) (RawOut := PreRaw S) (HonOut := PreHon S) (s := s)
   let sPay := fun sid => sidPay_all h hN0 (.cons (sidV sid) ρ0)
   have hL := fun {A : KiTy} {P} k {payE} {lg : KiLeg P} lg0 {a : A.denote} ct ok cp py hnf hcapP her (hk : (keyIndGame S).kind t = 0) =>
     arm_leg_all (B0 := B0) h hN0 hNT s k (payE := payE) (leg := lg) lg0 (a := a) (q0 := qt) (hOnB hk) ct ok cp py hnf hcapP her
@@ -640,29 +697,26 @@ private theorem handle_all_both {S : Setup} {b : QueryBudget} {w n nQ N : ℕ}
       (by simp only [B0, hk, ↓reduceIte]; exact le_rfl) ha
   have hAccA := fun N_o hNo opk k j o hd hk ha => arm_acc_all (B0 := B0) h hN0 hNT s N_o hNo opk (k, j, o, hdrV hd) qt (hOnB hk) ha
   rw [shcr1KeyKindHandlePostCH_dispatch_eq S b, shcr1KeyKindHandlePreCH_dispatch_eq S b]
+  refine dispatch_both_of_arms s t ?_
   cases t with
-  | initPrin u => kL hL dP dR 1 (shcrInitPrin1KeyLeg 0) (cert_initPrin f.M_on) ok_leg1 c0 (hF1 s1 u)
-  | corruptIK u => kL hL dP dR 2 (shcrCorruptLeg 0) (cert_corrupt f.M_on) ok_leg2 c1 (hF1 s1 u)
-  | genSPK u j => kL hL dP dR 6 (shcrActiveGenSpkLeg kiS0 0) (cert_genSpk S f.M_on) ok_leg3 c2 (hF2 s1 s2 u j)
-  | genOPK u j o => kL hL dP dR 1 (shcrGenOpkLeg 0) (cert_genOpk f.M_on) ok_leg4 c3 (hF3 s1 s2 s3 u j o)
-  | initiateOPK u i bu =>
-    have hA := hInitA S.N_send_opk s5 true u i bu rfl hqL.2.2
-    exact ⟨dispatchKeyIndQ_elim _ dP s _ hA.1, dispatchKeyIndQ_elim _ dR s _ hA.2⟩
-  | initiateNoOPK u i bu =>
-    have hA := hInitA S.N_send_no_opk s6 false u i bu rfl hqL.2.2
-    exact ⟨dispatchKeyIndQ_elim _ dP s _ hA.1, dispatchKeyIndQ_elim _ dR s _ hA.2⟩
-  | acceptOPK k j o hd => kiGo dP dR (hAccA S.N_opk s3 true k j o hd rfl hqL.2.2.2)
-  | acceptNoOPK k j l hd => kiGo dP dR (hAccA S.N_no_opk s4 false k j l hd rfl hqL.2.2.2)
-  | testSession sid => kL hL dP dR 6 (shcrTestLeg 0) (cert_test f.M_on) ok_leg9 c8 (sPay sid)
+  | initPrin u => kL hL 1 (shcrInitPrin1KeyLeg 0) (cert_initPrin f.M_on) ok_leg1 c0 (hF1 s1 u)
+  | corruptIK u => kL hL 2 (shcrCorruptLeg 0) (cert_corrupt f.M_on) ok_leg2 c1 (hF1 s1 u)
+  | genSPK u j => kL hL 6 (shcrActiveGenSpkLeg kiS0 0) (cert_genSpk S f.M_on) ok_leg3 c2 (hF2 s1 s2 u j)
+  | genOPK u j o => kL hL 1 (shcrGenOpkLeg 0) (cert_genOpk f.M_on) ok_leg4 c3 (hF3 s1 s2 s3 u j o)
+  | initiateOPK u i bu => exact hInitA S.N_send_opk s5 true u i bu rfl hqL.2.2
+  | initiateNoOPK u i bu => exact hInitA S.N_send_no_opk s6 false u i bu rfl hqL.2.2
+  | acceptOPK k j o hd => exact hAccA S.N_opk s3 true k j o hd rfl hqL.2.2.2
+  | acceptNoOPK k j l hd => exact hAccA S.N_no_opk s4 false k j l hd rfl hqL.2.2.2
+  | testSession sid => kL hL 6 (shcrTestLeg 0) (cert_test f.M_on) ok_leg9 c8 (sPay sid)
   | roQuery sec =>
-      kiGo dP dR (armAll_of_relArm (arm_roArmK_rel S f.roCap sec s qt) (Nat.zero_add _).le trivial
+      exact armAll_of_relArm (arm_roArmK_rel S f.roCap sec s qt) (Nat.zero_add _).le trivial
         (postAll_of_2g h hN0 hNT (⟨0, 1⟩ : BLin) [.hCap, .hCap] polyRo (roArm2G f.roCap) (roArm2G 0)
           sec s le_rfl (kiBotB (PB 192) sec hqL) rfl trivial
-          (cert_roArm2 f.roCap) (erase_roArm2G f.roCap) ok_ro (capsOK_2g S b false).2.2.2.2))
-  | revealDhSecrets => kL hL dP dR 0 (shcrRevDhLeg 0) (cert_revDh f.M_on) ok_leg11 c10 ⟨trivial, Nat.zero_le _, trivial, trivial⟩
-  | revealSessionKey sid => kL hL dP dR 4 (shcrRevSessLeg 0) (cert_revSess f.M_on) ok_leg12 c11 (sPay sid)
-  | registerKey sk => kL hL dP dR 0 shcrRegKeyLeg cert_regKey ok_leg13 c12 ⟨trivial, Nat.zero_le _, kiBotB (PB 32) sk hqL, trivial⟩
-  | revealSpkSk u j => kL hL dP dR 2 (shcrRevSpkLeg 0) (cert_revSpk f.M_on) ok_leg14 c13 (hF2 s1 s2 u j)
+          (cert_roArm2 f.roCap) (erase_roArm2G f.roCap) ok_ro (capsOK_2g S b false).2.2.2.2)
+  | revealDhSecrets => kL hL 0 (shcrRevDhLeg 0) (cert_revDh f.M_on) ok_leg11 c10 ⟨trivial, Nat.zero_le _, trivial, trivial⟩
+  | revealSessionKey sid => kL hL 4 (shcrRevSessLeg 0) (cert_revSess f.M_on) ok_leg12 c11 (sPay sid)
+  | registerKey sk => kL hL 0 shcrRegKeyLeg cert_regKey ok_leg13 c12 ⟨trivial, Nat.zero_le _, kiBotB (PB 32) sk hqL, trivial⟩
+  | revealSpkSk u j => kL hL 2 (shcrRevSpkLeg 0) (cert_revSpk f.M_on) ok_leg14 c13 (hF2 s1 s2 u j)
 
 private theorem baseSamp_sub {w : ℕ} (hw0 : 0 < w) (s : pqAuthPrimIface.smp.Samp)
     (x : (pqAuthPrimIface.smp.sDom s).denote) :
@@ -806,7 +860,7 @@ theorem kiShcr_fitsW_and_reach_init {S : Setup} {b : QueryBudget} {w n : ℕ}
           ⟨trivial, trivial, (exprFitsW_rename w sEnc (emptyRoAvlE (Γ := [])) (fun v => nomatch v) .nil _ (fun v => nomatch v)).mpr hE0.2.1⟩
           ⟨trivial, hu.2, hEA.1⟩ ⟨trivial, hvf.2, hEA.2⟩))
   refine ⟨canonKiShcrHR2_init_eq S b hw0 ▸ lift_reSamp_fits h hw0 _ (shcrKH_clampPhase1_inRange S b) _ hClF, fun res hv => ?_⟩
-  have hv0 := gsupp_canonKiPrim_subset hw0 keyIndAnsCap _ (shcrKH_clampPhase1_inRange S b) (.cons x .nil) hv
+  have hv0 := gsupp_canonKiPrim_subset hw0 keyIndAnsCap _ (shcrKH_clampPhase1_inRange S b) (.cons x .nil) (canonKiShcrHR2_init_eq S b hw0 ▸ hv)
   have hLN := (hClF.2.2 res ((gsupp_pqPrimToAuthC KiAns0 _ _).symm ▸ hv0)).1.2
   rw [wireEval_clampPhase1] at hv0; obtain ⟨u, hu, hv'⟩ := mem_gsupp_bind_inv_ki _ hv0
   have huB := hBase0.2 u ((gsupp_pqPrimToAuthC KiAns0 _ _).symm ▸ hu)
@@ -822,7 +876,7 @@ theorem kiShcr_fitsW_and_reach_cd {S : Setup} {b : QueryBudget} {w n N : ℕ}
   have h0 := fits_of_kiOkC h (.cons stShpRaw (.cons (t := .bool) () .nil)) [] shcrKindChDoneC shcrKindChDoneC
     (.cons s (.cons c .nil)) rfl ok_cd trivial ⟨stRaw_lev hsR, trivial, trivial⟩ ⟨hsLN, trivial, trivial⟩ hN0 hNT
   refine ⟨canonKiShcrHR2_cd_eq S b hw0 ▸ lift_reSamp_fits h hw0 _ hQ _ h0, fun ch hch => ?_⟩
-  have hv0 := gsupp_canonKiPrim_subset hw0 keyIndAnsCap shcrKindChDoneC hQ (.cons s (.cons c .nil)) hch
+  have hv0 := gsupp_canonKiPrim_subset hw0 keyIndAnsCap shcrKindChDoneC hQ (.cons s (.cons c .nil)) (canonKiShcrHR2_cd_eq S b hw0 ▸ hch)
   have hw : wireEval shcrKindChDoneC (.cons s (.cons c .nil)) = pure s.1.2.2.1 := by
     dsimp only [shcrKindChDoneC, runAt2, wireEval]
     rw [pure_bind, pure_bind]
@@ -854,6 +908,50 @@ theorem kiShcr_phase_fin {S : Setup} {b : QueryBudget} {w n N : ℕ}
   exact ⟨hEq ▸ lift_reSamp_fits h hw0 _ (shcrKH_clampPhase3_finish_inRange S b) _ (clampPhase3_fits h cf s c y hy h0),
     fun o ho => (hCP.2 o (gsupp_reSamp_canonX_clamp3 hw0 cf s c y (hEq ▸ ho))).trans (by decide)⟩
 
+private theorem noFin_pause : noFinTy (embedTy KiPause) = true := rfl
+
+private theorem phase_res_gen {S : Setup} {b : QueryBudget} {w n N B : ℕ}
+    (h : KiShcrWidthHyps S b w n) (hw0 : 0 < w)
+    (s : KiSt.denote) (pv : (embedTy KiPause).denote) (y : Bytes × Bytes)
+    (cR cR2 : KiC [KiSt, embedTy KiPause, .prod (PB 32) (PB 1568)] (.prod (KiR S) KiSt))
+    (cL : Comp pqAtomicOps (kiPrJ w hw0) [KiSt, embedTy KiPause, .prod (PB 32) (PB 1568)] (.prod (KiR S) KiSt))
+    (hResEq : cR = cR2)
+    (hEq : cL = reSampC (pqBaseSampFn w hw0) (canonAuthPrimC tightWidths (pqPrimToAuthC (clampPhase3 cR))))
+    (hQR : QueriesIn (AuthPTagInRange tightWidths) (pqPrimToAuthC (clampPhase3 cR)))
+    (hCP : (BShpOK L_ki KiSt stShpRaw s → BShpOK L_ki _ (kiPauseShp 14563) pv →
+        rawDX w cR2 (.cons s (.cons pv (.cons (cl3 y) .nil))) ≤ B ∧
+        ∀ v ∈ GsA kiRawAns cR2 (.cons s (.cons pv (.cons (cl3 y) .nil))),
+          LeafAll (RespLeaf 14563) (KiR S) v.1 ∧ BShpOK L_ki KiSt stShpRaw v.2) ∧
+      (BShpOK L_ki KiSt stShpHon s → BShpOK L_ki _ (kiPauseShp 64) pv →
+        ∀ v ∈ GsA kiRawHonestAns cR2 (.cons s (.cons pv (.cons (cl3 y) .nil))),
+          LeafAll (RespLeaf 64) (KiR S) v.1 ∧ BShpOK L_ki KiSt stShpHon v.2))
+    (hBody : BShpOK L_ki KiSt stShpRaw s → BShpOK L_ki _ (kiPauseShp 14563) pv →
+      LNLe N KiSt s → LNLe N _ pv → CRes w (N + 40000) cR2 (.cons s (.cons pv (.cons (cl3 y) .nil)))) :
+    (BShpOK L_ki KiSt stShpRaw s → BShpOK L_ki _ (kiPauseShp 14563) pv →
+      rawDX w cR2 (.cons s (.cons pv (.cons (cl3 y) .nil))) ≤ B ∧
+      (LNLe N KiSt s → LNLe N _ pv → kiIn2 S n y →
+        compFitsW w sEnc (KiAns hw0) cL (.cons s (.cons pv (.cons y .nil))) ∧
+        ∀ v ∈ kiShcrGs hw0 cL (.cons s (.cons pv (.cons y .nil))),
+          PostRaw S v ∧ LNLe (N + 40000) KiSt v.2)) ∧
+    (BShpOK L_ki KiSt stShpHon s → BShpOK L_ki _ (kiPauseShp 64) pv →
+      ∀ v ∈ supportWhere (kiHonPull hw0) (wireEval cL (.cons s (.cons pv (.cons y .nil)))),
+        PostHon S v) := by
+  subst hResEq; subst hEq
+  let ρy : Env [KiSt, embedTy KiPause, .prod (PB 32) (PB 1568)] := .cons s (.cons pv (.cons y .nil))
+  refine ⟨fun hsR hpR => let ⟨hdx, hgs⟩ := hCP.1 hsR hpR
+      ⟨hdx, fun hsLN hpLN hy =>
+        have hB := hBody hsR hpR hsLN hpLN
+        ⟨lift_reSamp_fits h hw0 _ hQR _ (clampPhase3_fits h _ s pv y hy hB), fun v hv => by
+          have hv0 := gsupp_canonKiPrim_subset hw0 keyIndAnsCap _ hQR ρy hv
+          rw [wireEval_clampPhase3, ← gsupp_pqPrimToAuthC KiAns0] at hv0
+          have hvB := hgs v (gsupp_reSamp_canonX_clamp3 hw0 cR s pv y hv)
+          exact ⟨hvB, (hB.2.2 v hv0).1.2⟩⟩⟩,
+    fun hsH hpH v hv => by
+      have hv1 := hon_of_reSamp hw0 (clampPhase3 cR) ρy hv
+      dsimp only [GsA, cXP] at hv1
+      rw [pqPrimToAuthC_clampPhase3, canonX_clampPhase3, wireEval_clampPhase3] at hv1
+      exact hCP.2 hsH hpH v hv1⟩
+
 theorem kiShcr_phase_res {S : Setup} {b : QueryBudget} {w n N : ℕ}
     (h : KiShcrWidthHyps S b w n) (hw0 : 0 < w) (hN0 : kiShcrNBase S b ≤ N) (hNT : N + 40000 ≤ kiShcrNTop S b)
     (s : KiSt.denote) (pv : (embedTy KiPause).denote) (y : Bytes × Bytes) :
@@ -868,31 +966,19 @@ theorem kiShcr_phase_res {S : Setup} {b : QueryBudget} {w n N : ℕ}
       ∀ v ∈ supportWhere (kiHonPull hw0) (wireEval (kiShcrRd S b hw0).resume (.cons s (.cons pv (.cons y .nil)))),
         PostHon S v) := by
   let f := keyIndCoreFuels S b
-  let cR := shcr1KeyKindResumeCH S b
   let ρc : Env [KiSt, embedTy KiPause, .prod (PB 32) (PB 1568)] := .cons s (.cons pv (.cons (cl3 y) .nil))
-  let ρy : Env [KiSt, embedTy KiPause, .prod (PB 32) (PB 1568)] := .cons s (.cons pv (.cons y .nil))
-  have hResEq := shcr1KeyKindResumeCH_eq_resume2G S b
-  have hEq := canonKiShcrHR2_res_eq S b hw0
-  have hQR := shcrKH_clampPhase3_resume_inRange S b
   have hCP := kiCS h (cert_resume S f.M_on f.roCap) (capsOK_2g S b false).2.2.2.1 ρc
-  refine ⟨fun hsR hpR => let ⟨hdx, hgs⟩ := hCP.1 ⟨hsR, hpR, clamp3_hyShp y, trivial⟩
-      ⟨hdx, fun hsLN hpLN hy =>
-        let hBody := fits_of_kiOkC h (.cons stShpRaw (.cons (kiPauseShp 14563) (.cons cl3Shp .nil)))
-          csResume (resume2G S f.M_on f.roCap) (resume2G kiS0 0 0) ρc (erase_resume2G S f.M_on f.roCap) ok_resume
-          (caps_cXP (capsOK_2g S b false).2.2.2.1)
-          ⟨stRaw_lev hsR, valLev_of_bShp (embedTy KiPause) (kiPauseShp 14563) pv (by decide +kernel) hpR,
-           valLev_of_bShp _ _ _ rfl (clamp3_hyShp y), trivial⟩ ⟨hsLN, hpLN, ⟨trivial, trivial⟩, trivial⟩ hN0 hNT
-        ⟨hEq ▸ lift_reSamp_fits h hw0 _ hQR _ (clampPhase3_fits h _ s pv y hy (hResEq.symm ▸ hBody)), fun v hv => by
-          have hv0 := gsupp_canonKiPrim_subset hw0 keyIndAnsCap _ hQR ρy hv
-          rw [wireEval_clampPhase3, ← gsupp_pqPrimToAuthC KiAns0, hResEq] at hv0
-          have hvB := hgs v (hResEq ▸ gsupp_reSamp_canonX_clamp3 hw0 cR s pv y (hEq ▸ hv))
-          exact ⟨⟨resp14563 v.1 hvB.1, hvB.2⟩, (hBody.2.2 v hv0).1.2⟩⟩⟩,
-    fun hsH hpH v hv => by
-      have hv1 := hon_of_reSamp hw0 (clampPhase3 cR) ρy (hEq ▸ hv)
-      dsimp only [GsA, cXP, cR] at hv1
-      rw [pqPrimToAuthC_clampPhase3, canonX_clampPhase3, wireEval_clampPhase3, hResEq] at hv1
-      have hvB := hCP.2 ⟨hsH, hpH, clamp3_hyShp y, trivial⟩ v hv1
-      exact ⟨resp64 v.1 hvB.1, hvB.2⟩⟩
+  exact phase_res_gen h hw0 s pv y (shcr1KeyKindResumeCH S b) (resume2G S f.M_on f.roCap) (kiShcrRd S b hw0).resume
+    (shcr1KeyKindResumeCH_eq_resume2G S b) (canonKiShcrHR2_res_eq S b hw0) (shcrKH_clampPhase3_resume_inRange S b)
+    ⟨fun hsR hpR => let ⟨hdx, hgs⟩ := hCP.1 ⟨hsR, hpR, clamp3_hyShp y, trivial⟩
+        ⟨hdx, fun v hv => ⟨resp14563 v.1 (hgs v hv).1, (hgs v hv).2⟩⟩,
+     fun hsH hpH v hv => let hvB := hCP.2 ⟨hsH, hpH, clamp3_hyShp y, trivial⟩ v hv
+        ⟨resp64 v.1 hvB.1, hvB.2⟩⟩
+    fun hsR hpR hsLN hpLN => fits_of_kiOkC h (.cons stShpRaw (.cons (kiPauseShp 14563) (.cons cl3Shp .nil)))
+      csResume (resume2G S f.M_on f.roCap) (resume2G kiS0 0 0) ρc (erase_resume2G S f.M_on f.roCap) ok_resume
+      (caps_cXP (capsOK_2g S b false).2.2.2.1)
+      ⟨stRaw_lev hsR, valLev_of_bShp (embedTy KiPause) (kiPauseShp 14563) pv noFin_pause hpR,
+       valLev_of_bShp _ _ _ rfl (clamp3_hyShp y), trivial⟩ ⟨hsLN, hpLN, ⟨trivial, trivial⟩, trivial⟩ hN0 hNT
 
 abbrev PhaseH {w : ℕ} (hw0 : 0 < w) (N B0 : ℕ) {R : KiTy} (RawOut HonOut : R.denote → Prop)
     {Γ : KiCtx} (c : KiC Γ R) (cL : Comp pqAtomicOps (kiPrJ w hw0) Γ R) (ρ : Env Γ) (s : KiSt.denote) : Prop :=

@@ -267,6 +267,99 @@ private theorem dec_prologue_to_0090 {onExit : ProcessOutcome → Prop} {pl : Li
   exact Reaches.mono_pre (by dsimp only [DecSavedRegs, DecArgSlots, DecWakerCtx, ptsToU64, spF]; simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_perm)
     (hk rRetL1.x0 rRetL2 paL saL hpaL hsaL l2_sp l2_19 (l2_27.trans l1_27) hs_l2)
 
+private theorem ratchet_dec_stack_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (m : MallocngIface onExit pl) (pops : CliProtocolModelOps) (sops : CliStoresSpqrOps)
+    {hrmStack sp : Nat} (hstack : ratchetStack m.mallocStackNeed m.freeStackNeed pops sops ≤ hrmStack)
+    (hsp : hrmStack ≤ sp) :
+    let rem := hrmStack - 3856
+    3856 ≤ sp ∧ hrmStack = 3856 + rem ∧ rem + 3856 = hrmStack ∧
+    max (32 + m.mallocStackNeed) sops.pollStack ≤ rem ∧
+    32 + m.freeStackNeed ≤ rem ∧
+    48 + m.mallocStackNeed ≤ rem ∧
+    max (208 + m.mallocStackNeed) (max (tryDecryptStackNeed m pops)
+      (max 384 (max (160 + m.freeStackNeed) (max pops.callStack (96 + m.mallocStackNeed + m.freeStackNeed + sops.pollStack))))) ≤ rem := by
+  dsimp only [ratchetStack, tryDecryptStackNeed] at hstack ⊢
+  generalize m.mallocStackNeed = ma at hstack ⊢
+  generalize m.freeStackNeed = fr at hstack ⊢
+  generalize pops.callStack = pc at hstack ⊢
+  generalize sops.pollStack = sp_ at hstack ⊢
+  generalize sops.otrStack = os at hstack ⊢
+  refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+
+private theorem ratchet_dec_phys_ok (pops : CliProtocolModelOps) (sops : CliStoresSpqrOps)
+    {ctLen serLen rNameLen hrmPhys : Nat}
+    (hphys : ratchetPhys pops sops serLen ≤ hrmPhys)
+    (hct_ser : ctLen ≤ serLen + 4096) (hrn : rNameLen ≤ 8180) :
+    mallocPhysCost 24 + sops.sessPollPhys +
+      max (mallocPhysCost rNameLen)
+        (SMALL_POOL_ENTRY_PHYS + 33554432 + tryDecryptPhysCost pops ctLen +
+          max (pops.callPhys + mallocPhysCost 17) (3 * 2165000 + 2 * sops.pollPhys + sops.sessPollPhys)) ≤ hrmPhys := by
+  have hmaxP := Nat.le_max_right (sops.otrPhys serLen)
+    (pops.consumeMkPhys + pops.spqrRecvPhys + 7 * pops.callPhys + 5500000 + serLen)
+  have hpc24 := mallocPhysCost_le_linear 24
+  have hpc33 := mallocPhysCost_le_linear 33
+  have hpc32 := mallocPhysCost_le_linear 32
+  have hpc23 := mallocPhysCost_le_linear 23
+  have hpc17 := mallocPhysCost_le_linear 17
+  have hpcCt := mallocPhysCost_le_linear ctLen
+  have hpcNm := mallocPhysCost_le_linear rNameLen
+  dsimp only [ratchetPhys, tryDecryptPhysCost, SMALL_POOL_ENTRY_PHYS, POOL_PHYS_POT_MAX, POOL_PHYS_RESERVE] at hphys ⊢
+  simp only [show ∀ x y : Nat, x.max y = max x y from fun _ _ => rfl] at hphys hmaxP
+  generalize mallocPhysCost 24 = m24 at hpc24 ⊢
+  generalize mallocPhysCost 33 = m33 at hpc33 ⊢
+  generalize mallocPhysCost 32 = m32 at hpc32 ⊢
+  generalize mallocPhysCost 23 = m23 at hpc23 ⊢
+  generalize mallocPhysCost 17 = m17 at hpc17 ⊢
+  generalize mallocPhysCost ctLen = mct at hpcCt ⊢
+  generalize mallocPhysCost rNameLen = mnm at hpcNm ⊢
+  generalize pops.consumeMkPhys = pcm at hphys hmaxP ⊢
+  generalize pops.spqrRecvPhys = psr at hphys hmaxP ⊢
+  generalize pops.callPhys = pc at hphys hmaxP ⊢
+  generalize sops.sessPollPhys = ssp at hphys ⊢
+  generalize sops.pollPhys = spp at hphys ⊢
+  generalize max (sops.otrPhys serLen) (pcm + psr + 7 * pc + 5500000 + serLen) = mx at hphys hmaxP
+  omega
+
+private theorem ratchet_dec_slots_ok (pops : CliProtocolModelOps) (sops : CliStoresSpqrOps)
+    {ctLen serLen rNameLen hrmSlots : Nat}
+    (hslots : ratchetSlots pops sops serLen ≤ hrmSlots) :
+    mallocSlotsCost 24 + sops.sessPollSlots +
+      max (mallocSlotsCost rNameLen)
+        (SMALL_POOL_ENTRY_SLOTS + 16384 + tryDecryptSlotsCost pops ctLen +
+          max (pops.callSlots + mallocSlotsCost 17) (3 * 128 + 2 * sops.pollSlots + sops.sessPollSlots)) ≤ hrmSlots := by
+  have hmaxS := Nat.le_max_right (sops.otrSlots serLen)
+    (pops.consumeMkSlots + pops.spqrRecvSlots + 7 * pops.callSlots + 320)
+  have hsc24 := mallocSlotsCost_le_const 24
+  have hsc33 := mallocSlotsCost_le_const 33
+  have hsc32 := mallocSlotsCost_le_const 32
+  have hsc23 := mallocSlotsCost_le_const 23
+  have hsc17 := mallocSlotsCost_le_const 17
+  have hscCt := mallocSlotsCost_le_const ctLen
+  have hscNm := mallocSlotsCost_le_const rNameLen
+  dsimp only [ratchetSlots, tryDecryptSlotsCost, SMALL_POOL_ENTRY_SLOTS, POOL_SLOTS_WARMUP, POOL_SLOTS_RESERVE] at hslots ⊢
+  simp only [show ∀ x y : Nat, x.max y = max x y from fun _ _ => rfl] at hslots hmaxS
+  generalize mallocSlotsCost 24 = m24 at hsc24 ⊢
+  generalize mallocSlotsCost 33 = m33 at hsc33 ⊢
+  generalize mallocSlotsCost 32 = m32 at hsc32 ⊢
+  generalize mallocSlotsCost 23 = m23 at hsc23 ⊢
+  generalize mallocSlotsCost 17 = m17 at hsc17 ⊢
+  generalize mallocSlotsCost ctLen = mct at hscCt ⊢
+  generalize mallocSlotsCost rNameLen = mnm at hscNm ⊢
+  generalize pops.consumeMkSlots = pcm at hslots hmaxS ⊢
+  generalize pops.spqrRecvSlots = psr at hslots hmaxS ⊢
+  generalize pops.callSlots = pc at hslots hmaxS ⊢
+  generalize sops.sessPollSlots = ssp at hslots ⊢
+  generalize sops.pollSlots = spp at hslots ⊢
+  generalize max (sops.otrSlots serLen) (pcm + psr + 7 * pc + 320) = mx at hslots hmaxS
+  omega
+
+private theorem budget_prol {a b x y h p : Nat} (hsum : a + b + max x y ≤ h) (hp : h ≤ p) : a + b ≤ p := by omega
+private theorem budget_none {a b x y h p pL : Nat} (hsum : a + b + max x y ≤ h) (hL : p - a - b ≤ pL) : p - h ≤ pL := by omega
+private theorem budget_nf_pre {a b x y h p pL : Nat} (hsum : a + b + max x y ≤ h) (hp : h ≤ p) (hL : p - a - b ≤ pL) : x ≤ pL := by omega
+private theorem budget_nf_post {a b x y h p pL p' : Nat} (hsum : a + b + max x y ≤ h) (hL : p - a - b ≤ pL) (h' : pL - x ≤ p') : p - h ≤ p' := by omega
+private theorem budget_some_pre {a b x y h p pL : Nat} (hsum : a + b + max x y ≤ h) (hp : h ≤ p) (hL : p - a - b ≤ pL) : y ≤ pL := by omega
+private theorem budget_some_post {a b x y h p pL : Nat} (hsum : a + b + max x y ≤ h) (hL : p - a - b ≤ pL) : p - h ≤ pL - y := by omega
+
 set_option maxHeartbeats 400000 in
 /-- End-to-end AAPCS64 contract for `libsignal_cli_ratchet::decrypt_signal`, parameterized by
 `try_decrypt_with_state<Coins>` (`tryDecryptWithStateSpec`) and `RatchetSmallPool`. -/
@@ -312,30 +405,16 @@ theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Prop} {pl 
   have _ := hlName_le
   apply Reaches.assert_pure (φ := hops.hrmStack ≤ rb0.sp.toNat) (by dsimp only [StackBelow]; sep_frame)
   intro hsp_ge_hrm
-  have hstk_base : ratchetStack m.mallocStackNeed m.freeStackNeed pops sops ≤ hops.hrmStack := hstack
-  dsimp only [ratchetStack] at hstk_base
-  have hf_le : 3856 ≤ rb0.sp.toNat := by omega
   let rem := hops.hrmStack - 3856
-  have hrem_eq : hops.hrmStack = 3856 + rem := by omega
+  obtain ⟨hf_le, hrem_eq, hrem_add, hrem_prol, hrem_drop, hrem_nf, hrem_some⟩ :=
+    ratchet_dec_stack_ok m pops sops hstack hsp_ge_hrm
   let spF := rb0.sp - 3856#64
   have hspF_al : spF.toNat % 16 = 0 := by dsimp only [spF]; bv_omega
   have hf_bnd : spF.toNat + 3856 ≤ 2 ^ 64 := by dsimp only [spF]; bv_omega
   have hs158_344 : (spF + 0x158#64).toNat + 344 ≤ 2 ^ 64 := by dsimp only [spF]; bv_omega
   have _ : (rb0.sp - 0x70#64).toNat % 16 = 0 := by bv_omega
-  have hpa_rat : ratchetPhys pops sops sm.serialized.length ≤ physAvail := Nat.le_trans hphys hpa_in
-  have hsa_rat : ratchetSlots pops sops sm.serialized.length ≤ slotsAvail := Nat.le_trans hslots hsa_in
-  simp only [ratchetPhys, ratchetSlots, show ∀ x y : Nat, x.max y = max x y from fun _ _ => rfl] at hphys hpa_rat hslots hsa_rat
-  have hmaxP := Nat.le_max_right (sops.otrPhys sm.serialized.length)
-    (pops.consumeMkPhys + pops.spqrRecvPhys + 7 * pops.callPhys + 5500000 + sm.serialized.length)
-  have hmaxS := Nat.le_max_right (sops.otrSlots sm.serialized.length)
-    (pops.consumeMkSlots + pops.spqrRecvSlots + 7 * pops.callSlots + 320)
-  have hpc24 := mallocPhysCost_le_linear 24; have hsc24 := mallocSlotsCost_le_const 24
-  have hpc33 := mallocPhysCost_le_linear 33; have hsc33 := mallocSlotsCost_le_const 33
-  have hpc32 := mallocPhysCost_le_linear 32; have hsc32 := mallocSlotsCost_le_const 32
-  have hpc23 := mallocPhysCost_le_linear 23; have hsc23 := mallocSlotsCost_le_const 23
-  have hpc17 := mallocPhysCost_le_linear 17; have hsc17 := mallocSlotsCost_le_const 17
-  have hpcCt := mallocPhysCost_le_linear sm.ciphertext.length; have hscCt := mallocSlotsCost_le_const sm.ciphertext.length
-  have hpcNm := mallocPhysCost_le_linear rName.length; have hscNm := mallocSlotsCost_le_const rName.length
+  have hsumP := ratchet_dec_phys_ok pops sops hphys hsm_ct_ser hrName_le
+  have hsumS := ratchet_dec_slots_ok pops sops (ctLen := sm.ciphertext.length) (rNameLen := rName.length) hslots
   let paOrig := physAvail - hops.hrmPhys sm.serialized.length
   let saOrig := slotsAvail - hops.hrmSlots sm.serialized.length
   generalize hres_def : ratchetDecSignalEval F K pops sops entries sm rName rDev lName lDev chIdOwn chIdPeers chSess tape = res
@@ -359,7 +438,7 @@ theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Prop} {pl 
       (DecExitPost rb0 rem Out) by
     refine Eq.mp ?_ h; congr 1
     · congr 1; rw [← hr0_eq, ← hrem_eq]
-    · funext pc'; dsimp only [DecExitPost, Out, paOrig, saOrig]; rw [show rem + 3856 = hops.hrmStack by omega]; unfold DecSignalPost; rfl
+    · funext pc'; dsimp only [DecExitPost, Out, paOrig, saOrig]; rw [hrem_add]; unfold DecSignalPost; rfl
   refine Reaches.mono_pre (by sep_perm)
     (dec_prologue_to_0090 m hs (rb0 := rb0) (rem := rem) (physAvail := physAvail) (slotsAvail := slotsAvail)
       (sretPtr := sretPtr) (smPtr := smPtr) (remotePtr := remotePtr) (localPtr := localPtr)
@@ -369,7 +448,7 @@ theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Prop} {pl 
         CliAddressOwn m.Block localPtr dqL lName lDev ∗ DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
         DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
         CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ (if res.isPanic then abortEnv else emp))
-      hpl hctx hsp0 hf_le (by omega) hrName_le hdvr_sess hdeser_sess (by omega) (by omega)
+      hpl hctx hsp0 hf_le hrem_prol hrName_le hdvr_sess hdeser_sess (budget_prol hsumP hpa_in) (budget_prol hsumS hsa_in)
       fun futPtr rRetL2 paL saL hpaL hsaL l2_sp l2_19 l2_27 hs_l2 => ?_)
   dsimp only
   cases hload : evalLoadSession sops.sessDec entries chSess rName rDev with
@@ -398,7 +477,7 @@ theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Prop} {pl 
           DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
           DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
           CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries)
-        hpl hctx hm hspF_al hf_bnd (by omega) (by decide) (by simp [hl40]) htl312 l2_sp l2_19 l2_27 hs_l2
+        hpl hctx hm hspF_al hf_bnd hrem_drop (by decide) (by simp [hl40]) htl312 l2_sp l2_19 l2_27 hs_l2
         fun r13c q_sp q_20 q_21 _ q_25 q_27 hsD => ?_)
     split_seg (spF + 0x4a4#64) [0xfc, 16, 16, 4, 0x4c]
     dsimp only [Words36At]; simp only [BitVec.add_assoc, BitVec.reduceAdd]
@@ -446,7 +525,7 @@ theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Prop} {pl 
               (entries := entries) (sm := sm) (smAddrs := smAddrs) (rName := rName) (rDev := rDev)
               (lName := lName) (lDev := lDev) (c1 := chIdOwn) (c2 := chIdPeers) (c3 := chSess)
               (tp' := tape) (paOrig := paOrig) (saOrig := saOrig) (pa := paL) (sa := saL) (res := .err)
-              rfl (by dsimp only [paOrig]; omega) (by dsimp only [saOrig]; omega)
+              rfl (budget_none hsumP hpaL) (budget_none hsumS hsaL)
             unfold PollReadyVecResultOwn at hw
             exact Entails.trans (sepConj_mono_left rest (sepImp_mp_swap _ _)) (Entails.trans (by dsimp only [rest]; sep_perm) hw)))
   | some optRec =>
@@ -483,7 +562,7 @@ theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Prop} {pl 
             DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
             DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
             CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries)
-          hpl hctx hm hspF_al hf_bnd (by omega) (by decide) (by simp [htl360]) (by simp [htl360]) l2_sp l2_19 l2_27 hs_l2
+          hpl hctx hm hspF_al hf_bnd hrem_drop (by decide) (by simp [htl360]) (by simp [htl360]) l2_sp l2_19 l2_27 hs_l2
           fun r13c q_sp q_20 _ q_23 _ q_27 hsD => ?_)
       refine reaches_forget_ptsTo_len (spF + 0x348#64) 312 (bs := tail360.drop 48) (by simp [htl360]) (by sep_frame; exact Entails.rfl)
         (reaches_forget_words36 (spF + 0x480#64) (bs := (tail360.drop 12).take 36) (by simp [htl360]) (by sep_frame; exact Entails.rfl) ?_)
@@ -509,7 +588,7 @@ theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Prop} {pl 
             DirOwn m.Block (idPtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗
             DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
             CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗ fsEntries dqFs entries)
-          hpl hctx hm hsp0 hf_le (by omega) hsret_al hsret_48 hrem_ne hrem_al hrName_le (by omega) (by omega) rfl rfl rfl rfl (simdV10To15Eq_upd hsD)
+          hpl hctx hm hsp0 hf_le hrem_nf hsret_al hsret_48 hrem_ne hrem_al hrName_le (budget_nf_pre hsumP hpa_in hpaL) (budget_nf_pre hsumS hsa_in hsaL) rfl rfl rfl rfl (simdV10To15Eq_upd hsD)
           fun pa' sa' hpa' hsa' => by
             let rest := PollReadyVecResultOwn m.Block sretPtr none ∗ SignalMessageOwn m.Block smPtr dqSm sm smAddrs ∗
               CliAddressOwn m.Block localPtr dqL lName lDev ∗ DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗
@@ -522,7 +601,7 @@ theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Prop} {pl 
             exact Entails.trans (sepConj_mono_left rest (sepImp_mp_swap _ _))
               (Entails.trans (by dsimp only [rest]; sep_perm)
                 (decSignalPost_err (c1 := chIdOwn) (c2 := chIdPeers) (c3 := chSess) (np' := nextPtr) (tp' := tape) (pa := pa') (sa := sa') rfl
-                  (by dsimp only [paOrig]; omega) (by dsimp only [saOrig]; omega))))
+                  (budget_nf_post hsumP hpaL hpa') (budget_nf_post hsumS hsaL hsa'))))
     | some pair =>
       rcases pair with ⟨prev, curr⟩
       obtain ⟨hprev_nil, hcurr_dom⟩ := hload_dom prev curr hload
@@ -593,7 +672,7 @@ theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Prop} {pl 
             DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗
             CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ openatCap ∗
             fsEntries dqFs entries ∗ (if res.isPanic then abortEnv else emp))
-          hpl hctx hm hspF_al hf_bnd (by omega) hpv_ne3 (by simp [hl348]) (by simp [hl348]) l2_sp l2_19 l2_27 hs_l2
+          hpl hctx hm hspF_al hf_bnd hrem_drop hpv_ne3 (by simp [hl348]) (by simp [hl348]) l2_sp l2_19 l2_27 hs_l2
           fun r13c q_sp q_20 q_21 q_23 q_25 q_27 hsD => ?_)
       rw [decHighUninit_eq]
       merge_seg (spF + 0x140#64) [0x1b0, 16]
@@ -608,20 +687,20 @@ theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Prop} {pl 
           (entries := entries) (sm := sm) (smAddrs := smAddrs) (rName := rName) (rDev := rDev)
           (lName := lName) (lDev := lDev) (chIdOwn := chIdOwn) (chIdPeers := chIdPeers)
           (chSess := chSess) (tape := tape) (bs336 := bs336) (curr := curr)
-          hpl hctx hm hsp0 hf_le (by dsimp only [tryDecryptStackNeed]; omega) hsret_al hsret_48
+          hpl hctx hm hsp0 hf_le hrem_some hsret_al hsret_48
           hsm_ne hsm_al hsm_addrs hrem_ne hrem_al hloc_ne hloc_al hid_80 hrName_le hdvr_id hch_peers hch_sess
           hpv_lt hpv_24 hpv_ne hpv_al hpv_bnd hl336 (by cases curr <;> exact hwOpt)
           (fun sd hsd => by
             obtain ⟨h1, h2, h3, hpred, hset, hser, h4⟩ := hcurr_dom sd hsd
             exact ⟨h1, h2, h3, hser, ⟨Nat.lt_of_le_of_lt h1.1 max_malloc_req_lt_pow63,
-              Nat.lt_of_le_of_lt h1.2.1 max_malloc_req_lt_pow63, by omega, hr_sid, hl_sid,
+              Nat.lt_of_le_of_lt h1.2.1 max_malloc_req_lt_pow63, Nat.lt_of_le_of_lt hrName_le (by decide), hr_sid, hl_sid,
               hsm_ser8, hsm_ser58, hsm_pq, hsm_ct_max, fun sS tr htr => (h4 sS tr htr).2.2⟩,
               hpred, hset, fun sS tr htr => ⟨(h4 sS tr htr).1, (h4 sS tr htr).2.1⟩⟩)
           (fun hp => hpanic_fs (by rw [hres_def, hres_ld]; exact hp))
-          (by dsimp only [tryDecryptPhysCost, SMALL_POOL_ENTRY_PHYS, POOL_PHYS_POT_MAX, POOL_PHYS_RESERVE]; omega)
-          (by dsimp only [tryDecryptSlotsCost, SMALL_POOL_ENTRY_SLOTS, POOL_SLOTS_WARMUP, POOL_SLOTS_RESERVE]; omega)
-          (by dsimp only [paOrig, tryDecryptPhysCost, SMALL_POOL_ENTRY_PHYS, POOL_PHYS_POT_MAX, POOL_PHYS_RESERVE]; omega)
-          (by dsimp only [saOrig, tryDecryptSlotsCost, SMALL_POOL_ENTRY_SLOTS, POOL_SLOTS_WARMUP, POOL_SLOTS_RESERVE]; omega)
+          (budget_some_pre hsumP hpa_in hpaL)
+          (budget_some_pre hsumS hsa_in hsaL)
+          (budget_some_post hsumP hpaL)
+          (budget_some_post hsumS hsaL)
           q_sp q_20 q_21 q_23 q_25 q_27 hsD)
 
 end

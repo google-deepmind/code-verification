@@ -67,6 +67,43 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsDeserS0 (sp_off_va call_memc
 
 /-! ## 1. Relocation-Free Sub-Atoms & Segment Lemmas (`+0x3c04 .. +0x4088`) -/
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true := by rfl) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private def winPkDeser : List (BitVec 8) :=
+  kyber_slice_bytes% kyberDecapsNeonAtom 0x3c04 0x0484
+
+private theorem winPkDeser_eq :
+    winPkDeser = (kyberDecapsNeonAtom.bytes.drop 0x3c04).take 0x0484 :=
+  fast_slice_eq rfl rfl
+
+private theorem pkDeser_slice_eq {sub : List (BitVec 8)} {start len : Nat}
+    (hge : 0x3c04 ≤ start := by decide)
+    (hbnd : start - 0x3c04 + len ≤ 0x0484 := by decide)
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub
+      (AtomSep.Process.fastDropBytes (start - 0x3c04) winPkDeser)).isSome = true := by rfl) :
+    sub = (kyberDecapsNeonAtom.bytes.drop start).take len := by
+  have hsub := fast_slice_eq (xs := winPkDeser) (start := start - 0x3c04) (len := len) hlen hm
+  rw [winPkDeser_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega), show 0x3c04 + (start - 0x3c04) = start by omega] at hsub
+  exact hsub
+
+private theorem fast_call26_word {off : Nat}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off kyberDecapsNeonAtom.bytes) &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    Arm64.word32OfBytesLE kyberDecapsNeonAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
 @[expose] def segDecPkPre0    : CodeAtom := subAtom 5230 (kyber_slice_bytes% kyberDecapsNeonAtom 0x3c04 0x0020)
 @[expose] def segDecPkZero0   : CodeAtom := subAtom 5231 (kyber_slice_bytes% kyberDecapsNeonAtom 0x3c24 0x0084)
 @[expose] def segDecZero10c0  : CodeAtom := subAtom 5232 (kyber_slice_bytes% kyberDecapsNeonAtom 0x3d40 0x0080)
@@ -137,7 +174,7 @@ private theorem step_zero0 {onExit : ProcessOutcome → Prop}
   have hsub : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
       CodeAtomLoaded segDecPkZero0 (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x3c24#64)) :=
     codeAtomLoaded_subslice_noRelocs (start := 0x3c24) (len := 0x0084)
-      kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+      kyberDecapsNeonAtom_bytes_len pkDeser_slice_eq (hrel := by decide +kernel)
   refine with_subAtom hcode hsub ?_
   subst hsp
   refine Reaches.mono_pre
@@ -229,7 +266,7 @@ private theorem step_pk_pre0 {onExit : ProcessOutcome → Prop}
   have hsub : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
       CodeAtomLoaded segDecPkPre0 (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x3c04#64)) :=
     codeAtomLoaded_subslice_noRelocs (start := 0x3c04) (len := 0x0020)
-      kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+      kyberDecapsNeonAtom_bytes_len pkDeser_slice_eq (hrel := by decide +kernel)
   refine with_subAtom hcode hsub ?_
   subst hsp
   refine Reaches.mono_pre
@@ -266,7 +303,7 @@ private theorem step_pk_post0 {onExit : ProcessOutcome → Prop}
   have hsub : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
       CodeAtomLoaded segDecPkPost0 (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x3d08#64)) :=
     codeAtomLoaded_subslice_noRelocs (start := 0x3d08) (len := 0x0018)
-      kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+      kyberDecapsNeonAtom_bytes_len pkDeser_slice_eq (hrel := by decide +kernel)
   refine with_subAtom hcode hsub ?_
   subst hsp
   refine Reaches.mono_pre
@@ -303,7 +340,7 @@ private theorem step_pk_pre1 {onExit : ProcessOutcome → Prop}
   have hsub : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
       CodeAtomLoaded segDecPkPre1 (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x3d24#64)) :=
     codeAtomLoaded_subslice_noRelocs (start := 0x3d24) (len := 0x001c)
-      kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+      kyberDecapsNeonAtom_bytes_len pkDeser_slice_eq (hrel := by decide +kernel)
   refine with_subAtom hcode hsub ?_
   subst hsp
   refine Reaches.mono_pre
@@ -340,7 +377,7 @@ private theorem step_pk_post1 {onExit : ProcessOutcome → Prop}
   have hsub : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
       CodeAtomLoaded segDecPkPost1 (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x3e20#64)) :=
     codeAtomLoaded_subslice_noRelocs (start := 0x3e20) (len := 0x0024)
-      kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+      kyberDecapsNeonAtom_bytes_len pkDeser_slice_eq (hrel := by decide +kernel)
   refine with_subAtom hcode hsub ?_
   subst hsp
   refine Reaches.mono_pre
@@ -376,7 +413,7 @@ private theorem step_pk_pre2 {onExit : ProcessOutcome → Prop}
   have hsub : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
       CodeAtomLoaded segDecPkPre2 (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x3e48#64)) :=
     codeAtomLoaded_subslice_noRelocs (start := 0x3e48) (len := 0x001c)
-      kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+      kyberDecapsNeonAtom_bytes_len pkDeser_slice_eq (hrel := by decide +kernel)
   refine with_subAtom hcode hsub ?_
   subst hsp
   refine Reaches.mono_pre
@@ -412,7 +449,7 @@ private theorem step_pk_post2 {onExit : ProcessOutcome → Prop}
   have hsub : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
       CodeAtomLoaded segDecPkPost2 (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x3f44#64)) :=
     codeAtomLoaded_subslice_noRelocs (start := 0x3f44) (len := 0x0024)
-      kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+      kyberDecapsNeonAtom_bytes_len pkDeser_slice_eq (hrel := by decide +kernel)
   refine with_subAtom hcode hsub ?_
   subst hsp
   refine Reaches.mono_pre
@@ -446,7 +483,7 @@ private theorem step_pk_pre3 {onExit : ProcessOutcome → Prop}
   have hsub : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
       CodeAtomLoaded segDecPkPre3 (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x3f6c#64)) :=
     codeAtomLoaded_subslice_noRelocs (start := 0x3f6c) (len := 0x0018)
-      kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+      kyberDecapsNeonAtom_bytes_len pkDeser_slice_eq (hrel := by decide +kernel)
   refine with_subAtom hcode hsub ?_
   subst hsp
   refine Reaches.mono_pre
@@ -484,7 +521,7 @@ private theorem step_pk_post3 {onExit : ProcessOutcome → Prop}
   have hsub : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
       CodeAtomLoaded segDecPkPost3 (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x4064#64)) :=
     codeAtomLoaded_subslice_noRelocs (start := 0x4064) (len := 0x0024)
-      kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+      kyberDecapsNeonAtom_bytes_len pkDeser_slice_eq (hrel := by decide +kernel)
   refine with_subAtom hcode hsub ?_
   subst hsp
   refine Reaches.mono_pre
@@ -630,7 +667,7 @@ theorem step_decaps_pk_deser {onExit : ProcessOutcome → Prop}
         ptsTo (spF + 0x10c0#64) .full tHat0Bs ∗ _))
     (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memcpy_demote hpl hcode 0x3d20 512 (by decide +kernel) (hpl.veneer_decaps 0x3d20)
-    (by decide +kernel) hsp4 hspF_al hx0_4 hx1_4 (by rw [hx2_4]; rfl) ht0_len
+    fast_call26_word hsp4 hspF_al hx0_4 hx1_4 (by rw [hx2_4]; rfl) ht0_len
     (sp_off_va hspF_va 0x58e0 512 (by decide)) (sp_off_va hspF_va 0x10c0 512 (by decide))
     fun rb5 hcs5 => ?_
   -- tHat[1]: +0x3d24 .. +0x3e48
@@ -646,7 +683,7 @@ theorem step_decaps_pk_deser {onExit : ProcessOutcome → Prop}
   have hsub_z1 : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
       CodeAtomLoaded segDecZero10c0 (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x3d40#64)) :=
     codeAtomLoaded_subslice_noRelocs (start := 0x3d40) (len := 0x0080)
-      kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+      kyberDecapsNeonAtom_bytes_len pkDeser_slice_eq (hrel := by decide +kernel)
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb6 ∗ ptsToUninit (spF + 0x10c0#64) 512 ∗ _))
     (by sep_cancel; exact AtomSep.Entails.rfl) ?_
@@ -671,7 +708,7 @@ theorem step_decaps_pk_deser {onExit : ProcessOutcome → Prop}
         ptsTo (spF + 0x10c0#64) .full tHat1Bs ∗ _))
     (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memcpy_demote hpl hcode 0x3e44 512 (by decide +kernel) (hpl.veneer_decaps 0x3e44)
-    (by decide +kernel) hsp8 hspF_al hx0_8 hx1_8 (by rw [hx2_8]; rfl) ht1_len
+    fast_call26_word hsp8 hspF_al hx0_8 hx1_8 (by rw [hx2_8]; rfl) ht1_len
     (sp_off_va hspF_va 0x5ae0 512 (by decide)) (sp_off_va hspF_va 0x10c0 512 (by decide))
     fun rb9 hcs9 => ?_
   -- tHat[2]: +0x3e48 .. +0x3f6c
@@ -687,7 +724,7 @@ theorem step_decaps_pk_deser {onExit : ProcessOutcome → Prop}
   have hsub_z2 : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
       CodeAtomLoaded segDecZero10c0 (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x3e64#64)) :=
     codeAtomLoaded_subslice_noRelocs (start := 0x3e64) (len := 0x0080)
-      kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+      kyberDecapsNeonAtom_bytes_len pkDeser_slice_eq (hrel := by decide +kernel)
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb10 ∗ ptsToUninit (spF + 0x10c0#64) 512 ∗ _))
     (by sep_cancel; exact AtomSep.Entails.rfl) ?_
@@ -712,7 +749,7 @@ theorem step_decaps_pk_deser {onExit : ProcessOutcome → Prop}
         ptsTo (spF + 0x10c0#64) .full tHat2Bs ∗ _))
     (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memcpy_demote hpl hcode 0x3f68 512 (by decide +kernel) (hpl.veneer_decaps 0x3f68)
-    (by decide +kernel) hsp12 hspF_al hx0_12 hx1_12 (by rw [hx2_12]; rfl) ht2_len
+    fast_call26_word hsp12 hspF_al hx0_12 hx1_12 (by rw [hx2_12]; rfl) ht2_len
     (sp_off_va hspF_va 0x5ce0 512 (by decide)) (sp_off_va hspF_va 0x10c0 512 (by decide))
     fun rb13 hcs13 => ?_
   -- tHat[3]: +0x3f6c .. +0x408c
@@ -726,7 +763,7 @@ theorem step_decaps_pk_deser {onExit : ProcessOutcome → Prop}
   have hsub_z3 : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
       CodeAtomLoaded segDecZero10c0 (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x3f84#64)) :=
     codeAtomLoaded_subslice_noRelocs (start := 0x3f84) (len := 0x0080)
-      kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
+      kyberDecapsNeonAtom_bytes_len pkDeser_slice_eq (hrel := by decide +kernel)
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb14 ∗ ptsToUninit (spF + 0x10c0#64) 512 ∗ _))
     (by sep_cancel; exact AtomSep.Entails.rfl) ?_
@@ -751,7 +788,7 @@ theorem step_decaps_pk_deser {onExit : ProcessOutcome → Prop}
         ptsTo (spF + 0x10c0#64) .full tHat3Bs ∗ _))
     (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memcpy_demote hpl hcode 0x4088 512 (by decide +kernel) (hpl.veneer_decaps 0x4088)
-    (by decide +kernel) hsp16 hspF_al hx0_16 hx1_16 (by rw [hx2_16]; rfl) ht3_len
+    fast_call26_word hsp16 hspF_al hx0_16 hx1_16 (by rw [hx2_16]; rfl) ht3_len
     (sp_off_va hspF_va 0x5ee0 512 (by decide)) (sp_off_va hspF_va 0x10c0 512 (by decide))
     fun rbOut hcsOut => ?_
   have hsp_out : rbOut.sp = spF := hcsOut.sp_eq.trans hsp16

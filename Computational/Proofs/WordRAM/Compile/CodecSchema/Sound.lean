@@ -18,6 +18,7 @@ import Computational.Proofs.WordRAM.DslWordCodecProofs
 import Computational.Proofs.WordRAM.Native.DesComb
 import Computational.Proofs.WordRAM.Native.DesList
 import Computational.Proofs.WordRAM.Native.DesTag
+meta import Lean
 
 /-!
 # Unified Deserializer Soundness & Bidirectional `CodecBundle` (`CodecSchema/Sound`)
@@ -34,6 +35,130 @@ public section
 set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Compile.CodecSchema.Sound
+
+private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
+
+private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
+  let ty := ty.cleanupAnnotations
+  let h := ty.getAppFn
+  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
+     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
+    let args := ty.getAppArgs
+    args.size >= 1 && isNatLikeType args[0]!
+  else if h.isConstOf ``Not then
+    let args := ty.getAppArgs
+    args.size == 1 && isArithProp args[0]!
+  else if h.isConstOf ``And || h.isConstOf ``Or then
+    let args := ty.getAppArgs
+    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
+  else false
+
+private meta def hasRamAccess (e : Lean.Expr) : Bool :=
+  (e.find? fun t => match t with
+    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
+    | _ => false).isSome
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  if (← Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.refl; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
+  let g ← if isFalseGoal then pure g else do
+    let some g' ← g.falseOrByContra | return
+    pure g'
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    let mut negFVar? : Option Lean.FVarId := none
+    if !isFalseGoal then
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        negFVar? := some decl.fvarId
+    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if some decl.fvarId == negFVar? then continue
+      let ty ← Lean.instantiateMVars decl.type
+      if !(← Lean.Meta.isProp ty) then continue
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      let isRam := hasRamAccess ty
+      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
+    if let some negFVar := negFVar? then
+      let negExpr := Lean.mkFVar negFVar
+      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+      if (← tryFacts [negExpr]) then return
+      let goalRam := hasRamAccess negTy
+      let seed0 := (Lean.collectFVars {} negTy).fvarSet
+      let mut t1a : Array Lean.Expr := #[negExpr]
+      let mut t1b : Array Lean.Expr := #[negExpr]
+      let mut fvs1 := seed0
+      for (e, fvs, nonAnd, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
+          t1b := t1b.push e
+          if nonAnd then t1a := t1a.push e
+          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
+      if t1a.size > 1 && (← tryFacts t1a.toList) then return
+      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+      let mut t2 : Array Lean.Expr := #[negExpr]
+      for (e, fvs, _, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
+          t2 := t2.push e
+      if t2.size > t1b.size && (← tryFacts t2.toList) then return
+      let mut t3 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > t2.size && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if (← tryFacts t4.toList) then return
+    else
+      let mut t3 : Array Lean.Expr := #[]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > 0 && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if t4.size > 0 && (← tryFacts t4.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    let prf ← Lean.instantiateMVars g'
+    g.assign prf
+
+local syntax (name := pmOmegaTac) "pm_omega" : tactic
+
+@[local tactic pmOmegaTac]
+private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
+  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
 
 open OracleComp OracleSpec
 open _root_.MainSecurity (BitCodec RAMMacros RAMProgram RAMCfg RAMInstr RAMBinOp Fits wordsFor)
@@ -184,7 +309,7 @@ private theorem leaf_store_touched {ι : Type} {spec : OracleSpec ι} [BitCodec 
   have hSt := st spec w M [.store rR k] (o + lr) hS (fun _ => True) (fun c => c.data.regs rR + 1)
     (fun _ _ => by simp [SafeAll, Safe]) (fun _ _ _ => ⟨by simp [InstrTouchedBelow], trivial⟩)
   exact (detBT_seq hR hSt (fun _ _ _ _ => trivial) (fun _ _ _ => le_rfl)
-    (fun c _ hpre hq => by rw [hKeepR c hpre hq]; have := hpre.Rhp; omega)).toBlockExitsTouched
+    (fun c _ hpre hq => by rw [hKeepR c hpre hq]; have := hpre.Rhp; pm_omega)).toBlockExitsTouched
 
 private theorem ndesRdLeaf {ι : Type} {spec : OracleSpec ι} [BitCodec spec.Domain]
     [BitCodec (Σ q : spec.Domain, spec.Range q)] {M : RAMMacros} {p : RAMProgram numRegs}
@@ -200,7 +325,7 @@ private theorem ndesRdLeaf {ι : Type} {spec : OracleSpec ι} [BitCodec spec.Dom
   ⟨gD, detB_with_blockExitsTouched hD (leaf_store_touched
     (hR.monoPreB (Pre' := NDesPre w (layEnc enc L v) 0) (B' := fun c => c.data.regs regHp + 0)
       (fun _ h => rdPre_of (hE ▸ h))
-      (fun _ _ h => by have hs := h.sR; have hr := h.Rhp; rw [hE] at hs; omega))
+      (fun _ _ h => by have hs := h.sR; have hr := h.Rhp; rw [hE] at hs; pm_omega))
     hSt fun _ _ hq => rd6_r hq.2.2.2 rR)⟩
 
 private theorem ndesUnit_touched : NDesTouched (ndesUnit (S := S) w enc) := by
@@ -209,7 +334,7 @@ private theorem ndesUnit_touched : NDesTouched (ndesUnit (S := S) w enc) := by
   exact ⟨g, detB_with_blockExitsTouched hD (st spec w M [.store rR rZ] o hc
     (NDesPre w (layEnc enc (.unit : Lay .unit) v) 0) (fun c => c.data.regs regHp + 0)
     (fun _ _ => by simp [SafeAll, Safe])
-    (fun _ _ hpre => ⟨by simp [InstrTouchedBelow]; have := hpre.Rhp; omega, trivial⟩)).toBlockExitsTouched⟩
+    (fun _ _ hpre => ⟨by simp [InstrTouchedBelow]; have := hpre.Rhp; pm_omega, trivial⟩)).toBlockExitsTouched⟩
 
 private theorem ndesBool_touched (hw : 0 < w) : NDesTouched (ndesBool (S := S) w enc hw (rdAll w)) := by
   intro ι spec _ _ M p o v hl hv hc
@@ -245,7 +370,7 @@ private theorem ndesBase_touched (b : S.Base) (fr : Frame) : NDesTouched (ndesBa
     (Pre' := NDesPre w (layEnc enc (.base b fr) v) (1 + wordsFor w (enc b v).length))
     (B' := fun c => c.data.regs regHp + (1 + wordsFor w (enc b v).length))
     (fun _ h => let h' : NDesPre w (enc b v) (1 + wordsFor w (enc b v).length) _ := hE ▸ h
-      ⟨rdPre_of h', ⟨lt_trans h'.sR h'.Rhp, fits_mono h'.fitH (by omega)⟩⟩) (fun _ _ _ => by omega)
+      ⟨rdPre_of h', ⟨lt_trans h'.sR h'.Rhp, fits_mono h'.fitH (by pm_omega)⟩⟩) (fun _ _ _ => by pm_omega)
   exact ⟨g, detB_with_blockExitsTouched hD (leaf_store_touched hB' hSt fun _ _ hq =>
     hq.2.2.2.2.2 rR (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))⟩
 
@@ -280,7 +405,7 @@ private theorem ndesProd_touched {t u : Ty S} {L1 : Lay t} {L2 : Lay u}
   obtain ⟨hw, h1, h0, hwr, hbits, hsR, hRhp, hfitS, hfitH⟩ := hpre
   obtain ⟨hb1, hb2⟩ := bitsAt_append.mp (by simpa [layEnc] using hbits)
   simp only [layEnc, ndesProd, List.length_append] at hsR hfitS hfitH
-  have hdiv1 := Nat.div_le_div_right (c := w) (by omega : c0.data.regs rSB + (layEnc enc L1 v.1).length ≤
+  have hdiv1 := Nat.div_le_div_right (c := w) (by pm_omega : c0.data.regs rSB + (layEnc enc L1 v.1).length ≤
     c0.data.regs rSB + ((layEnc enc L1 v.1).length + (layEnc enc L2 v.2).length))
   have hdiv2 : (c0.data.regs rSB + (layEnc enc L1 v.1).length + (layEnc enc L2 v.2).length) / w =
       (c0.data.regs rSB + ((layEnc enc L1 v.1).length + (layEnc enc L2 v.2).length)) / w := by rw [Nat.add_assoc]
@@ -291,9 +416,9 @@ private theorem ndesProd_touched {t u : Ty S} {L1 : Lay t} {L2 : Lay u}
   have hm1 : ∀ x, x ≠ c0.data.regs rR → x ≠ c0.data.regs regHp + 1 + 1 → c1.data.mem x = c0.data.mem x :=
     fun _ hx1 hx2 => by rw [m1, Function.update_of_ne hx2, Function.update_of_ne hx1]
   have hpreA : NDesPre w (layEnc enc L1 v.1) (A.alloc v.1) c1 := ndesPre_step hw h1 h0 hwr r1o'
-    (by rw [r1SB]; exact bitsAt_frame hw (fun x hx => hm1 x (by omega) (by omega)) hb1)
-    (by rw [r1SB, r1R]; omega) (by rw [r1R, r1Hp]; omega)
-    (by rw [r1SB]; exact fits_mono hfitS (by omega)) (by rw [r1Hp]; exact fits_mono hfitH (by omega))
+    (by rw [r1SB]; exact bitsAt_frame hw (fun x hx => hm1 x (by pm_omega) (by pm_omega)) hb1)
+    (by rw [r1SB, r1R]; pm_omega) (by rw [r1R, r1Hp]; pm_omega)
+    (by rw [r1SB]; exact fits_mono hfitS (by pm_omega)) (by rw [r1Hp]; exact fits_mono hfitH (by pm_omega))
   set c2 := gA c1; obtain ⟨hpc2, ⟨⟨hpA, sbA, _, memA, regsA⟩, _⟩, _⟩ := hA.facts (by rw [execs_pc, hpc]; rfl) hpreA
   rw [r1Hp] at hpA memA; rw [r1R] at memA; rw [r1SB] at sbA
   have r2o : ∀ i, ¬ NScratch i → i ≠ rR → i ≠ regHp → c2.data.regs i = c0.data.regs i :=
@@ -306,24 +431,24 @@ private theorem ndesProd_touched {t u : Ty S} {L1 : Lay t} {L2 : Lay u}
   have r3Hp : c3.data.regs regHp = c0.data.regs regHp + 1 + 1 + 1 + A.alloc v.1 := (r3o regHp (by decide)).trans hpA
   have r3SB : c3.data.regs rSB = c0.data.regs rSB + (layEnc enc L1 v.1).length := (r3o rSB (by decide)).trans sbA
   have hm3 : ∀ x, x < c0.data.regs regHp → x ≠ c0.data.regs rR → c3.data.mem x = c0.data.mem x :=
-    fun x hx1 hx2 => by rw [m3, memA x (by omega) (Or.inl (by omega)), hm1 x hx2 (by omega)]
+    fun x hx1 hx2 => by rw [m3, memA x (by pm_omega) (Or.inl (by pm_omega)), hm1 x hx2 (by pm_omega)]
   have hpreB : NDesPre w (layEnc enc L2 v.2) (B.alloc v.2) c3 := ndesPre_step hw h1 h0 hwr r3o'
-    (by rw [r3SB]; exact bitsAt_frame hw (fun x hx => hm3 x (by omega) (by omega)) hb2)
-    (by rw [r3SB, r3R, hdiv2]; omega) (by rw [r3R, r3Hp]; omega)
-    (by rw [r3SB]; exact fits_mono hfitS (by omega)) (by rw [r3Hp]; exact fits_mono hfitH (by omega))
+    (by rw [r3SB]; exact bitsAt_frame hw (fun x hx => hm3 x (by pm_omega) (by pm_omega)) hb2)
+    (by rw [r3SB, r3R, hdiv2]; pm_omega) (by rw [r3R, r3Hp]; pm_omega)
+    (by rw [r3SB]; exact fits_mono hfitS (by pm_omega)) (by rw [r3Hp]; exact fits_mono hfitH (by pm_omega))
   set c4 := gB c3; obtain ⟨_, ⟨⟨_, _, _, _, regsB⟩, _⟩, _⟩ := hB.facts (by rw [execs_pc, hpc2]; rfl) hpreB
   have r4R : c4.data.regs rR = c0.data.regs regHp + 1 := (nscr2 regsB rR).trans r3R
   have c4ONE : c4.data.regs rONE = 1 := ((nscr2 regsB rONE).trans (nscr3 r3o' rONE)).trans h1
   have hD1 := st spec w M desProdP1 o hP1 (fun c => c = c0) (fun _ => B₀)
-    (fun _ h => h ▸ desProdP1_safe c0 h1 (fits_mono hfitH (by omega)))
-    (fun _ _ h => h ▸ by simp +decide [desProdP1, InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs, RAMBinOp.eval, h1]; exact ⟨by omega, by omega⟩)
+    (fun _ h => h ▸ desProdP1_safe c0 h1 (fits_mono hfitH (by pm_omega)))
+    (fun _ _ h => h ▸ by simp +decide [desProdP1, InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs, RAMBinOp.eval, h1]; exact ⟨by pm_omega, by pm_omega⟩)
   have hD2 := nm spec w M desProdP2 _ hP2 allNoMem_desProdP2 (fun c => c = c2) (fun _ => B₀)
-    (fun _ h => h ▸ desProdP2_safe c2 c2ONE (by rw [r2R]; exact fits_mono hfitH (by omega)))
+    (fun _ h => h ▸ desProdP2_safe c2 c2ONE (by rw [r2R]; exact fits_mono hfitH (by pm_omega)))
   have hD3 := st spec w M desRestoreR _ hP3 (fun c => c = c4) (fun _ => B₀)
-    (fun _ h => h ▸ desRestoreR_safe c4 c4ONE (by rw [r4R]; exact fits_mono hfitH (by omega)))
-    (fun _ _ h => h ▸ by simp +decide [desRestoreR, InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs, RAMBinOp.eval, c4ONE, r4R]; omega)
-  have hA' := hA.monoPreB (Pre' := fun c => c = c1) (B' := fun _ => B₀) (fun _ h => h ▸ hpreA) (fun _ _ h => by subst h; rw [r1Hp]; omega)
-  have hB' := hB.monoPreB (Pre' := fun c => c = c3) (B' := fun _ => B₀) (fun _ h => h ▸ hpreB) (fun _ _ h => by subst h; rw [r3Hp]; omega)
+    (fun _ h => h ▸ desRestoreR_safe c4 c4ONE (by rw [r4R]; exact fits_mono hfitH (by pm_omega)))
+    (fun _ _ h => h ▸ by simp +decide [desRestoreR, InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs, RAMBinOp.eval, c4ONE, r4R]; pm_omega)
+  have hA' := hA.monoPreB (Pre' := fun c => c = c1) (B' := fun _ => B₀) (fun _ h => h ▸ hpreA) (fun _ _ h => by subst h; rw [r1Hp]; pm_omega)
+  have hB' := hB.monoPreB (Pre' := fun c => c = c3) (B' := fun _ => B₀) (fun _ h => h ▸ hpreB) (fun _ _ h => by subst h; rw [r3Hp]; pm_omega)
   have h15 := detBT_seqC hD1 (detBT_seqC hA' (detBT_seqC hD2 (detBT_seqC hB' hD3 (fun _ _ h _ => by rw [h]))
     (fun _ _ h _ => by rw [h])) (fun _ _ h _ => by rw [h])) (fun _ _ h _ => by rw [h])
   exact ⟨_, h15.mono (fun _ h => h) (fun _ _ _ _ => trivial) (fun _ _ h => h ▸ le_rfl) le_rfl⟩
@@ -359,21 +484,21 @@ private theorem ndesOpt_touched {t : Ty S} {L : Lay t} {A : NDesI w enc L} (hAT 
   obtain ⟨_, hFun⟩ := (ndesOpt (rdAll w) A).ok (spec := spec) M p o v hl hv hc
   obtain ⟨hRd, hI⟩ := blockAt_app hc (rdFix_length 1 o); obtain ⟨hbr, hj, hE, hT⟩ := iteC_parts (p := p) hI
   have hEl : (desOptArmP ++ (A.code (o + 16 + 1 + 5) ++ desRestoreR)).length = 5 + (A.len + 2) := by
-    simp [desOptArmP, desRestoreR, A.code_length]; omega
+    simp [desOptArmP, desRestoreR, A.code_length]; pm_omega
   simp only [hEl, List.length_singleton] at hbr hj hT
   refine des_point hFun (fun c0 hpc hpre => ?_)
   have hhw := hpre.wpos
   cases v with
   | none =>
       set B₀ := c0.data.regs regHp + 0; have hEn : layEnc enc (.opt L) none = [false] := by simp [layEnc]
-      obtain ⟨gF, hF⟩ := rdFix_detBT (spec := spec) (w := w) (M := M) (p := p) 1 0 o hhw (by omega) hRd
+      obtain ⟨gF, hF⟩ := rdFix_detBT (spec := spec) (w := w) (M := M) (p := p) 1 0 o hhw (by pm_omega) hRd
       rw [show fixBits 1 0 = [false] from rfl] at hF
       have hF0 := hF.monoPreB (Pre' := fun c => c = c0) (B' := fun _ => B₀) (fun _ h => h ▸ rdPre_of (hEn ▸ hpre))
-        (fun _ _ h => by have hs := hpre.sR; have hr := hpre.Rhp; rw [hEn, List.length_singleton] at hs; rw [h]; unfold B₀; omega)
+        (fun _ _ h => by have hs := hpre.sR; have hr := hpre.Rhp; rw [hEn, List.length_singleton] at hs; rw [h]; unfold B₀; pm_omega)
       set c1 := gF c0; obtain ⟨_, ⟨⟨hN, _, _, hRg⟩, _⟩, _⟩ := hF0.facts hpc rfl
       have hR1 : c1.data.regs rR = c0.data.regs rR := rd6_r hRg rR
       have hSt := st spec w M [.store rR rZ] _ hT (fun c => c = goto c1 (o + 16 + (5 + (A.len + 2)) + 2)) (fun _ => B₀)
-        (fun _ _ => by simp [SafeAll, Safe]) (fun _ _ h => h ▸ ⟨by simp [InstrTouchedBelow, hR1]; have := hpre.Rhp; omega, trivial⟩)
+        (fun _ _ => by simp [SafeAll, Safe]) (fun _ _ h => h ▸ ⟨by simp [InstrTouchedBelow, hR1]; have := hpre.Rhp; pm_omega, trivial⟩)
       have hIte := detBT_ite_true (.eq rN rZ) (Pre := fun c => c = c1) hbr hj hSt
         (fun _ _ h => by subst h; simp [condHolds, c1, hN, (rd6_r hRg rZ).trans hpre.zero])
         (fun _ _ h => by rw [h]) (fun _ _ _ => le_rfl)
@@ -383,7 +508,7 @@ private theorem ndesOpt_touched {t : Ty S} {L : Lay t} {A : NDesI w enc L} (hAT 
       obtain ⟨hPb, hr1⟩ := blockAt_app hE (by rfl : desOptArmP.length = 5)
       obtain ⟨hAc, hRb⟩ := blockAt_app hr1 (A.code_length _)
       obtain ⟨_, hA⟩ := hAT (spec := spec) M p (o + 16 + 1 + 5) a (by simpa [LayOK] using hl) hv hAc
-      obtain ⟨gF, hF⟩ := rdFix_detBT (spec := spec) (w := w) (M := M) (p := p) 1 1 o hhw (by omega) hRd
+      obtain ⟨gF, hF⟩ := rdFix_detBT (spec := spec) (w := w) (M := M) (p := p) 1 1 o hhw (by pm_omega) hRd
       rw [show fixBits 1 1 = [true] from rfl] at hF
       have hpre' : NDesPre w ([true] ++ layEnc enc L a) (2 + A.alloc a) c0 := by
         rw [show layEnc enc (.opt L) (some a) = [true] ++ layEnc enc L a by simp [layEnc]] at hpre; exact hpre
@@ -391,8 +516,8 @@ private theorem ndesOpt_touched {t : Ty S} {L : Lay t} {A : NDesI w enc L} (hAT 
       simp only [List.length_append, List.length_singleton] at hsR hfitS hfitH
       have hF0 := hF.monoPreB (Pre' := fun c => c = c0) (B' := fun _ => B₀) (fun _ h => h ▸ rdPre_prefix hpre')
         (fun _ _ h => by
-          have := Nat.div_le_div_right (c := w) (by omega : c0.data.regs rSB + 1 ≤ c0.data.regs rSB + (1 + (layEnc enc L a).length))
-          rw [h]; unfold B₀; omega)
+          have := Nat.div_le_div_right (c := w) (by pm_omega : c0.data.regs rSB + 1 ≤ c0.data.regs rSB + (1 + (layEnc enc L a).length))
+          rw [h]; unfold B₀; pm_omega)
       set c1 := gF c0; obtain ⟨_, ⟨⟨hN, hSB1, hM1, hRg⟩, _⟩, _⟩ := hF0.facts hpc rfl
       change c1.data.mem = c0.data.mem at hM1
       have r1o : ∀ i, ¬ NScratch i → c1.data.regs i = c0.data.regs i := fun i hi => by
@@ -407,19 +532,19 @@ private theorem ndesOpt_touched {t : Ty S} {L : Lay t} {A : NDesI w enc L} (hAT 
         ndesPre_step hhw hpre.one hpre.zero hpre.wr
           (fun i hi hR' hh => by rw [rPo i hR' (nscr_ne hi).2.1 hh]; exact r1o i hi)
           (by rw [rPo rSB (by decide) (by decide) (by decide), hSB1, List.length_singleton]
-              exact bitsAt_frame hhw (fun x hx => by rw [mP, Function.update_of_ne (by omega), Function.update_of_ne (by omega)])
+              exact bitsAt_frame hhw (fun x hx => by rw [mP, Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega)])
                 (bitsAt_append.mp hpre'.bits).2)
-          (by rw [rPo rSB (by decide) (by decide) (by decide), hSB1, rPR, List.length_singleton, Nat.add_assoc]; omega)
-          (by rw [rPR, rPHp]; omega)
-          (by rw [rPo rSB (by decide) (by decide) (by decide), hSB1, List.length_singleton]; exact fits_mono hfitS (by omega))
-          (by rw [rPHp]; exact fits_mono hfitH (by omega))
+          (by rw [rPo rSB (by decide) (by decide) (by decide), hSB1, rPR, List.length_singleton, Nat.add_assoc]; pm_omega)
+          (by rw [rPR, rPHp]; pm_omega)
+          (by rw [rPo rSB (by decide) (by decide) (by decide), hSB1, List.length_singleton]; exact fits_mono hfitS (by pm_omega))
+          (by rw [rPHp]; exact fits_mono hfitH (by pm_omega))
       obtain ⟨_, hArm⟩ := desArm_touched (B₀ := B₀) desOptArmP (goto c1 (o + 16 + 1)) rfl hPb hRb
         (hA.monoPreB (Pre' := fun c => NDesPre w (layEnc enc L a) (A.alloc a) c ∧ True) (fun _ h => h.1) (fun _ _ _ => le_rfl))
         (by simp +decide [desOptArmP, goto, SafeAll, Safe, exec, set_regs, RAMBinOp.eval, h1ONE, r1Hp]
-            exact ⟨fits_mono hfitH (by omega), fits_mono hfitH (by omega)⟩)
+            exact ⟨fits_mono hfitH (by pm_omega), fits_mono hfitH (by pm_omega)⟩)
         (by simp +decide [desOptArmP, goto, InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs, RAMBinOp.eval, h1ONE, r1R, r1Hp]
-            exact ⟨by unfold B₀; omega, by unfold B₀; omega⟩)
-        hpreA trivial (by rw [rPHp]; unfold B₀; omega) (by rw [rPR]; unfold B₀; omega) (by rw [rPR]; exact fits_mono hfitH (by omega))
+            exact ⟨by unfold B₀; pm_omega, by unfold B₀; pm_omega⟩)
+        hpreA trivial (by rw [rPHp]; unfold B₀; pm_omega) (by rw [rPR]; unfold B₀; pm_omega) (by rw [rPR]; exact fits_mono hfitH (by pm_omega))
       have hIte := detBT_ite_false (.eq rN rZ) (Pre := fun c => c = c1) hbr hj hArm
         (fun _ _ h => by subst h; simp [condHolds, c1, hN, h1Z]) (fun _ _ h => by rw [h]) (fun _ _ _ => le_rfl)
       exact ⟨_, (detBT_seqC hF0 hIte (fun _ _ h _ => by rw [h])).mono (fun _ h => h) (fun _ _ _ _ => trivial) (fun _ _ h => h ▸ le_rfl) le_rfl⟩
@@ -431,9 +556,9 @@ private theorem ndesSum_touched {t u : Ty S} {L1 : Lay t} {L2 : Lay u}
   obtain ⟨_, hFun⟩ := (ndesSum (rdAll w) A B).ok (spec := spec) M p o v hl hv hc
   obtain ⟨hRd, hI⟩ := blockAt_app hc (rdFix_length 1 o); obtain ⟨hbr, hj, hE, hT⟩ := iteC_parts (p := p) hI
   have hEl : (desSumArmP rONE ++ (B.code (o + 16 + 1 + 7) ++ desRestoreR)).length = 7 + (B.len + 2) := by
-    simp [desSumArmP, desRestoreR, B.code_length]; omega
+    simp [desSumArmP, desRestoreR, B.code_length]; pm_omega
   have hTl : (desSumArmP rZ ++ (A.code (o + 16 + (7 + (B.len + 2)) + 2 + 7) ++ desRestoreR)).length = 7 + (A.len + 2) := by
-    simp [desSumArmP, desRestoreR, A.code_length]; omega
+    simp [desSumArmP, desRestoreR, A.code_length]; pm_omega
   simp only [hEl, hTl] at hbr hj hT
   have mkArm : ∀ {tc : Ty S} {Lc : Lay tc} (C : NDesI w enc Lc) (armO : Nat) (tag : Bool) (val : tc.denote)
       (_ : NDesTouched C) (_ : LayOK enc Lc val) (_ : ValFitsW w enc tc val)
@@ -463,8 +588,8 @@ private theorem ndesSum_touched {t u : Ty S} {L1 : Lay t} {L2 : Lay u}
     simp only [List.length_append, List.length_singleton] at hsR hfitS hfitH
     have hF0 := hF.monoPreB (Pre' := fun c => c = c0) (B' := fun _ => B₀) (fun _ h => h ▸ rdPre_prefix hpre')
       (fun _ _ h => by
-        have := Nat.div_le_div_right (c := w) (by omega : c0.data.regs rSB + 1 ≤ c0.data.regs rSB + (1 + (layEnc enc Lc val).length))
-        rw [h]; unfold B₀; omega)
+        have := Nat.div_le_div_right (c := w) (by pm_omega : c0.data.regs rSB + 1 ≤ c0.data.regs rSB + (1 + (layEnc enc Lc val).length))
+        rw [h]; unfold B₀; pm_omega)
     set c1 := gF c0; obtain ⟨_, ⟨⟨hN, hSB1, hM1, hRg⟩, _⟩, _⟩ := hF0.facts hpc rfl
     change c1.data.mem = c0.data.mem at hM1
     have r1o : ∀ i, ¬ NScratch i → c1.data.regs i = c0.data.regs i := fun i hi => by
@@ -479,19 +604,19 @@ private theorem ndesSum_touched {t u : Ty S} {L1 : Lay t} {L2 : Lay u}
         (fun i hi hR' hh => by rw [rPo i hR' (nscr_ne hi).2.1 (nscr_ne hi).2.2.2.2.1 hh]; exact r1o i hi)
         (by rw [rPo rSB (by decide) (by decide) (by decide) (by decide), hSB1, List.length_singleton]
             exact bitsAt_frame hpre'.wpos (fun x hx => by
-              rw [mP, Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_of_ne (by omega)])
+              rw [mP, Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega)])
               (bitsAt_append.mp hpre'.bits).2)
-        (by rw [rPo rSB (by decide) (by decide) (by decide) (by decide), hSB1, rPR, List.length_singleton, Nat.add_assoc]; omega)
-        (by rw [rPR, rPHp]; omega)
-        (by rw [rPo rSB (by decide) (by decide) (by decide) (by decide), hSB1, List.length_singleton]; exact fits_mono hfitS (by omega))
-        (by rw [rPHp]; exact fits_mono hfitH (by omega))
+        (by rw [rPo rSB (by decide) (by decide) (by decide) (by decide), hSB1, rPR, List.length_singleton, Nat.add_assoc]; pm_omega)
+        (by rw [rPR, rPHp]; pm_omega)
+        (by rw [rPo rSB (by decide) (by decide) (by decide) (by decide), hSB1, List.length_singleton]; exact fits_mono hfitS (by pm_omega))
+        (by rw [rPHp]; exact fits_mono hfitH (by pm_omega))
     obtain ⟨gArm, hArm⟩ := desArm_touched (B₀ := B₀) (desSumArmP reg) (goto c1 armO) rfl hPb hRb
       (hC.monoPreB (Pre' := fun c => NDesPre w (layEnc enc Lc val) (C.alloc val) c ∧ True) (fun _ h => h.1) (fun _ _ _ => le_rfl))
       (by cases tag <;> (simp +decide [reg, desSumArmP, goto, SafeAll, Safe, exec, set_regs, RAMBinOp.eval, h1ONE, r1Hp]
-                         exact ⟨fits_mono hfitH (by omega), fits_mono hfitH (by omega), fits_mono hfitH (by omega)⟩))
+                         exact ⟨fits_mono hfitH (by pm_omega), fits_mono hfitH (by pm_omega), fits_mono hfitH (by pm_omega)⟩))
       (by cases tag <;> (simp +decide [reg, desSumArmP, goto, InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs, RAMBinOp.eval, h1ONE, r1R, r1Hp]
-                         exact ⟨by omega, by omega, by omega⟩))
-      hpreC trivial (by rw [rPHp]; omega) (by rw [rPR]; omega) (by rw [rPR]; exact fits_mono hfitH (by omega))
+                         exact ⟨by pm_omega, by pm_omega, by pm_omega⟩))
+      hpreC trivial (by rw [rPHp]; pm_omega) (by rw [rPR]; pm_omega) (by rw [rPR]; exact fits_mono hfitH (by pm_omega))
     obtain ⟨_, hIte⟩ := hIteWrap c0 c1 gArm hN ((r1o rZ (by decide)).trans hpre'.zero) hArm
     exact ⟨_, (detBT_seqC hF0 hIte (fun _ _ h _ => by rw [h])).mono (fun _ h => h) (fun _ _ _ _ => trivial)
       (fun _ _ h => by subst h; rw [hAl]) (by rw [hTm])⟩
@@ -528,10 +653,10 @@ private theorem ndesList_touched {t : Ty S} {L : Lay t} {A : NDesI w enc L} (hAT
   have hbr : p[o + 9 + 16]? = some (.branch (.eq rN rZ) (o + 9 + 16 + (15 + (A.len + (3 + 16))) + 2)) := by
     have := hbrB 0 (by simp); simpa using this
   have hj : p[o + 9 + 16 + 1 + (15 + (A.len + (3 + 16)))]? = some (.jump (o + 9 + 16)) := by
-    have := hJB 0 (by simp); rw [show o + 9 + 16 + 1 + 15 + A.len + 3 + 16 = o + 9 + 16 + 1 + (15 + (A.len + (3 + 16))) by omega] at this
+    have := hJB 0 (by simp); rw [show o + 9 + 16 + 1 + 15 + A.len + 3 + 16 = o + 9 + 16 + 1 + (15 + (A.len + (3 + 16))) by pm_omega] at this
     simpa using this
   have hE' : BlockAt p (o + 9 + 16 + (15 + (A.len + (3 + 16)) + 2)) nlB2 := by
-    rw [show o + 9 + 16 + 1 + 15 + A.len + 3 + 16 + 1 = o + 9 + 16 + (15 + (A.len + (3 + 16)) + 2) by omega] at hE; exact hE
+    rw [show o + 9 + 16 + 1 + 15 + A.len + 3 + 16 + 1 = o + 9 + 16 + (15 + (A.len + (3 + 16)) + 2) by pm_omega] at hE; exact hE
   refine des_point hFun (fun c0 hpc hpre => ?_)
   change NDesPre w (layEnc enc (.list L) l) (nlAlloc A l) c0 at hpre
   rw [hLenc] at hpre
@@ -539,27 +664,27 @@ private theorem ndesList_touched {t : Ty S} {L : Lay t} {A : NDesI w enc L} (hAT
   set H := c0.data.regs regHp; set D := c0.data.regs rR; set S0 := c0.data.regs rSB; set B₀ := H + nlAlloc A l
   have hbs1 : 1 ≤ (layEncList enc L l).length := by rw [layEncList_head (enc := enc) (L := L) l]; simp
   have hD0 := st spec w M nlPre o hP (fun c => c = c0) (fun _ => B₀)
-    (fun _ h => h ▸ nlPre_safe c0 h1 (fits_mono hfitH (by unfold B₀ nlAlloc H; omega)))
+    (fun _ h => h ▸ nlPre_safe c0 h1 (fits_mono hfitH (by unfold B₀ nlAlloc H; pm_omega)))
     (fun _ _ h => h ▸ by simp +decide [nlPre, InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs, RAMBinOp.eval, h1]
-                         repeat' apply And.intro; all_goals (unfold B₀ nlAlloc; omega))
+                         repeat' apply And.intro; all_goals (unfold B₀ nlAlloc; pm_omega))
   set cP := execs nlPre c0; obtain ⟨mP, rPR, rPHp, rPo⟩ := nlPre_facts c0 h1 hz
   have mPlow : ∀ x, x < D → cP.data.mem x = c0.data.mem x := fun _ _ => by
-    rw [mP, Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_of_ne (by omega)]
+    rw [mP, Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega)]
   have rPx : ∀ i, ¬ NScratch i → i ≠ regHp → i ≠ rR → cP.data.regs i = c0.data.regs i :=
     fun i hi hh hR' => by obtain ⟨hX, hT, _, _, hN, _⟩ := nscr_ne hi; exact rPo i hR' hX hT hN hh
   have hb0 := hbitsL; rw [layEncList_head (enc := enc) (L := L) l] at hb0
   obtain ⟨hbF0, _⟩ := (bitsAt_append (xs := [!l.isEmpty]) (ys := _)).mp hb0
   have rPSB := rPo rSB (by decide) (by decide) (by decide) (by decide) (by decide)
-  have hdiv0 := Nat.div_le_div_right (c := w) (by dsimp only [S0]; omega : c0.data.regs rSB + 1 ≤ S0 + (layEncList enc L l).length)
+  have hdiv0 := Nat.div_le_div_right (c := w) (by dsimp only [S0]; pm_omega : c0.data.regs rSB + 1 ≤ S0 + (layEncList enc L l).length)
   have hrd0 : RdPre w [!l.isEmpty] cP :=
     ⟨hw, (nscr3' rPx rONE).trans h1, (nscr3' rPx rZ).trans hz, (nscr3' rPx rWR).trans hwr,
-     by rw [nscr3' rPx rC, rPSB]; exact bitsAt_frame hw (fun x hx => mPlow x (by simp only [List.length_singleton] at hx; dsimp only [D] at hsR ⊢; omega)) hbF0,
-     by rw [nscr3' rPx rC, rPSB]; exact fits_mono hfitS (by simp only [List.length_singleton]; omega)⟩
+     by rw [nscr3' rPx rC, rPSB]; exact bitsAt_frame hw (fun x hx => mPlow x (by simp only [List.length_singleton] at hx; dsimp only [D] at hsR ⊢; pm_omega)) hbF0,
+     by rw [nscr3' rPx rC, rPSB]; exact fits_mono hfitS (by simp only [List.length_singleton]; pm_omega)⟩
   set b0 := !l.isEmpty
   obtain ⟨gF0, hF0raw⟩ := rdFix_detBT (spec := spec) (w := w) (M := M) (p := p) 1 (if b0 then 1 else 0) (o + 9) hw (by cases b0 <;> decide) hRd0
   rw [show fixBits 1 (if b0 then 1 else 0) = [b0] by cases b0 <;> rfl] at hF0raw
   have hDF0 := hF0raw.monoPreB (Pre' := fun c => c = cP) (B' := fun _ => B₀) (fun _ h => h ▸ hrd0)
-    (fun _ _ h => by rw [h, nscr3' rPx rC, rPSB]; unfold B₀ nlAlloc H; dsimp only [D] at hsR hDH; omega)
+    (fun _ _ h => by rw [h, nscr3' rPx rC, rPSB]; unfold B₀ nlAlloc H; dsimp only [D] at hsR hDH; pm_omega)
   set c1 := gF0 cP; obtain ⟨_, ⟨⟨rFN, rFSB, mF, rFraw⟩, _⟩, _⟩ := hDF0.facts (by rw [execs_pc, hpc]; rfl) rfl
   have rFo : ∀ i, ¬ NScratch i → c1.data.regs i = cP.data.regs i := fun i hi => by
     obtain ⟨h1', h2', h3', h4', h5', h6'⟩ := nscr_ne hi; exact rFraw i h1' h2' h3' h4' h5' h6'
@@ -568,33 +693,33 @@ private theorem ndesList_touched {t : Ty S} {L : Lay t} {A : NDesI w enc L} (hAT
     exact ⟨Nat.zero_le _, by rw [rFN]; cases l <;> rfl, (rFo rR (by decide)).trans rPR,
       by rw [rFo regHp (by decide), rPHp, nhp_zero], by rw [rFSB, rPSB]; simp [encPre]; rfl,
       fun i hi hh hR' => (rFo i hi).trans (rPx i hi hh hR'),
-      by rw [mF, mP, Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_self],
-      by rw [mF, mP, Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_self],
-      by rw [mF, mP, Function.update_of_ne (by omega), Function.update_self], by rw [mF, mP, Function.update_self]; rfl,
-      fun h => absurd h (Nat.lt_irrefl 0), fun _ hi => absurd hi (by omega), fun _ _ hi => absurd hi (by omega),
-      fun _ ha hout => by rw [nhp_zero] at hout; rw [mF, mP, Function.update_of_ne (by omega),
-        Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_of_ne ha]⟩
+      by rw [mF, mP, Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega), Function.update_self],
+      by rw [mF, mP, Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega), Function.update_self],
+      by rw [mF, mP, Function.update_of_ne (by pm_omega), Function.update_self], by rw [mF, mP, Function.update_self]; rfl,
+      fun h => absurd h (Nat.lt_irrefl 0), fun _ hi => absurd hi (by pm_omega), fun _ _ hi => absurd hi (by pm_omega),
+      fun _ ha hout => by rw [nhp_zero] at hout; rw [mF, mP, Function.update_of_ne (by pm_omega),
+        Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega), Function.update_of_ne ha]⟩
   have hBody : ∀ k, ∃ gB, DetBT (spec := spec) w M p (o + 9 + 16 + 1) (15 + (A.len + (3 + 16)))
       (nlInv A l H D S0 c0.data.regs c0.data.mem (k + 1)) gB
       (fun _ => nlInv A l H D S0 c0.data.regs c0.data.mem k) (tBL A.time l k) (fun _ => B₀) := by
     intro k; by_cases hk : k + 1 ≤ l.length; swap
     · exact detBT_vac_of (fun _ h => hk h.1)
     refine detBT_point _ _ _ (fun c hpcC hinv => ?_)
-    set j := l.length - (k + 1); have hj' : j < l.length := by omega
+    set j := l.length - (k + 1); have hj' : j < l.length := by pm_omega
     have hinvJ : nlInvJ A l H D S0 c0.data.regs c0.data.mem j c := hinv.2
     have hinvJ' := hinvJ
     obtain ⟨_, _, rRc, hpc_, sbc, regc, _, mH, _, mP', _, _, _, memc⟩ := hinvJ'
     have cONE : c.data.regs rONE = 1 := (nscr3' regc rONE).trans h1
     have hsucc := nhp_succ A l H j hj'; have hge := nhp_ge A l H j; have hle := nhp_le A l H (j + 1)
-    have hgei := nhp_ge_idx A l H j (by omega); have hpb := nprev_bounds A l H j (by omega)
-    have hPne : c.data.mem (c.data.regs rR + 1 + 1 + 1) ≠ c.data.regs rR := by rw [rRc, mP']; omega
+    have hgei := nhp_ge_idx A l H j (by pm_omega); have hpb := nprev_bounds A l H j (by pm_omega)
+    have hPne : c.data.mem (c.data.regs rR + 1 + 1 + 1) ≠ c.data.regs rR := by rw [rRc, mP']; pm_omega
     have hB1D := st spec w M nlB1 _ hB1 (fun x => x = c) (fun _ => B₀)
-      (fun _ h => h ▸ nlB1_safe c cONE hPne (by rw [hpc_]; exact fits_mono hfitH (by omega))
-        (by rw [rRc, hpc_]; omega) (by rw [rRc, mH, hpc_]; omega))
+      (fun _ h => h ▸ nlB1_safe c cONE hPne (by rw [hpc_]; exact fits_mono hfitH (by pm_omega))
+        (by rw [rRc, hpc_]; pm_omega) (by rw [rRc, mH, hpc_]; pm_omega))
       (fun _ _ h => h ▸ by
         simp +decide [nlB1, InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs, RAMBinOp.eval,
-          Function.update_of_ne, cONE, rRc, hpc_, mP', mH, show H ≠ H + 1 + 1 + 1 by omega, show H ≠ nprev A l H j by omega]
-        repeat' apply And.intro; all_goals (unfold B₀; omega))
+          Function.update_of_ne, cONE, rRc, hpc_, mP', mH, show H ≠ H + 1 + 1 + 1 by pm_omega, show H ≠ nprev A l H j by pm_omega]
+        repeat' apply And.intro; all_goals (unfold B₀; pm_omega))
     set cA0 := execs nlB1 c; obtain ⟨m1, r1R, r1Hp, r1o⟩ := nlB1_facts c cONE hPne
     rw [rRc, mP', mH, hpc_] at m1; rw [hpc_] at r1R r1Hp
     have hFull : layEncList enc L l = (encPre enc L (l.take j) ++ [true]) ++ (layEnc enc L l[j] ++ layEncList enc L (l.drop (j + 1))) := by
@@ -604,29 +729,29 @@ private theorem ndesList_touched {t : Ty S} {L : Lay t} {A : NDesI w enc L} (hAT
         (layEnc enc L l[j] ++ layEncList enc L (l.drop (j + 1))) := by
       have hba := hbitsL; rw [hFull] at hba; simpa [List.length_append, Nat.add_assoc] using (bitsAt_append.mp hba).2
     have hm1Low : ∀ x, x < D → cA0.data.mem x = c0.data.mem x := fun x _ => by
-      rw [m1, Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-        Function.update_of_ne (by omega), memc x (by omega) (Or.inl (by omega))]
+      rw [m1, Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega),
+        Function.update_of_ne (by pm_omega), memc x (by pm_omega) (Or.inl (by pm_omega))]
     have r1SB := (r1o rSB (by decide) (by decide) (by decide) (by decide)).trans sbc
-    have hdivJ := Nat.div_le_div_right (c := w) (by omega : S0 + (encPre enc L (l.take j)).length + 1 + (layEnc enc L l[j]).length ≤ S0 + (layEncList enc L l).length)
+    have hdivJ := Nat.div_le_div_right (c := w) (by pm_omega : S0 + (encPre enc L (l.take j)).length + 1 + (layEnc enc L l[j]).length ≤ S0 + (layEncList enc L l).length)
     have hpreA : NDesPre w (layEnc enc L l[j]) (A.alloc l[j]) cA0 := ndesPre_step hw h1 hz hwr
       (fun i hi hR' hh => by obtain ⟨_, hT', _, _, hN', _⟩ := nscr_ne hi; rw [r1o i hR' hT' hN' hh, regc i hi hh hR'])
-      (by rw [r1SB]; exact bitsAt_frame hw (fun x hx => hm1Low x (by omega)) (bitsAt_append.mp hTailBits).1)
-      (by rw [r1SB, r1R]; omega) (by rw [r1R, r1Hp]; omega) (by rw [r1SB]; exact fits_mono hfitS (by omega))
-      (by rw [r1Hp]; exact fits_mono hfitH (by omega))
+      (by rw [r1SB]; exact bitsAt_frame hw (fun x hx => hm1Low x (by pm_omega)) (bitsAt_append.mp hTailBits).1)
+      (by rw [r1SB, r1R]; pm_omega) (by rw [r1R, r1Hp]; pm_omega) (by rw [r1SB]; exact fits_mono hfitS (by pm_omega))
+      (by rw [r1Hp]; exact fits_mono hfitH (by pm_omega))
     obtain ⟨gA, hAD⟩ := hAT (spec := spec) M p (o + 9 + 16 + 1 + 15) l[j] (layOKList_get hLok j hj') (hv.2 l[j] (List.getElem_mem hj')) hAc
-    have hAD' := hAD.monoPreB (Pre' := fun x => x = cA0) (B' := fun _ => B₀) (fun _ h => h ▸ hpreA) (fun _ _ h => by subst h; rw [r1Hp]; unfold B₀; omega)
+    have hAD' := hAD.monoPreB (Pre' := fun x => x = cA0) (B' := fun _ => B₀) (fun _ h => h ▸ hpreA) (fun _ _ h => by subst h; rw [r1Hp]; unfold B₀; pm_omega)
     set cA1 := gA cA0; obtain ⟨_, ⟨hpostA, _⟩, _⟩ := hAD'.facts (by rw [execs_pc, hpcC]; rfl) rfl
     have hA1R : cA1.data.regs rR = nhp A l H j := (nscr2 hpostA.2.2.2.2 rR).trans r1R
     have hA1ONE : cA1.data.regs rONE = 1 := ((nscr2 hpostA.2.2.2.2 rONE).trans (r1o rONE (by decide) (by decide) (by decide) (by decide))).trans cONE
     have hB2D := st spec w M nlB2 _ hB2 (fun x => x = cA1) (fun _ => B₀)
-      (fun _ h => h ▸ nlB2_safe cA1 hA1ONE (by rw [hA1R]; exact fits_mono hfitH (by omega)))
-      (fun _ _ h => h ▸ by simp +decide [nlB2, InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs, RAMBinOp.eval, hA1ONE, hA1R]; unfold B₀; omega)
+      (fun _ h => h ▸ nlB2_safe cA1 hA1ONE (by rw [hA1R]; exact fits_mono hfitH (by pm_omega)))
+      (fun _ _ h => h ▸ by simp +decide [nlB2, InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs, RAMBinOp.eval, hA1ONE, hA1R]; unfold B₀; pm_omega)
     set cB2 := execs nlB2 cA1; obtain ⟨mB2, _, rB2o⟩ := nlB2_facts cA1 hA1ONE
     set bN := !(l.drop (j + 1)).isEmpty
     have hnextEq : (if j + 1 = l.length then 0 else 1) = if bN then 1 else 0 := by
       show (if j + 1 = l.length then 0 else 1) = if !(l.drop (j + 1)).isEmpty then 1 else 0
       cases hd : l.drop (j + 1) with
-      | nil => have := List.drop_eq_nil_iff.1 hd; simp [show j + 1 = l.length by omega]
+      | nil => have := List.drop_eq_nil_iff.1 hd; simp [show j + 1 = l.length by pm_omega]
       | cons _ _ =>
           have hne : j + 1 ≠ l.length := fun heq => by rw [heq, List.drop_length] at hd; cases hd
           simp [hne]
@@ -637,46 +762,46 @@ private theorem ndesList_touched {t : Ty S} {L : Lay t} {A : NDesI w enc L} (hAT
     have hB2SB : cB2.data.regs rSB = S0 + (encPre enc L (l.take j)).length + 1 + (layEnc enc L l[j]).length := by
       rw [rB2o rSB (by decide) (by decide), hpostA.2.1, r1SB]
     have h1d : 1 ≤ (layEncList enc L (l.drop (j + 1))).length := by rw [layEncList_head (enc := enc) (L := L) (l.drop (j + 1))]; simp
-    have hdivN := Nat.div_le_div_right (c := w) (by omega : S0 + (encPre enc L (l.take j)).length + 1 + (layEnc enc L l[j]).length + 1 ≤ S0 + (layEncList enc L l).length)
+    have hdivN := Nat.div_le_div_right (c := w) (by pm_omega : S0 + (encPre enc L (l.take j)).length + 1 + (layEnc enc L l[j]).length + 1 ≤ S0 + (layEncList enc L l).length)
     have hrdNext : RdPre w [bN] cB2 :=
       ⟨hw, by rw [rB2o rONE (by decide) (by decide), hA1ONE],
        by rw [rB2o rZ (by decide) (by decide), nscr2 hpostA.2.2.2.2 rZ, r1o rZ (by decide) (by decide) (by decide) (by decide), (nscr3' regc rZ).trans hz],
        by rw [rB2o rWR (by decide) (by decide), nscr2 hpostA.2.2.2.2 rWR, r1o rWR (by decide) (by decide) (by decide) (by decide), (nscr3' regc rWR).trans hwr],
        by rw [hB2C, hB2SB]; exact bitsAt_frame hw (fun x hx => by
             simp only [List.length_singleton] at hx
-            rw [mB2, hpostA.2.2.2.1 x (by rw [r1R]; omega) (Or.inl (by rw [r1Hp]; omega)), hm1Low x (by omega)]) hbNext,
-       by rw [hB2C, hB2SB]; exact fits_mono hfitS (by simp only [List.length_singleton]; omega)⟩
+            rw [mB2, hpostA.2.2.2.1 x (by rw [r1R]; pm_omega) (Or.inl (by rw [r1Hp]; pm_omega)), hm1Low x (by pm_omega)]) hbNext,
+       by rw [hB2C, hB2SB]; exact fits_mono hfitS (by simp only [List.length_singleton]; pm_omega)⟩
     obtain ⟨gFN, hFNraw⟩ := rdFix_detBT (spec := spec) (w := w) (M := M) (p := p) 1 (if bN then 1 else 0)
       (o + 9 + 16 + 1 + 15 + A.len + 3) hw (by cases bN <;> decide) hRd
     rw [show fixBits 1 (if bN then 1 else 0) = [bN] by cases bN <;> rfl] at hFNraw
     have hDFN := hFNraw.monoPreB (Pre' := fun x => x = cB2) (B' := fun _ => B₀) (fun _ h => h ▸ hrdNext)
-      (fun _ _ h => by rw [h, hB2C, hB2SB]; unfold B₀ nlAlloc; omega)
+      (fun _ _ h => by rw [h, hB2C, hB2SB]; unfold B₀ nlAlloc; pm_omega)
     have h14 := detBT_seqC hB1D (detBT_seqC hAD' (detBT_seqC hB2D hDFN (fun _ _ h _ => by rw [h]))
       (fun _ _ h _ => by rw [h])) (fun _ _ h _ => by rw [h])
     have hrev : (l.reverse[k]?.map A.time).getD 0 = A.time l[j] := by
-      rw [List.getElem?_eq_getElem (by simp; omega), List.getElem_reverse]; simp only [Option.map_some, Option.getD_some]; congr 2; omega
+      rw [List.getElem?_eq_getElem (by simp; pm_omega), List.getElem_reverse]; simp only [Option.map_some, Option.getD_some]; congr 2; pm_omega
     have hL1 : nlB1.length = 15 := rfl; have hL2 : nlB2.length = 3 := rfl
     refine ⟨_, h14.mono (fun _ h => h) (fun x _ hx ⟨_, _, _, hqFN⟩ => ?_) (fun _ _ _ => le_rfl)
-      (by simp only [tBL, hL1, hL2, hrev]; omega)⟩
-    subst hx; refine ⟨by omega, ?_⟩; rw [show l.length - k = j + 1 by omega]
+      (by simp only [tBL, hL1, hL2, hrev]; pm_omega)⟩
+    subst hx; refine ⟨by pm_omega, ?_⟩; rw [show l.length - k = j + 1 by pm_omega]
     exact nlInv_step A l H D S0 c0.data.regs c0.data.mem j hj' x cA1 (gFN cB2) h1 hDH hinvJ
       hpostA (by rw [hqFN.1, ← hnextEq]) (by simpa using hqFN.2.1) hqFN.2.2.1
       (fun i hi => by obtain ⟨h1', h2', h3', h4', h5', h6'⟩ := nscr_ne hi; exact hqFN.2.2.2 i h1' h2' h3' h4' h5' h6')
   obtain ⟨_, hL⟩ := detBT_loopK (spec := spec) (w := w) (M := M) (p := p) (tBL A.time l) (.eq rN rZ)
     (nlInv A l H D S0 c0.data.regs c0.data.mem) (fun c => l.length - c.data.mem H) hbr hj (fun _ _ _ h => h)
     (fun _ _ ⟨_, _, hN, _, _, _, hregs, _⟩ => by simp [condHolds, hN, (nscr3' hregs rZ).trans hz])
-    (fun k _ _ ⟨hk, _, hN, _, _, _, hregs, _⟩ => by simp [condHolds, hN, show l.length - (k + 1) ≠ l.length by omega, (nscr3' hregs rZ).trans hz])
-    (fun _ _ ⟨hk, _, _, _, _, _, _, _, hH, _⟩ => by simp only [hH]; omega) hBody l.length
+    (fun k _ _ ⟨hk, _, hN, _, _, _, hregs, _⟩ => by simp [condHolds, hN, show l.length - (k + 1) ≠ l.length by pm_omega, (nscr3' hregs rZ).trans hz])
+    (fun _ _ ⟨hk, _, _, _, _, _, _, _, hH, _⟩ => by simp only [hH]; pm_omega) hBody l.length
   have hEp := st spec w M nlB2 _ hE' (nlInv A l H D S0 c0.data.regs c0.data.mem 0) (fun _ => B₀)
-    (fun c ⟨_, _, _, hRr, _, _, hregs, _⟩ => nlB2_safe c ((nscr3' hregs rONE).trans h1) (by rw [hRr]; exact fits_mono hfitH (by omega)))
+    (fun c ⟨_, _, _, hRr, _, _, hregs, _⟩ => nlB2_safe c ((nscr3' hregs rONE).trans h1) (by rw [hRr]; exact fits_mono hfitH (by pm_omega)))
     (fun _ _ ⟨_, _, _, hRr, _, _, hregs, _⟩ => by
       simp +decide [nlB2, InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs, RAMBinOp.eval, (nscr3' hregs rONE).trans h1, hRr]
-      unfold B₀ nlAlloc; omega)
+      unfold B₀ nlAlloc; pm_omega)
   have hAll := detBT_seqC hD0 (detBT_seqC hDF0 (detBT_seqC hL hEp (fun _ _ _ h => h)) (fun _ _ h _ => by rw [h]; exact hInv0))
     (fun _ _ h _ => by rw [h])
   have hLp : nlPre.length = 9 := rfl; have hL2 : nlB2.length = 3 := rfl
   exact ⟨_, hAll.mono (fun _ h => h) (fun _ _ _ _ => trivial) (fun _ _ h => h ▸ le_rfl)
-    (by rw [hLp, hL2, loopT_tBL]; dsimp only [ndesList, ndesListTime]; omega)⟩
+    (by rw [hLp, hL2, loopT_tBL]; dsimp only [ndesList, ndesListTime]; pm_omega)⟩
 
 private theorem ntagOne_touched {t : Ty S} {L : Lay t} {A : NDesI w enc L} (hAT : NDesTouched A) :
     NTagTouched (ntagOne A) := by
@@ -692,9 +817,9 @@ private theorem ntagCons_touched {t u : Ty S} {L : Lay t} {T : TagLay u}
   change BlockAt p o (ntagConsCode A B o) at hc; unfold ntagConsCode at hc
   obtain ⟨hbr, hj, hE, hT⟩ := iteC_parts (p := p) hc
   have hEl : (ntagP ++ (B.code (o + 1 + 8) ++ desRestoreR)).length = 8 + (B.len + 2) := by
-    simp [ntagP, desSumArmP, desRestoreR, B.code_length]; omega
+    simp [ntagP, desSumArmP, desRestoreR, B.code_length]; pm_omega
   have hTl : (desSumArmP rZ ++ (A.code (o + (8 + (B.len + 2)) + 2 + 7) ++ desRestoreR)).length = 7 + (A.len + 2) := by
-    simp [desSumArmP, desRestoreR, A.code_length]; omega
+    simp [desSumArmP, desRestoreR, A.code_length]; pm_omega
   simp only [hEl, hTl] at hbr hj hT
   refine des_point hFun (fun c0 _ ⟨hpre, hD0, hfD⟩ => ?_)
   have hRhp := hpre.Rhp; have hfitH := hpre.fitH; have h1ONE := hpre.one; have h1Z := hpre.zero; have hsR := hpre.sR
@@ -712,16 +837,16 @@ private theorem ntagCons_touched {t u : Ty S} {L : Lay t} {T : TagLay u}
           (fun i hi hR' hh => rPo i hR' (nscr_ne hi).2.1 (nscr_ne hi).2.2.2.2.1 hh)
           (by rw [rPo rSB (by decide) (by decide) (by decide) (by decide)]
               exact bitsAt_frame hpre.wpos (fun x hx => by
-                rw [mP, Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_of_ne (by omega)]) hpre.bits)
-          (by rw [rPo rSB (by decide) (by decide) (by decide) (by decide), rPR]; omega) (by rw [rPR, rPHp]; omega)
-          (by rw [rPo rSB (by decide) (by decide) (by decide) (by decide)]; exact hpre.fitS) (by rw [rPHp]; exact fits_mono hfitH (by omega))
+                rw [mP, Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega)]) hpre.bits)
+          (by rw [rPo rSB (by decide) (by decide) (by decide) (by decide), rPR]; pm_omega) (by rw [rPR, rPHp]; pm_omega)
+          (by rw [rPo rSB (by decide) (by decide) (by decide) (by decide)]; exact hpre.fitS) (by rw [rPHp]; exact fits_mono hfitH (by pm_omega))
       obtain ⟨_, hArm⟩ := desArm_touched (B₀ := B₀) (desSumArmP rZ) (goto c0 _) rfl hPb hRb
         (hA.monoPreB (Pre' := fun c => NDesPre w (layEnc enc L a) (A.alloc a) c ∧ True) (fun _ h => h.1) (fun _ _ _ => le_rfl))
         (by simp +decide [desSumArmP, goto, SafeAll, Safe, exec, set_regs, RAMBinOp.eval, h1ONE]
-            exact ⟨fits_mono hfitH (by omega), fits_mono hfitH (by omega), fits_mono hfitH (by omega)⟩)
+            exact ⟨fits_mono hfitH (by pm_omega), fits_mono hfitH (by pm_omega), fits_mono hfitH (by pm_omega)⟩)
         (by simp +decide [desSumArmP, goto, InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs, RAMBinOp.eval, h1ONE]
-            exact ⟨by omega, by omega, by omega⟩)
-        hpreA trivial (by rw [rPHp]; omega) (by rw [rPR]; omega) (by rw [rPR]; exact fits_mono hfitH (by omega))
+            exact ⟨by pm_omega, by pm_omega, by pm_omega⟩)
+        hpreA trivial (by rw [rPHp]; pm_omega) (by rw [rPR]; pm_omega) (by rw [rPR]; exact fits_mono hfitH (by pm_omega))
       have hIte := detBT_ite_true (.eq rD rZ) (Pre := fun c => c = c0) hbr hj hArm
         (fun _ _ h => by subst h; simp [condHolds, hD0, h1Z]) (fun _ _ h => by rw [h]) (fun _ _ _ => le_rfl)
       exact ⟨_, hIte.mono (fun _ h => h) (fun _ _ _ _ => trivial) (fun _ _ h => h ▸ le_rfl) le_rfl⟩
@@ -738,18 +863,18 @@ private theorem ntagCons_touched {t u : Ty S} {L : Lay t} {T : TagLay u}
           (fun i hi hR' hh => rPo i hR' (nscr_ne hi).2.1 (nscr_ne hi).2.2.2.2.1 hh (nscr_ne hi).2.2.2.1)
           (by rw [rPo rSB (by decide) (by decide) (by decide) (by decide) (by decide)]
               exact bitsAt_frame hpre.wpos (fun x hx => by
-                rw [mP, Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_of_ne (by omega)]) hpre.bits)
-          (by rw [rPo rSB (by decide) (by decide) (by decide) (by decide) (by decide), rPR]; omega) (by rw [rPR, rPHp]; omega)
+                rw [mP, Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega)]) hpre.bits)
+          (by rw [rPo rSB (by decide) (by decide) (by decide) (by decide) (by decide), rPR]; pm_omega) (by rw [rPR, rPHp]; pm_omega)
           (by rw [rPo rSB (by decide) (by decide) (by decide) (by decide) (by decide)]; exact hpre.fitS)
-          (by rw [rPHp]; exact fits_mono hfitH (by omega))
+          (by rw [rPHp]; exact fits_mono hfitH (by pm_omega))
       obtain ⟨_, hArm⟩ := desArm_touched (B₀ := B₀) (Q := fun c => c.data.regs rD = T.idx b ∧ Fits w (T.idx b))
         ntagP (goto c0 (o + 1)) rfl hPb hRb hB
         (by simp +decide [ntagP, desSumArmP, goto, SafeAll, Safe, exec, set_regs, RAMBinOp.eval, h1ONE, hD0]
-            exact ⟨fits_mono hfD (by omega), fits_mono hfitH (by omega), fits_mono hfitH (by omega), fits_mono hfitH (by omega)⟩)
+            exact ⟨fits_mono hfD (by pm_omega), fits_mono hfitH (by pm_omega), fits_mono hfitH (by pm_omega), fits_mono hfitH (by pm_omega)⟩)
         (by simp +decide [ntagP, desSumArmP, goto, InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs, RAMBinOp.eval, h1ONE]
-            exact ⟨by omega, by omega, by omega⟩)
-        hpreB ⟨by rw [rPD, hD0]; rfl, fits_mono hfD (by omega)⟩ (by rw [rPHp]; omega) (by rw [rPR]; omega)
-        (by rw [rPR]; exact fits_mono hfitH (by omega))
+            exact ⟨by pm_omega, by pm_omega, by pm_omega⟩)
+        hpreB ⟨by rw [rPD, hD0]; rfl, fits_mono hfD (by pm_omega)⟩ (by rw [rPHp]; pm_omega) (by rw [rPR]; pm_omega)
+        (by rw [rPR]; exact fits_mono hfitH (by pm_omega))
       have hIte := detBT_ite_false (.eq rD rZ) (Pre := fun c => c = c0) hbr hj hArm
         (fun _ _ h => by subst h; simp [condHolds, hD0, h1Z]) (fun _ _ h => by rw [h]) (fun _ _ _ => le_rfl)
       exact ⟨_, hIte.mono (fun _ h => h) (fun _ _ _ _ => trivial) (fun _ _ h => h ▸ le_rfl) le_rfl⟩
@@ -770,9 +895,9 @@ private theorem ndesTag_touched {t : Ty S} {T : TagLay t} {B : NTagI w enc T}
     (fun _ h => rdPre_prefix (by simpa [layEnc_tag] using h)) (fun _ _ h hq => ⟨by simpa [layEnc_tag] using h, hq⟩)
     (fun c _ h => by
       have h1 := h.sR; have h2 := h.Rhp; simp only [layEnc_tag, List.length_append] at h1
-      have := Nat.div_le_div_right (c := w) (by omega : c.data.regs rSB + (BitCodec.encode (T.idx v)).length ≤
+      have := Nat.div_le_div_right (c := w) (by pm_omega : c.data.regs rSB + (BitCodec.encode (T.idx v)).length ≤
         c.data.regs rSB + ((BitCodec.encode (T.idx v)).length + (tagPay enc T v).length))
-      omega) le_rfl
+      pm_omega) le_rfl
   have hCpD := nm spec w M [.copy rD rN] (o + 48) hCp rfl (fun _ => True) (fun _ => 0) (fun _ _ => by simp [SafeAll, Safe])
   have hNC := detBT_seq hN' hCpD (fun _ _ _ _ => trivial) (fun _ _ _ => le_rfl) (fun _ _ _ _ => Nat.zero_le _)
   have hAll := detBT_seq hNC hB
@@ -787,8 +912,8 @@ private theorem ndesTag_touched {t : Ty S} {T : TagLay t} {B : NTagI w enc T}
            exact (bitsAt_append.mp hbits).2,
         by rw [r2o rC (by decide), r2o rR (by decide), hSB2, Nat.add_assoc]; exact hsR,
         by rw [r2o rR (by decide), r2o regHp (by decide)]; exact hRhp,
-        by rw [r2o rC (by decide), hSB2]; exact fits_mono hfitS (by omega),
-        by rw [r2o regHp (by decide)]; exact fits_mono hfitH (by omega)⟩, by simp [exec, hNv], hidx⟩)
+        by rw [r2o rC (by decide), hSB2]; exact fits_mono hfitS (by pm_omega),
+        by rw [r2o regHp (by decide)]; exact fits_mono hfitH (by pm_omega)⟩, by simp [exec, hNv], hidx⟩)
     (fun _ _ _ => le_rfl)
     (fun c _ _ ⟨⟨_, hq⟩, _⟩ => by
       have hhp : (execs [.copy rD rN] (gN c)).data.regs regHp = c.data.regs regHp := by
@@ -832,17 +957,17 @@ theorem compileDesNode_slope_cost (hw : 0 < w) :
         s.desSlope * (s.encode enc v).length + s.desConst
   | _, .unit, _, _, _ => by simp [compileDesNode, WireSchema.toLay, ndes, ndesUnit, WireSchema.desConst]
   | _, .bool, _, _, _ => by simp [compileDesNode, WireSchema.toLay, ndes, ndesBool, WireSchema.desConst]
-  | _, .nat, _, _, _ => by simp only [compileDesNode, WireSchema.toLay, ndes, ndesNat, WireSchema.desSlope, WireSchema.desConst, WireSchema.encode, rdNatT]; omega
-  | _, .fixed k, _, _, _ => by simp only [compileDesNode, WireSchema.toLay, ndes, ndesFix, WireSchema.desSlope, WireSchema.desConst]; omega
+  | _, .nat, _, _, _ => by simp only [compileDesNode, WireSchema.toLay, ndes, ndesNat, WireSchema.desSlope, WireSchema.desConst, WireSchema.encode, rdNatT]; pm_omega
+  | _, .fixed k, _, _, _ => by simp only [compileDesNode, WireSchema.toLay, ndes, ndesFix, WireSchema.desSlope, WireSchema.desConst]; pm_omega
   | _, .bytes b, _, _, v | _, .blob b _, _, _, v => by
       have := wordsFor_le_self w (enc b v).length
-      simp only [compileDesNode, WireSchema.toLay, ndes, ndesBase, WireSchema.desSlope, WireSchema.desConst, WireSchema.encode]; omega
+      simp only [compileDesNode, WireSchema.toLay, ndes, ndesBase, WireSchema.desSlope, WireSchema.desConst, WireSchema.encode]; pm_omega
   | _, .prod A B, hW, hNL, v => by
       obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 hNL
       have ih1 := compileDesNode_slope_cost hw A hW.1 h1 v.1; have ih2 := compileDesNode_slope_cost hw B hW.2 h2 v.2
       have := le_max_left A.desSlope B.desSlope; have := le_max_right A.desSlope B.desSlope
       simp only [compileDesNode, WireSchema.toLay, ndes, ndesProd, WireSchema.desSlope, WireSchema.desConst, WireSchema.encode, List.length_append] at ih1 ih2 ⊢; nlinarith
-  | _, .opt A, _, _, none => by simp only [compileDesNode, WireSchema.toLay, ndes, ndesOpt, ndesOptAlloc, ndesOptTime, WireSchema.desConst]; omega
+  | _, .opt A, _, _, none => by simp only [compileDesNode, WireSchema.toLay, ndes, ndesOpt, ndesOptAlloc, ndesOptTime, WireSchema.desConst]; pm_omega
   | _, .opt A, hW, hNL, some a => by
       have ih := compileDesNode_slope_cost hw A hW hNL a
       simp only [compileDesNode, WireSchema.toLay, ndes, ndesOpt, ndesOptAlloc, ndesOptTime, WireSchema.desSlope, WireSchema.desConst, WireSchema.encode, List.length_cons] at ih ⊢; nlinarith
@@ -899,7 +1024,7 @@ theorem nw_desFOKNT {t : Ty S} {L : Lay t} (D : NDesI w enc L) (hDT : NDesTouche
   intro pre bs v hv; obtain ⟨rfl, hl, hvf, hbd⟩ := hIn bs v hv
   obtain ⟨hbP, hrest⟩ := blockAt_app hc (nwP_length w inp off)
   obtain ⟨hbD, hbL⟩ := blockAt_app hrest (D.code_length (o + 8))
-  rw [show o + 8 + D.len = o + (8 + D.len) by omega] at hbL
+  rw [show o + 8 + D.len = o + (8 + D.len) by pm_omega] at hbL
   obtain ⟨_, hD⟩ := hDT (spec := spec) M p (o + 8) v hl hvf hbD
   have hP := nm spec w M (nwP w inp off) o hbP (allNoMem_nwP w inp off)
     (DesFPreN w hb inp off inLen (tD (layEnc enc L v).length) pre (layEnc enc L v))
@@ -908,7 +1033,7 @@ theorem nw_desFOKNT {t : Ty S} {L : Lay t} (D : NDesI w enc L) (hDT : NDesTouche
       rw [packBits_length hw, List.length_append] at hin
       have := div_le_wordsFor (w := w) (pre.length + (layEnc enc L v).length)
       have := Nat.div_le_div_right (c := w) (Nat.le_add_right pre.length (layEnc enc L v).length)
-      exact nwP_safe hw hr c (fits_mono hfit (by rw [hoff]; omega)) (fits_mono hfit (by omega)))
+      exact nwP_safe hw hr c (fits_mono hfit (by rw [hoff]; pm_omega)) (fits_mono hfit (by pm_omega)))
   have hL := st spec w M [.load dstR rR] _ hbL (fun _ => True) (fun c => c.data.regs rR + 1)
     (fun _ _ => by simp [SafeAll, Safe]) (fun _ _ _ => ⟨by simp [InstrTouchedBelow], trivial⟩)
   have h1 := detBT_seq hP hD
@@ -921,11 +1046,11 @@ theorem nw_desFOKNT {t : Ty S} {L : Lay t} (D : NDesI w enc L) (hDT : NDesTouche
       have := Nat.div_le_div_right (c := w) (Nat.le_add_right pre.length (layEnc enc L v).length)
       rw [hoff] at rC1 rSB1
       exact ⟨hw, rONE1, rZ1, rWR1, by rw [m1, rC1, rSB1]; exact bitsAt_norm hw (bitsAt_of_packBits_append hw hW),
-        by rw [rC1, rSB1, rR1]; omega, by rw [rR1, rHp1]; omega,
-        by rw [rC1, rSB1]; exact fits_mono hfit (by omega), by rw [rHp1]; exact fits_mono hfit (by omega)⟩)
-    (fun _ _ _ => le_rfl) (fun c _ _ _ => by rw [(nwP_facts (w := w) hr c).2.2.2.2.2.2.2.1]; omega)
+        by rw [rC1, rSB1, rR1]; pm_omega, by rw [rR1, rHp1]; pm_omega,
+        by rw [rC1, rSB1]; exact fits_mono hfit (by pm_omega), by rw [rHp1]; exact fits_mono hfit (by pm_omega)⟩)
+    (fun _ _ _ => le_rfl) (fun c _ _ _ => by rw [(nwP_facts (w := w) hr c).2.2.2.2.2.2.2.1]; pm_omega)
   exact (detBT_seq h1 hL (fun _ _ _ _ => trivial) (fun _ _ _ => le_rfl) (fun c _ _ ⟨_, hpost⟩ => by
-    rw [nscr2 hpost.2.2.2.2 rR, (nwP_facts (w := w) hr c).2.2.2.2.2.2.1]; omega)).toBlockExitsTouched
+    rw [nscr2 hpost.2.2.2.2 rR, (nwP_facts (w := w) hr c).2.2.2.2.2.2.1]; pm_omega)).toBlockExitsTouched
 
 end DesCombTouched
 end DesSound

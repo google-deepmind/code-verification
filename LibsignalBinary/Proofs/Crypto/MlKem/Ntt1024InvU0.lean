@@ -147,22 +147,90 @@ private def u0s6 : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generate
 set_option maxRecDepth 8192 in
 private def u0s7 : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom 0x80dc 0x17c
 
+private noncomputable def fastMatchAll : List (List (BitVec 8)) → List (BitVec 8) → Bool
+  | [], _ => true
+  | s :: ss, rest =>
+    match AtomSep.Process.fastMatchBytes s rest with
+    | none => false
+    | some rem => fastMatchAll ss rem
+
+private theorem fastMatchAll_sound :
+    ∀ (ss : List (List (BitVec 8))) (rest : List (BitVec 8)),
+      fastMatchAll ss rest = true → ∃ tail, rest = ss.flatten ++ tail
+  | [], rest, _ => ⟨rest, rfl⟩
+  | s :: ss, rest, h => by
+    unfold fastMatchAll at h
+    cases hm : AtomSep.Process.fastMatchBytes s rest with
+    | none => rw [hm] at h; cases h
+    | some rem =>
+      rw [hm] at h
+      have hs := AtomSep.Process.fastMatchBytes_sound s hm
+      rcases fastMatchAll_sound ss rem h with ⟨tail, ht⟩
+      exact ⟨tail, by rw [hs, ht, List.flatten_cons, List.append_assoc]⟩
+
+private theorem u0_norel_win :
+    kyberEncapsNeonAtom.relocs.all (fun r => decide (r.offset < 0x6c94 ∨ 0x8258 ≤ r.offset)) = true := by
+  decide
+
+private theorem u0_norel {start len : Nat}
+    (hge : 0x6c94 ≤ start := by decide) (hle : start + len ≤ 0x8258 := by decide) :
+    kyberEncapsNeonAtom.relocs.all (fun r => decide (r.offset < start ∨ start + len ≤ r.offset)) = true := by
+  have hwin := List.all_eq_true.mp u0_norel_win
+  rw [List.all_eq_true]
+  intro r hr
+  have h := of_decide_eq_true (hwin r hr)
+  exact decide_eq_true (by omega)
+
+set_option maxRecDepth 8000 in
+private theorem u0_all_slices :
+    u0s0 = (kyberEncapsNeonAtom.bytes.drop 0x6c94).take 0x304 ∧
+    u0s1 = (kyberEncapsNeonAtom.bytes.drop 0x6f98).take 0x39c ∧
+    u0s2 = (kyberEncapsNeonAtom.bytes.drop 0x7334).take 0x3c0 ∧
+    u0s3 = (kyberEncapsNeonAtom.bytes.drop 0x76f4).take 0x2e8 ∧
+    u0s4 = (kyberEncapsNeonAtom.bytes.drop 0x79dc).take 0x2e4 ∧
+    u0s5 = (kyberEncapsNeonAtom.bytes.drop 0x7cc0).take 0x2d4 ∧
+    u0s6 = (kyberEncapsNeonAtom.bytes.drop 0x7f94).take 0x148 ∧
+    u0s7 = (kyberEncapsNeonAtom.bytes.drop 0x80dc).take 0x17c := by
+  have hm : fastMatchAll [u0s0, u0s1, u0s2, u0s3, u0s4, u0s5, u0s6, u0s7]
+      (AtomSep.Process.fastDropBytes 0x6c94 kyberEncapsNeonAtom.bytes) = true := rfl
+  rcases fastMatchAll_sound _ _ hm with ⟨tail, htail⟩
+  rw [AtomSep.Process.fastDropBytes_eq_drop] at htail
+  have step : ∀ {s rest : List (BitVec 8)} {off len : Nat},
+      kyberEncapsNeonAtom.bytes.drop off = s ++ rest →
+      AtomSep.Process.fastLenBytes s = len →
+      s = (kyberEncapsNeonAtom.bytes.drop off).take len ∧
+      kyberEncapsNeonAtom.bytes.drop (off + len) = rest := by
+    intro s rest off len h hlen
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    refine ⟨by rw [h, ← hlen, List.take_left], ?_⟩
+    rw [← List.drop_drop, h, ← hlen, List.drop_left]
+  simp only [List.flatten_cons, List.flatten_nil, List.nil_append, List.append_assoc] at htail
+  obtain ⟨h0, r0⟩ := step htail (len := 0x304) rfl
+  obtain ⟨h1, r1⟩ := step r0 (len := 0x39c) rfl
+  obtain ⟨h2, r2⟩ := step r1 (len := 0x3c0) rfl
+  obtain ⟨h3, r3⟩ := step r2 (len := 0x2e8) rfl
+  obtain ⟨h4, r4⟩ := step r3 (len := 0x2e4) rfl
+  obtain ⟨h5, r5⟩ := step r4 (len := 0x2d4) rfl
+  obtain ⟨h6, r6⟩ := step r5 (len := 0x148) rfl
+  obtain ⟨h7, _⟩ := step r6 (len := 0x17c) rfl
+  exact ⟨h0, h1, h2, h3, h4, h5, h6, h7⟩
+
 private theorem cal_u0s0 (pl : LinkPlacement) : CodeAtomLoaded kyberEncapsNeonAtom pl ⊢ CodeAtomLoaded (subAtom 4100 u0s0) (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0x6c94#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 4100) (start := 0x6c94) (len := 0x304) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberEncapsNeonAtom_bytes_len]; omega) (by decide +kernel)
+  codeAtomLoaded_subslice_noRelocs (idx := 4100) (start := 0x6c94) (len := 0x304) u0_all_slices.1 (by decide) (by decide) (by decide) (by rw [kyberEncapsNeonAtom_bytes_len]; omega) u0_norel
 private theorem cal_u0s1 (pl : LinkPlacement) : CodeAtomLoaded kyberEncapsNeonAtom pl ⊢ CodeAtomLoaded (subAtom 4101 u0s1) (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0x6f98#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 4101) (start := 0x6f98) (len := 0x39c) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberEncapsNeonAtom_bytes_len]; omega) (by decide +kernel)
+  codeAtomLoaded_subslice_noRelocs (idx := 4101) (start := 0x6f98) (len := 0x39c) u0_all_slices.2.1 (by decide) (by decide) (by decide) (by rw [kyberEncapsNeonAtom_bytes_len]; omega) u0_norel
 private theorem cal_u0s2 (pl : LinkPlacement) : CodeAtomLoaded kyberEncapsNeonAtom pl ⊢ CodeAtomLoaded (subAtom 4102 u0s2) (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0x7334#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 4102) (start := 0x7334) (len := 0x3c0) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberEncapsNeonAtom_bytes_len]; omega) (by decide +kernel)
+  codeAtomLoaded_subslice_noRelocs (idx := 4102) (start := 0x7334) (len := 0x3c0) u0_all_slices.2.2.1 (by decide) (by decide) (by decide) (by rw [kyberEncapsNeonAtom_bytes_len]; omega) u0_norel
 private theorem cal_u0s3 (pl : LinkPlacement) : CodeAtomLoaded kyberEncapsNeonAtom pl ⊢ CodeAtomLoaded (subAtom 4103 u0s3) (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0x76f4#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 4103) (start := 0x76f4) (len := 0x2e8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberEncapsNeonAtom_bytes_len]; omega) (by decide +kernel)
+  codeAtomLoaded_subslice_noRelocs (idx := 4103) (start := 0x76f4) (len := 0x2e8) u0_all_slices.2.2.2.1 (by decide) (by decide) (by decide) (by rw [kyberEncapsNeonAtom_bytes_len]; omega) u0_norel
 private theorem cal_u0s4 (pl : LinkPlacement) : CodeAtomLoaded kyberEncapsNeonAtom pl ⊢ CodeAtomLoaded (subAtom 4104 u0s4) (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0x79dc#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 4104) (start := 0x79dc) (len := 0x2e4) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberEncapsNeonAtom_bytes_len]; omega) (by decide +kernel)
+  codeAtomLoaded_subslice_noRelocs (idx := 4104) (start := 0x79dc) (len := 0x2e4) u0_all_slices.2.2.2.2.1 (by decide) (by decide) (by decide) (by rw [kyberEncapsNeonAtom_bytes_len]; omega) u0_norel
 private theorem cal_u0s5 (pl : LinkPlacement) : CodeAtomLoaded kyberEncapsNeonAtom pl ⊢ CodeAtomLoaded (subAtom 4105 u0s5) (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0x7cc0#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 4105) (start := 0x7cc0) (len := 0x2d4) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberEncapsNeonAtom_bytes_len]; omega) (by decide +kernel)
+  codeAtomLoaded_subslice_noRelocs (idx := 4105) (start := 0x7cc0) (len := 0x2d4) u0_all_slices.2.2.2.2.2.1 (by decide) (by decide) (by decide) (by rw [kyberEncapsNeonAtom_bytes_len]; omega) u0_norel
 private theorem cal_u0s6 (pl : LinkPlacement) : CodeAtomLoaded kyberEncapsNeonAtom pl ⊢ CodeAtomLoaded (subAtom 4106 u0s6) (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0x7f94#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 4106) (start := 0x7f94) (len := 0x148) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberEncapsNeonAtom_bytes_len]; omega) (by decide +kernel)
+  codeAtomLoaded_subslice_noRelocs (idx := 4106) (start := 0x7f94) (len := 0x148) u0_all_slices.2.2.2.2.2.2.1 (by decide) (by decide) (by decide) (by rw [kyberEncapsNeonAtom_bytes_len]; omega) u0_norel
 private theorem cal_u0s7 (pl : LinkPlacement) : CodeAtomLoaded kyberEncapsNeonAtom pl ⊢ CodeAtomLoaded (subAtom 4107 u0s7) (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0x80dc#64)) :=
-  codeAtomLoaded_subslice_noRelocs (idx := 4107) (start := 0x80dc) (len := 0x17c) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberEncapsNeonAtom_bytes_len]; omega) (by decide +kernel)
+  codeAtomLoaded_subslice_noRelocs (idx := 4107) (start := 0x80dc) (len := 0x17c) u0_all_slices.2.2.2.2.2.2.2 (by decide) (by decide) (by decide) (by rw [kyberEncapsNeonAtom_bytes_len]; omega) u0_norel
 
 attribute [local irreducible] LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith.zetaTableAt
 

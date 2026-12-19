@@ -101,12 +101,14 @@ meta def tryStepInvNttExtra? (mvarId : MVarId)
     let kWord := curOff / 4
     let w0 := mkApp2 (mkConst ``Arm64.word32OfBytesLE)
       (mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.bytes) atomExpr) (mkNatLit curOff)
-    let wLit ← match cached?.bind fun c => c.wordTree?.bind fun (_, _, ws) =>
+    let (wU32, wLit) ← match cached?.bind fun c => c.wordTree?.bind fun (_, _, ws) =>
         if c.atomExpr == atomExpr && kWord < ws.size then some ws[kWord]! else none with
-      | some w => Pure.pure w
+      | some w =>
+        let some wBv ← evalClosedBitVecNat? 32 w | return none
+        Pure.pure (wBv.toNat.toUInt32, w)
       | none =>
         let some wBv ← evalClosedBitVecNat? 32 w0 | return none
-        Pure.pure (mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wBv.toNat))
+        Pure.pure (wBv.toNat.toUInt32, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wBv.toNat))
     let decW ← whnf (mkApp (mkConst ``Arm64.decode) wLit)
     unless decW.isAppOfArity ``Option.some 2 do return none
     let instExpr ← preReduceConcreteRegs (decW.getArg! 1)
@@ -124,8 +126,7 @@ meta def tryStepInvNttExtra? (mvarId : MVarId)
               (← mkEq (← mkAppM ``HMod.hMod #[mkNatLit curOff, mkNatLit 4]) (mkNatLit 0))
             if let some (treeE, hChk, wLits) := c.wordTree? then
               if kWord < wLits.size then
-                let some hDecLit ← mkCheckedDecideProof? (← mkEq (mkApp (mkConst ``Arm64.decode) wLit)
-                  (mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr)) | return none
+                let some hDecLit ← Ntt768Step.mkFastDecodeProof wU32 wLit instExpr | return none
                 let hMul4 ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit curOff))
                   (← mkEq (← mkAppM ``HMul.hMul #[mkNatLit 4, mkNatLit kWord]) (mkNatLit curOff))
                 let hLookup ← mkExpectedTypeHint

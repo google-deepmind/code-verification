@@ -447,8 +447,7 @@ meta def tryFastPureMVar? (subGoal : MVarId) (onExit midPost : Expr)
       let res ← if decW.isAppOfArity ``Option.some 2 then
         let ie0 ← AtomSep.SymExecImpl.preReduceConcreteRegs (decW.getArg! 1)
         let ie := toRawNatLits ie0
-        let someInst := mkApp2 (mkConst ``Option.some [0]) (mkConst ``Arm64.Instr) ie
-        let hd ← mkExpectedTypeHint (← mkEqRefl someInst) (← mkEq decCall someInst)
+        let hd ← LibsignalBinary.Proofs.Crypto.MlKem.SimdStep.mkFastDecodeProofOrRefl wU32 wLit ie
         Pure.pure (some (ie, hd))
       else Pure.pure none
       decCacheRef.modify (·.insert wU32 res)
@@ -461,9 +460,9 @@ meta def tryFastPureMVar? (subGoal : MVarId) (onExit midPost : Expr)
     let offLit := mkNatLit curOff
     let off4Lit := mkNatLit (curOff + 4)
     let wLit := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wU32.toNat)
-    let w0Expr := mkApp2 (mkConst ``Arm64.word32OfBytesLE) atomBytesExpr offLit
-    let hw ← mkExpectedTypeHint (← mkEqRefl wLit) (← mkEq w0Expr wLit)
-    let hoffAl ← mkDecideProof (← mkEq (← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]) (mkNatLit 0))
+    let hw ← LibsignalBinary.Proofs.Crypto.MlKem.SimdStep.mkFastWord32EqProof atomConst atomBytesExpr curOff wLit
+    let hoffAl ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit 0))
+      (← mkEq (← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]) (mkNatLit 0))
     let hoffBnd ← mkDecideProof (← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[offLit, mkNatLit 4], segLenExpr])
     let hoff4 ← mkEqRefl off4Lit
     let nextPc := mkApp2 pcC.appFn!.appFn! baseExpr (AtomSep.SymExecImpl.mkBv64OfNat (curOff + 4))
@@ -591,15 +590,13 @@ meta def decodeSpQ128Opcode? (wU32 : UInt32) :
   let vtIdx := (wU32 &&& 0x1f).toNat
   let immNat := (((wU32 >>> 10) &&& 0xfff).toNat) * 16
   let wLit := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wU32.toNat)
-  let decCall := mkApp (mkConst ``Arm64.decode) wLit
   let vtCanon := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 5) (mkNatLit vtIdx)
   let immCanon := AtomSep.SymExecImpl.mkBv64OfNat immNat
   let addrCanon := mkApp2 (mkConst ``Arm64.AddrMode.Offset) (mkConst ``Arm64.Reg.sp) immCanon
   let ieCanon := mkApp3
     (mkConst (if isLdr then ``Arm64.Instr.ldrSimd else ``Arm64.Instr.strSimd))
     (mkConst ``Arm64.SimdMemSize.Q128) vtCanon addrCanon
-  let someInstCanon := mkApp2 (mkConst ``Option.some [0]) (mkConst ``Arm64.Instr) ieCanon
-  let hDecLit ← mkExpectedTypeHint (← mkEqRefl someInstCanon) (← mkEq decCall someInstCanon)
+  let hDecLit ← LibsignalBinary.Proofs.Crypto.MlKem.SimdStep.mkFastDecodeProofOrRefl wU32 wLit ieCanon
   return some (isLdr, vtCanon, vtIdx, immNat, immCanon, hDecLit)
 
 meta def tryFastLdrStrSpMVar? (subGoal : MVarId) (onExit midPost : Expr)
@@ -648,9 +645,9 @@ meta def tryFastLdrStrSpMVar? (subGoal : MVarId) (onExit midPost : Expr)
     let offLit := mkNatLit curOff
     let off4Lit := mkNatLit (curOff + 4)
     let wLit := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit wU32.toNat)
-    let w0Expr := mkApp2 (mkConst ``Arm64.word32OfBytesLE) atomBytesExpr offLit
-    let hw ← mkExpectedTypeHint (← mkEqRefl wLit) (← mkEq w0Expr wLit)
-    let hoffAl ← mkDecideProof (← mkEq (← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]) (mkNatLit 0))
+    let hw ← LibsignalBinary.Proofs.Crypto.MlKem.SimdStep.mkFastWord32EqProof atomConst atomBytesExpr curOff wLit
+    let hoffAl ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit 0))
+      (← mkEq (← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]) (mkNatLit 0))
     let hoffBnd ← mkDecideProof (← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[offLit, mkNatLit 4], segLenExpr])
     let hoff4 ← mkEqRefl off4Lit
     let nextPc := mkApp2 pcC.appFn!.appFn! baseExpr (AtomSep.SymExecImpl.mkBv64OfNat (curOff + 4))

@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+meta import Lean
 public import Computational.Specifications.Composition.AbstractInSec
 public import Computational.Proofs.IntermediateSpecs.Composition.HeadlineRAM
 public import Computational.Proofs.E2E.Dsl.CompositionHaltedReds  -- proof-setup: allow-public-import
@@ -108,6 +109,129 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.Composition.HaltedCompBounds
 
+private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
+
+private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
+  let ty := ty.cleanupAnnotations
+  let h := ty.getAppFn
+  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
+     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
+    let args := ty.getAppArgs
+    args.size >= 1 && isNatLikeType args[0]!
+  else if h.isConstOf ``Not then
+    let args := ty.getAppArgs
+    args.size == 1 && isArithProp args[0]!
+  else if h.isConstOf ``And || h.isConstOf ``Or then
+    let args := ty.getAppArgs
+    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
+  else false
+
+private meta def hasRamAccess (e : Lean.Expr) : Bool :=
+  (e.find? fun t => match t with
+    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
+    | _ => false).isSome
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  if (← Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.refl; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
+  let g ← if isFalseGoal then pure g else do
+    let some g' ← g.falseOrByContra | return
+    pure g'
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    let mut negFVar? : Option Lean.FVarId := none
+    if !isFalseGoal then
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        negFVar? := some decl.fvarId
+    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if some decl.fvarId == negFVar? then continue
+      let ty ← Lean.instantiateMVars decl.type
+      if !(← Lean.Meta.isProp ty) then continue
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      let isRam := hasRamAccess ty
+      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
+    if let some negFVar := negFVar? then
+      let negExpr := Lean.mkFVar negFVar
+      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+      if (← tryFacts [negExpr]) then return
+      let goalRam := hasRamAccess negTy
+      let seed0 := (Lean.collectFVars {} negTy).fvarSet
+      let mut t1a : Array Lean.Expr := #[negExpr]
+      let mut t1b : Array Lean.Expr := #[negExpr]
+      let mut fvs1 := seed0
+      for (e, fvs, nonAnd, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
+          t1b := t1b.push e
+          if nonAnd then t1a := t1a.push e
+          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
+      if t1a.size > 1 && (← tryFacts t1a.toList) then return
+      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+      let mut t2 : Array Lean.Expr := #[negExpr]
+      for (e, fvs, _, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
+          t2 := t2.push e
+      if t2.size > t1b.size && (← tryFacts t2.toList) then return
+      let mut t3 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > t2.size && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if (← tryFacts t4.toList) then return
+    else
+      let mut t3 : Array Lean.Expr := #[]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > 0 && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if t4.size > 0 && (← tryFacts t4.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    let prf ← Lean.instantiateMVars g'
+    g.assign prf
+
+local syntax (name := pmOmegaTac) "pm_omega" : tactic
+
+@[local tactic pmOmegaTac]
+private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
+  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
 open scoped BigOperators
 open OracleSpec OracleComp
 open _root_.MainSecurity (BitCodec RAMMacros RAMProgram RAMInstr OracleRAMTransducer
@@ -205,7 +329,7 @@ open Computational.Proofs.WordRAM.Form1.Composition.Inst2 (e2eSessionReSampFn pr
 section SessionIOAndPureHalted
 
 theorem five12_le_sessionIOBound (ℓ qep n : ℕ) : 512 ≤ sessionIOBound ℓ qep n := by
-  simp only [sessionIOBound, sessionGameAnsBound, sessionAnsSlack]; omega
+  simp only [sessionIOBound, sessionGameAnsBound, sessionAnsSlack]; pm_omega
 
 theorem nine_ell_le_of_ramWidthOK {w T ℓ qep n : ℕ} (hw : w ≤ 192)
     (hW : RAMWidthOK w T (sessionIOBound ℓ qep n)) : 9 * ℓ + 2 ≤ 2 ^ 193 := by
@@ -213,10 +337,10 @@ theorem nine_ell_le_of_ramWidthOK {w T ℓ qep n : ℕ} (hw : w ≤ 192)
   have hlt : M < 2 ^ (Nat.log 2 M + 1) := Nat.lt_pow_succ_log_self (by decide) M
   have hpow : 2 ^ (Nat.log 2 M + 1) ≤ 2 ^ 192 := Nat.pow_le_pow_right (by decide) (hW.trans hw)
   have hle : 18 * ℓ + 1 ≤ M :=
-    (by simp only [sessionIOBound, sessionGameAnsBound, sessionAnsSlack]; omega :
-      18 * ℓ + 1 ≤ T + sessionIOBound ℓ qep n + 1).trans (Nat.le_mul_of_pos_right _ (by omega))
+    (by simp only [sessionIOBound, sessionGameAnsBound, sessionAnsSlack]; pm_omega :
+      18 * ℓ + 1 ≤ T + sessionIOBound ℓ qep n + 1).trans (Nat.le_mul_of_pos_right _ (by pm_omega))
   have : (2 : ℕ) ^ 192 * 2 = 2 ^ 193 := by norm_num
-  omega
+  pm_omega
 
 @[expose] def castHandle1 {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι} {I : Iface S₀ T}
     {σ Q₀ R₀ Q₁ R₁ : Ty S₀} (hQ : Q₁ = Q₀) (hR : R₁ = R₀)
@@ -286,9 +410,9 @@ private theorem withGameCodec1_totalCost_le {S₀ : Sig} {O : Ops S₀} {ι κ :
     (hcc : Cd.codecCost ≤ C₀.codecCost) (q : ℕ) :
     (withGameCodec1 R Cd hQ hR).totalCost q ≤ R.totalCost q := by
   simp only [withGameCodec1, CostedReduction.totalCost, castHandle1_cost]
-  have := Nat.mul_le_mul_left q (by omega :
+  have := Nat.mul_le_mul_left q (by pm_omega :
     max I.uCost (R.handle.cost + Cd.codecCost) ≤ max I.uCost (R.handle.cost + C₀.codecCost))
-  omega
+  pm_omega
 
 private theorem liftRestRed2_totalCost_le60 {S₀ : Sig} {O : Ops S₀} {ι ι' κ : Type}
     {T : OracleSpec ι} {T' : OracleSpec ι'} {I : Iface S₀ T} {Emb : TEmbed T T'}
@@ -310,13 +434,13 @@ private theorem liftRestRed2_totalCost_le60 {S₀ : Sig} {O : Ops S₀} {ι ι' 
         122 * max R.handlePre.cost R.handlePost.cost :=
       max_le (hp.trans (Nat.mul_le_mul_left 122 (le_max_left _ _)))
         (ho.trans (Nat.mul_le_mul_left 122 (le_max_right _ _)))
-    omega
+    pm_omega
   have hqm := Nat.mul_le_mul_left q hmax
   have hqr : q * (122 * max I.uCost (max R.handlePre.cost R.handlePost.cost + Cd.codecCost)) =
       122 * (q * max I.uCost (max R.handlePre.cost R.handlePost.cost + Cd.codecCost)) := by ring
   dsimp only [liftRestRed2, inlRed2, liftRed2, TwoStageCostedReduction.totalCost]
   rw [hInl, hInl, hInl, hInl, hInl, hInl,
-    show (Iface.addRest (withOpQ I Emb tbl stbl) Rt).uCost = I.uCost from rfl]; omega
+    show (Iface.addRest (withOpQ I Emb tbl stbl) Rt).uCost = I.uCost from rfl]; pm_omega
 
 private theorem haltedPurePrefixRed2Cd_totalCost_of_un {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     [BitCodec Pt] {MP : ModelPrimArgs ℓ Pt} {qep w : ℕ} {hw : 0 < w}
@@ -334,10 +458,10 @@ private theorem haltedPurePrefixRed2Cd_totalCost_of_un {S : SignalPqxdh.Setup} {
       .bool .bool), (withGameCodec2 R Cd hQ hR).totalCost q ≤ R.totalCost q := fun R => by
     simp only [withGameCodec2, TwoStageCostedReduction.totalCost, castPre2_cost, castRes2_cost,
       castHandle1_cost]
-    have := Nat.mul_le_mul_left q (by omega :
+    have := Nat.mul_le_mul_left q (by pm_omega :
       max (prefixLiftIface ℓ Pt MP w hw).uCost (max R.handlePre.cost R.handlePost.cost + Cd.codecCost) ≤
       max (prefixLiftIface ℓ Pt MP w hw).uCost (max R.handlePre.cost R.handlePost.cost + 64))
-    omega
+    pm_omega
   have hRe : (reSampR2 (e2eSessionReSampFn ℓ Pt w hw)
       ((redsHalted (Pt := Pt) S ℓ MP.P MP.sp.C MP.sp.K qep MP.sp.decT MP.sp.encT
         b qStart qDR qInst).prefixRed k)).totalCost q ≤ B := by rw [totalCost_reSampR2]; exact hUn
@@ -389,24 +513,24 @@ theorem haltedPureKindRedCd_totalCost_le (S : SignalPqxdh.Setup) (ℓ : ℕ) (Pt
 private theorem exprNodes_le_size {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
     (e : Expr O Γ t) : exprNodes e ≤ e.size := by
   induction e with
-  | nat n => have := bits_pos n; simp only [exprNodes, Expr.size]; omega
-  | mulK k _ _ | divK k _ _ | modK k _ _ => have := bits_pos k; simp only [exprNodes, Expr.size]; omega
-  | _ => simp only [exprNodes, Expr.size]; omega
+  | nat n => have := bits_pos n; simp only [exprNodes, Expr.size]; pm_omega
+  | mulK k _ _ | divK k _ _ | modK k _ _ => have := bits_pos k; simp only [exprNodes, Expr.size]; pm_omega
+  | _ => simp only [exprNodes, Expr.size]; pm_omega
 
 theorem compNodes_le_size {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι} {I : Iface S₀ T}
     {Γ : List (Ty S₀)} {t : Ty S₀} (c : Comp O I Γ t) : compNodes c ≤ c.size := by
   induction c with
-  | bind _ _ _ _ => simp only [compNodes, Comp.size]; omega
+  | bind _ _ _ _ => simp only [compNodes, Comp.size]; pm_omega
   | consumeFirstM _ l _ mk _ | foldM _ l mk _ _ =>
       have := exprNodes_le_size l; have := exprNodes_le_size mk
-      simp only [compNodes, Comp.size]; omega
+      simp only [compNodes, Comp.size]; pm_omega
   | ret e | sample _ e | query _ e | ite e _ _ _ _ | caseOpt e _ _ _ _ | caseSum e _ _ _ _
   | iter _ e _ _ | findM _ e _ _ | anyM _ e _ _ | mapM _ e _ _ =>
-      have := exprNodes_le_size e; simp only [compNodes, Comp.size]; omega
+      have := exprNodes_le_size e; simp only [compNodes, Comp.size]; pm_omega
 
 private theorem expr_one_le_size {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
     (e : Expr O Γ t) : 1 ≤ e.size :=
-  (by cases e <;> simp only [exprNodes] <;> omega : 1 ≤ exprNodes e).trans (exprNodes_le_size e)
+  (by cases e <;> simp only [exprNodes] <;> pm_omega : 1 ≤ exprNodes e).trans (exprNodes_le_size e)
 
 @[simp] private theorem expr_renameM_size {S₀ : Sig} {O : Ops S₀} {Γ₁ Γ₂ : List (Ty S₀)}
     {t : Ty S₀} (f : ∀ ⦃u⦄, Var Γ₁ u → Var Γ₂ u) (e : Expr O Γ₁ t) : (e.renameM f).size = e.size := by
@@ -509,9 +633,9 @@ private theorem bits_costBudget_le_192 {w T n costBudget q : ℕ}
     (hw : w ≤ 192) (hW : RAMWidthOK w T n) (hT : ramTime costBudget q n ≤ T) :
     bits costBudget ≤ 192 := by
   have hle : costBudget ≤ (T + n + 1) * (w + 1) := by
-    have : costBudget ≤ ramTime costBudget q n := by simp only [ramTime, ramTimeK]; omega
-    have := Nat.le_mul_of_pos_right (T + n + 1) (by omega : 0 < w + 1); omega
-  have := Nat.log_mono_right (b := 2) hle; unfold RAMWidthOK at hW; unfold bits; omega
+    have : costBudget ≤ ramTime costBudget q n := by simp only [ramTime, ramTimeK]; pm_omega
+    have := Nat.le_mul_of_pos_right (T + n + 1) (by pm_omega : 0 < w + 1); pm_omega
+  have := Nat.log_mono_right (b := 2) hle; unfold RAMWidthOK at hW; unfold bits; pm_omega
 
 theorem redsHalted_kindRed_size_le (S : SignalPqxdh.Setup) (ℓ : ℕ) (Pt : Type)
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem)
@@ -524,7 +648,7 @@ theorem redsHalted_kindRed_size_le (S : SignalPqxdh.Setup) (ℓ : ℕ) (Pt : Typ
     (redsHalted (Pt := Pt) S ℓ P C K qep decT encT b qStart qDR qInst).kindRed.size ≤ 611760 := by
   intro qDR qInst; let b_on := onlineClampedBudget b
   have hb := bits_costBudget_le_192 (costBudget := bhE2ECostBudgetMin S b qStart qDR qInst qep ℓ)
-    (q := b.q_total + qStart + qDR) hw hW (by dsimp only [modelRAMTime, qDR, qInst]; omega)
+    (q := b.q_total + qStart + qDR) hw hW (by dsimp only [modelRAMTime, qDR, qInst]; pm_omega)
   have hBits := ReductionDsl.SizeBudgetBridge.bits_mono
     (E2E.Dsl.CompositionHaltedRedsCost.bhE2ECostBudget_online_le_min S b qStart qDR qInst qep ℓ)
   dsimp only [redsHalted]
@@ -543,7 +667,7 @@ theorem redsHalted_prefixRed_size_le (S : SignalPqxdh.Setup) (ℓ : ℕ) (Pt : T
     ((redsHalted (Pt := Pt) S ℓ P C K qep decT encT b qStart qDR qInst).prefixRed k).size ≤ 1349600 := by
   intro qDR qInst; let b_on := onlineClampedBudget b; let nInst := min qStart (min b_on.q_total S.N_send_tot)
   have hb := bits_costBudget_le_192 (costBudget := bhE2ECostBudgetMin S b qStart qDR qInst qep ℓ)
-    (q := b.q_total + qStart + qDR) hw hW (by dsimp only [modelRAMTime, qDR, qInst]; omega)
+    (q := b.q_total + qStart + qDR) hw hW (by dsimp only [modelRAMTime, qDR, qInst]; pm_omega)
   have hBits := ReductionDsl.SizeBudgetBridge.bits_mono
     (E2E.Dsl.CompositionHaltedRedsCost.bhE2ECostBudget_online_le_min S b qStart qDR qInst qep ℓ)
   have hSz₀ : 42 + 50 + 80 + E2E.Dsl.HaltedPrefixSubprogs.finishPrefixHaltedClampedSize S b_on qStart +
@@ -562,13 +686,13 @@ theorem redsHalted_prefixRed_size_le (S : SignalPqxdh.Setup) (ℓ : ℕ) (Pt : T
       E2E.Dsl.HaltedPrefixSubprogs.localStartHaltedClampedSize,
       E2E.Dsl.HaltedPrefixSubprogs.promoteSlotKHaltedSize,
       E2E.Dsl.HaltedPrefixSubprogs.extSmStepHaltedSize]
-    generalize bits (bhE2ECostBudget S b_on qStart qDR qInst qep ℓ) = bB at *; omega
+    generalize bits (bhE2ECostBudget S b_on qStart qDR qInst qep ℓ) = bB at *; pm_omega
   have h1 := Nat.mul_le_mul_left 1300 (hBits.trans hb)
   dsimp only [redsHalted]
   refine (E2E.Dsl.PrefixRedHalted.prefixRedHalted_size_le_leaf _ b_on qStart qInst qep
     (lt_of_le_of_lt (Nat.min_le_left _ _) hk)).trans ?_
   dsimp only [nInst, b_on, onlineClampedBudget, E2E.Dsl.PrefixRedHalted.haltedPrefixSizeBound,
-    E2E.Dsl.CompositionHaltedReds.prefixSubprogramsHalted] at hSz₀ h1 ⊢; omega
+    E2E.Dsl.CompositionHaltedReds.prefixSubprogramsHalted] at hSz₀ h1 ⊢; pm_omega
 
 theorem haltedPureKindRedCd_size_and_nodes_le (S : SignalPqxdh.Setup) (ℓ : ℕ) (Pt : Type)
     [BitCodec Pt] (MP : ModelPrimArgs ℓ Pt) (qep w nIO : ℕ) (hw : RAMWordWindow w)
@@ -599,12 +723,12 @@ theorem haltedPureKindRedCd_size_and_nodes_le (S : SignalPqxdh.Setup) (ℓ : ℕ
       (modelE ℓ Pt (SignalPqxdh.keyIndSpec S)) (modelRawTbl ℓ Pt (SignalPqxdh.keyIndSpec S) MP)
       (noStbl _) (e2eRest ℓ Pt (SignalPqxdh.keyIndSpec S)) R₀).size ≤ 80 * R₀.size := by
     have := hL R₀.init; have := hL R₀.handle; have := hL R₀.finish
-    dsimp only [liftRestRed, inlRed, liftRed, CostedReduction.size]; simp only [inlR_size]; omega
+    dsimp only [liftRestRed, inlRed, liftRed, CostedReduction.size]; simp only [inlR_size]; pm_omega
   have hSz : Rk.size ≤ 50000000 := by
     dsimp only [Rk, haltedPureKindRedCd]; rw [withGameCodec1_size]
-    dsimp only [pureKindRedOf]; rw [PureifyOps.pureifyRed_size]; exact hLift.trans (by omega)
+    dsimp only [pureKindRedOf]; rw [PureifyOps.pureifyRed_size]; exact hLift.trans (by pm_omega)
   have := compNodes_le_size Rk.init; have := compNodes_le_size Rk.handle; have := compNodes_le_size Rk.finish
-  have : Rk.init.size + Rk.handle.size + Rk.finish.size = Rk.size := rfl; exact ⟨hSz, by omega⟩
+  have : Rk.init.size + Rk.handle.size + Rk.finish.size = Rk.size := rfl; exact ⟨hSz, by pm_omega⟩
 
 theorem haltedPurePrefixRed2Cd_size_and_nodes_le (S : SignalPqxdh.Setup) (ℓ : ℕ) (Pt : Type)
     [BitCodec Pt] (MP : ModelPrimArgs ℓ Pt) (qep w nIO : ℕ) (hw : RAMWordWindow w)
@@ -640,16 +764,16 @@ theorem haltedPurePrefixRed2Cd_size_and_nodes_le (S : SignalPqxdh.Setup) (ℓ : 
     have := hL R₀.init; have := hL R₀.handlePre; have := hL R₀.chDone
     have := hL R₀.resume; have := hL R₀.handlePost; have := hL R₀.finish
     dsimp only [liftRestRed2, inlRed2, liftRed2, TwoStageCostedReduction.size]
-    simp only [inlR_size]; omega
+    simp only [inlR_size]; pm_omega
   have hSz : Rp.size ≤ 108000000 :=
     ((withGameCodec2_size _ Cd hQ hR).trans (PureifyOps.pureifyRed2_size _ _)).le.trans
-      (hLift.trans (by omega))
+      (hLift.trans (by pm_omega))
   have := compNodes_le_size Rp.init; have := compNodes_le_size Rp.handlePre
   have := compNodes_le_size Rp.chDone; have := compNodes_le_size Rp.resume
   have := compNodes_le_size Rp.handlePost; have := compNodes_le_size Rp.finish
   have : Rp.init.size + Rp.handlePre.size + Rp.chDone.size + Rp.resume.size +
       Rp.handlePost.size + Rp.finish.size = Rp.size := rfl
-  exact ⟨hSz, by omega⟩
+  exact ⟨hSz, by pm_omega⟩
 
 end SessionIOAndPureHalted
 
@@ -666,22 +790,22 @@ structure ExtLSize {S₀ : Sig} {O : Ops S₀} (C : Nat) (E : ExtCode O) : Prop 
 
 theorem ExtLSize.mono {S₀ : Sig} {O : Ops S₀} {C₁ C₂ : Nat} {E : ExtCode O}
     (h : ExtLSize C₁ E) (hle : C₁ ≤ C₂) : ExtLSize C₂ E where
-  findB K la lb := (h.findB K la lb).trans (by omega)
-  anyB K la lb := (h.anyB K la lb).trans (by omega)
-  mapB K la lb := (h.mapB K la lb).trans (by omega)
-  foldrB K la lb lc := (h.foldrB K la lb lc).trans (by omega)
-  op o la := (h.op o la).trans (by omega)
+  findB K la lb := (h.findB K la lb).trans (by pm_omega)
+  anyB K la lb := (h.anyB K la lb).trans (by pm_omega)
+  mapB K la lb := (h.mapB K la lb).trans (by pm_omega)
+  foldrB K la lb lc := (h.foldrB K la lb lc).trans (by pm_omega)
+  op o la := (h.op o la).trans (by pm_omega)
 
 private theorem exprLen_le_nodes_size {S₀ : Sig} {O : Ops S₀} {C : Nat} (E : ExtCode O)
     (hC : 52 ≤ C) (hL : ExtLSize C E) {Γ : List (Ty S₀)} {t : Ty S₀} (e : Expr O Γ t) :
     exprLen E e ≤ C * exprNodes e + e.size := by
   induction e with
-  | op o a _ => have := hL.op o (exprLen E a); simp only [exprLen, exprNodes, Expr.size, Nat.mul_add, Nat.mul_one] at *; omega
-  | findB K l p _ _ => have := hL.findB K (exprLen E l) (exprLen E p); simp only [exprLen, exprNodes, Expr.size, Nat.mul_add, Nat.mul_one] at *; omega
-  | anyB K l p _ _ => have := hL.anyB K (exprLen E l) (exprLen E p); simp only [exprLen, exprNodes, Expr.size, Nat.mul_add, Nat.mul_one] at *; omega
-  | mapB K l p _ _ => have := hL.mapB K (exprLen E l) (exprLen E p); simp only [exprLen, exprNodes, Expr.size, Nat.mul_add, Nat.mul_one] at *; omega
-  | foldrB K l z f _ _ _ => have := hL.foldrB K (exprLen E l) (exprLen E z) (exprLen E f); simp only [exprLen, exprNodes, Expr.size, Nat.mul_add, Nat.mul_one] at *; omega
-  | _ => simp only [exprLen, exprNodes, Expr.size, Nat.mul_add, Nat.mul_one] at *; omega
+  | op o a _ => have := hL.op o (exprLen E a); simp only [exprLen, exprNodes, Expr.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
+  | findB K l p _ _ => have := hL.findB K (exprLen E l) (exprLen E p); simp only [exprLen, exprNodes, Expr.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
+  | anyB K l p _ _ => have := hL.anyB K (exprLen E l) (exprLen E p); simp only [exprLen, exprNodes, Expr.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
+  | mapB K l p _ _ => have := hL.mapB K (exprLen E l) (exprLen E p); simp only [exprLen, exprNodes, Expr.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
+  | foldrB K l z f _ _ _ => have := hL.foldrB K (exprLen E l) (exprLen E z) (exprLen E f); simp only [exprLen, exprNodes, Expr.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
+  | _ => simp only [exprLen, exprNodes, Expr.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
 
 @[expose] def QueryLOn {S₀ : Sig} {ι : Type} {T : OracleSpec ι} {I : Iface S₀ T}
     (C : Nat) (U : I.Tag → Prop) (qc : QueryCode I) : Prop :=
@@ -696,45 +820,45 @@ theorem compLen_concreteExtCodeC_le_nodes_size_on {S₀ : Sig} {O : Ops S₀} {�
   set EC := concreteExtCodeC (O := O) sc qc
   have hLC0 : ExtLC C (concreteExtCodeC (O := O) sc
       ⟨fun _ _ _ _ => [], fun _ => 0, fun _ => 0, fun _ _ => 0⟩) :=
-    concreteExtCodeC_extLC sc _ hC hsc ⟨fun _ => by dsimp; omega⟩
+    concreteExtCodeC_extLC sc _ hC hsc ⟨fun _ => by dsimp; pm_omega⟩
   have hE : ∀ {Γ' t'} (e : Expr O Γ' t'), exprLen E e ≤ C * exprNodes e + e.size :=
-    fun e => exprLen_le_nodes_size E (by omega) hEL e
+    fun e => exprLen_le_nodes_size E (by pm_omega) hEL e
   induction cm with
-  | ret e => have := hE e; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one]; omega
-  | bind _ _ ihc ihk => have := ihc hU.1; have := ihk hU.2; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; omega
-  | ite b c d ihc ihd => have := hE b; have := ihc hU.1; have := ihd hU.2; have : EC.iteLen (exprLen E b) (compLen E EC c) (compLen E EC d) ≤ _ := hLC0.ite _ _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; omega
-  | caseOpt e n s ihn ihs => have := hE e; have := ihn hU.1; have := ihs hU.2; have : EC.caseOptLen (exprLen E e) (compLen E EC n) (compLen E EC s) ≤ _ := hLC0.caseOpt _ _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; omega
-  | caseSum e l r ihl ihr => have := hE e; have := ihl hU.1; have := ihr hU.2; have : EC.caseSumLen (exprLen E e) (compLen E EC l) (compLen E EC r) ≤ _ := hLC0.caseSum _ _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; omega
-  | sample s e => have := hE e; have : EC.sampleLen s (exprLen E e) ≤ _ := hLC0.sample s _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; omega
+  | ret e => have := hE e; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one]; pm_omega
+  | bind _ _ ihc ihk => have := ihc hU.1; have := ihk hU.2; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
+  | ite b c d ihc ihd => have := hE b; have := ihc hU.1; have := ihd hU.2; have : EC.iteLen (exprLen E b) (compLen E EC c) (compLen E EC d) ≤ _ := hLC0.ite _ _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
+  | caseOpt e n s ihn ihs => have := hE e; have := ihn hU.1; have := ihs hU.2; have : EC.caseOptLen (exprLen E e) (compLen E EC n) (compLen E EC s) ≤ _ := hLC0.caseOpt _ _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
+  | caseSum e l r ihl ihr => have := hE e; have := ihl hU.1; have := ihr hU.2; have : EC.caseSumLen (exprLen E e) (compLen E EC l) (compLen E EC r) ≤ _ := hLC0.caseSum _ _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
+  | sample s e => have := hE e; have : EC.sampleLen s (exprLen E e) ≤ _ := hLC0.sample s _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
   | query g e =>
       have := hE e
       have : EC.queryLen g (exprLen E e) ≤ exprLen E e + C := by
-        have := hqc g hU; change exprLen E e + qc.lQ g + 6 ≤ exprLen E e + C; omega
-      simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; omega
-  | iter n e b ih => have := hE e; have := ih hU; have : EC.iterLen n (exprLen E e) (compLen E EC b) ≤ _ := hLC0.iter n _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; omega
-  | findM K l p ih => have := hE l; have := ih hU; have : EC.findMLen K (exprLen E l) (compLen E EC p) ≤ _ := hLC0.findM K _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; omega
-  | anyM K l p ih => have := hE l; have := ih hU; have : EC.anyMLen K (exprLen E l) (compLen E EC p) ≤ _ := hLC0.anyM K _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; omega
-  | mapM K l f ih => have := hE l; have := ih hU; have : EC.mapMLen K (exprLen E l) (compLen E EC f) ≤ _ := hLC0.mapM K _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; omega
-  | consumeFirstM K l p mk ih => have := hE l; have := hE mk; have := ih hU; have : EC.consumeFirstMLen K (exprLen E l) (compLen E EC p) (exprLen E mk) ≤ _ := hLC0.consumeFirstM K _ _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; omega
-  | foldM K l z f ih => have := hE l; have := hE z; have := ih hU; have : EC.foldMLen K (exprLen E l) (exprLen E z) (compLen E EC f) ≤ _ := hLC0.foldM K _ _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; omega
+        have := hqc g hU; change exprLen E e + qc.lQ g + 6 ≤ exprLen E e + C; pm_omega
+      simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
+  | iter n e b ih => have := hE e; have := ih hU; have : EC.iterLen n (exprLen E e) (compLen E EC b) ≤ _ := hLC0.iter n _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
+  | findM K l p ih => have := hE l; have := ih hU; have : EC.findMLen K (exprLen E l) (compLen E EC p) ≤ _ := hLC0.findM K _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
+  | anyM K l p ih => have := hE l; have := ih hU; have : EC.anyMLen K (exprLen E l) (compLen E EC p) ≤ _ := hLC0.anyM K _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
+  | mapM K l f ih => have := hE l; have := ih hU; have : EC.mapMLen K (exprLen E l) (compLen E EC f) ≤ _ := hLC0.mapM K _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
+  | consumeFirstM K l p mk ih => have := hE l; have := hE mk; have := ih hU; have : EC.consumeFirstMLen K (exprLen E l) (compLen E EC p) (exprLen E mk) ≤ _ := hLC0.consumeFirstM K _ _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
+  | foldM K l z f ih => have := hE l; have := hE z; have := ih hU; have : EC.foldMLen K (exprLen E l) (exprLen E z) (compLen E EC f) ≤ _ := hLC0.foldM K _ _ _; simp only [compLen, compileComp.compLen, compNodes, Comp.size, Nat.mul_add, Nat.mul_one] at *; pm_omega
 
 private theorem exprOpW_size_le {S₀ : Sig} {O : Ops S₀} (W A : Nat)
     {Γ : List (Ty S₀)} {t : Ty S₀} (e : Expr O Γ t) :
     exprOpW (fun o => W + A * O.opSize o) e ≤ W * exprNodes e + A * e.size := by
-  induction e <;> simp only [exprOpW, exprNodes, Expr.size, Nat.mul_add, Nat.mul_one] <;> omega
+  induction e <;> simp only [exprOpW, exprNodes, Expr.size, Nat.mul_add, Nat.mul_one] <;> pm_omega
 
 private theorem compOpW_size_le {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
     {I : Iface S₀ T} (W A : Nat) {Γ : List (Ty S₀)} {t : Ty S₀} (cm : Comp O I Γ t) :
     compOpW (fun o => W + A * O.opSize o) cm ≤ W * compNodes cm + A * cm.size := by
   induction cm with
-  | bind _ _ _ _ => simp only [compOpW, compNodes, Comp.size, Nat.mul_add, Nat.mul_one]; omega
+  | bind _ _ _ _ => simp only [compOpW, compNodes, Comp.size, Nat.mul_add, Nat.mul_one]; pm_omega
   | consumeFirstM _ l _ mk _ | foldM _ l mk _ _ =>
       have := exprOpW_size_le W A l; have := exprOpW_size_le W A mk
-      simp only [compOpW, compNodes, Comp.size, Nat.mul_add, Nat.mul_one]; omega
+      simp only [compOpW, compNodes, Comp.size, Nat.mul_add, Nat.mul_one]; pm_omega
   | ret e | sample _ e | query _ e | ite e _ _ _ _ | caseOpt e _ _ _ _ | caseSum e _ _ _ _
   | iter _ e _ _ | findM _ e _ _ | anyM _ e _ _ | mapM _ e _ _ =>
       have := exprOpW_size_le W A e
-      simp only [compOpW, compNodes, Comp.size, Nat.mul_add, Nat.mul_one]; omega
+      simp only [compOpW, compNodes, Comp.size, Nat.mul_add, Nat.mul_one]; pm_omega
 
 /-! ### `(ℓ, Pt)`-generic constant-width `TblBnd` on `compMFTbl` & `compBaseMFTbl` at `N = 2 ^ 193` -/
 
@@ -748,13 +872,13 @@ private theorem atomicBytesTbl_bnd_386_gen (ℓ : Nat) (Pt : Type) [BitCodec Pt]
   refine ⟨hb0.x_le, hb0.req_le, hb0.len_le, fun o io h ga la ra La hA => ?_⟩
   cases o <;> simp only [Compile.InlineBytesOps.atomicBytesTbl, reduceCtorEq, Option.some.injEq] at h <;> subst h
   all_goals first
-    | exact genW_mono_L (Compile.InlineBytesOps.genW_cons hN hwN _ ga la ra La hA) (by omega)
-    | exact genW_mono_L (Compile.InlineBytesOps.genW_drop hN hwN ga la ra La hA) (by omega)
-    | exact genW_mono_L (Compile.InlineBytesOps.genW_cat hN hwN ga la ra La hA) (by omega)
-    | exact genW_mono_L (Compile.InlineBytesOps.genW_takeN hN hwN ga la ra La hA) (by omega)
-    | (rename_i _ k; have := (bits_capK_le_w (k := (k : Nat)) (by omega)).trans hw192
+    | exact genW_mono_L (Compile.InlineBytesOps.genW_cons hN hwN _ ga la ra La hA) (by pm_omega)
+    | exact genW_mono_L (Compile.InlineBytesOps.genW_drop hN hwN ga la ra La hA) (by pm_omega)
+    | exact genW_mono_L (Compile.InlineBytesOps.genW_cat hN hwN ga la ra La hA) (by pm_omega)
+    | exact genW_mono_L (Compile.InlineBytesOps.genW_takeN hN hwN ga la ra La hA) (by pm_omega)
+    | (rename_i _ k; have := (bits_capK_le_w (k := (k : Nat)) (by pm_omega)).trans hw192
        exact genW_mono_L (Compile.InlineBytesOps.genW_take hN hwN _ ga la ra La hA)
-         (by show La + (2 * bits (Compile.InlineBytesOps.capK w (k : Nat)) + 2) ≤ 386 + La; omega))
+         (by show La + (2 * bits (Compile.InlineBytesOps.capK w (k : Nat)) + 2) ≤ 386 + La; pm_omega))
 
 private theorem atomicWrapWhisperTbl_bnd_386_gen (ℓ : Nat) (Pt : Type) [BitCodec Pt]
     (w : Nat) (hw : 64 ≤ w) (hw192 : w ≤ 192) {N : Nat} (hN : 15 ≤ N) (hwN : w ≤ N) :
@@ -766,10 +890,10 @@ private theorem atomicWrapWhisperTbl_bnd_386_gen (ℓ : Nat) (Pt : Type) [BitCod
   refine ⟨hb0.x_le, hb0.req_le, hb0.len_le, fun o io h ga la ra La hA => ?_⟩
   cases o <;> simp only [Compile.InlineWrapWhisper.atomicWrapWhisperTbl, reduceCtorEq, Option.some.injEq] at h
   subst h
-  have hbk := (bits_capK_le_w (k := (Compile.InlineWrapWhisper.wrapWhisperWireSpec ℓ Pt).k) (by omega)).trans hw192
+  have hbk := (bits_capK_le_w (k := (Compile.InlineWrapWhisper.wrapWhisperWireSpec ℓ Pt).k) (by pm_omega)).trans hw192
   exact genW_mono_L (Compile.InlineWrapWhisper.genW_wrap_small hN hwN
     (by show 1 + 2 * _root_.CryptoVerification.E2E.wireWhisper.toNat ≤ 15; decide) ga la ra La hA)
-    (by dsimp only [Compile.InlineWrapWhisper.wrapWhisperWireSpec] at hbk ⊢; omega)
+    (by dsimp only [Compile.InlineWrapWhisper.wrapWhisperWireSpec] at hbk ⊢; pm_omega)
 
 private theorem atomicWrapPreKeyTbl_bnd_386_gen (ℓ : Nat) (Pt : Type) [BitCodec Pt]
     (w : Nat) (hw : 64 ≤ w) (hw192 : w ≤ 192) {N : Nat} (hN : 15 ≤ N) (hwN : w ≤ N) :
@@ -780,40 +904,40 @@ private theorem atomicWrapPreKeyTbl_bnd_386_gen (ℓ : Nat) (Pt : Type) [BitCode
     (Compile.CompMFTable.compSz ℓ Pt w) (Compile.CompMFTable.compSz_wrapPreKey_ge ℓ Pt w)
   refine ⟨hb0.x_le, hb0.req_le, hb0.len_le, fun o io h ga la ra La hA => ?_⟩
   cases o <;> simp only [Compile.InlineWrapPreKey.atomicWrapPreKeyTbl, reduceCtorEq, Option.some.injEq] at h
-  subst h; have hbk := (bits_capK_le_w (k := Compile.InlineWrapPreKey.preKeyCap ℓ) (by omega)).trans hw192
-  exact genW_mono_L (Compile.InlineWrapPreKey.genW_wrapPreKey hw hN hwN ga la ra La hA) (by omega)
+  subst h; have hbk := (bits_capK_le_w (k := Compile.InlineWrapPreKey.preKeyCap ℓ) (by pm_omega)).trans hw192
+  exact genW_mono_L (Compile.InlineWrapPreKey.genW_wrapPreKey hw hN hwN ga la ra La hA) (by pm_omega)
 
 private theorem atomicPlainTbl_bnd_zero_of_le (ℓ : Nat) (Pt : Type) [BitCodec Pt]
     (w : Nat) (hw : 64 ≤ w) {N : Nat} (hN : 511 ≤ N) (hwN : w ≤ N) (hℓ : 9 * ℓ + 2 ≤ N) :
     TblBnd (Compile.InlinePlainOps.atomicPlainTbl ℓ Pt w)
       (fun o v => 1377 * (atomicPureOps ℓ Pt).cost o + 1377 * Compile.CompMFTable.compSz ℓ Pt w o v)
       7 87 N (fun _ => 0) := by
-  have hN15 : 15 ≤ N := by omega
-  have hb0 := Compile.InlinePlainOps.atomicPlainTbl_bnd ℓ Pt w (by omega) hN15 hwN
+  have hN15 : 15 ≤ N := by pm_omega
+  have hb0 := Compile.InlinePlainOps.atomicPlainTbl_bnd ℓ Pt w (by pm_omega) hN15 hwN
     (Compile.CompMFTable.compSz ℓ Pt w) (Compile.CompMFTable.compSz_plain_ge ℓ Pt w)
   refine ⟨hb0.x_le, hb0.req_le, hb0.len_le, fun o io h ga la ra La hA => ?_⟩
   cases o <;> simp only [Compile.InlinePlainOps.atomicPlainTbl, reduceCtorEq, Option.some.injEq] at h <;> subst h
   · refine genW_un (rf := 2) (Lf := 0) hA (fun _ dst oF hd ho =>
-      ⟨Compile.InlinePlainOps.plainDefaultFin_length w ℓ dst oF, (wideSum_of_smallP hN15 ?_).le⟩) (by omega)
-    have := Compile.Templates.ConvFin.wordsFor_le_self (w := w) (L := 8 * ℓ) (by omega)
+      ⟨Compile.InlinePlainOps.plainDefaultFin_length w ℓ dst oF, (wideSum_of_smallP hN15 ?_).le⟩) (by pm_omega)
+    have := Compile.Templates.ConvFin.wordsFor_le_self (w := w) (L := 8 * ℓ) (by pm_omega)
     simp only [Compile.InlinePlainOps.plainDefaultFin, Compile.InlinePlainOps.plainDefaultSetup,
       Compile.InlinePlainOps.zeroLoop, Compile.InlinePlainOps.zeroBodyCode,
       Compile.Templates.ConvFin.closeCode, List.cons_append, List.nil_append,
-      SmallP, SmallF, true_and, and_true]; omega
+      SmallP, SmallF, true_and, and_true]; pm_omega
   · refine genW_un (rf := 2) (Lf := 0) hA (fun _ dst oF hd ho =>
-      ⟨Compile.Templates.ConvFin.convFin_length w ℓ dst oF, (wideSum_of_smallP hN15 ?_).le⟩) (by omega)
-    have := Compile.Templates.ConvFin.wordsFor_le_self (w := w) (L := 9 * ℓ + 1) (by omega)
+      ⟨Compile.Templates.ConvFin.convFin_length w ℓ dst oF, (wideSum_of_smallP hN15 ?_).le⟩) (by pm_omega)
+    have := Compile.Templates.ConvFin.wordsFor_le_self (w := w) (L := 9 * ℓ + 1) (by pm_omega)
     simp only [Compile.Templates.ConvFin.convFin, Compile.Templates.ConvFin.openCode,
       Compile.Templates.ConvLoop.convLoop, Compile.Templates.ConvLoop.cbodyCode,
       Compile.Templates.BitCopy.rdCode, Compile.Templates.ConvLoop.fixCode,
       Compile.Templates.BitCopy.wrCode, Compile.Templates.ConvLoop.step8Code,
       Compile.Templates.ConvFin.closeCode, List.cons_append, List.nil_append,
-      SmallP, SmallF, true_and, and_true]; omega
+      SmallP, SmallF, true_and, and_true]; pm_omega
   · refine genW_un (rf := 2) (Lf := 0) hA (fun _ dst oF hd ho =>
-      ⟨Compile.InlinePlainOps.btpFin_length w ℓ dst oF, ?_⟩) (by omega)
+      ⟨Compile.InlinePlainOps.btpFin_length w ℓ dst oF, ?_⟩) (by pm_omega)
     by_cases hcond : 9 * ℓ + 1 < 2 ^ w
     · simp only [Compile.InlinePlainOps.btpFin, Compile.InlinePlainOps.btpLen, hcond, ↓reduceIte] at ho ⊢
-      have := Compile.Templates.ConvFin.wordsFor_le_self (w := w) (L := 8 * ℓ) (by omega)
+      have := Compile.Templates.ConvFin.wordsFor_le_self (w := w) (L := 8 * ℓ) (by pm_omega)
       refine (wideSum_of_smallP hN15 ?_).le
       simp only [Compile.InlinePlainOps.btpSomeFin, Compile.InlinePlainOps.btpCheckCode,
         Compile.InlinePlainOps.btpValidArm, Compile.InlinePlainOps.btpValidSetup,
@@ -821,19 +945,19 @@ private theorem atomicPlainTbl_bnd_zero_of_le (ℓ : Nat) (Pt : Type) [BitCodec 
         Compile.Templates.BitCopy.rdCode, Compile.Templates.DeconvLoop.dfixCode,
         Compile.Templates.BitCopy.wrCode, Compile.Templates.DeconvLoop.dstepCode,
         Compile.Templates.ConvFin.closeCode, List.cons_append, List.nil_append,
-        SmallP, SmallF, true_and, and_true]; omega
+        SmallP, SmallF, true_and, and_true]; pm_omega
     · simp only [Compile.InlinePlainOps.btpFin, hcond, ↓reduceIte]
       refine (wideSum_of_smallP hN15 ?_).le
-      simp only [Compile.InlinePlainOps.btpNoneFin, SmallP, SmallF, true_and, and_true]; omega
+      simp only [Compile.InlinePlainOps.btpNoneFin, SmallP, SmallF, true_and, and_true]; pm_omega
   · refine genW_un (rf := 2) (Lf := 0) hA (fun _ dst oF hd ho =>
-      ⟨Compile.Templates.DeconvLoop.deconvFin_length w ℓ dst oF, (wideSum_of_smallP hN15 ?_).le⟩) (by omega)
-    have := Compile.Templates.ConvFin.wordsFor_le_self (w := w) (L := 8 * ℓ) (by omega)
+      ⟨Compile.Templates.DeconvLoop.deconvFin_length w ℓ dst oF, (wideSum_of_smallP hN15 ?_).le⟩) (by pm_omega)
+    have := Compile.Templates.ConvFin.wordsFor_le_self (w := w) (L := 8 * ℓ) (by pm_omega)
     simp only [Compile.Templates.DeconvLoop.deconvFin, Compile.Templates.DeconvLoop.dopenCode,
       Compile.Templates.DeconvLoop.deconvLoop, Compile.Templates.DeconvLoop.dbodyCode,
       Compile.Templates.BitCopy.rdCode, Compile.Templates.DeconvLoop.dfixCode,
       Compile.Templates.BitCopy.wrCode, Compile.Templates.DeconvLoop.dstepCode,
       Compile.Templates.ConvFin.closeCode, List.cons_append, List.nil_append,
-      SmallP, SmallF, true_and, and_true]; omega
+      SmallP, SmallF, true_and, and_true]; pm_omega
 
 private theorem to29322 {S₀ : Sig} {O : Ops S₀} {t : InlineTbl O}
     {f : ∀ o, (O.dom o).denote → Nat} {L N : Nat} {W : O.Op → Nat}
@@ -847,40 +971,40 @@ theorem compMFTbl_bnd_29322 (ℓ : Nat) (Pt : Type) [BitCodec Pt]
     TblBnd (Compile.CompMFTable.compMFTbl ℓ Pt w)
       (fun o v => 1377 * (atomicPureOps ℓ Pt).cost o + 1377 * Compile.CompMFTable.compSz ℓ Pt w o v)
       7 4221 N (fun _ => 29322) := by
-  have hN15 : 15 ≤ N := by omega
+  have hN15 : 15 ≤ N := by pm_omega
   have hPK : TblBnd (Compile.CompMFTable.compPreKeyTbl ℓ Pt w)
       (fun o v => 1377 * (atomicPureOps ℓ Pt).cost o + 1377 * Compile.CompMFTable.compSz ℓ Pt w o v)
       7 4221 N (fun _ => 29322) :=
-    TblBnd.orElse (to29322 (Compile.InlineWireInner.atomicWireInnerTbl_bnd ℓ Pt w hN15 hwN _ (fun _ => le_rfl)) (by decide) (fun _ => by omega)) <|
-    TblBnd.orElse (to29322 (Compile.InlineParsePreKey.atomicParsePreKeyTbl_bnd ℓ Pt w hN15 hwN _ (fun _ => le_rfl)) (by decide) (fun _ => by omega)) <|
-    TblBnd.orElse (to29322 (Compile.InlinePartneredInner.atomicPartneredInnerTbl_bnd ℓ Pt w hN15 hwN _ (fun _ => le_rfl)) (by decide) (fun _ => by omega)) <|
-    TblBnd.orElse (to29322 (Compile.InlineSpqrStateJoin.atomicSpqrStateJoinTbl_bnd ℓ Pt w hw hN15 hwN _ (Compile.CompMFTable.compSz_spqrJoin_ge ℓ Pt w)) le_rfl (fun _ => by omega)) <|
+    TblBnd.orElse (to29322 (Compile.InlineWireInner.atomicWireInnerTbl_bnd ℓ Pt w hN15 hwN _ (fun _ => le_rfl)) (by decide) (fun _ => by pm_omega)) <|
+    TblBnd.orElse (to29322 (Compile.InlineParsePreKey.atomicParsePreKeyTbl_bnd ℓ Pt w hN15 hwN _ (fun _ => le_rfl)) (by decide) (fun _ => by pm_omega)) <|
+    TblBnd.orElse (to29322 (Compile.InlinePartneredInner.atomicPartneredInnerTbl_bnd ℓ Pt w hN15 hwN _ (fun _ => le_rfl)) (by decide) (fun _ => by pm_omega)) <|
+    TblBnd.orElse (to29322 (Compile.InlineSpqrStateJoin.atomicSpqrStateJoinTbl_bnd ℓ Pt w hw hN15 hwN _ (Compile.CompMFTable.compSz_spqrJoin_ge ℓ Pt w)) le_rfl (fun _ => by pm_omega)) <|
       to29322 (Compile.InlineSignalMsgParse.atomicSignalMsgParseTbl_bnd ℓ Pt w hw hwN _ (fun _ => le_rfl) (fun _ => le_rfl)) (by decide) (fun _ => Nat.zero_le _)
   exact TblBnd.orElse
-    (TblBnd.orElse (to29322 (Compile.CompMFTable.compMFTbl0_bnd ℓ Pt w hw hN15 hwN) (by decide) (fun _ => by omega)) <|
+    (TblBnd.orElse (to29322 (Compile.CompMFTable.compMFTbl0_bnd ℓ Pt w hw hN15 hwN) (by decide) (fun _ => by pm_omega)) <|
       TblBnd.orElse (to29322 (Compile.InlineLitBnd.atomicLitTbl_tblBnd_K ℓ Pt w Compile.CompMFTable.compLitK hw hN15 _) (by decide) (fun _ => by decide)) <|
       TblBnd.orElse (to29322 (Compile.InlineFixedLitOps.atomicFixedLitTbl_bnd ℓ Pt w hw hN15 _) (by decide) (fun _ => by decide)) <|
         to29322 (Compile.InlineBv512Lit.atomicBv512LitTbl_bnd1540 ℓ Pt w hw hN15 _) (by decide) (fun _ => by decide))
     (TblBnd.orElse
       (TblBnd.orElse (to29322 (Compile.InlineFinVal.atomicFinValTbl_bnd ℓ Pt w hN15 hwN _ (fun _ _ => le_rfl)) (by decide) (fun _ => Nat.zero_le _)) <|
-        TblBnd.orElse (to29322 (Compile.InlineConvOps.atomicConvTbl_bnd ℓ Pt w (by omega) hN15 hwN _) (by decide) (fun _ => by omega)) <|
-        TblBnd.orElse (to29322 (Compile.InlineBeConvOps.atomicBeConvTbl_bnd16 ℓ Pt w hN15 _) (by decide) (fun _ => by omega)) <|
-        TblBnd.orElse (to29322 (Compile.InlineKeySerOps.atomicKeySerTbl_bnd ℓ Pt w (by omega) hN15 hwN _) (by decide) (fun _ => by omega)) <|
-        TblBnd.orElse (to29322 (Compile.InlineKeyDeserOps.atomicKeyDeserTbl_bnd84 ℓ Pt w (by omega) hN15 hwN _) (by decide) (fun _ => by omega)) <|
-        TblBnd.orElse (to29322 (Compile.InlineSplitWhisperOps.atomicSplitWhisperTbl_bnd22 ℓ Pt w hN15 hwN _ (fun _ => le_rfl)) (by decide) (fun _ => by omega)) <|
+        TblBnd.orElse (to29322 (Compile.InlineConvOps.atomicConvTbl_bnd ℓ Pt w (by pm_omega) hN15 hwN _) (by decide) (fun _ => by pm_omega)) <|
+        TblBnd.orElse (to29322 (Compile.InlineBeConvOps.atomicBeConvTbl_bnd16 ℓ Pt w hN15 _) (by decide) (fun _ => by pm_omega)) <|
+        TblBnd.orElse (to29322 (Compile.InlineKeySerOps.atomicKeySerTbl_bnd ℓ Pt w (by pm_omega) hN15 hwN _) (by decide) (fun _ => by pm_omega)) <|
+        TblBnd.orElse (to29322 (Compile.InlineKeyDeserOps.atomicKeyDeserTbl_bnd84 ℓ Pt w (by pm_omega) hN15 hwN _) (by decide) (fun _ => by pm_omega)) <|
+        TblBnd.orElse (to29322 (Compile.InlineSplitWhisperOps.atomicSplitWhisperTbl_bnd22 ℓ Pt w hN15 hwN _ (fun _ => le_rfl)) (by decide) (fun _ => by pm_omega)) <|
         TblBnd.orElse (to29322 (atomicPlainTbl_bnd_zero_of_le ℓ Pt w hw hN hwN hℓ) (by decide) (fun _ => Nat.zero_le _)) <|
         TblBnd.orElse (to29322 (atomicWrapWhisperTbl_bnd_386_gen ℓ Pt w hw hw192 hN15 hwN) (by decide) (fun _ => by decide)) <|
-        TblBnd.orElse (to29322 (Compile.InlineSpqrAssemble.atomicSpqrAssembleTbl_bnd ℓ Pt w hw hN15 hwN _) (by decide) (fun _ => by omega)) <|
+        TblBnd.orElse (to29322 (Compile.InlineSpqrAssemble.atomicSpqrAssembleTbl_bnd ℓ Pt w hw hN15 hwN _) (by decide) (fun _ => by pm_omega)) <|
         TblBnd.orElse (to29322 (Compile.InlineSpqrPreamble.atomicSpqrPreambleTbl_bnd0 ℓ Pt w hN15 hwN _ (fun _ => le_rfl)) (by decide) (fun _ => Nat.zero_le _)) <|
         TblBnd.orElse (to29322 (atomicWrapPreKeyTbl_bnd_386_gen ℓ Pt w hw hw192 hN15 hwN) (by decide) (fun _ => by decide)) <|
         TblBnd.orElse (to29322 (Compile.InlineGhostStateSplit.atomicGhostStateFullTbl_bnd0 ℓ Pt w hN15 hwN _ (fun _ => le_rfl) (fun _ => le_rfl)) (by decide) (fun _ => Nat.zero_le _)) <|
           hPK)
       (TblBnd.orElse (to29322 (atomicBytesTbl_bnd_386_gen ℓ Pt w hw hw192 hN15 hwN) (by decide) (fun _ => by decide)) <|
-        TblBnd.orElse (to29322 (Compile.InlineBytesLt.atomicBytesLtTbl_bnd ℓ Pt w hN15 hwN _ (fun _ _ _ => le_rfl)) (by decide) (fun _ => by omega)) <|
-        TblBnd.orElse (to29322 (Compile.InlineDeconvOps.atomicDeconvTbl_bnd ℓ Pt w (by omega) hN15 hwN _) (by decide) (fun _ => by omega)) <|
-        TblBnd.orElse (to29322 (Compile.InlineVarintOps.atomicVarintTbl_bnd ℓ Pt w hN15 hwN _ (Compile.CompMFTable.compSz_varint_ge ℓ Pt w)) (by decide) (fun _ => by omega)) <|
-        TblBnd.orElse (to29322 (Compile.InlineWordConvExtra.atomicWordConvExtraTbl_bnd ℓ Pt w hw hN15 hwN _) (by decide) (fun _ => by omega)) <|
-          to29322 (Compile.InlineBytesAppend.atomicBytesAppendTbl_bnd ℓ Pt w hN15 hwN _ (Compile.CompMFTable.compSz_append_ge ℓ Pt w)) (by decide) (fun _ => by omega)))
+        TblBnd.orElse (to29322 (Compile.InlineBytesLt.atomicBytesLtTbl_bnd ℓ Pt w hN15 hwN _ (fun _ _ _ => le_rfl)) (by decide) (fun _ => by pm_omega)) <|
+        TblBnd.orElse (to29322 (Compile.InlineDeconvOps.atomicDeconvTbl_bnd ℓ Pt w (by pm_omega) hN15 hwN _) (by decide) (fun _ => by pm_omega)) <|
+        TblBnd.orElse (to29322 (Compile.InlineVarintOps.atomicVarintTbl_bnd ℓ Pt w hN15 hwN _ (Compile.CompMFTable.compSz_varint_ge ℓ Pt w)) (by decide) (fun _ => by pm_omega)) <|
+        TblBnd.orElse (to29322 (Compile.InlineWordConvExtra.atomicWordConvExtraTbl_bnd ℓ Pt w hw hN15 hwN _) (by decide) (fun _ => by pm_omega)) <|
+          to29322 (Compile.InlineBytesAppend.atomicBytesAppendTbl_bnd ℓ Pt w hN15 hwN _ (Compile.CompMFTable.compSz_append_ge ℓ Pt w)) (by decide) (fun _ => by pm_omega)))
 
 theorem atomicLitTbl_opSize_bounds (ℓ : Nat) (Pt : Type) [BitCodec Pt]
     (w K : Nat) (hw : 64 ≤ w) {N : Nat} (hN : 15 ≤ N) (o : AtomicPureOp)
@@ -891,26 +1015,26 @@ theorem atomicLitTbl_opSize_bounds (ℓ : Nat) (Pt : Type) [BitCodec Pt]
       (∀ ga la ra La, GenW N ga la ra La →
         GenW N (io.code ga la) (io.len la) (io.req ra)
           (La + (10 + 54 * (atomicPureOps ℓ Pt).opSize o))) := by
-  have hw0 : 0 < w := by omega
+  have hw0 : 0 < w := by pm_omega
   cases o <;> try cases h
   · rename_i m v; dsimp only [Compile.InlineLitOps.atomicLitTbl] at h; split at h <;> cases h
-    refine ⟨fun ra => by show max 2 (ra + 1) ≤ ra + 7; omega, fun la => ?_, fun ga la ra La hA => ?_⟩
+    refine ⟨fun ra => by show max 2 (ra + 1) ≤ ra + 7; pm_omega, fun la => ?_, fun ga la ra La hA => ?_⟩
     · show la + (4 * (Compile.InlineLitOps.litWords w _).length + 6) ≤ _
       rw [Compile.InlineLitOps.litWords_length hw0, Compile.InlineLitOps.sEnc_pbytes_length ℓ Pt m v]
       have := Compile.InlineLitOps.wordsFor_le64 (L := 9 * v.length + 1) hw
-      change _ ≤ la + 14 + v.length; omega
+      change _ ≤ la + 14 + v.length; pm_omega
     · have hW := Compile.InlineLitOps.litW_litWords_le hw0 (@sEnc (atomicSig ℓ Pt) _ (.pbytes m) v)
       rw [Compile.InlineLitOps.sEnc_pbytes_length ℓ Pt m v] at hW
-      exact genW_un hA (Compile.InlineLitOps.finW_lit hN _) (by change La + _ ≤ La + (10 + 54 * v.length); omega)
+      exact genW_un hA (Compile.InlineLitOps.finW_lit hN _) (by change La + _ ≤ La + (10 + 54 * v.length); pm_omega)
   · rename_i m v; dsimp only [Compile.InlineLitOps.atomicLitTbl] at h; split at h <;> cases h
-    refine ⟨fun ra => by show max 2 (ra + 1) ≤ ra + 7; omega, fun la => ?_, fun ga la ra La hA => ?_⟩
+    refine ⟨fun ra => by show max 2 (ra + 1) ≤ ra + 7; pm_omega, fun la => ?_, fun ga la ra La hA => ?_⟩
     · show la + (4 * (Compile.InlineLitOps.litWords w _).length + 6) ≤ _
       rw [Compile.InlineLitOps.litWords_length hw0, Compile.InlineLitOps.sEnc_bytes_length ℓ Pt m v]
       have := Compile.InlineLitOps.wordsFor_le64 (L := 9 * v.length + 1) hw
-      change _ ≤ la + 14 + v.length; omega
+      change _ ≤ la + 14 + v.length; pm_omega
     · have hW := Compile.InlineLitOps.litW_litWords_le hw0 (@sEnc (atomicSig ℓ Pt) _ (.bytes m) v)
       rw [Compile.InlineLitOps.sEnc_bytes_length ℓ Pt m v] at hW
-      exact genW_un hA (Compile.InlineLitOps.finW_lit hN _) (by change La + _ ≤ La + (10 + 54 * v.length); omega)
+      exact genW_un hA (Compile.InlineLitOps.finW_lit hN _) (by change La + _ ≤ La + (10 + 54 * v.length); pm_omega)
 
 theorem compFullEMF_extBounds_193 (ℓ : Nat) (Pt : Type) [BitCodec Pt]
     (w : Nat) (hw : 64 ≤ w) (hw192 : w ≤ 192) (hℓ : 9 * ℓ + 2 ≤ 2 ^ 193)
@@ -951,11 +1075,11 @@ theorem compFullEMF_extBounds_193 (ℓ : Nat) (Pt : Type) [BitCodec Pt]
       · exact (atomicLitTbl_opSize_bounds ℓ Pt w compOpSizeCap hw hN15 o io hl).1 ra
       · exact hexReq o io he ra
   · dsimp only [compFullEMF, inlineE]; cases h : compFullTbl ℓ Pt w extraTbl o with
-    | none => rw [Compile.InlineOps.withInlineE_opLen_none _ _ h]; have := hLoopL.op o la; clear hN511 hN15 hwN hℓ hMF hLoopW hexW; omega
+    | none => rw [Compile.InlineOps.withInlineE_opLen_none _ _ h]; have := hLoopL.op o la; clear hN511 hN15 hwN hℓ hMF hLoopW hexW; pm_omega
     | some io =>
       rw [Compile.InlineOps.withInlineE_opLen_some _ _ h]
       rcases hCases o io h with (hm | hl) | he
-      · have := hMF.len_le o io hm la; clear hN511 hN15 hwN hℓ hMF hLoopW hexW; omega
+      · have := hMF.len_le o io hm la; clear hN511 hN15 hwN hℓ hMF hLoopW hexW; pm_omega
       · exact ((atomicLitTbl_opSize_bounds ℓ Pt w compOpSizeCap hw hN15 o io hl).2.1 la).trans
           (Nat.add_le_add_right (Nat.add_le_add_left (by decide) la) _)
       · exact (hexLen o io he la).trans (Nat.add_le_add_right (Nat.add_le_add_left (by decide) la) _)
@@ -965,9 +1089,9 @@ theorem compFullEMF_extBounds_193 (ℓ : Nat) (Pt : Type) [BitCodec Pt]
     | some io =>
       rcases hCases o io h with (hm | hl) | he
       · exact genW_mono_L (hMF.genW o io hm ga la ra La hA)
-          (by clear hN511 hN15 hwN hℓ hMF hLoopW hexW hA; omega)
+          (by clear hN511 hN15 hwN hℓ hMF hLoopW hexW hA; pm_omega)
       · exact genW_mono_L ((atomicLitTbl_opSize_bounds ℓ Pt w compOpSizeCap hw hN15 o io hl).2.2 ga la ra La hA)
-          (by clear hN511 hN15 hwN hℓ hMF hLoopW hexW hA; change La + (10 + 54 * o.opSize) ≤ 190000 + 54 * o.opSize + La; omega)
+          (by clear hN511 hN15 hwN hℓ hMF hLoopW hexW hA; change La + (10 + 54 * o.opSize) ≤ 190000 + 54 * o.opSize + La; pm_omega)
       · exact hexW o io he ga la ra La hA
 
 /-! ### Sharp `N = 2 ^ 193` `descBits ≤ 2 ^ 50` and `256 * descBits ≤ modelAdviceBudget` closures -/
@@ -989,20 +1113,20 @@ theorem compilePhase_bits16_le_size_193 {S₀ : Sig} {O : Ops S₀} {ι : Type} 
   have hN : 15 ≤ (2 : Nat) ^ 193 := by norm_num
   obtain ⟨h1, h2⟩ := compileComp_genW_op E EC hN hw hEW hECW cm pc.offs pc.dst pc.pre.length hp3 hd hl
   have hlen : (compilePhase w E EC pc cm).length ≤ cP + compLen E EC cm + 1 := by
-    rw [compilePhase_length, h1]; omega
+    rw [compilePhase_length, h1]; pm_omega
   have hh : wideBits (2 ^ 193) (RAMInstr.halt pc.ptr pc.len) = 0 := by
     have : pc.ptr.val < 16 := pc.ptr.isLt
     have : pc.len.val < 16 := pc.len.isLt
     have : (16 : Nat) ≤ 2 ^ 193 := by norm_num
-    dsimp only [wideBits, fmax]; exact ite_eq_left_iff.2 fun h => absurd (max_le (by omega) (by omega)) h
+    dsimp only [wideBits, fmax]; exact ite_eq_left_iff.2 fun h => absurd (max_le (by pm_omega) (by pm_omega)) h
   have hwide : wideSum (2 ^ 193) (compilePhase w E EC pc cm) ≤
       compLitW cm + compOpW (fun o => Wop + Aop * O.opSize o) cm := by
     simp only [compilePhase, phaseProg, wideSum_append, wideSum_cons, hh,
       show wideSum (2 ^ 193) [] = 0 from rfl]
-    clear hN hw hp3 hd hl hpLen hh; omega
+    clear hN hw hp3 hd hl hpLen hh; pm_omega
   have hlit : compLitW cm ≤ 4 * cm.size := (compLitW_le cm).trans (by
     have := compSize_le_two_dslCompSize cm; have := dslCompSize_le_size cm
-    clear hN hw hp2 hp3 hd hl hpLen hh hwide; omega)
+    clear hN hw hp2 hp3 hd hl hpLen hh hwide; pm_omega)
   have hop := compOpW_size_le Wop Aop cm
   have hprog := ramProgramBits16_le_193 (hlen.trans hpLen)
   have hmul := Nat.mul_le_mul_left 434 hlen
@@ -1046,17 +1170,17 @@ theorem haltedPureKindRedCd_time_le_modelRAMTime_sessionIO (S : SignalPqxdh.Setu
       qTot * (withKindFuels (compileRedB B w E EC Rk rc) ks).tStep +
       (withKindFuels (compileRedB B w E EC Rk rc) ks).tFin ≤ Tm := by
     have hI : (compileRedB B w E EC Rk rc).tInit = B * Rk.init.cost + phaseOverhead rc.init := by
-      simp only [compileRedB_tInit, phaseOverhead]; omega
+      simp only [compileRedB_tInit, phaseOverhead]; pm_omega
     have hS : (compileRedB B w E EC Rk rc).tStep = B * Rk.handle.cost + phaseOverhead rc.step := by
-      simp only [compileRedB_tStep, phaseOverhead]; omega
+      simp only [compileRedB_tStep, phaseOverhead]; pm_omega
     have hF : (compileRedB B w E EC Rk rc).tFin = B * Rk.finish.cost + phaseOverhead rc.fin := by
-      simp only [compileRedB_tFin, phaseOverhead]; omega
+      simp only [compileRedB_tFin, phaseOverhead]; pm_omega
     have hBcost : B * (Rk.init.cost + qTot * Rk.handle.cost + Rk.finish.cost) ≤ (B * 122) * c :=
       (Nat.mul_le_mul_left B ((dsl_phase_cost_le_totalCost Rk qTot).trans hcost)).trans_eq (by ring)
     have hB1 : B * Rk.init.cost + qTot * (B * Rk.handle.cost) + B * Rk.finish.cost ≤ (B * 122) * c := by
       have hmul : B * (Rk.init.cost + qTot * Rk.handle.cost + Rk.finish.cost) =
           B * Rk.init.cost + qTot * (B * Rk.handle.cost) + B * Rk.finish.cost := by ring
-      omega
+      pm_omega
     have hBKc := Nat.mul_le_mul_right c hBK
     have hWmul := Nat.mul_le_mul_right ((qTot + 1) * (sessionIOBound ℓ qep n + 1)) hcW
     rw [Nat.add_mul] at hBKc
@@ -1065,7 +1189,7 @@ theorem haltedPureKindRedCd_time_le_modelRAMTime_sessionIO (S : SignalPqxdh.Setu
     rw [hI, hS, hF, show ramTime c qTot (sessionIOBound ℓ qep n) =
       65536 * c + 1024 * ((qTot + 1) * (sessionIOBound ℓ qep n + 1)) + 1024 by
       simp only [ramTime, ramTimeK, ramQueryIOK, ramTime0], Nat.mul_add]
-    dsimp only [c, qTot, qDR, qInst] at hover hB1 hBKc hWmul ⊢; omega
+    dsimp only [c, qTot, qDR, qInst] at hover hB1 hBKc hWmul ⊢; pm_omega
   exact ⟨zeroStepAtZero_tStep_le qTot _ htot0, by dsimp only [P]; rw [zeroStepAtZero_total]; exact htot0⟩
 
 end UniformTimeAtSessionIOBound
@@ -1125,16 +1249,16 @@ private theorem costAt_le_exprCostAtL {S₀ : Sig} {O : Ops S₀}
   | op _ _ | findB _ _ _ | anyB _ _ _ | mapB _ _ _ | foldrB _ _ _ _ => exact Expr.costAt_le_cost _ ρ
   | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
   | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
-      have := ih ρ; simp only [Expr.costAt, exprCostAtL]; omega
+      have := ih ρ; simp only [Expr.costAt, exprCostAtL]; pm_omega
   | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
   | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
-      have := iha ρ; have := ihb ρ; simp only [Expr.costAt, exprCostAtL]; omega
+      have := iha ρ; have := ihb ρ; simp only [Expr.costAt, exprCostAtL]; pm_omega
   | tset _ _ _ ihm ihi iha =>
-      have := ihm ρ; have := ihi ρ; have := iha ρ; simp only [Expr.costAt, exprCostAtL]; omega
-  | ite _ _ _ ihc iha ihb => have := ihc ρ; have := iha ρ; have := ihb ρ; simp only [Expr.costAt, exprCostAtL]; split <;> omega
-  | letE x _ ihx ihb => have := ihx ρ; have := ihb (.cons (x.eval ρ) ρ); simp only [Expr.costAt, exprCostAtL]; omega
-  | caseOpt e _ _ ihe ihn ihs => have := ihe ρ; simp only [Expr.costAt, exprCostAtL]; rcases e.eval ρ with _ | v <;> (dsimp only; first | (have := ihn ρ; omega) | (have := ihs (.cons v ρ); omega))
-  | caseSum e _ _ ihe ihl ihr => have := ihe ρ; simp only [Expr.costAt, exprCostAtL]; rcases e.eval ρ with x | y <;> (dsimp only; first | (have := ihl (.cons x ρ); omega) | (have := ihr (.cons y ρ); omega))
+      have := ihm ρ; have := ihi ρ; have := iha ρ; simp only [Expr.costAt, exprCostAtL]; pm_omega
+  | ite _ _ _ ihc iha ihb => have := ihc ρ; have := iha ρ; have := ihb ρ; simp only [Expr.costAt, exprCostAtL]; split <;> pm_omega
+  | letE x _ ihx ihb => have := ihx ρ; have := ihb (.cons (x.eval ρ) ρ); simp only [Expr.costAt, exprCostAtL]; pm_omega
+  | caseOpt e _ _ ihe ihn ihs => have := ihe ρ; simp only [Expr.costAt, exprCostAtL]; rcases e.eval ρ with _ | v <;> (dsimp only; first | (have := ihn ρ; pm_omega) | (have := ihs (.cons v ρ); pm_omega))
+  | caseSum e _ _ ihe ihl ihr => have := ihe ρ; simp only [Expr.costAt, exprCostAtL]; rcases e.eval ρ with x | y <;> (dsimp only; first | (have := ihl (.cons x ρ); pm_omega) | (have := ihr (.cons y ρ); pm_omega))
 
 private theorem exprCostAtL_le_cost {S₀ : Sig} {O : Ops S₀}
     {Γ : List (Ty S₀)} {t : Ty S₀} (e : Expr O Γ t) (ρ : Env Γ) : exprCostAtL e ρ ≤ e.cost := by
@@ -1143,26 +1267,26 @@ private theorem exprCostAtL_le_cost {S₀ : Sig} {O : Ops S₀}
   | op _ _ | findB _ _ _ | anyB _ _ _ | mapB _ _ _ | foldrB _ _ _ _ => exact le_rfl
   | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
   | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
-      have := ih ρ; simp only [exprCostAtL, Expr.cost]; omega
+      have := ih ρ; simp only [exprCostAtL, Expr.cost]; pm_omega
   | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
   | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
-      have := iha ρ; have := ihb ρ; simp only [exprCostAtL, Expr.cost]; omega
+      have := iha ρ; have := ihb ρ; simp only [exprCostAtL, Expr.cost]; pm_omega
   | tset _ _ _ ihm ihi iha =>
-      have := ihm ρ; have := ihi ρ; have := iha ρ; simp only [exprCostAtL, Expr.cost]; omega
-  | ite _ _ _ ihc iha ihb => have := ihc ρ; have := iha ρ; have := ihb ρ; simp only [exprCostAtL, Expr.cost]; split <;> omega
-  | letE x _ ihx ihb => have := ihx ρ; have := ihb (.cons (x.eval ρ) ρ); simp only [exprCostAtL, Expr.cost]; omega
-  | caseOpt e _ _ ihe ihn ihs => have := ihe ρ; simp only [exprCostAtL, Expr.cost]; rcases e.eval ρ with _ | v <;> (dsimp only; first | (have := ihn ρ; omega) | (have := ihs (.cons v ρ); omega))
-  | caseSum e _ _ ihe ihl ihr => have := ihe ρ; simp only [exprCostAtL, Expr.cost]; rcases e.eval ρ with x | y <;> (dsimp only; first | (have := ihl (.cons x ρ); omega) | (have := ihr (.cons y ρ); omega))
+      have := ihm ρ; have := ihi ρ; have := iha ρ; simp only [exprCostAtL, Expr.cost]; pm_omega
+  | ite _ _ _ ihc iha ihb => have := ihc ρ; have := iha ρ; have := ihb ρ; simp only [exprCostAtL, Expr.cost]; split <;> pm_omega
+  | letE x _ ihx ihb => have := ihx ρ; have := ihb (.cons (x.eval ρ) ρ); simp only [exprCostAtL, Expr.cost]; pm_omega
+  | caseOpt e _ _ ihe ihn ihs => have := ihe ρ; simp only [exprCostAtL, Expr.cost]; rcases e.eval ρ with _ | v <;> (dsimp only; first | (have := ihn ρ; pm_omega) | (have := ihs (.cons v ρ); pm_omega))
+  | caseSum e _ _ ihe ihl ihr => have := ihe ρ; simp only [exprCostAtL, Expr.cost]; rcases e.eval ρ with x | y <;> (dsimp only; first | (have := ihl (.cons x ρ); pm_omega) | (have := ihr (.cons y ρ); pm_omega))
 
 private theorem costAt_le_compCostAtL {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
     {I : Iface S₀ T} {Γ : List (Ty S₀)} {t : Ty S₀} (c : Comp O I Γ t) (ρ : Env Γ) :
     c.costAt ρ ≤ compCostAtL c ρ := by
   induction c with
   | ret e => exact Nat.add_le_add_right (costAt_le_exprCostAtL e ρ) 1
-  | bind c _ ihc ihk => have := ihc ρ; simp only [Comp.costAt, compCostAtL]; rcases c.pureEval? ρ with _ | x <;> (dsimp only; first | omega | (have := ihk (.cons x ρ); omega))
-  | ite b _ _ ihc ihd => have := costAt_le_exprCostAtL b ρ; have := ihc ρ; have := ihd ρ; simp only [Comp.costAt, compCostAtL]; split <;> omega
-  | caseOpt e _ _ ihn ihs => have := costAt_le_exprCostAtL e ρ; simp only [Comp.costAt, compCostAtL]; rcases e.eval ρ with _ | x <;> (dsimp only; first | (have := ihn ρ; omega) | (have := ihs (.cons x ρ); omega))
-  | caseSum e _ _ ihl ihr => have := costAt_le_exprCostAtL e ρ; simp only [Comp.costAt, compCostAtL]; rcases e.eval ρ with x | y <;> (dsimp only; first | (have := ihl (.cons x ρ); omega) | (have := ihr (.cons y ρ); omega))
+  | bind c _ ihc ihk => have := ihc ρ; simp only [Comp.costAt, compCostAtL]; rcases c.pureEval? ρ with _ | x <;> (dsimp only; first | pm_omega | (have := ihk (.cons x ρ); pm_omega))
+  | ite b _ _ ihc ihd => have := costAt_le_exprCostAtL b ρ; have := ihc ρ; have := ihd ρ; simp only [Comp.costAt, compCostAtL]; split <;> pm_omega
+  | caseOpt e _ _ ihn ihs => have := costAt_le_exprCostAtL e ρ; simp only [Comp.costAt, compCostAtL]; rcases e.eval ρ with _ | x <;> (dsimp only; first | (have := ihn ρ; pm_omega) | (have := ihs (.cons x ρ); pm_omega))
+  | caseSum e _ _ ihl ihr => have := costAt_le_exprCostAtL e ρ; simp only [Comp.costAt, compCostAtL]; rcases e.eval ρ with x | y <;> (dsimp only; first | (have := ihl (.cons x ρ); pm_omega) | (have := ihr (.cons y ρ); pm_omega))
   | _ => exact Comp.costAt_le_cost _ ρ
 
 private theorem compCostAtL_le_costAtS {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
@@ -1170,10 +1294,10 @@ private theorem compCostAtL_le_costAtS {S₀ : Sig} {O : Ops S₀} {ι : Type} {
     compCostAtL c ρ ≤ costAtS c ρ := by
   induction c with
   | ret e => exact Nat.add_le_add_right (exprCostAtL_le_cost e ρ) 1
-  | bind c _ ihc ihk => have := ihc ρ; simp only [compCostAtL, costAtS]; rcases c.pureEval? ρ with _ | x <;> (dsimp only; first | omega | (have := ihk (.cons x ρ); omega))
-  | ite b _ _ ihc ihd => have := exprCostAtL_le_cost b ρ; have := ihc ρ; have := ihd ρ; simp only [compCostAtL, costAtS]; split <;> omega
-  | caseOpt e _ _ ihn ihs => have := exprCostAtL_le_cost e ρ; simp only [compCostAtL, costAtS]; rcases e.eval ρ with _ | x <;> (dsimp only; first | (have := ihn ρ; omega) | (have := ihs (.cons x ρ); omega))
-  | caseSum e _ _ ihl ihr => have := exprCostAtL_le_cost e ρ; simp only [compCostAtL, costAtS]; rcases e.eval ρ with x | y <;> (dsimp only; first | (have := ihl (.cons x ρ); omega) | (have := ihr (.cons y ρ); omega))
+  | bind c _ ihc ihk => have := ihc ρ; simp only [compCostAtL, costAtS]; rcases c.pureEval? ρ with _ | x <;> (dsimp only; first | pm_omega | (have := ihk (.cons x ρ); pm_omega))
+  | ite b _ _ ihc ihd => have := exprCostAtL_le_cost b ρ; have := ihc ρ; have := ihd ρ; simp only [compCostAtL, costAtS]; split <;> pm_omega
+  | caseOpt e _ _ ihn ihs => have := exprCostAtL_le_cost e ρ; simp only [compCostAtL, costAtS]; rcases e.eval ρ with _ | x <;> (dsimp only; first | (have := ihn ρ; pm_omega) | (have := ihs (.cons x ρ); pm_omega))
+  | caseSum e _ _ ihl ihr => have := exprCostAtL_le_cost e ρ; simp only [compCostAtL, costAtS]; rcases e.eval ρ with x | y <;> (dsimp only; first | (have := ihl (.cons x ρ); pm_omega) | (have := ihr (.cons y ρ); pm_omega))
   | _ => exact le_rfl
 
 theorem compCostAtL_le_cost {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
@@ -1353,10 +1477,10 @@ private theorem compUnInl_pureEval? {S₀ : Sig} {O₁ O₂ : Ops S₀} {ι : Ty
 private theorem expr_one_le_costAt {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
     (e : Expr O Γ t) (ρ : Env Γ) : 1 ≤ e.costAt ρ := by
   induction e with
-  | nat n => have := bits_pos n; simp only [Expr.costAt]; omega
-  | mulK k _ _ | divK k _ _ | modK k _ _ => have := bits_pos k; simp only [Expr.costAt]; omega
-  | op _ _ ih => have := ih ρ; simp only [Expr.costAt]; omega
-  | _ => simp only [Expr.costAt]; omega
+  | nat n => have := bits_pos n; simp only [Expr.costAt]; pm_omega
+  | mulK k _ _ | divK k _ _ | modK k _ _ => have := bits_pos k; simp only [Expr.costAt]; pm_omega
+  | op _ _ ih => have := ih ρ; simp only [Expr.costAt]; pm_omega
+  | _ => simp only [Expr.costAt]; pm_omega
 
 private theorem exprCostAtL_eq_costAt_of_noExecOpLoop {S₀ : Sig} {O : Ops S₀}
     {Γ : List (Ty S₀)} {t : Ty S₀} (e : Expr O Γ t) (ρ : Env Γ)
@@ -1506,20 +1630,20 @@ theorem liftE_noExecOpLoop {S₀ : Sig} {O : Ops S₀} {ι ι' : Type}
   have h1 := expr_one_le_costAt e ρ
   have heq := exprCostAtL_eq_costAt_of_noExecOpLoop e ρ h
   induction e with
-  | var _ | unit | bool _ | nat _ | none | nil => exact ⟨rfl, by simp only [liftE, compCostAtL, heq]; omega⟩
+  | var _ | unit | bool _ | nat _ | none | nil => exact ⟨rfl, by simp only [liftE, compCostAtL, heq]; pm_omega⟩
   | op _ _ | findB _ _ _ | anyB _ _ _ | mapB _ _ _ | foldrB _ _ _ _ => exact Bool.noConfusion h
   | mulK k a iha | divK k a iha | modK k a iha =>
       simp only [noExecOpLoop] at h
       obtain ⟨pa, ca⟩ := iha ρ h (expr_one_le_costAt a ρ) (exprCostAtL_eq_costAt_of_noExecOpLoop a ρ h)
       have := bits_pos k; simp only [liftE, guardQ]; split_ifs
-      · exact ⟨rfl, by simp only [compCostAtL, heq]; omega⟩
-      · exact ⟨by simp only [Comp.pureEval?, pa, Option.bind_some, Expr.eval, Env.get], by rw [compCostAtL_bind_of_pureEval _ _ _ pa]; simp only [compCostAtL, exprCostAtL, Expr.costAt]; omega⟩
+      · exact ⟨rfl, by simp only [compCostAtL, heq]; pm_omega⟩
+      · exact ⟨by simp only [Comp.pureEval?, pa, Option.bind_some, Expr.eval, Env.get], by rw [compCostAtL_bind_of_pureEval _ _ _ pa]; simp only [compCostAtL, exprCostAtL, Expr.costAt]; pm_omega⟩
   | not a iha | fst a iha | snd a iha | inl a iha | inr a iha | some a iha | len a iha | tconst a iha =>
       simp only [noExecOpLoop] at h
       obtain ⟨pa, ca⟩ := iha ρ h (expr_one_le_costAt a ρ) (exprCostAtL_eq_costAt_of_noExecOpLoop a ρ h)
       simp only [liftE, guardQ]; split_ifs
-      · exact ⟨rfl, by simp only [compCostAtL, heq]; omega⟩
-      · exact ⟨by simp only [Comp.pureEval?, pa, Option.bind_some, Expr.eval, Env.get], by rw [compCostAtL_bind_of_pureEval _ _ _ pa]; simp only [compCostAtL, exprCostAtL, Expr.costAt]; omega⟩
+      · exact ⟨rfl, by simp only [compCostAtL, heq]; pm_omega⟩
+      · exact ⟨by simp only [Comp.pureEval?, pa, Option.bind_some, Expr.eval, Env.get], by rw [compCostAtL_bind_of_pureEval _ _ _ pa]; simp only [compCostAtL, exprCostAtL, Expr.costAt]; pm_omega⟩
   | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb | and a b iha ihb
   | pair a b iha ihb | cons a b iha ihb | take a b iha ihb | appendL _ a b iha ihb | tget a b iha ihb =>
       simp only [noExecOpLoop, Bool.and_eq_true] at h
@@ -1528,10 +1652,10 @@ theorem liftE_noExecOpLoop {S₀ : Sig} {O : Ops S₀} {ι ι' : Type}
       have hwk_p := (wk1_pureEval? (liftE I Emb tbl stbl b) (a.eval ρ) ρ).trans pb
       have hwk_c := wk1_compCostAtL (liftE I Emb tbl stbl b) (a.eval ρ) ρ
       simp only [liftE, guardQ]; split_ifs
-      · exact ⟨rfl, by simp only [compCostAtL, heq]; omega⟩
+      · exact ⟨rfl, by simp only [compCostAtL, heq]; pm_omega⟩
       · exact ⟨by simp only [Comp.pureEval?, pa, hwk_p, Option.bind_some, Expr.eval, Env.get], by
           rw [compCostAtL_bind_of_pureEval _ _ _ pa, compCostAtL_bind_of_pureEval _ _ _ hwk_p, hwk_c]
-          simp only [compCostAtL, exprCostAtL, Expr.costAt]; omega⟩
+          simp only [compCostAtL, exprCostAtL, Expr.costAt]; pm_omega⟩
   | tset m i a ihm ihi iha =>
       simp only [noExecOpLoop, Bool.and_eq_true] at h
       obtain ⟨pm, cm⟩ := ihm ρ h.1.1 (expr_one_le_costAt m ρ) (exprCostAtL_eq_costAt_of_noExecOpLoop m ρ h.1.1)
@@ -1544,23 +1668,23 @@ theorem liftE_noExecOpLoop {S₀ : Sig} {O : Ops S₀} {ι ι' : Type}
       have hwka_c := compCostAtL_renameM (ξ := fun ⦃_⦄ v => .succ (.succ v))
         (liftE I Emb tbl stbl a) (ρ₂ := .cons (i.eval ρ) (.cons (m.eval ρ) ρ)) (fun _ _ => rfl)
       simp only [liftE, guardQ]; split_ifs
-      · exact ⟨rfl, by simp only [compCostAtL, heq]; omega⟩
+      · exact ⟨rfl, by simp only [compCostAtL, heq]; pm_omega⟩
       · exact ⟨by simp only [Comp.pureEval?, pm, hwki_p, hwka_p, Option.bind_some, Expr.eval, Env.get], by
           rw [compCostAtL_bind_of_pureEval _ _ _ pm, compCostAtL_bind_of_pureEval _ _ _ hwki_p,
             compCostAtL_bind_of_pureEval _ _ _ hwka_p, hwki_c, hwka_c]
-          simp only [compCostAtL, exprCostAtL, Expr.costAt]; omega⟩
+          simp only [compCostAtL, exprCostAtL, Expr.costAt]; pm_omega⟩
   | letE x b ihx ihb =>
       simp only [noExecOpLoop, Bool.and_eq_true] at h
       obtain ⟨px, cx⟩ := ihx ρ h.1 (expr_one_le_costAt x ρ) (exprCostAtL_eq_costAt_of_noExecOpLoop x ρ h.1)
       obtain ⟨pb, cb⟩ := ihb (.cons (x.eval ρ) ρ) h.2 (expr_one_le_costAt b _) (exprCostAtL_eq_costAt_of_noExecOpLoop b _ h.2)
       simp only [liftE, guardQ]; split_ifs
-      · exact ⟨rfl, by simp only [compCostAtL, heq]; omega⟩
-      · exact ⟨by simp only [Comp.pureEval?, px, pb, Option.bind_some, Expr.eval], by rw [compCostAtL_bind_of_pureEval _ _ _ px]; simp only [Expr.costAt]; omega⟩
+      · exact ⟨rfl, by simp only [compCostAtL, heq]; pm_omega⟩
+      · exact ⟨by simp only [Comp.pureEval?, px, pb, Option.bind_some, Expr.eval], by rw [compCostAtL_bind_of_pureEval _ _ _ px]; simp only [Expr.costAt]; pm_omega⟩
   | ite c a b ihc iha ihb =>
       simp only [noExecOpLoop, Bool.and_eq_true] at h
       obtain ⟨pc, cc⟩ := ihc ρ h.1 (expr_one_le_costAt c ρ) (exprCostAtL_eq_costAt_of_noExecOpLoop c ρ h.1)
       simp only [liftE, guardQ]; split_ifs
-      · exact ⟨rfl, by simp only [compCostAtL, heq]; omega⟩
+      · exact ⟨rfl, by simp only [compCostAtL, heq]; pm_omega⟩
       · cases hcv : c.eval ρ
         · simp only [hcv, Bool.false_eq_true, ↓reduceIte] at h
           obtain ⟨pb, cb⟩ := ihb ρ h.2 (expr_one_le_costAt b ρ) (exprCostAtL_eq_costAt_of_noExecOpLoop b ρ h.2)
@@ -1568,46 +1692,46 @@ theorem liftE_noExecOpLoop {S₀ : Sig} {O : Ops S₀} {ι ι' : Type}
           have hwk_c := wk1_compCostAtL (liftE I Emb tbl stbl b) (a := .bool) false ρ
           exact ⟨by simp only [Comp.pureEval?, pc, Option.bind_some, hcv, Bool.false_eq_true, ↓reduceIte, hwk_p, Expr.eval, Env.get], by
             rw [compCostAtL_bind_of_pureEval _ _ _ pc]
-            simp only [compCostAtL, hcv, Bool.false_eq_true, ↓reduceIte, hwk_c, exprCostAtL, Expr.eval, Env.get, Expr.costAt]; omega⟩
+            simp only [compCostAtL, hcv, Bool.false_eq_true, ↓reduceIte, hwk_c, exprCostAtL, Expr.eval, Env.get, Expr.costAt]; pm_omega⟩
         · simp only [hcv, ↓reduceIte] at h
           obtain ⟨pa, ca⟩ := iha ρ h.2 (expr_one_le_costAt a ρ) (exprCostAtL_eq_costAt_of_noExecOpLoop a ρ h.2)
           have hwk_p := (wk1_pureEval? (liftE I Emb tbl stbl a) (a := .bool) true ρ).trans pa
           have hwk_c := wk1_compCostAtL (liftE I Emb tbl stbl a) (a := .bool) true ρ
           exact ⟨by simp only [Comp.pureEval?, pc, Option.bind_some, hcv, ↓reduceIte, hwk_p, Expr.eval, Env.get], by
             rw [compCostAtL_bind_of_pureEval _ _ _ pc]
-            simp only [compCostAtL, hcv, ↓reduceIte, hwk_c, exprCostAtL, Expr.eval, Env.get, Expr.costAt]; omega⟩
+            simp only [compCostAtL, hcv, ↓reduceIte, hwk_c, exprCostAtL, Expr.eval, Env.get, Expr.costAt]; pm_omega⟩
   | @caseOpt Γ' t₀ _ e n s ihe ihn ihs =>
       simp only [noExecOpLoop, Bool.and_eq_true] at h
       obtain ⟨pe, ce⟩ := ihe ρ h.1 (expr_one_le_costAt e ρ) (exprCostAtL_eq_costAt_of_noExecOpLoop e ρ h.1)
       simp only [liftE, guardQ]; split_ifs
-      · exact ⟨rfl, by simp only [compCostAtL, heq]; omega⟩
+      · exact ⟨rfl, by simp only [compCostAtL, heq]; pm_omega⟩
       · rcases hev : e.eval ρ with _ | v <;> simp only [hev] at h
         · obtain ⟨pn, cn⟩ := ihn ρ h.2 (expr_one_le_costAt n ρ) (exprCostAtL_eq_costAt_of_noExecOpLoop n ρ h.2)
           have hwk_p := (wk1_pureEval? (liftE I Emb tbl stbl n) (a := .opt t₀) none ρ).trans pn
           have hwk_c := wk1_compCostAtL (liftE I Emb tbl stbl n) (a := .opt t₀) none ρ
           exact ⟨by simp only [Comp.pureEval?, pe, Option.bind_some, hev, hwk_p, Expr.eval, Env.get], by
-            rw [compCostAtL_bind_of_pureEval _ _ _ pe]; simp only [compCostAtL, hev, hwk_c, exprCostAtL, Expr.eval, Env.get, Expr.costAt]; omega⟩
+            rw [compCostAtL_bind_of_pureEval _ _ _ pe]; simp only [compCostAtL, hev, hwk_c, exprCostAtL, Expr.eval, Env.get, Expr.costAt]; pm_omega⟩
         · obtain ⟨ps, cs⟩ := ihs (.cons v ρ) h.2 (expr_one_le_costAt s _) (exprCostAtL_eq_costAt_of_noExecOpLoop s _ h.2)
           have hwk_p := (comp_renameM_pureEval? (liftE I Emb tbl stbl s) (get_liftRen_succ_cons (b := .opt t₀) v (some v) ρ)).trans ps
           have hwk_c := compCostAtL_renameM (liftE I Emb tbl stbl s) (get_liftRen_succ_cons (b := .opt t₀) v (some v) ρ)
           exact ⟨by simp only [Comp.pureEval?, pe, Option.bind_some, hev, hwk_p, Expr.eval, Env.get], by
-            rw [compCostAtL_bind_of_pureEval _ _ _ pe]; simp only [compCostAtL, hev, hwk_c, exprCostAtL, Expr.eval, Env.get, Expr.costAt]; omega⟩
+            rw [compCostAtL_bind_of_pureEval _ _ _ pe]; simp only [compCostAtL, hev, hwk_c, exprCostAtL, Expr.eval, Env.get, Expr.costAt]; pm_omega⟩
   | @caseSum Γ' t₁ t₂ _ e l r ihe ihl ihr =>
       simp only [noExecOpLoop, Bool.and_eq_true] at h
       obtain ⟨pe, ce⟩ := ihe ρ h.1 (expr_one_le_costAt e ρ) (exprCostAtL_eq_costAt_of_noExecOpLoop e ρ h.1)
       simp only [liftE, guardQ]; split_ifs
-      · exact ⟨rfl, by simp only [compCostAtL, heq]; omega⟩
+      · exact ⟨rfl, by simp only [compCostAtL, heq]; pm_omega⟩
       · rcases hev : e.eval ρ with x | y <;> simp only [hev] at h
         · obtain ⟨pl, cl⟩ := ihl (.cons x ρ) h.2 (expr_one_le_costAt l _) (exprCostAtL_eq_costAt_of_noExecOpLoop l _ h.2)
           have hwk_p := (comp_renameM_pureEval? (liftE I Emb tbl stbl l) (get_liftRen_succ_cons (b := .sum t₁ t₂) x (.inl x) ρ)).trans pl
           have hwk_c := compCostAtL_renameM (liftE I Emb tbl stbl l) (get_liftRen_succ_cons (b := .sum t₁ t₂) x (.inl x) ρ)
           exact ⟨by simp only [Comp.pureEval?, pe, Option.bind_some, hev, hwk_p, Expr.eval, Env.get], by
-            rw [compCostAtL_bind_of_pureEval _ _ _ pe]; simp only [compCostAtL, hev, hwk_c, exprCostAtL, Expr.eval, Env.get, Expr.costAt]; omega⟩
+            rw [compCostAtL_bind_of_pureEval _ _ _ pe]; simp only [compCostAtL, hev, hwk_c, exprCostAtL, Expr.eval, Env.get, Expr.costAt]; pm_omega⟩
         · obtain ⟨pr, cr⟩ := ihr (.cons y ρ) h.2 (expr_one_le_costAt r _) (exprCostAtL_eq_costAt_of_noExecOpLoop r _ h.2)
           have hwk_p := (comp_renameM_pureEval? (liftE I Emb tbl stbl r) (get_liftRen_succ_cons (b := .sum t₁ t₂) y (.inr y) ρ)).trans pr
           have hwk_c := compCostAtL_renameM (liftE I Emb tbl stbl r) (get_liftRen_succ_cons (b := .sum t₁ t₂) y (.inr y) ρ)
           exact ⟨by simp only [Comp.pureEval?, pe, Option.bind_some, hev, hwk_p, Expr.eval, Env.get], by
-            rw [compCostAtL_bind_of_pureEval _ _ _ pe]; simp only [compCostAtL, hev, hwk_c, exprCostAtL, Expr.eval, Env.get, Expr.costAt]; omega⟩
+            rw [compCostAtL_bind_of_pureEval _ _ _ pe]; simp only [compCostAtL, hev, hwk_c, exprCostAtL, Expr.eval, Env.get, Expr.costAt]; pm_omega⟩
 
 inductive CompBoundL {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι} {I : Iface S₀ T} :
     ∀ {Γ : List (Ty S₀)} {u : Ty S₀}, Comp O I Γ u → Env Γ → Nat → Prop where
@@ -1678,65 +1802,354 @@ theorem compCostAtL_liftC_reSampC_le_of_compBoundL {S₀ : Sig} {O : Ops S₀} {
       rw [Compile.ReSamp.cost_reSampC] at hc; exact (compCostAtL_le_cost _ ρ).trans (hc.trans hD)
   | bind_ret hno _ hD ihk =>
       obtain ⟨pe, ce⟩ := liftE_noExecOpLoop (reSampI I fn) Emb tbl stbl _ _ hno
-      dsimp only [reSampC, liftC]; rw [compCostAtL_bind_of_pureEval _ _ _ pe]; omega
+      dsimp only [reSampC, liftC]; rw [compCostAtL_bind_of_pureEval _ _ _ pe]; pm_omega
   | @bind_cost _ _ _ c0 k0 ρ0 _ _ _ hD ihc =>
       have hk := (Inst1.liftC_cost_le60 (I := reSampI I fn) (Emb := Emb) (tbl := tbl) (stbl := stbl)
         hc1 hP (reSampC fn k0)).2
       rw [Compile.ReSamp.cost_reSampC] at hk; simp only [reSampC, liftC, compCostAtL]
       rcases (liftC (reSampI I fn) Emb tbl stbl (reSampC fn c0)).pureEval? ρ0 with _ | x <;> dsimp only
-      · omega
-      · have := (compCostAtL_le_cost _ (.cons x ρ0)).trans hk; omega
+      · pm_omega
+      · have := (compCostAtL_le_cost _ (.cons x ρ0)).trans hk; pm_omega
   | @ite _ _ b0 c₁ c₂ ρ0 _ _ _ hno _ _ hD ih₁ ih₂ =>
       obtain ⟨pb, cb⟩ := liftE_noExecOpLoop (reSampI I fn) Emb tbl stbl b0 ρ0 hno
       have hbeq := exprCostAtL_eq_costAt_of_noExecOpLoop b0 ρ0 hno
       simp only [reSampC, liftC]; split_ifs
       · simp only [compCostAtL, hbeq]; cases hbv : b0.eval ρ0
-        · have := ih₂ hbv; simp only [hbv, Bool.false_eq_true, ↓reduceIte] at hD ⊢; omega
-        · have := ih₁ hbv; simp only [hbv, ↓reduceIte] at hD ⊢; omega
+        · have := ih₂ hbv; simp only [hbv, Bool.false_eq_true, ↓reduceIte] at hD ⊢; pm_omega
+        · have := ih₁ hbv; simp only [hbv, ↓reduceIte] at hD ⊢; pm_omega
       · cases hbv : b0.eval ρ0
         · have := ih₂ hbv; have hwk := wk1_compCostAtL (liftC (reSampI I fn) Emb tbl stbl (reSampC fn c₂)) (a := .bool) false ρ0
           rw [compCostAtL_bind_of_pureEval _ _ _ pb]
-          simp only [compCostAtL, hbv, Bool.false_eq_true, ↓reduceIte, Expr.eval, Env.get, exprCostAtL, hwk] at hD ⊢; omega
+          simp only [compCostAtL, hbv, Bool.false_eq_true, ↓reduceIte, Expr.eval, Env.get, exprCostAtL, hwk] at hD ⊢; pm_omega
         · have := ih₁ hbv; have hwk := wk1_compCostAtL (liftC (reSampI I fn) Emb tbl stbl (reSampC fn c₁)) (a := .bool) true ρ0
           rw [compCostAtL_bind_of_pureEval _ _ _ pb]
-          simp only [compCostAtL, hbv, ↓reduceIte, Expr.eval, Env.get, exprCostAtL, hwk] at hD ⊢; omega
+          simp only [compCostAtL, hbv, ↓reduceIte, Expr.eval, Env.get, exprCostAtL, hwk] at hD ⊢; pm_omega
   | @caseSum_inl _ t₁ t₂ _ e0 l0 _ ρ0 x0 _ _ hno he _ hD ihl =>
       obtain ⟨pe, ce⟩ := liftE_noExecOpLoop (reSampI I fn) Emb tbl stbl e0 ρ0 hno
       have heeq := exprCostAtL_eq_costAt_of_noExecOpLoop e0 ρ0 hno
       simp only [reSampC, liftC]; split_ifs
-      · simp only [compCostAtL, heeq, he]; omega
+      · simp only [compCostAtL, heeq, he]; pm_omega
       · have hwk := compCostAtL_renameM (liftC (reSampI I fn) Emb tbl stbl (reSampC fn l0))
           (get_liftRen_succ_cons (b := .sum t₁ t₂) x0 (.inl x0) ρ0)
-        rw [compCostAtL_bind_of_pureEval _ _ _ pe]; simp only [compCostAtL, he, Expr.eval, Env.get, exprCostAtL, hwk]; omega
+        rw [compCostAtL_bind_of_pureEval _ _ _ pe]; simp only [compCostAtL, he, Expr.eval, Env.get, exprCostAtL, hwk]; pm_omega
   | @caseSum_inr _ t₁ t₂ _ e0 _ r0 ρ0 y0 _ _ hno he _ hD ihr =>
       obtain ⟨pe, ce⟩ := liftE_noExecOpLoop (reSampI I fn) Emb tbl stbl e0 ρ0 hno
       have heeq := exprCostAtL_eq_costAt_of_noExecOpLoop e0 ρ0 hno
       simp only [reSampC, liftC]; split_ifs
-      · simp only [compCostAtL, heeq, he]; omega
+      · simp only [compCostAtL, heeq, he]; pm_omega
       · have hwk := compCostAtL_renameM (liftC (reSampI I fn) Emb tbl stbl (reSampC fn r0))
           (get_liftRen_succ_cons (b := .sum t₁ t₂) y0 (.inr y0) ρ0)
-        rw [compCostAtL_bind_of_pureEval _ _ _ pe]; simp only [compCostAtL, he, Expr.eval, Env.get, exprCostAtL, hwk]; omega
+        rw [compCostAtL_bind_of_pureEval _ _ _ pe]; simp only [compCostAtL, he, Expr.eval, Env.get, exprCostAtL, hwk]; pm_omega
 
 /-! ### `.roQuery` `CompBoundL` & `compCostAtL` bounds on `haltedPureKindRedCd` and `haltedPurePrefixRed2Cd` -/
 
-local syntax "simp_kiQueryOk" "[" Lean.Parser.Tactic.simpLemma,* "]" : tactic
-local macro_rules
-  | `(tactic| simp_kiQueryOk [$extra,*]) => `(tactic| (
-      unfold E2E.Dsl.E2EStateRepr.kiQueryOkE E2E.Dsl.E2EStateRepr.bhDrvKiQueryOkE
-      simp only [E2E.Dsl.E2EStateRepr.kqAcceptHdr?, E2E.Dsl.E2EStateRepr.kqAsTestSession?,
-        E2E.Dsl.E2EStateRepr.kqAsRevealDhSecrets?, E2E.Dsl.E2EStateRepr.kqAsInitiateOPK?,
-        E2E.Dsl.E2EStateRepr.kqAsInitiateNoOPK?, E2E.Dsl.E2EStateRepr.kqAsAcceptOPK?,
-        E2E.Dsl.E2EStateRepr.kqAsAcceptNoOPK?, E2E.Dsl.E2EStateRepr.kqAsCorruptIK?,
-        E2E.Dsl.E2EStateRepr.kqR1, E2E.Dsl.E2EStateRepr.kqR2, E2E.Dsl.E2EStateRepr.kqR3, E2E.Dsl.E2EStateRepr.kqR4,
-        E2E.Dsl.E2EStateRepr.kqR5, E2E.Dsl.E2EStateRepr.kqR6, E2E.Dsl.E2EStateRepr.kqR7, E2E.Dsl.E2EStateRepr.kqR8,
-        E2E.Dsl.E2EStateRepr.kqR9, E2E.Dsl.E2EStateRepr.kqR10, E2E.Dsl.E2EStateRepr.drvBase, E2E.Dsl.E2EStateRepr.drvInstMeta,
-        E2E.Dsl.E2EStateRepr.sumRight?, E2E.Dsl.E2EStateRepr.optSumLeft?,
-        E2E.Dsl.E2EStateRepr.optSumRight?, E2E.Dsl.PqxdhSimTypes.orE, E2E.Dsl.PqxdhSimTypes.isSomeE,
-        E2E.Dsl.PqxdhSimTypes.isNoneE, E2E.Dsl.PqxdhSimTypes.optMapE, E2E.Dsl.PqxdhSimTypes.eLet,
-        E2E.Dsl.PqxdhSimTypes.eCaseOpt, E2E.Dsl.PqxdhSimTypes.v, E2E.Dsl.PqxdhSimTypes.Ext.wk,
-        Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftVar,
-        keyIndQenc, Expr.v0, Expr.eval, Env.get, Bool.not_false, Bool.not_true, Bool.and_self,
-        Bool.false_eq_true, ↓reduceIte, $extra,*]))
+private theorem noExecOpLoop_letE {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {a b : Ty S₀}
+    {x : Expr O Γ a} {e : Expr O (a :: Γ) b} {ρ : Env Γ} :
+    noExecOpLoop (.letE x e) ρ = (noExecOpLoop x ρ && noExecOpLoop e (.cons (x.eval ρ) ρ)) := rfl
+
+private theorem noExecOpLoop_and {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)}
+    {a b : Expr O Γ .bool} {ρ : Env Γ} :
+    noExecOpLoop (.and a b) ρ = (noExecOpLoop a ρ && noExecOpLoop b ρ) := rfl
+
+private theorem costAt_letE {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {a b : Ty S₀}
+    {x : Expr O Γ a} {e : Expr O (a :: Γ) b} {ρ : Env Γ} :
+    (Expr.letE x e).costAt ρ = x.costAt ρ + e.costAt (.cons (x.eval ρ) ρ) + 1 := rfl
+
+private theorem costAt_and {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)}
+    {a b : Expr O Γ .bool} {ρ : Env Γ} :
+    (Expr.and a b).costAt ρ = a.costAt ρ + b.costAt ρ + 1 := rfl
+
+private theorem noExecOpLoop_caseOpt_none {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {a t : Ty S₀}
+    {e : Expr O Γ (.opt a)} {n : Expr O Γ t} {s : Expr O (a :: Γ) t} {ρ : Env Γ}
+    (he : e.eval ρ = none) :
+    noExecOpLoop (.caseOpt e n s) ρ = (noExecOpLoop e ρ && noExecOpLoop n ρ) := by
+  simp only [noExecOpLoop, he]
+
+private theorem costAt_caseOpt_none {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {a t : Ty S₀}
+    {e : Expr O Γ (.opt a)} {n : Expr O Γ t} {s : Expr O (a :: Γ) t} {ρ : Env Γ}
+    (he : e.eval ρ = none) :
+    (Expr.caseOpt e n s).costAt ρ = e.costAt ρ + n.costAt ρ + 1 := by
+  simp only [Expr.costAt, he]
+
+private theorem noExecOpLoop_ite_false {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
+    {c : Expr O Γ .bool} {a b : Expr O Γ t} {ρ : Env Γ}
+    (hc : c.eval ρ = false) :
+    noExecOpLoop (.ite c a b) ρ = (noExecOpLoop c ρ && noExecOpLoop b ρ) := by
+  simp only [noExecOpLoop, hc, Bool.false_eq_true, ↓reduceIte]
+
+private theorem costAt_ite_false {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {t : Ty S₀}
+    {c : Expr O Γ .bool} {a b : Expr O Γ t} {ρ : Env Γ}
+    (hc : c.eval ρ = false) :
+    (Expr.ite c a b).costAt ρ = c.costAt ρ + b.costAt ρ + 1 := by
+  simp only [Expr.costAt, hc, Bool.false_eq_true, ↓reduceIte]
+
+private theorem auxLift_letE {Pt : Type} {ℓ : ℕ} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {Γ : List (Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ))}
+    {a b : Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ)}
+    (x : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) Γ a)
+    (e : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) (a :: Γ) b) :
+    E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (.letE x e) =
+      .letE (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) x)
+        (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e) := rfl
+
+private theorem auxLift_and {Pt : Type} {ℓ : ℕ} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {Γ : List (Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ))}
+    (a b : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) Γ .bool) :
+    E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (.and a b) =
+      .and (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) a)
+        (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) b) := rfl
+
+private theorem auxLift_ite {Pt : Type} {ℓ : ℕ} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {Γ : List (Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ))}
+    {t : Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ)}
+    (c : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) Γ .bool)
+    (a b : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) Γ t) :
+    E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (.ite c a b) =
+      .ite (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) c)
+        (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) a)
+        (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) b) := rfl
+
+private theorem auxLift_caseOpt {Pt : Type} {ℓ : ℕ} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {Γ : List (Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ))}
+    {a t : Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ)}
+    (e : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) Γ (.opt a))
+    (n : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) Γ t)
+    (s : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) (a :: Γ) t) :
+    E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (.caseOpt e n s) =
+      .caseOpt (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e)
+        (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) n)
+        (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) s) := rfl
+
+private theorem simLift_eq_auxLift {Pt : Type} {ℓ : ℕ} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} :
+    ∀ {Γ : List (Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ))}
+      {t : Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ)}
+      (e : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) Γ t),
+      E2E.Dsl.HaltedStartSessionSim.liftE2EExpr (Pt := Pt) e =
+        E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e := by
+  intro Γ t e
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | some _ ih | fst _ ih | snd _ ih | inl _ ih | inr _ ih | len _ ih | not _ ih
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | tconst _ ih =>
+    exact congrArg _ ih
+  | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | appendL _ _ _ ih1 ih2 | take _ _ ih1 ih2
+  | and _ _ ih1 ih2 | eqN _ _ ih1 ih2 | lt _ _ ih1 ih2 | add _ _ ih1 ih2 | sub _ _ ih1 ih2
+  | letE _ _ ih1 ih2 | findB _ _ _ ih1 ih2 | anyB _ _ _ ih1 ih2 | mapB _ _ _ ih1 ih2 | tget _ _ ih1 ih2 =>
+    exact congrArg₂ _ ih1 ih2
+  | ite _ _ _ ih1 ih2 ih3 | caseOpt _ _ _ ih1 ih2 ih3 | caseSum _ _ _ ih1 ih2 ih3
+  | foldrB _ _ _ _ ih1 ih2 ih3 | tset _ _ _ ih1 ih2 ih3 =>
+    dsimp only [E2E.Dsl.HaltedStartSessionSim.liftE2EExpr, E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr]
+    rw [ih1, ih2, ih3]
+  | op o _ ih =>
+    dsimp only [E2E.Dsl.HaltedStartSessionSim.liftE2EExpr, E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr,
+      E2E.Dsl.HaltedStartSessionSim.castExprTy, E2E.Dsl.HaltedPrefixSubprogsAux.castExpr]
+    rw [ih]
+    generalize E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EOp_dom (Pt := Pt) (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) o = hd
+    generalize E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EOp_cod (Pt := Pt) (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) o = hc
+    rfl
+
+private theorem auxLift_sumRight?_all {Pt : Type} {ℓ : ℕ} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {Γ : List (Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ))}
+    {α β : Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ)}
+    (e : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) Γ (.sum α β))
+    (ρ : Env (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftCtx (Pt := Pt) Γ)) :
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.sumRight? e)).eval ρ =
+      (match (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).eval ρ with | .inl _ => none | .inr y => some y) ∧
+    noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.sumRight? e)) ρ =
+      noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e) ρ ∧
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.sumRight? e)).costAt ρ ≤
+      (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).costAt ρ + 4 := by
+  dsimp only [E2E.Dsl.E2EStateRepr.sumRight?, E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr,
+    Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftVar,
+    Expr.eval, noExecOpLoop, Expr.costAt, Expr.v0, Env.get]
+  cases (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).eval ρ <;>
+    exact ⟨rfl, by simp only [Bool.and_true], by dsimp only; rw [Nat.add_assoc]; exact Nat.add_le_add_left (by decide) _⟩
+
+private theorem auxLift_optSumLeft?_all {Pt : Type} {ℓ : ℕ} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {Γ : List (Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ))}
+    {α β : Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ)}
+    (e : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) Γ (.opt (.sum α β)))
+    (ρ : Env (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftCtx (Pt := Pt) Γ)) :
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.optSumLeft? e)).eval ρ =
+      (match (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).eval ρ with | none => none | some (.inl x) => some x | some (.inr _) => none) ∧
+    noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.optSumLeft? e)) ρ =
+      noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e) ρ ∧
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.optSumLeft? e)).costAt ρ ≤
+      (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).costAt ρ + 6 := by
+  refine ⟨?_, ?_, ?_⟩
+  · dsimp only [E2E.Dsl.E2EStateRepr.optSumLeft?, E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr,
+      Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftVar, Expr.eval, Expr.v0, Env.get]
+    rcases (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).eval ρ with _ | (_ | _) <;> rfl
+  · dsimp only [E2E.Dsl.E2EStateRepr.optSumLeft?, E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr,
+      Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftVar, Expr.eval, noExecOpLoop, Expr.v0, Env.get]
+    rcases (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).eval ρ with _ | (_ | _) <;>
+      simp only [Env.get, Bool.and_true]
+  · unfold E2E.Dsl.E2EStateRepr.optSumLeft?
+    rw [auxLift_caseOpt]
+    dsimp only [Expr.costAt]
+    rcases (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).eval ρ with _ | (_ | _)
+    · change _ + 1 + 1 ≤ _; pm_omega
+    · change _ + 4 + 1 ≤ _; pm_omega
+    · change _ + 3 + 1 ≤ _; pm_omega
+
+private theorem auxLift_optSumRight?_all {Pt : Type} {ℓ : ℕ} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {Γ : List (Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ))}
+    {α β : Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ)}
+    (e : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) Γ (.opt (.sum α β)))
+    (ρ : Env (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftCtx (Pt := Pt) Γ)) :
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.optSumRight? e)).eval ρ =
+      (match (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).eval ρ with | none => none | some (.inl _) => none | some (.inr y) => some y) ∧
+    noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.optSumRight? e)) ρ =
+      noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e) ρ ∧
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.optSumRight? e)).costAt ρ ≤
+      (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).costAt ρ + 6 := by
+  refine ⟨?_, ?_, ?_⟩
+  · dsimp only [E2E.Dsl.E2EStateRepr.optSumRight?, E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr,
+      Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftVar, Expr.eval, Expr.v0, Env.get]
+    rcases (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).eval ρ with _ | (_ | _) <;> rfl
+  · dsimp only [E2E.Dsl.E2EStateRepr.optSumRight?, E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr,
+      Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftVar, Expr.eval, noExecOpLoop, Expr.v0, Env.get]
+    rcases (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).eval ρ with _ | (_ | _) <;>
+      simp only [Env.get, Bool.and_true]
+  · unfold E2E.Dsl.E2EStateRepr.optSumRight?
+    rw [auxLift_caseOpt]
+    dsimp only [Expr.costAt]
+    rcases (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).eval ρ with _ | (_ | _)
+    · change _ + 1 + 1 ≤ _; pm_omega
+    · change _ + 3 + 1 ≤ _; pm_omega
+    · change _ + 4 + 1 ≤ _; pm_omega
+
+private theorem auxLift_isSomeE_all {Pt : Type} {ℓ : ℕ} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {Γ : List (Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ))}
+    {α : Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ)}
+    (e : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) Γ (.opt α))
+    (ρ : Env (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftCtx (Pt := Pt) Γ)) :
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.PqxdhSimTypes.isSomeE e)).eval ρ =
+      ((E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).eval ρ).isSome ∧
+    noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.PqxdhSimTypes.isSomeE e)) ρ =
+      noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e) ρ ∧
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.PqxdhSimTypes.isSomeE e)).costAt ρ ≤
+      (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).costAt ρ + 2 := by
+  dsimp only [E2E.Dsl.PqxdhSimTypes.isSomeE, E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr,
+    Expr.eval, noExecOpLoop, Expr.costAt]
+  cases (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).eval ρ <;>
+    exact ⟨rfl, by simp only [Bool.and_true], by simp only; pm_omega⟩
+
+private theorem auxLift_orE_all {Pt : Type} {ℓ : ℕ} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {Γ : List (Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ))}
+    (a b : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) Γ .bool)
+    (ρ : Env (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftCtx (Pt := Pt) Γ)) :
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.PqxdhSimTypes.orE a b)).eval ρ =
+      ((E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) a).eval ρ || (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) b).eval ρ) ∧
+    noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.PqxdhSimTypes.orE a b)) ρ =
+      (noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) a) ρ && noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) b) ρ) ∧
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.PqxdhSimTypes.orE a b)).costAt ρ ≤
+      (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) a).costAt ρ + (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) b).costAt ρ + 4 := by
+  dsimp only [E2E.Dsl.PqxdhSimTypes.orE, E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr,
+    Expr.eval, noExecOpLoop, Expr.costAt]
+  cases (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) a).eval ρ <;>
+    cases (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) b).eval ρ <;>
+    exact ⟨rfl, rfl, by pm_omega⟩
+
+private theorem auxLift_optMapE_none {Pt : Type} {ℓ : ℕ} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {Γ : List (Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ))}
+    {α β : Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ)}
+    (e : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) Γ (.opt α))
+    (f : Var (α :: Γ) α → Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) (α :: Γ) β)
+    (ρ : Env (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftCtx (Pt := Pt) Γ))
+    (he : (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).eval ρ = none) :
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.PqxdhSimTypes.optMapE e f)).eval ρ = none ∧
+    noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.PqxdhSimTypes.optMapE e f)) ρ =
+      noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e) ρ ∧
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.PqxdhSimTypes.optMapE e f)).costAt ρ ≤
+      (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e).costAt ρ + 2 := by
+  dsimp only [E2E.Dsl.PqxdhSimTypes.optMapE, E2E.Dsl.PqxdhSimTypes.eCaseOpt,
+    E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr, Expr.eval, noExecOpLoop, Expr.costAt]
+  rw [he]; exact ⟨rfl, by simp only [Bool.and_true], by simp only; pm_omega⟩
+
+private theorem auxLift_kqRoQuery_projs {S : SignalPqxdh.Setup} {Pt : Type} {ℓ : ℕ}
+    {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {Γ : List (Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ))}
+    (kqE : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) Γ
+      (SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQT S))
+    (ρ : Env (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftCtx (Pt := Pt) Γ))
+    (sec : SignalPqxdh.Bytes)
+    (he : (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) kqE).eval ρ = keyIndQenc (S := S) (ℓ := ℓ) (Pt := Pt) (.roQuery sec))
+    (hno : noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) kqE) ρ = true)
+    (hc : (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) kqE).costAt ρ ≤ 5) :
+    let L {t} (e : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) Γ t) :=
+      E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) e
+    ((L (E2E.Dsl.E2EStateRepr.kqAsTestSession? kqE)).eval ρ = none ∧ noExecOpLoop (L (E2E.Dsl.E2EStateRepr.kqAsTestSession? kqE)) ρ = true ∧ (L (E2E.Dsl.E2EStateRepr.kqAsTestSession? kqE)).costAt ρ ≤ 70) ∧
+    ((L (E2E.Dsl.E2EStateRepr.kqAsRevealDhSecrets? kqE)).eval ρ = none ∧ noExecOpLoop (L (E2E.Dsl.E2EStateRepr.kqAsRevealDhSecrets? kqE)) ρ = true ∧ (L (E2E.Dsl.E2EStateRepr.kqAsRevealDhSecrets? kqE)).costAt ρ ≤ 80) ∧
+    ((L (E2E.Dsl.E2EStateRepr.kqAsInitiateOPK? kqE)).eval ρ = none ∧ noExecOpLoop (L (E2E.Dsl.E2EStateRepr.kqAsInitiateOPK? kqE)) ρ = true ∧ (L (E2E.Dsl.E2EStateRepr.kqAsInitiateOPK? kqE)).costAt ρ ≤ 40) ∧
+    ((L (E2E.Dsl.E2EStateRepr.kqAsInitiateNoOPK? kqE)).eval ρ = none ∧ noExecOpLoop (L (E2E.Dsl.E2EStateRepr.kqAsInitiateNoOPK? kqE)) ρ = true ∧ (L (E2E.Dsl.E2EStateRepr.kqAsInitiateNoOPK? kqE)).costAt ρ ≤ 46) ∧
+    ((L (E2E.Dsl.E2EStateRepr.kqAsAcceptOPK? kqE)).eval ρ = none ∧ noExecOpLoop (L (E2E.Dsl.E2EStateRepr.kqAsAcceptOPK? kqE)) ρ = true ∧ (L (E2E.Dsl.E2EStateRepr.kqAsAcceptOPK? kqE)).costAt ρ ≤ 52) ∧
+    ((L (E2E.Dsl.E2EStateRepr.kqAsAcceptNoOPK? kqE)).eval ρ = none ∧ noExecOpLoop (L (E2E.Dsl.E2EStateRepr.kqAsAcceptNoOPK? kqE)) ρ = true ∧ (L (E2E.Dsl.E2EStateRepr.kqAsAcceptNoOPK? kqE)).costAt ρ ≤ 58) ∧
+    ((L (E2E.Dsl.E2EStateRepr.kqAsCorruptIK? kqE)).eval ρ = none ∧ noExecOpLoop (L (E2E.Dsl.E2EStateRepr.kqAsCorruptIK? kqE)) ρ = true ∧ (L (E2E.Dsl.E2EStateRepr.kqAsCorruptIK? kqE)).costAt ρ ≤ 20) := by
+  have r1 := auxLift_sumRight?_all kqE ρ
+  rw [he, hno] at r1; dsimp only [keyIndQenc] at r1
+  change (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR1 kqE)).eval ρ = _ ∧
+    noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR1 kqE)) ρ = true ∧
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR1 kqE)).costAt ρ ≤ _ at r1
+  have r2 := auxLift_optSumRight?_all (E2E.Dsl.E2EStateRepr.kqR1 kqE) ρ; rw [r1.1, r1.2.1] at r2
+  change (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR2 kqE)).eval ρ = _ ∧
+    noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR2 kqE)) ρ = true ∧
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR2 kqE)).costAt ρ ≤ _ at r2
+  have r3 := auxLift_optSumRight?_all (E2E.Dsl.E2EStateRepr.kqR2 kqE) ρ; rw [r2.1, r2.2.1] at r3
+  change (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR3 kqE)).eval ρ = _ ∧
+    noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR3 kqE)) ρ = true ∧
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR3 kqE)).costAt ρ ≤ _ at r3
+  have r4 := auxLift_optSumRight?_all (E2E.Dsl.E2EStateRepr.kqR3 kqE) ρ; rw [r3.1, r3.2.1] at r4
+  change (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR4 kqE)).eval ρ = _ ∧
+    noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR4 kqE)) ρ = true ∧
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR4 kqE)).costAt ρ ≤ _ at r4
+  have r5 := auxLift_optSumRight?_all (E2E.Dsl.E2EStateRepr.kqR4 kqE) ρ; rw [r4.1, r4.2.1] at r5
+  change (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR5 kqE)).eval ρ = _ ∧
+    noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR5 kqE)) ρ = true ∧
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR5 kqE)).costAt ρ ≤ _ at r5
+  have r6 := auxLift_optSumRight?_all (E2E.Dsl.E2EStateRepr.kqR5 kqE) ρ; rw [r5.1, r5.2.1] at r6
+  change (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR6 kqE)).eval ρ = _ ∧
+    noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR6 kqE)) ρ = true ∧
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR6 kqE)).costAt ρ ≤ _ at r6
+  have r7 := auxLift_optSumRight?_all (E2E.Dsl.E2EStateRepr.kqR6 kqE) ρ; rw [r6.1, r6.2.1] at r7
+  change (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR7 kqE)).eval ρ = _ ∧
+    noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR7 kqE)) ρ = true ∧
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR7 kqE)).costAt ρ ≤ _ at r7
+  have r8 := auxLift_optSumRight?_all (E2E.Dsl.E2EStateRepr.kqR7 kqE) ρ; rw [r7.1, r7.2.1] at r8
+  change (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR8 kqE)).eval ρ = _ ∧
+    noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR8 kqE)) ρ = true ∧
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR8 kqE)).costAt ρ ≤ _ at r8
+  have r9 := auxLift_optSumRight?_all (E2E.Dsl.E2EStateRepr.kqR8 kqE) ρ; rw [r8.1, r8.2.1] at r9
+  change (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR9 kqE)).eval ρ = _ ∧
+    noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR9 kqE)) ρ = true ∧
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR9 kqE)).costAt ρ ≤ _ at r9
+  have r10 := auxLift_optSumRight?_all (E2E.Dsl.E2EStateRepr.kqR9 kqE) ρ; rw [r9.1, r9.2.1] at r10
+  change (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR10 kqE)).eval ρ = _ ∧
+    noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR10 kqE)) ρ = true ∧
+    (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (E2E.Dsl.E2EStateRepr.kqR10 kqE)).costAt ρ ≤ _ at r10
+  have pTest := auxLift_optSumLeft?_all (E2E.Dsl.E2EStateRepr.kqR8 kqE) ρ; rw [r8.1, r8.2.1] at pTest
+  have pRev := auxLift_optSumLeft?_all (E2E.Dsl.E2EStateRepr.kqR10 kqE) ρ; rw [r10.1, r10.2.1] at pRev
+  have pInitO := auxLift_optSumLeft?_all (E2E.Dsl.E2EStateRepr.kqR4 kqE) ρ; rw [r4.1, r4.2.1] at pInitO
+  have pInitN := auxLift_optSumLeft?_all (E2E.Dsl.E2EStateRepr.kqR5 kqE) ρ; rw [r5.1, r5.2.1] at pInitN
+  have pAccO := auxLift_optSumLeft?_all (E2E.Dsl.E2EStateRepr.kqR6 kqE) ρ; rw [r6.1, r6.2.1] at pAccO
+  have pAccN := auxLift_optSumLeft?_all (E2E.Dsl.E2EStateRepr.kqR7 kqE) ρ; rw [r7.1, r7.2.1] at pAccN
+  have pCorr := auxLift_optSumLeft?_all (E2E.Dsl.E2EStateRepr.kqR1 kqE) ρ; rw [r1.1, r1.2.1] at pCorr
+  exact ⟨⟨pTest.1, pTest.2.1, pTest.2.2.trans (by pm_omega)⟩, ⟨pRev.1, pRev.2.1, pRev.2.2.trans (by pm_omega)⟩,
+    ⟨pInitO.1, pInitO.2.1, pInitO.2.2.trans (by pm_omega)⟩, ⟨pInitN.1, pInitN.2.1, pInitN.2.2.trans (by pm_omega)⟩,
+    ⟨pAccO.1, pAccO.2.1, pAccO.2.2.trans (by pm_omega)⟩, ⟨pAccN.1, pAccN.2.1, pAccN.2.2.trans (by pm_omega)⟩,
+    ⟨pCorr.1, pCorr.2.1, pCorr.2.2.trans (by pm_omega)⟩⟩
 
 private theorem liftE2EExpr_kiQueryOkE_roQuery_noExecOpLoop_and_costAt
     {S : SignalPqxdh.Setup} {Pt : Type} {ℓ : ℕ} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
@@ -1749,9 +2162,108 @@ private theorem liftE2EExpr_kiQueryOkE_roQuery_noExecOpLoop_and_costAt
         (decT := decT) (encT := encT) nPrins nInst (Γ := [τ0]) (.fst (.var .zero)) (.snd (.var .zero)))
     noExecOpLoop e (.cons (d, keyIndQenc (S := S) (ℓ := ℓ) (Pt := Pt) (.roQuery sec)) .nil) = true ∧
       e.costAt (.cons (d, keyIndQenc (S := S) (ℓ := ℓ) (Pt := Pt) (.roQuery sec)) .nil) ≤ 700 := by
-  dsimp only; constructor
-  · simp_kiQueryOk [E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr, noExecOpLoop]
-  · simp_kiQueryOk [E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr, Expr.costAt, Nat.reduceAdd]; omega
+  dsimp only
+  unfold E2E.Dsl.E2EStateRepr.kiQueryOkE E2E.Dsl.E2EStateRepr.bhDrvKiQueryOkE
+    E2E.Dsl.PqxdhSimTypes.eLet E2E.Dsl.PqxdhSimTypes.eCaseOpt
+  dsimp only [E2E.Dsl.PqxdhSimTypes.v, E2E.Dsl.PqxdhSimTypes.Ext.wk]
+  rw [auxLift_letE, auxLift_and, auxLift_letE, auxLift_ite,
+    auxLift_caseOpt, auxLift_caseOpt, auxLift_caseOpt, auxLift_caseOpt, auxLift_caseOpt]
+  let τ0 : Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ) :=
+    .prod (E2E.Dsl.E2EStateRepr.e2eDrvStateTy S ℓ) (SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQT S)
+  let τ1 : Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ) :=
+    .prod (E2E.Dsl.E2EStateRepr.e2eMirrorBaseTy S ℓ) (SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQT S)
+  set ρ0 : Env (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftCtx (Pt := Pt) [τ0]) :=
+    Env.cons (d, keyIndQenc (S := S) (ℓ := ℓ) (Pt := Pt) (.roQuery sec)) .nil
+  set ρ1 : Env (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftCtx (Pt := Pt) [τ0, τ0]) :=
+    Env.cons ((E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt)
+      (.pair (.fst (.var .zero)) (.snd (.var .zero)))).eval ρ0) ρ0
+  set ρ2 : Env (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftCtx (Pt := Pt) [τ1, τ0, τ0]) :=
+    Env.cons ((E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt)
+      (.pair (E2E.Dsl.E2EStateRepr.drvBase (.fst (.var .zero))) (.snd (.var .zero)))).eval ρ1) ρ1
+  let eK1 : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) [τ0, τ0]
+      (SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQT S) := .snd (.var .zero)
+  let eK2 : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) [τ1, τ0, τ0]
+      (SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQT S) := .snd (.var .zero)
+  have hρ1_snd : (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) eK1).eval ρ1 =
+      keyIndQenc (S := S) (ℓ := ℓ) (Pt := Pt) (.roQuery sec) := by
+    simp only [ρ1, ρ0, eK1, E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr,
+      Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftVar, Expr.eval, Env.get]
+  have hρ2_snd : (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) eK2).eval ρ2 =
+      keyIndQenc (S := S) (ℓ := ℓ) (Pt := Pt) (.roQuery sec) := by
+    simp only [ρ2, eK2, E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr,
+      Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftVar, Expr.eval, Env.get]
+    exact hρ1_snd
+  obtain ⟨_, _, _, _, hAccO1, _, hCorr1⟩ := auxLift_kqRoQuery_projs eK1 ρ1 sec
+    hρ1_snd rfl (by simp only [eK1, E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr, Expr.costAt]; omega)
+  obtain ⟨hTest2, hRev2, hInitO2, hInitN2, _, _, _⟩ := auxLift_kqRoQuery_projs eK2 ρ2 sec
+    hρ2_snd rfl (by simp only [eK2, E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr, Expr.costAt]; omega)
+  have hIsTest := auxLift_isSomeE_all (E2E.Dsl.E2EStateRepr.kqAsTestSession? eK2) ρ2
+  have hIsRev := auxLift_isSomeE_all (E2E.Dsl.E2EStateRepr.kqAsRevealDhSecrets? eK2) ρ2
+  have hOr := auxLift_orE_all
+    (E2E.Dsl.PqxdhSimTypes.isSomeE (E2E.Dsl.E2EStateRepr.kqAsTestSession? eK2))
+    (E2E.Dsl.PqxdhSimTypes.isSomeE (E2E.Dsl.E2EStateRepr.kqAsRevealDhSecrets? eK2)) ρ2
+  have hOrEval : (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt)
+      (E2E.Dsl.PqxdhSimTypes.orE (E2E.Dsl.PqxdhSimTypes.isSomeE (E2E.Dsl.E2EStateRepr.kqAsTestSession? eK2))
+        (E2E.Dsl.PqxdhSimTypes.isSomeE (E2E.Dsl.E2EStateRepr.kqAsRevealDhSecrets? eK2)))).eval ρ2 = false := by
+    rw [hOr.1, hIsTest.1, hIsRev.1, hTest2.1, hRev2.1]; rfl
+  have hAccHdr : (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt)
+      (E2E.Dsl.E2EStateRepr.kqAcceptHdr? eK2)).eval ρ2 = none ∧
+      noExecOpLoop (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt)
+      (E2E.Dsl.E2EStateRepr.kqAcceptHdr? eK2)) ρ2 = true ∧
+      (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt)
+      (E2E.Dsl.E2EStateRepr.kqAcceptHdr? eK2)).costAt ρ2 ≤ 150 := by
+    unfold E2E.Dsl.E2EStateRepr.kqAcceptHdr? E2E.Dsl.PqxdhSimTypes.eLet E2E.Dsl.PqxdhSimTypes.eCaseOpt
+    dsimp only [E2E.Dsl.PqxdhSimTypes.v, E2E.Dsl.PqxdhSimTypes.Ext.wk]
+    rw [auxLift_letE, auxLift_caseOpt]
+    set ρ3 : Env (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftCtx (Pt := Pt)
+        [SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQT S, τ1, τ0, τ0]) :=
+      Env.cons ((E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) eK2).eval ρ2) ρ2
+    let eK3 : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT)
+        [SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQT S, τ1, τ0, τ0]
+        (SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndQT S) := .var .zero
+    obtain ⟨_, _, _, _, hAO, hAN, _⟩ := auxLift_kqRoQuery_projs eK3 ρ3 sec
+      (by simp only [ρ3, eK3, E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr,
+        Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftVar, Expr.eval, Env.get]; exact hρ2_snd)
+      rfl (by simp only [eK3, E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr, Expr.costAt]; omega)
+    have hMap := auxLift_optMapE_none (E2E.Dsl.E2EStateRepr.kqAsAcceptNoOPK? eK3)
+      (fun x => .snd (.snd (.snd (.var x)))) ρ3 hAN.1
+    refine ⟨?_, ?_, ?_⟩
+    · dsimp only [Expr.eval]; rw [hAO.1]; exact hMap.1
+    · rw [noExecOpLoop_letE, noExecOpLoop_caseOpt_none hAO.1, hAO.2.1, hMap.2.1, hAN.2.1]; rfl
+    · rw [costAt_letE, costAt_caseOpt_none hAO.1]
+      have h0 : (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) eK2).costAt ρ2 ≤ 5 := by
+        simp only [eK2, E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr, Expr.costAt]; omega
+      have hAOc := hAO.2.2; have hANc := hAN.2.2; have hMapc := hMap.2.2
+      dsimp only [eK3] at hAOc hANc hMapc; pm_omega
+  constructor
+  · rw [noExecOpLoop_letE, noExecOpLoop_and, noExecOpLoop_letE,
+      noExecOpLoop_ite_false hOrEval,
+      noExecOpLoop_caseOpt_none hInitO2.1, noExecOpLoop_caseOpt_none hInitN2.1,
+      noExecOpLoop_caseOpt_none hAccHdr.1, noExecOpLoop_caseOpt_none hCorr1.1,
+      noExecOpLoop_caseOpt_none hAccO1.1,
+      hOr.2.1, hIsTest.2.1, hIsRev.2.1, hTest2.2.1, hRev2.2.1,
+      hInitO2.2.1, hInitN2.2.1, hAccHdr.2.1, hCorr1.2.1, hAccO1.2.1]
+    rfl
+  · rw [costAt_letE, costAt_and, costAt_letE,
+      costAt_ite_false hOrEval,
+      costAt_caseOpt_none hInitO2.1, costAt_caseOpt_none hInitN2.1,
+      costAt_caseOpt_none hAccHdr.1, costAt_caseOpt_none hCorr1.1,
+      costAt_caseOpt_none hAccO1.1]
+    have hC0 : (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (P := P) (C := C) (K := K)
+        (decT := decT) (encT := encT) (Γ := [τ0]) (.pair (.fst (.var .zero)) (.snd (.var .zero)))).costAt ρ0 ≤ 10 := by
+      simp only [E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr, Expr.costAt]; omega
+    have hC1 : (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (P := P) (C := C) (K := K)
+        (decT := decT) (encT := encT) (Γ := [τ0, τ0]) (.pair (E2E.Dsl.E2EStateRepr.drvBase (.fst (.var .zero))) (.snd (.var .zero)))).costAt ρ1 ≤ 10 := by
+      simp only [E2E.Dsl.E2EStateRepr.drvBase, E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr, Expr.costAt]; omega
+    have hCB : (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (P := P) (C := C) (K := K)
+        (decT := decT) (encT := encT) (Γ := [τ1, τ0, τ0]) (.bool true)).costAt ρ2 = 1 := rfl
+    have hCB1 : (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) (P := P) (C := C) (K := K)
+        (decT := decT) (encT := encT) (Γ := [τ0, τ0]) (.bool true)).costAt ρ1 = 1 := rfl
+    have hOrc := hOr.2.2; have hIsTestc := hIsTest.2.2; have hIsRevc := hIsRev.2.2
+    have hTest2c := hTest2.2.2; have hRev2c := hRev2.2.2; have hInitO2c := hInitO2.2.2
+    have hInitN2c := hInitN2.2.2; have hAccHdrc := hAccHdr.2.2; have hCorr1c := hCorr1.2.2; have hAccO1c := hAccO1.2.2
+    dsimp only [eK1, eK2, ρ1, ρ2] at hC1 hCB hCB1 hOrc hIsTestc hIsRevc hTest2c hRev2c hInitO2c hInitN2c hAccHdrc hCorr1c hAccO1c ⊢
+    pm_omega
 
 private theorem wkTop1_noExecOpLoop {S₀ : Sig} {O : Ops S₀} {Γ : List (Ty S₀)} {a t : Ty S₀}
     (e : Expr O [a] t) (x : a.denote) (ρ : Env Γ) :
@@ -1769,10 +2281,16 @@ private theorem kiQueryOkClampedE_roQuery_noExecOpLoop {S : SignalPqxdh.Setup} {
     (hkq : kqE.eval ρ = keyIndQenc (.roQuery sec)) :
     noExecOpLoop (E2E.Dsl.HaltedStartSessionSim.kiQueryOkClampedE (S := S) (Pt := Pt) (ℓ := ℓ)
       (P := P) (C := C) (K := K) (decT := decT) (encT := encT) b qStart σE kqE) ρ = true := by
-  dsimp only [E2E.Dsl.HaltedStartSessionSim.kiQueryOkClampedE, E2E.Dsl.HaltedStartSessionSim.kiQueryOkE,
-    E2E.Dsl.HaltedStartSessionSim.liftLet1E, noExecOpLoop, Expr.eval]
-  rw [hσ, hkq0, hkq, Bool.true_and, Bool.true_and, wkTop1_noExecOpLoop]
-  simp_kiQueryOk [E2E.Dsl.HaltedStartSessionSim.liftE2EExpr, noExecOpLoop]
+  unfold E2E.Dsl.HaltedStartSessionSim.kiQueryOkClampedE E2E.Dsl.HaltedStartSessionSim.kiQueryOkE
+    E2E.Dsl.HaltedStartSessionSim.liftLet1E
+  rw [noExecOpLoop_letE]
+  have hp : noExecOpLoop (Expr.pair σE kqE) ρ = true := by
+    simp only [noExecOpLoop, hσ, hkq0, Bool.and_self]
+  rw [hp, Bool.true_and]
+  have hev : (Expr.pair σE kqE).eval ρ = (σE.eval ρ, keyIndQenc (S := S) (ℓ := ℓ) (Pt := Pt) (.roQuery sec)) := by
+    simp only [Expr.eval, hkq]
+  rw [hev, wkTop1_noExecOpLoop, simLift_eq_auxLift]
+  exact (liftE2EExpr_kiQueryOkE_roQuery_noExecOpLoop_and_costAt _ _ (σE.eval ρ) sec).1
 
 private theorem pqxdh1KeyRealStepClampedC_roQuery_compBoundL {S : SignalPqxdh.Setup}
     {Pt : Type} {ℓ : ℕ} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
@@ -1796,13 +2314,13 @@ private theorem pqxdh1KeyRealStepClampedC_roQuery_compBoundL {S : SignalPqxdh.Se
   refine .bind_ret rfl (.bind_ret rfl
     (.caseSum_inr rfl rfl (.caseSum_inr rfl rfl (.caseSum_inr rfl rfl (.caseSum_inr rfl rfl
       (.caseSum_inr rfl rfl (.caseSum_inr rfl rfl (.caseSum_inr rfl rfl (.caseSum_inr rfl rfl
-        (.caseSum_inr rfl rfl (.caseSum_inl rfl rfl (.static _ _ ?_) (Dl := 22000) (by dsimp only [Expr.costAt]; omega))
-          (Dr := 22264) (by dsimp only [Expr.costAt]; omega)) (Dr := 22276) (by dsimp only [Expr.costAt]; omega))
-        (Dr := 22288) (by dsimp only [Expr.costAt]; omega)) (Dr := 22300) (by dsimp only [Expr.costAt]; omega))
-      (Dr := 22312) (by dsimp only [Expr.costAt]; omega)) (Dr := 22324) (by dsimp only [Expr.costAt]; omega))
-      (Dr := 22336) (by dsimp only [Expr.costAt]; omega)) (Dr := 22348) (by dsimp only [Expr.costAt]; omega))
-      (Dr := 22360) (by dsimp only [Expr.costAt]; omega))
-    (Dk := 22380) (by dsimp only [Expr.costAt]; omega)) (D := 22500) (Dk := 22400) (by dsimp only [Expr.costAt]; omega)
+        (.caseSum_inr rfl rfl (.caseSum_inl rfl rfl (.static _ _ ?_) (Dl := 22000) (by dsimp only [Expr.costAt]; pm_omega))
+          (Dr := 22264) (by dsimp only [Expr.costAt]; pm_omega)) (Dr := 22276) (by dsimp only [Expr.costAt]; pm_omega))
+        (Dr := 22288) (by dsimp only [Expr.costAt]; pm_omega)) (Dr := 22300) (by dsimp only [Expr.costAt]; pm_omega))
+      (Dr := 22312) (by dsimp only [Expr.costAt]; pm_omega)) (Dr := 22324) (by dsimp only [Expr.costAt]; pm_omega))
+      (Dr := 22336) (by dsimp only [Expr.costAt]; pm_omega)) (Dr := 22348) (by dsimp only [Expr.costAt]; pm_omega))
+      (Dr := 22360) (by dsimp only [Expr.costAt]; pm_omega))
+    (Dk := 22380) (by dsimp only [Expr.costAt]; pm_omega)) (D := 22500) (Dk := 22400) (by dsimp only [Expr.costAt]; pm_omega)
   dsimp only [E2E.Dsl.PqxdhSimBranches.ro1KeyRealB, E2E.Dsl.PqxdhSimTypes.mkStepAPqxdhHooks,
     E2E.Dsl.PqxdhSimTypes.bindV, E2E.Dsl.PqxdhSimTypes.rsE, E2E.Dsl.PqxdhSimTypes.rDrKeyE,
     E2E.Dsl.PqxdhSimTypes.v, E2E.Dsl.PqxdhSimTypes.Ext.wk, E2E.Dsl.TablesHonest.e2eCryptoOp]
@@ -1811,7 +2329,25 @@ private theorem pqxdh1KeyRealStepClampedC_roQuery_compBoundL {S : SignalPqxdh.Se
     SpecLemmas.Reductions.E2E.CompositionCostedTables.e2ePrimOps,
     SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eCryptoOps,
     SpecLemmas.Reductions.E2E.CompositionCostedTables.E2ECryptoOp.cost,
-    Ops.sum, Sum.elim, Comp.cost, Expr.cost]; omega
+    Ops.sum, Sum.elim, Comp.cost, Expr.cost]; pm_omega
+
+private theorem liftSessionComp_ite_bind {Pt : Type} {ℓ : ℕ}
+    {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {Γ : List (Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ))}
+    {a t : Ty (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSig ℓ)}
+    (c : Expr (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT) Γ .bool)
+    (m : Comp (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT)
+      (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSessionTargetIface ℓ) Γ a)
+    (k : Comp (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT)
+      (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSessionTargetIface ℓ) (a :: Γ) t)
+    (f : Comp (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT)
+      (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSessionTargetIface ℓ) Γ t) :
+    E2E.Dsl.HaltedPrefixSubprogsAux.liftSessionComp (Pt := Pt) (.ite c (.bind m k) f) =
+      .ite (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt) c)
+        (.bind (E2E.Dsl.HaltedPrefixSubprogsAux.liftSessionComp (Pt := Pt) m)
+               (E2E.Dsl.HaltedPrefixSubprogsAux.liftSessionComp (Pt := Pt) k))
+        (E2E.Dsl.HaltedPrefixSubprogsAux.liftSessionComp (Pt := Pt) f) := rfl
 
 private theorem kiStepHaltedClampedC_roQuery_compBoundL {S : SignalPqxdh.Setup} {Pt : Type} {ℓ : ℕ}
     {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
@@ -1850,32 +2386,23 @@ private theorem kiStepHaltedClampedC_roQuery_compBoundL {S : SignalPqxdh.Setup} 
     (.snd (.var (.succ .zero))) (.fst .v0)
   have hkMir : (E2E.Dsl.HaltedPrefixSubprogsAux.liftSessionComp (Pt := Pt) kMir).cost ≤ 1250 := by
     rw [E2E.Dsl.HaltedPrefixSubprogsAux.liftSessionComp_cost]
-    dsimp only [kMir, Comp.cost, Expr.cost, Expr.v0] at hset hmir ⊢; omega
+    dsimp only [kMir, Comp.cost, Expr.cost, Expr.v0] at hset hmir ⊢; pm_omega
   have hBody : CompBoundL (E2E.Dsl.HaltedPrefixSubprogsAux.liftSessionComp (Pt := Pt)
       (E2E.Dsl.HaltedPrefixSubprogs.kiStepBodyClampedC (P := P) (C := C) (K := K)
         (decT := decT) (encT := encT) qStart b)) ρ_b 183500 := by
-    change CompBoundL (Comp.ite (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt)
-        (E2E.Dsl.E2EStateRepr.kiQueryOkE b.q_total nInst (.fst .v0) (.snd .v0)))
-      (Comp.bind (E2E.Dsl.HaltedPrefixSubprogsAux.liftSessionComp (Pt := Pt)
-          (E2E.Dsl.PqxdhSim.pqxdh1KeyRealStepClampedC (Pt := Pt) ℓ S P C K decT encT
-            (SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSessionTargetIface ℓ) b.q_total (Γ := [τ0])
-            (E2E.Dsl.StartAndExtSmAux.drvSt (.fst .v0)) (.snd .v0)))
-        (E2E.Dsl.HaltedPrefixSubprogsAux.liftSessionComp (Pt := Pt) kMir))
-      (E2E.Dsl.HaltedPrefixSubprogsAux.liftSessionComp (Pt := Pt)
-        (Comp.ret (O := SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eOps ℓ P C K decT encT)
-          (I := SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eSessionTargetIface ℓ) (Γ := [τ0])
-          (t := .prod SpecLemmas.Reductions.E2E.CompositionCostedTables.keyIndRT (E2E.Dsl.E2EStateRepr.e2eDrvStateTy S ℓ))
-          (.pair (.inl .unit) (.fst .v0))))) ρ_b 183500
+    unfold E2E.Dsl.HaltedPrefixSubprogs.kiStepBodyClampedC
+    dsimp only []
+    rw [liftSessionComp_ite_bind]
     refine .ite hOkNo
-      (fun _ => .bind_cost (pqxdh1KeyRealStepClampedC_roQuery_compBoundL b.q_total (σE.eval ρ) sec) (D := 178000) (by omega))
-      (fun _ => .static _ _ (D := 1300) (by rw [E2E.Dsl.HaltedPrefixSubprogsAux.liftSessionComp_cost]; simp only [Comp.cost, Expr.cost, Expr.v0]; omega))
+      (fun _ => .bind_cost (pqxdh1KeyRealStepClampedC_roQuery_compBoundL b.q_total (σE.eval ρ) sec) (D := 178000) (by dsimp only [kMir] at hkMir; pm_omega))
+      (fun _ => .static _ _ (D := 1300) (by rw [E2E.Dsl.HaltedPrefixSubprogsAux.liftSessionComp_cost]; simp only [Comp.cost, Expr.cost, Expr.v0]; pm_omega))
       (by have : (E2E.Dsl.HaltedPrefixSubprogsAux.liftE2EExpr (Pt := Pt)
-            (E2E.Dsl.E2EStateRepr.kiQueryOkE b.q_total nInst (Γ := [τ0]) (.fst .v0) (.snd .v0))).costAt ρ_b ≤ 700 := hOkCost
-          split_ifs <;> omega)
+            (E2E.Dsl.E2EStateRepr.kiQueryOkE b.q_total (min qStart (min b.q_total S.N_send_tot)) (Γ := [τ0]) (.fst .v0) (.snd .v0))).costAt ρ_b ≤ 700 := hOkCost
+          split_ifs <;> pm_omega)
   dsimp only [E2E.Dsl.HaltedPrefixSubprogs.kiStepHaltedClampedC, E2E.Dsl.HaltedPrefixSubprogsAux.lift1Comp]
   refine .bind_cost (Dc := 6 * (σE.costAt ρ + kqE.costAt ρ) + 183600)
-    (.bind_ret (by simp only [noExecOpLoop, hσ, hkq0, Bool.and_self]) ?_ (Dk := 183500) (by simp only [Expr.costAt]; omega))
-    (by simp only [Comp.cost, Expr.cost, Expr.v0]; omega)
+    (.bind_ret (by simp only [noExecOpLoop, hσ, hkq0, Bool.and_self]) ?_ (Dk := 183500) (by simp only [Expr.costAt]; pm_omega))
+    (by simp only [Comp.cost, Expr.cost, Expr.v0]; pm_omega)
   dsimp only [Expr.eval]; rw [hkq]
   exact hBody.renComp Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.wk1Ren
     (fun {v} x => by cases x with | zero => rfl | succ w => nomatch w)
@@ -1924,20 +2451,20 @@ private theorem kindHandleHalted_roQuery_compBoundL
   let ρ_ki : Env Γ_ki := .cons (keyIndQenc (.roQuery sec)) (.cons (.inl (keyIndQenc (.roQuery sec)))
     (.cons s (.cons (.inl (.inl (keyIndQenc (.roQuery sec)))) .nil)))
   dsimp only [E2E.Dsl.KindRedHalted.kindHandleHalted]
-  refine .caseSum_inl rfl rfl ?_ (Dl := 6 * okRoCost + 122 * (mirRoCost + 148) + 45) (Nat.le_trans (by clear * -; omega : 6 * 1 + _ + 3 ≤ _) hD)
-  refine .caseSum_inl rfl rfl ?_ (Dl := 6 * okRoCost + 122 * (mirRoCost + 148) + 30) (by refine (?_ : 6 * 1 + _ + 3 ≤ _); clear * -; omega)
+  refine .caseSum_inl rfl rfl ?_ (Dl := 6 * okRoCost + 122 * (mirRoCost + 148) + 45) (Nat.le_trans (by clear * -; pm_omega : 6 * 1 + _ + 3 ≤ _) hD)
+  refine .caseSum_inl rfl rfl ?_ (Dl := 6 * okRoCost + 122 * (mirRoCost + 148) + 30) (by refine (?_ : 6 * 1 + _ + 3 ≤ _); clear * -; pm_omega)
   refine .ite (hOkNo (.fst .v2) .v0 ρ_ki sec rfl rfl rfl)
     (fun _ => .static _ _ (D := 122 * (mirRoCost + 148)) (by
       have hm := hMirRo (Γ := keyIndRT (ℓ := ℓ) (Pt := Pt) :: Γ_ki) (.fst .v3) .v1 .v0
       simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v3, e2eKeyIndTargetIface] at hm ⊢
-      clear * - hm; omega))
-    (fun _ => .static _ _ (D := 122 * 10) (by simp only [Comp.cost, Expr.cost, Expr.v2]; clear * -; omega))
+      clear * - hm; pm_omega))
+    (fun _ => .static _ _ (D := 122 * 10) (by simp only [Comp.cost, Expr.cost, Expr.v2]; clear * -; pm_omega))
     (by have hok := hOkRo (Γ := Γ_ki) (.fst .v2) .v0 ρ_ki sec rfl
         dsimp only [ρ_ki] at hok; simp only [Expr.costAt, Expr.v0, Expr.v2] at hok ⊢
         have hIf : ∀ c : Bool, (if c = true then 122 * (mirRoCost + 148) else 122 * 10) ≤ 122 * (mirRoCost + 148) :=
-          fun c => by cases c <;> simp only [↓reduceIte, Bool.false_eq_true, le_refl]; clear * -; omega
+          fun c => by cases c <;> simp only [↓reduceIte, Bool.false_eq_true, le_refl]; clear * -; pm_omega
         have hIf0 := hIf ((subs.kiQueryOkE b qStart (.fst .v2) .v0).eval ρ_ki)
-        dsimp only [ρ_ki, Expr.v0, Expr.v2] at hIf0; clear * - hok hIf0; omega)
+        dsimp only [ρ_ki, Expr.v0, Expr.v2] at hIf0; clear * - hok hIf0; pm_omega)
 
 private theorem prefixHandlePrePostHalted_roQuery_compBoundL
     {S : SignalPqxdh.Setup} {Pt : Type} {ℓ : ℕ} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
@@ -1961,16 +2488,16 @@ private theorem prefixHandlePrePostHalted_roQuery_compBoundL
       kqE.eval ρ0 = keyIndQenc (.roQuery sec) →
       CompBoundL (E2E.Dsl.PrefixRedHalted.prefixKiStepHaltedC subs b σHE kqE) ρ0 187000 := fun σHE kqE ρ0 hσ hkq0 hσc hkqc hkq => by
     dsimp only [E2E.Dsl.PrefixRedHalted.prefixKiStepHaltedC]
-    refine .bind_ret (by simp only [noExecOpLoop, hσ, hkq0, Bool.and_self]) (.bind_cost (Dc := 185030) ?_ (by simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1]; omega))
-      (Dk := 186900) (by simp only [Expr.costAt, hσc, hkqc]; omega)
+    refine .bind_ret (by simp only [noExecOpLoop, hσ, hkq0, Bool.and_self]) (.bind_cost (Dc := 185030) ?_ (by simp only [Comp.cost, Expr.cost, Expr.v0, Expr.v1]; pm_omega))
+      (Dk := 186900) (by simp only [Expr.costAt, hσc, hkqc]; pm_omega)
     convert hKi (.fst (.fst .v0)) (.snd .v0) (.cons (σHE.eval ρ0, kqE.eval ρ0) ρ0) sec rfl rfl hkq using 1
     all_goals first | simp only [Expr.costAt, Expr.v0] | rfl
   exact ⟨by dsimp only [E2E.Dsl.PrefixRedHalted.prefixHandlePreHalted]
-            exact .caseSum_inl rfl rfl (.caseSum_inl rfl rfl (.bind_cost (hStep .v2 .v0 _ rfl rfl rfl rfl rfl) (by simp only [Comp.cost, Expr.cost, Expr.v0]; omega))
-              (Dl := 187500) (by dsimp only [Expr.costAt, Expr.v0]; omega)) (Dl := 188000) (by dsimp only [Expr.costAt, Expr.v1]; omega),
+            exact .caseSum_inl rfl rfl (.caseSum_inl rfl rfl (.bind_cost (hStep .v2 .v0 _ rfl rfl rfl rfl rfl) (by simp only [Comp.cost, Expr.cost, Expr.v0]; pm_omega))
+              (Dl := 187500) (by dsimp only [Expr.costAt, Expr.v0]; pm_omega)) (Dl := 188000) (by dsimp only [Expr.costAt, Expr.v1]; pm_omega),
          by dsimp only [E2E.Dsl.PrefixRedHalted.prefixHandlePostHalted]
-            exact .caseSum_inl rfl rfl (.caseSum_inl rfl rfl (hStep .v2 .v0 _ rfl rfl rfl rfl rfl) (by dsimp only [Expr.costAt, Expr.v0]; omega))
-              (Dl := 188000) (by dsimp only [Expr.costAt, Expr.v1]; omega)⟩
+            exact .caseSum_inl rfl rfl (.caseSum_inl rfl rfl (hStep .v2 .v0 _ rfl rfl rfl rfl rfl) (by dsimp only [Expr.costAt, Expr.v0]; pm_omega))
+              (Dl := 188000) (by dsimp only [Expr.costAt, Expr.v1]; pm_omega)⟩
 
 theorem redsHalted_kindRed_roQuery_compBoundL (S : SignalPqxdh.Setup) (ℓ : ℕ) (Pt : Type)
     (P : SignalPqxdh.Primitives) (C : Crypto) (K : MlKem)
@@ -1983,7 +2510,7 @@ theorem redsHalted_kindRed_roQuery_compBoundL (S : SignalPqxdh.Setup) (ℓ : ℕ
       (.cons s (.cons ((e2eTargetGameCodec S ℓ Pt).qenc (.inl (.inl (.roQuery sec)))) .nil))
       (122 * (2 * bits (onlineClampedBudget b).q_total + 1610)) :=
   kindHandleHalted_roQuery_compBoundL _ (onlineClampedBudget b) qStart qInst qep
-    710 (2 * bits (onlineClampedBudget b).q_total + 1250) _ (by omega)
+    710 (2 * bits (onlineClampedBudget b).q_total + 1250) _ (by pm_omega)
     (fun σE kqE ρ0 sec0 hσ hkq0 hkq => kiQueryOkClampedE_roQuery_noExecOpLoop (onlineClampedBudget b) qStart σE kqE ρ0 sec0 hσ hkq0 hkq)
     (fun σE kqE ρ0 sec0 hkq => E2E.Dsl.CompositionHaltedRedsCost.kiQueryOkClampedE_roQuery_costAt_le (onlineClampedBudget b) qStart σE kqE ρ0 sec0 hkq)
     (fun σE kqE krE => E2E.Dsl.CompositionHaltedRedsCost.mirrorClampedE_cost_bits (onlineClampedBudget b) σE kqE krE) s sec
@@ -2135,13 +2662,13 @@ theorem haltedPureKindRedCd_perKind_cost_le (S : SignalPqxdh.Setup) (ℓ : ℕ) 
   have hdsl := dsl_phase_cost_le_totalCost Rk (cnt 0)
   have hRo122 := Nat.mul_le_mul_left 122 (E2E.Dsl.PrefixRedHaltedByKind.roStep_mul_le_roTableTerm
     (min b.q_on b.q_total) (min b.q_ro b.q_total) qStart qDR (2 * bits b_on.q_total + 1610)
-    (by dsimp only [b_on, onlineClampedBudget]; omega))
+    (by dsimp only [b_on, onlineClampedBudget]; pm_omega))
   change _ ≤ 122 * bhE2ECostBudgetByKind S b qStart qDR qInst qep ℓ
   rw [E2E.Dsl.PrefixRedHaltedByKind.bhE2ECostBudgetByKind_eq_online_add_roTable]
   dsimp only [Rk, haltedPureKindRedCd, cnt, qDR, qInst, b_on, bhKindCounts, E2E.Dsl.PrefixRedHaltedByKind.onlineClampedBudget] at hOn hdsl hRo122 ⊢
   have : min b.q_ro b.q_total * (122 * (2 * bits (min b.q_on b.q_total) + 1610)) =
       122 * (min b.q_ro b.q_total * (2 * bits (min b.q_on b.q_total) + 1610)) := by ring
-  omega
+  pm_omega
 
 theorem haltedPurePrefixRed2Cd_perKind_cost_le (S : SignalPqxdh.Setup) (ℓ : ℕ) (Pt : Type)
     [BitCodec Pt] (MP : ModelPrimArgs ℓ Pt) (qep w : ℕ) (hw : 0 < w)
@@ -2163,14 +2690,14 @@ theorem haltedPurePrefixRed2Cd_perKind_cost_le (S : SignalPqxdh.Setup) (ℓ : �
       (Nat.le_max_right (prefixLiftIface ℓ Pt MP w hw).uCost _))
   have hdsl : (Rp.init.cost + Rp.chDone.cost + Rp.resume.cost + Rp.finish.cost) +
       cnt 0 * max Rp.handlePre.cost Rp.handlePost.cost ≤ 2 * Rp.totalCost (cnt 0) := by
-    unfold TwoStageCostedReduction.totalCost; omega
+    unfold TwoStageCostedReduction.totalCost; pm_omega
   have hRo122 := Nat.mul_le_mul_left 122 (E2E.Dsl.PrefixRedHaltedByKind.roStep_mul_le_roTableTerm
-    (min b.q_on b.q_total) (min b.q_ro b.q_total) qStart qDR 1689 (by omega))
+    (min b.q_on b.q_total) (min b.q_ro b.q_total) qStart qDR 1689 (by pm_omega))
   change _ ≤ 244 * bhE2ECostBudgetByKind S b qStart qDR qInst qep ℓ
   rw [E2E.Dsl.PrefixRedHaltedByKind.bhE2ECostBudgetByKind_eq_online_add_roTable]
   dsimp only [Rp, cnt, qDR, qInst, bhKindCounts, E2E.Dsl.PrefixRedHaltedByKind.onlineClampedBudget] at hOn hdsl hRo122 ⊢
   have : min b.q_ro b.q_total * (122 * 1689) = 122 * (min b.q_ro b.q_total * 1689) := by ring
-  omega
+  pm_omega
 
 end CompCostAtLAndPerKindBudgets
 
@@ -2214,11 +2741,11 @@ private theorem blockAt_codeIte {p : RAMProgram numRegs} {offs : Slots} {dst o l
     BlockAt.singleton (blockAt_cast (o + (lc + 4)) hblk.left.left.left.right
       (by simp only [List.length_append, hlC, Compile.Templates.Branch.iteHead_length])),
     blockAt_cast (o + (lc + 4) + 1) hblk.left.left.right
-      (by simp only [List.length_append, List.length_cons, List.length_nil, hlC, Compile.Templates.Branch.iteHead_length]; omega),
+      (by simp only [List.length_append, List.length_cons, List.length_nil, hlC, Compile.Templates.Branch.iteHead_length]; pm_omega),
     BlockAt.singleton (blockAt_cast (o + (lc + 4) + 1 + lb) hblk.left.right
-      (by simp only [List.length_append, List.length_cons, List.length_nil, hlC, hlB, Compile.Templates.Branch.iteHead_length]; omega)),
+      (by simp only [List.length_append, List.length_cons, List.length_nil, hlC, hlB, Compile.Templates.Branch.iteHead_length]; pm_omega)),
     blockAt_cast (o + (lc + 4) + lb + 2) hblk.right
-      (by simp only [List.length_append, List.length_cons, List.length_nil, hlC, hlB, Compile.Templates.Branch.iteHead_length]; omega)⟩
+      (by simp only [List.length_append, List.length_cons, List.length_nil, hlC, hlB, Compile.Templates.Branch.iteHead_length]; pm_omega)⟩
 
 private theorem blockAt_codeCaseOpt {p : RAMProgram numRegs} {offs : Slots} {dst o le ln ls : Nat}
     {ge gn gs : Gen} (hlE : (ge offs (dst + 1) o).length = le)
@@ -2238,15 +2765,15 @@ private theorem blockAt_codeCaseOpt {p : RAMProgram numRegs} {offs : Slots} {dst
     BlockAt.singleton (blockAt_cast (o + (le + 4)) hblk.left.left.left.left.left.right
       (by simp only [List.length_append, hlE, Compile.Templates.Branch.iteHead_length])),
     blockAt_cast (o + (le + 4) + 1) hblk.left.left.left.left.right
-      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, Compile.Templates.Branch.iteHead_length]; omega),
+      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, Compile.Templates.Branch.iteHead_length]; pm_omega),
     BlockAt.singleton (blockAt_cast (o + (le + 4) + 1 + ln) hblk.left.left.left.right
-      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlN, Compile.Templates.Branch.iteHead_length]; omega)),
+      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlN, Compile.Templates.Branch.iteHead_length]; pm_omega)),
     blockAt_cast (o + (le + 4) + ln + 2) hblk.left.left.right
-      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlN, Compile.Templates.Branch.iteHead_length]; omega),
+      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlN, Compile.Templates.Branch.iteHead_length]; pm_omega),
     blockAt_cast (o + (le + 4) + ln + 2 + 9) hblk.left.right
-      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlN, Compile.Templates.Branch.iteHead_length, Compile.Templates.Branch.payloadCopy_length]; omega),
+      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlN, Compile.Templates.Branch.iteHead_length, Compile.Templates.Branch.payloadCopy_length]; pm_omega),
     blockAt_cast (o + (le + 4) + ln + 2 + 9 + ls) hblk.right
-      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlN, hlS, Compile.Templates.Branch.iteHead_length, Compile.Templates.Branch.payloadCopy_length]; omega)⟩
+      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlN, hlS, Compile.Templates.Branch.iteHead_length, Compile.Templates.Branch.payloadCopy_length]; pm_omega)⟩
 
 private theorem blockAt_codeCaseSum {p : RAMProgram numRegs} {offs : Slots} {dst o le ll lr : Nat}
     {ge gl gr : Gen} (hlE : (ge offs (dst + 1) o).length = le)
@@ -2268,19 +2795,19 @@ private theorem blockAt_codeCaseSum {p : RAMProgram numRegs} {offs : Slots} {dst
     BlockAt.singleton (blockAt_cast (o + (le + 7)) hblk.left.left.left.left.left.left.left.right
       (by simp only [List.length_append, hlE, Compile.Templates.Branch.sumHead_length])),
     blockAt_cast (o + (le + 7) + 1) hblk.left.left.left.left.left.left.right
-      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, Compile.Templates.Branch.sumHead_length]; omega),
+      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, Compile.Templates.Branch.sumHead_length]; pm_omega),
     blockAt_cast (o + (le + 7) + 1 + 9) hblk.left.left.left.left.left.right
-      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, Compile.Templates.Branch.sumHead_length, Compile.Templates.Branch.payloadCopy_length]; omega),
+      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, Compile.Templates.Branch.sumHead_length, Compile.Templates.Branch.payloadCopy_length]; pm_omega),
     blockAt_cast (o + (le + 7) + 1 + 9 + ll) hblk.left.left.left.left.right
-      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlL, Compile.Templates.Branch.sumHead_length, Compile.Templates.Branch.payloadCopy_length]; omega),
+      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlL, Compile.Templates.Branch.sumHead_length, Compile.Templates.Branch.payloadCopy_length]; pm_omega),
     BlockAt.singleton (blockAt_cast (o + (le + 7) + 1 + (9 + ll + 6)) hblk.left.left.left.right
-      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlL, Compile.Templates.Branch.sumHead_length, Compile.Templates.Branch.payloadCopy_length, Compile.Templates.Scalar.copyFin_length]; omega)),
+      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlL, Compile.Templates.Branch.sumHead_length, Compile.Templates.Branch.payloadCopy_length, Compile.Templates.Scalar.copyFin_length]; pm_omega)),
     blockAt_cast (o + (le + 7) + (9 + ll + 6) + 2) hblk.left.left.right
-      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlL, Compile.Templates.Branch.sumHead_length, Compile.Templates.Branch.payloadCopy_length, Compile.Templates.Scalar.copyFin_length]; omega),
+      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlL, Compile.Templates.Branch.sumHead_length, Compile.Templates.Branch.payloadCopy_length, Compile.Templates.Scalar.copyFin_length]; pm_omega),
     blockAt_cast (o + (le + 7) + (9 + ll + 6) + 2 + 9) hblk.left.right
-      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlL, Compile.Templates.Branch.sumHead_length, Compile.Templates.Branch.payloadCopy_length, Compile.Templates.Scalar.copyFin_length]; omega),
+      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlL, Compile.Templates.Branch.sumHead_length, Compile.Templates.Branch.payloadCopy_length, Compile.Templates.Scalar.copyFin_length]; pm_omega),
     blockAt_cast (o + (le + 7) + (9 + ll + 6) + 2 + 9 + lr) hblk.right
-      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlL, hlR, Compile.Templates.Branch.sumHead_length, Compile.Templates.Branch.payloadCopy_length, Compile.Templates.Scalar.copyFin_length]; omega)⟩
+      (by simp only [List.length_append, List.length_cons, List.length_nil, hlE, hlL, hlR, Compile.Templates.Branch.sumHead_length, Compile.Templates.Branch.payloadCopy_length, Compile.Templates.Scalar.copyFin_length]; pm_omega)⟩
 
 theorem ExprOK_ite_at {S₀ : Sig} {O : Ops S₀} {w : Nat} {M : RAMMacros}
     {enc : (b : S₀.Base) → S₀.den b → List Bool} {p : RAMProgram numRegs}
@@ -2296,7 +2823,7 @@ theorem ExprOK_ite_at {S₀ : Sig} {O : Ops S₀} {w : Nat} {M : RAMMacros}
     ExprOK w M enc p o (lc + 4 + (lb + 2 + la)) (Expr.ite x a b) offs dst room
       (fun ρ => tC ρ + (if x.eval ρ then tA ρ else tB ρ) + 6) := by
   rw [show (fun ρ => tC ρ + (if x.eval ρ then tA ρ else tB ρ) + 6) =
-      (fun ρ => tC ρ + (4 + ((if x.eval ρ then tA ρ else tB ρ) + 2))) from funext fun ρ => by omega]
+      (fun ρ => tC ρ + (4 + ((if x.eval ρ then tA ρ else tB ρ) + 2))) from funext fun ρ => by pm_omega]
   refine Compile.Templates.Branch.caseGen (Expr.ite x a b) x (Compile.Templates.Branch.iteHead dst)
     (fun mem fp => mem (fp + (dst + 1))) offs dst room o lc 4 lb la tC
     (fun ρ => if x.eval ρ then tA ρ else tB ρ) hroom
@@ -2309,17 +2836,17 @@ theorem ExprOK_ite_at {S₀ : Sig} {O : Ops S₀} {w : Nat} {M : RAMMacros}
     (fun c => (Compile.Templates.Branch.iteHead_facts dst c).2.2.2.1)
     (fun ρ hb c hF _ => by
       have hpf := Compile.Templates.Scalar.pre_fits hF
-      exact Compile.Templates.Branch.iteHead_safe dst _ (hpf.1 1 (by omega)).1 (hpf.1 1 (by omega)).2
-        (by have := Compile.Templates.Scalar.fits_one hF; unfold Fits at this ⊢; omega))
+      exact Compile.Templates.Branch.iteHead_safe dst _ (hpf.1 1 (by pm_omega)).1 (hpf.1 1 (by pm_omega)).2
+        (by have := Compile.Templates.Scalar.fits_one hF; unfold Fits at this ⊢; pm_omega))
     hbr ?_ hj ?_
   · intro ρ hb ι spec _ _; cases hxv : x.eval ρ
     · obtain ⟨g, hg⟩ := Compile.Templates.Branch.ExprOK.arm hB ρ hb (spec := spec)
       exact ⟨g, hg.mono (fun c h => ⟨h.1, by dsimp only [Bool.false_eq_true, ↓reduceIte] at h; exact h.2.1,
           by simpa only [hxv, Bool.false_eq_true, ↓reduceIte] using (Compile.Templates.Branch.fits_ite h.2.2.1).2⟩)
         (fun c c' _ ⟨hpc, h1, h2, hm, hr⟩ => ⟨hpc, h1, h2, hm, by rw [show (Expr.ite x a b).eval ρ = b.eval ρ by simp only [Expr.eval, hxv, Bool.false_eq_true, ↓reduceIte]]; exact hr⟩) (by simp only [Bool.false_eq_true, ↓reduceIte, le_refl])⟩
-    · exact ⟨id, Compile.Templates.Branch.vacuous fun c ⟨_, _, hr, _, _⟩ => by simp only [Compile.Interface.Repr, ↓reduceIte] at hr; omega⟩
+    · exact ⟨id, Compile.Templates.Branch.vacuous fun c ⟨_, _, hr, _, _⟩ => by simp only [Compile.Interface.Repr, ↓reduceIte] at hr; pm_omega⟩
   · intro ρ hb ι spec _ _; cases hxv : x.eval ρ
-    · exact ⟨id, Compile.Templates.Branch.vacuous fun c ⟨_, _, hr, _, _⟩ => by simp only [Compile.Interface.Repr, Bool.false_eq_true, ↓reduceIte] at hr; omega⟩
+    · exact ⟨id, Compile.Templates.Branch.vacuous fun c ⟨_, _, hr, _, _⟩ => by simp only [Compile.Interface.Repr, Bool.false_eq_true, ↓reduceIte] at hr; pm_omega⟩
     · obtain ⟨g, hg⟩ := Compile.Templates.Branch.ExprOK.arm hA ρ hb (spec := spec)
       exact ⟨g, hg.mono (fun c h => ⟨h.1, by dsimp only [↓reduceIte] at h; exact h.2.1,
           by simpa only [hxv, ↓reduceIte] using (Compile.Templates.Branch.fits_ite h.2.2.1).2⟩)
@@ -2341,10 +2868,10 @@ private theorem gen_unF {Γ : List (Ty S₀)} {t ta : Ty S₀} (e : Expr O Γ t)
     GenOKF w M enc (codeUn ga la fin) (la + k) (max 2 (ra + 1)) F e := by
   obtain ⟨hlA, tA, hbA, okA⟩ := hA
   exact ⟨fun offs dst o => by simp only [codeUn, List.length_append, hlA, hlen], fun ρ => tA ρ + tk,
-    fun ρ => by have := hbA ρ; have := hcost ρ; dsimp only at *; omega,
+    fun ρ => by have := hbA ρ; have := hcost ρ; dsimp only at *; pm_omega,
     fun p offs dst room o hr hblk => by
       simp only [codeUn] at hblk
-      exact hok p offs dst room o tA (by omega) (okA p offs (dst + 1) (room - 1) o (by omega) hblk.left)
+      exact hok p offs dst room o tA (by pm_omega) (okA p offs (dst + 1) (room - 1) o (by pm_omega) hblk.left)
         (blockAt_cast (o + la) hblk.right (by rw [hlA]))⟩
 
 private theorem gen_binF {Γ : List (Ty S₀)} {t ta tb : Ty S₀} (e : Expr O Γ t) (a : Expr O Γ ta)
@@ -2360,12 +2887,12 @@ private theorem gen_binF {Γ : List (Ty S₀)} {t ta tb : Ty S₀} (e : Expr O �
     GenOKF w M enc (codeBin ga gb la lb fin) (la + lb + k) (max 3 (max (ra + 1) (rb + 2))) F e := by
   obtain ⟨hlA, tA, hbA, okA⟩ := hA; obtain ⟨hlB, tB, hbB, okB⟩ := hB
   exact ⟨fun offs dst o => by simp only [codeBin, List.length_append, hlA, hlB, hlen],
-    fun ρ => tA ρ + tB ρ + tk, fun ρ => by have := hbA ρ; have := hbB ρ; have := hcost ρ; dsimp only at *; omega,
+    fun ρ => tA ρ + tB ρ + tk, fun ρ => by have := hbA ρ; have := hbB ρ; have := hcost ρ; dsimp only at *; pm_omega,
     fun p offs dst room o hr hblk => by
       simp only [codeBin] at hblk
-      exact hok p offs dst room o tA tB (by omega) (okA p offs (dst + 1) (room - 1) o (by omega) hblk.left.left)
-        (okB p offs (dst + 2) (room - 2) (o + la) (by omega) (blockAt_cast (o + la) hblk.left.right (by rw [hlA])))
-        (blockAt_cast (o + la + lb) hblk.right (by simp only [List.length_append, hlA, hlB]; omega))⟩
+      exact hok p offs dst room o tA tB (by pm_omega) (okA p offs (dst + 1) (room - 1) o (by pm_omega) hblk.left.left)
+        (okB p offs (dst + 2) (room - 2) (o + la) (by pm_omega) (blockAt_cast (o + la) hblk.left.right (by rw [hlA])))
+        (blockAt_cast (o + la + lb) hblk.right (by simp only [List.length_append, hlA, hlB]; pm_omega))⟩
 
 theorem compileExpr_okAtL {P : O.Op → Prop} (E : ExtCode O) (hE : ExtOKOn P w M enc B E)
     (hB : 28 ≤ B) (hw : 23 * w + 30 ≤ 128 * B) :
@@ -2424,8 +2951,8 @@ theorem compileExpr_okAtL {P : O.Op → Prop} (E : ExtCode O) (hE : ExtOKOn P w 
           simp only [compileExpr, codeTern] at hblk; dsimp only [exprReq] at hr
           exact Compile.Templates.Tables.tset_ok (by omega) (okM p offs (dst + 1) (room - 1) o (by omega) hblk.left.left.left)
             (okI p offs (dst + 2) (room - 2) (o + exprLen E m) (by omega) (blockAt_cast (o + exprLen E m) hblk.left.left.right (by rw [hlM])))
-            (okA p offs (dst + 3) (room - 3) (o + exprLen E m + exprLen E i) (by omega) (blockAt_cast (o + exprLen E m + exprLen E i) hblk.left.right (by simp only [List.length_append, hlM, hlI]; try omega)))
-            (blockAt_cast (o + exprLen E m + exprLen E i + exprLen E a) hblk.right (by simp only [List.length_append, hlM, hlI, hlA]; try omega))⟩
+            (okA p offs (dst + 3) (room - 3) (o + exprLen E m + exprLen E i) (by omega) (blockAt_cast (o + exprLen E m + exprLen E i) hblk.left.right (by simp only [List.length_append, hlM, hlI]; omega)))
+            (blockAt_cast (o + exprLen E m + exprLen E i + exprLen E a) hblk.right (by simp only [List.length_append, hlM, hlI, hlA]; omega))⟩
   | _, _, .letE x b, h => by
       obtain ⟨hlX, tX, hbX, okX⟩ := compileExpr_okAtL E hE hB hw x h.1
       obtain ⟨hlB, tB, hbB, okB⟩ := compileExpr_okAtL E hE hB hw b h.2
@@ -2509,14 +3036,14 @@ private theorem genCF_ite_at {w B : Nat} {M : RAMMacros}
     GenOKCF w M enc A (codeIte gb gc gd lb lc ld) (lb + 4 + (ld + 2 + lc))
       (max 2 (max (rb + 1) (max rc rd))) (fun ρ => Fb ρ + (if b.eval ρ then Fc ρ else Fd ρ) + B) (Comp.ite b c d) := by
   obtain ⟨hlB, tB, hbB, okB⟩ := hBc; obtain ⟨hlC, tC, hbC, okC⟩ := hC; obtain ⟨hlD, tD, hbD, okD⟩ := hD
-  exact ⟨fun offs dst o => by simp only [codeIte, List.length_append, List.length_cons, List.length_nil, hlB, hlC, hlD, Compile.Templates.Branch.iteHead_length]; omega,
+  exact ⟨fun offs dst o => by simp only [codeIte, List.length_append, List.length_cons, List.length_nil, hlB, hlC, hlD, Compile.Templates.Branch.iteHead_length]; pm_omega,
     fun ρ => tB ρ + (if b.eval ρ then tC ρ else tD ρ) + 6,
-    fun ρ => by have := hbB ρ; have := hbC ρ; have := hbD ρ; dsimp only; split_ifs <;> omega,
+    fun ρ => by have := hbB ρ; have := hbC ρ; have := hbD ρ; dsimp only; split_ifs <;> pm_omega,
     fun p offs dst room o hr hblk => by
       obtain ⟨hB', hH, hbr, hD', hj, hC'⟩ := blockAt_codeIte (hlB _ _ _) (hlD _ _ _) hblk
-      exact Compile.Templates.Comp.CompOKG_ite b c d offs dst room o lb lc ld tB tC tD (by omega)
-        (okB p offs (dst + 1) (room - 1) o (by omega) hB') hH hbr
-        (okD p offs dst room _ (by omega) hD') hj (okC p offs dst room _ (by omega) hC')⟩
+      exact Compile.Templates.Comp.CompOKG_ite b c d offs dst room o lb lc ld tB tC tD (by pm_omega)
+        (okB p offs (dst + 1) (room - 1) o (by pm_omega) hB') hH hbr
+        (okD p offs dst room _ (by pm_omega) hD') hj (okC p offs dst room _ (by pm_omega) hC')⟩
 
 private theorem genCF_caseOpt_at {w B : Nat} {M : RAMMacros}
     {enc : (b : S₀.Base) → S₀.den b → List Bool} {A : AnsPred I}
@@ -2528,19 +3055,19 @@ private theorem genCF_caseOpt_at {w B : Nat} {M : RAMMacros}
       (max 4 (max (re + 1) (max rn (rs + 3))))
       (fun ρ => Fe ρ + Option.elim (e.eval ρ) (Fn ρ) (fun v => Fs (.cons v ρ)) + B) (Comp.caseOpt e n s) := by
   obtain ⟨hlE, tE, hbE, okE⟩ := hE; obtain ⟨hlN, tN, hbN, okN⟩ := hN; obtain ⟨hlS, tS, hbS, okS⟩ := hS
-  exact ⟨fun offs dst o => by simp only [codeCaseOpt, List.length_append, List.length_cons, List.length_nil, hlE, hlN, hlS, Compile.Templates.Branch.iteHead_length, Compile.Templates.Branch.payloadCopy_length, Compile.Templates.Scalar.copyFin_length]; omega,
+  exact ⟨fun offs dst o => by simp only [codeCaseOpt, List.length_append, List.length_cons, List.length_nil, hlE, hlN, hlS, Compile.Templates.Branch.iteHead_length, Compile.Templates.Branch.payloadCopy_length, Compile.Templates.Scalar.copyFin_length]; pm_omega,
     fun ρ => tE ρ + (4 + (Compile.Templates.Branch.caseOptArm e tN tS ρ + 2)),
     fun ρ => by
       have : Compile.Templates.Branch.caseOptArm e tN tS ρ ≤ Option.elim (e.eval ρ) (Fn ρ) (fun v => Fs (.cons v ρ)) + 15 := by
         unfold Compile.Templates.Branch.caseOptArm; cases e.eval ρ with
-        | none => have := hbN ρ; simp only [Option.elim]; omega
-        | some v => have := hbS (.cons v ρ); simp only [Option.elim]; omega
-      have := hbE ρ; dsimp only; omega,
+        | none => have := hbN ρ; simp only [Option.elim]; pm_omega
+        | some v => have := hbS (.cons v ρ); simp only [Option.elim]; pm_omega
+      have := hbE ρ; dsimp only; pm_omega,
     fun p offs dst room o hr hblk => by
       obtain ⟨hE', hH, hbr, hN', hj, hpc, hS', hfin⟩ := blockAt_codeCaseOpt (hlE _ _ _) (hlN _ _ _) (hlS _ _ _) hblk
-      exact Compile.Templates.Comp.CompOKG_caseOpt e n s offs dst room o le ln ls tE tN tS (by omega)
-        (okE p offs (dst + 1) (room - 1) o (by omega) hE') hH hbr
-        (okN p offs dst room _ (by omega) hN') hj hpc (okS p ((dst + 2) :: offs) (dst + 3) (room - 3) _ (by omega) hS') hfin⟩
+      exact Compile.Templates.Comp.CompOKG_caseOpt e n s offs dst room o le ln ls tE tN tS (by pm_omega)
+        (okE p offs (dst + 1) (room - 1) o (by pm_omega) hE') hH hbr
+        (okN p offs dst room _ (by pm_omega) hN') hj hpc (okS p ((dst + 2) :: offs) (dst + 3) (room - 3) _ (by pm_omega) hS') hfin⟩
 
 private theorem genCF_caseSum_at {w B : Nat} {M : RAMMacros}
     {enc : (b : S₀.Base) → S₀.den b → List Bool} {A : AnsPred I}
@@ -2553,20 +3080,20 @@ private theorem genCF_caseSum_at {w B : Nat} {M : RAMMacros}
       (max 4 (max (re + 1) (max (rl + 3) (rr + 3))))
       (fun ρ => Fe ρ + Sum.elim (fun a => Fl (.cons a ρ)) (fun b => Fr (.cons b ρ)) (e.eval ρ) + B) (Comp.caseSum e l r) := by
   obtain ⟨hlE, tE, hbE, okE⟩ := hE; obtain ⟨hlL, tL, hbL, okL⟩ := hL; obtain ⟨hlR, tR, hbR, okR⟩ := hR
-  exact ⟨fun offs dst o => by simp only [codeCaseSum, List.length_append, List.length_cons, List.length_nil, hlE, hlL, hlR, Compile.Templates.Branch.sumHead_length, Compile.Templates.Branch.payloadCopy_length, Compile.Templates.Scalar.copyFin_length]; omega,
+  exact ⟨fun offs dst o => by simp only [codeCaseSum, List.length_append, List.length_cons, List.length_nil, hlE, hlL, hlR, Compile.Templates.Branch.sumHead_length, Compile.Templates.Branch.payloadCopy_length, Compile.Templates.Scalar.copyFin_length]; pm_omega,
     fun ρ => tE ρ + (7 + (Compile.Templates.Branch.caseSumArm e tL tR ρ + 2)),
     fun ρ => by
       have : Compile.Templates.Branch.caseSumArm e tL tR ρ ≤ Sum.elim (fun a => Fl (.cons a ρ)) (fun b => Fr (.cons b ρ)) (e.eval ρ) + 15 := by
         unfold Compile.Templates.Branch.caseSumArm; cases e.eval ρ with
-        | inl a => have := hbL (.cons a ρ); simp only [Sum.elim_inl]; omega
-        | inr b => have := hbR (.cons b ρ); simp only [Sum.elim_inr]; omega
-      have := hbE ρ; dsimp only; omega,
+        | inl a => have := hbL (.cons a ρ); simp only [Sum.elim_inl]; pm_omega
+        | inr b => have := hbR (.cons b ρ); simp only [Sum.elim_inr]; pm_omega
+      have := hbE ρ; dsimp only; pm_omega,
     fun p offs dst room o hr hblk => by
       obtain ⟨hE', hH, hbr, hpcL, hL', hfinL, hj, hpcR, hR', hfinR⟩ := blockAt_codeCaseSum (hlE _ _ _) (hlL _ _ _) (hlR _ _ _) hblk
-      exact Compile.Templates.Comp.CompOKG_caseSum e l r offs dst room o le ll lr tE tL tR (by omega)
-        (okE p offs (dst + 1) (room - 1) o (by omega) hE') hH hbr hpcL
-        (okL p ((dst + 2) :: offs) (dst + 3) (room - 3) _ (by omega) hL') hfinL hj hpcR
-        (okR p ((dst + 2) :: offs) (dst + 3) (room - 3) _ (by omega) hR') hfinR⟩
+      exact Compile.Templates.Comp.CompOKG_caseSum e l r offs dst room o le ll lr tE tL tR (by pm_omega)
+        (okE p offs (dst + 1) (room - 1) o (by pm_omega) hE') hH hbr hpcL
+        (okL p ((dst + 2) :: offs) (dst + 3) (room - 3) _ (by pm_omega) hL') hfinL hj hpcR
+        (okR p ((dst + 2) :: offs) (dst + 3) (room - 3) _ (by pm_omega) hR') hfinR⟩
 
 theorem concreteCompileComp_okAtL_on {B w : Nat} {M : RAMMacros}
     {enc : (b : S₀.Base) → S₀.den b → List Bool} {A : AnsPred I} {P : O.Op → Prop}
@@ -2578,7 +3105,7 @@ theorem concreteCompileComp_okAtL_on {B w : Nat} {M : RAMMacros}
     GenOKCF w M enc A (compileComp w E (concreteExtCodeC sc qc) cm)
       (compLen E (concreteExtCodeC sc qc) cm) (compReq E (concreteExtCodeC sc qc) cm)
       (fun ρ => B * compCostAtL cm ρ + X ρ) cm := by
-  have hB28 : 28 ≤ B := by omega
+  have hB28 : 28 ≤ B := by pm_omega
   have hmc := concreteCompMapCfmCode_ok (O := O) (I := I) (w := w) (M := M) (enc := enc) (A := A) hB
   have hExpr := fun {Γ' : List (Ty S₀)} {t' : Ty S₀} (e : Expr O Γ' t') (he : ExprOps P e) =>
     compileExpr_okAtL (M := M) (enc := enc) E hE hB28 hw e he
@@ -2589,30 +3116,30 @@ theorem concreteCompileComp_okAtL_on {B w : Nat} {M : RAMMacros}
   induction hX with
   | ret e _ h =>
       intro hO _; obtain ⟨hl, time, hb, ok⟩ := hExpr e hO
-      exact ⟨hl, time, fun ρ => by have := hb ρ; have := h ρ; simp only [compCostAtL, Nat.mul_add, Nat.mul_one] at *; omega,
+      exact ⟨hl, time, fun ρ => by have := hb ρ; have := h ρ; simp only [compCostAtL, Nat.mul_add, Nat.mul_one] at *; pm_omega,
         fun p offs dst room o hr hblk => CompOKG_ret e (ok p offs dst room o hr hblk)⟩
   | bind c k Xc _ X _ _ h ihc ihk =>
       intro hO hU
       refine (genCF_bind c k (fun ρ => B * (match c.pureEval? ρ with | some x => compCostAtL k (.cons x ρ) | none => k.cost) + (X ρ - Xc ρ))
         (ihc hO.1 hU.1) (ihk hO.2 hU.2) fun ρ x hx => ?_).mono fun ρ => ?_
       · have := (h ρ).2 x hx; rcases hp : c.pureEval? ρ with _ | x0
-        · have := Nat.mul_le_mul_left B (compCostAtL_le_cost k (.cons x ρ)); dsimp only; omega
-        · have hx0 := eq_of_mem_gsupp_of_pureEval? A hp hx; subst hx0; dsimp only; omega
-      · have := (h ρ).1; rcases hp : c.pureEval? ρ with _ | x0 <;> simp only [compCostAtL, hp, Nat.mul_add, Nat.mul_one] <;> omega
+        · have := Nat.mul_le_mul_left B (compCostAtL_le_cost k (.cons x ρ)); dsimp only; pm_omega
+        · have hx0 := eq_of_mem_gsupp_of_pureEval? A hp hx; subst hx0; dsimp only; pm_omega
+      · have := (h ρ).1; rcases hp : c.pureEval? ρ with _ | x0 <;> simp only [compCostAtL, hp, Nat.mul_add, Nat.mul_one] <;> pm_omega
   | ite b c d _ _ _ _ _ h ihc ihd =>
       intro hO hU
-      exact (genCF_ite_at b c d (hExpr b hO.1) (ihc hO.2.1 hU.1) (ihd hO.2.2 hU.2) (B := B) (by omega)).mono fun ρ => by
-        have h1 := h ρ; dsimp only [compCostAtL]; split_ifs at h1 ⊢ <;> simp only [Nat.mul_add, Nat.mul_one] <;> omega
+      exact (genCF_ite_at b c d (hExpr b hO.1) (ihc hO.2.1 hU.1) (ihd hO.2.2 hU.2) (B := B) (by pm_omega)).mono fun ρ => by
+        have h1 := h ρ; dsimp only [compCostAtL]; split_ifs at h1 ⊢ <;> simp only [Nat.mul_add, Nat.mul_one] <;> pm_omega
   | caseOpt e n s _ _ _ _ _ h ihn ihs =>
       intro hO hU
-      exact (genCF_caseOpt_at e n s (hExpr e hO.1) (ihn hO.2.1 hU.1) (ihs hO.2.2 hU.2) (B := B) (by omega)).mono fun ρ => by
+      exact (genCF_caseOpt_at e n s (hExpr e hO.1) (ihn hO.2.1 hU.1) (ihs hO.2.2 hU.2) (B := B) (by pm_omega)).mono fun ρ => by
         have h1 := h ρ; dsimp only [compCostAtL]
-        rcases he : e.eval ρ with _ | x <;> simp only [he, Option.elim] at h1 ⊢ <;> simp only [Nat.mul_add, Nat.mul_one] <;> omega
+        rcases he : e.eval ρ with _ | x <;> simp only [he, Option.elim] at h1 ⊢ <;> simp only [Nat.mul_add, Nat.mul_one] <;> pm_omega
   | caseSum e l r _ _ _ _ _ h ihl ihr =>
       intro hO hU
-      exact (genCF_caseSum_at e l r (hExpr e hO.1) (ihl hO.2.1 hU.1) (ihr hO.2.2 hU.2) (B := B) (by omega)).mono fun ρ => by
+      exact (genCF_caseSum_at e l r (hExpr e hO.1) (ihl hO.2.1 hU.1) (ihr hO.2.2 hU.2) (B := B) (by pm_omega)).mono fun ρ => by
         have h1 := h ρ; dsimp only [compCostAtL]
-        rcases he : e.eval ρ with x | y <;> simp only [he, Sum.elim_inl, Sum.elim_inr] at h1 ⊢ <;> simp only [Nat.mul_add, Nat.mul_one] <;> omega
+        rcases he : e.eval ρ with x | y <;> simp only [he, Sum.elim_inl, Sum.elim_inr] at h1 ⊢ <;> simp only [Nat.mul_add, Nat.mul_one] <;> pm_omega
   | sample s e X h => exact fun hO hU => GenOKC.toF (hStatic (.sample s e X h) hO hU)
   | query g e X h => exact fun hO hU => GenOKC.toF (hStatic (.query g e X h) hO hU)
   | iter n e body Xb Y X hb hY h _ => exact fun hO hU => GenOKC.toF (hStatic (.iter n e body Xb Y X hb hY h) hO hU)
@@ -2645,7 +3172,7 @@ theorem gen_of_concreteOn_ops {B w : Nat} {M : RAMMacros}
     (hO : RedOps P R) (hU : RedQueriesIn U R) (hB : 35 ≤ B) (hw : 23 * w + 30 ≤ 128 * B) :
     RedGenOK1 B w M enc A E (concreteExtCodeC sc qc) R :=
   gen_of_asmOn_ops E sc qc concreteCompMapCfmCode U R hE hsc hqc
-    (concreteCompMapCfmCode_ok hB) hO hU (by omega) hw
+    (concreteCompMapCfmCode_ok hB) hO hU (by pm_omega) hw
 
 theorem gen2_of_concreteOn_ops {B w : Nat} {M : RAMMacros}
     {enc : (b : S₀.Base) → S₀.den b → List Bool} {A : AnsPred I} {P : O.Op → Prop}
@@ -2657,7 +3184,7 @@ theorem gen2_of_concreteOn_ops {B w : Nat} {M : RAMMacros}
     (hO : Red2Ops P R) (hU : RedQueriesIn2 U R) (hB : 35 ≤ B) (hw : 23 * w + 30 ≤ 128 * B) :
     RedGenOK B w M enc A E (concreteExtCodeC sc qc) R :=
   gen2_of_asmOn_ops E sc qc concreteCompMapCfmCode U R hE hsc hqc
-    (concreteCompMapCfmCode_ok hB) hO hU (by omega) hw
+    (concreteCompMapCfmCode_ok hB) hO hU (by pm_omega) hw
 
 end CompAtL
 

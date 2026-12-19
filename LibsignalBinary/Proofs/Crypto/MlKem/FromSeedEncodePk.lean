@@ -92,6 +92,24 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.Common (byt
 
 /-! ## 4. `SHA3-256(pk)`, `z` Load, `KeyPairUnpacked` Copy, & `+0x6fa8` Consolidation -/
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true := by rfl) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private theorem fast_call26_word {off : Nat}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off generateKeypairAtom.bytes) &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    Arm64.word32OfBytesLE generateKeypairAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
 @[expose] def pkHashPrepBytes : List (BitVec 8) :=
   slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x6f10 0x2c
 @[expose] def pkHashPrepSubAtom : CodeAtom := subAtom 4504 pkHashPrepBytes
@@ -288,7 +306,7 @@ theorem step_encode_pk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     rw [show (0x20 : Nat) = 16 + 16 from rfl, ptsToUninit_add (by decide)]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   rw [hrho_20d0, h2bb0_split]
-  refine reaches_enter_kp_subAtom (start := 0x6f10) (len := 0x2c) pkHashPrepSubAtom rfl (by decide +kernel) fun plH hlinkH => ?_
+  refine reaches_enter_kp_subAtom (start := 0x6f10) (len := 0x2c) pkHashPrepSubAtom rfl fast_slice_eq fun plH hlinkH => ?_
   rcases hkS with ⟨hsp, hfp, h19, h20, h21, h22⟩
   cases rbS; rename_i simdS; cases simdS
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; subst hfp h19 h20 h21 h22
@@ -328,6 +346,7 @@ theorem step_encode_pk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (x21v := sp + 0x6cf0#64) (x22v := sp + 0x0ed0#64)
     hpl.ven_6f3c hsp16 hpk_len
     (sp_off_len_bound hsp_bnd 0x6cf0 1184) (sp_off_len_bound hsp_bnd 0x2730 1184)
+    (hw := fast_call26_word)
     (hcont := fun rbH2 hkH2 => ?_)
   refine reaches_forget_at hpk_len (addr := sp + 0x2730#64) ?_
   -- Phase 3b (`+0x6f40 .. +0x6f70`): `keccakSlicePairBytes` + `keccak2_136_06` (`SHA3-256`)
@@ -364,7 +383,7 @@ theorem step_encode_pk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (by
       rw [h2730_desc, h74e0_split, h7190_split]
       sep_frame) ?_
-  refine reaches_enter_kp_subAtom (start := 0x6f40) (len := 0x2c) pkKeccakPrepSubAtom rfl (by decide +kernel) fun plK hlinkK => ?_
+  refine reaches_enter_kp_subAtom (start := 0x6f40) (len := 0x2c) pkKeccakPrepSubAtom rfl fast_slice_eq fun plK hlinkK => ?_
   rcases hkH2 with ⟨hsp, hfp, h19, h20, h21, h22⟩
   cases rbH2; rename_i simdH2; cases simdH2
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; subst hfp h19 h20 h21 h22
@@ -411,6 +430,7 @@ theorem step_encode_pk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (x21v := sp + 0x6cf0#64) (x22v := sp + 0x0ed0#64)
     hpl.ven_6f6c hsp16 (by omega) (by rw [hpk_len]; decide)
     (by rw [hpk_len]; exact sp_off_len_bound hsp_bnd 0x6cf0 1184)
+    (hw := fast_call26_word)
     (hcont := fun rbK hkK => ?_)
     (hperm := by rw [h74e0_split]; sep_cancel; exact Entails.refl _)
   refine reaches_forget_at (keccakSlicePairBytes_length _ _ _ _)
@@ -470,7 +490,7 @@ theorem step_encode_pk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       unfold kpHeaderSep
       rw [hseed_split, hhPk_74e0, h20f0_split, h2710_split]
       sep_frame) ?_
-  refine reaches_enter_kp_subAtom (start := 0x6f70) (len := 0x34) pkPackSubAtom rfl (by decide +kernel) fun plP hlinkP => ?_
+  refine reaches_enter_kp_subAtom (start := 0x6f70) (len := 0x34) pkPackSubAtom rfl fast_slice_eq fun plP hlinkP => ?_
   rcases hkK with ⟨hsp, hfp, h19, h20, h21, h22⟩
   cases rbK; rename_i simdK; cases simdK
   dsimp only at hsp hfp h19 h20 h21 h22 ⊢; cases hsp.symm; subst hfp h19 h20 h21 h22
@@ -538,6 +558,7 @@ theorem step_encode_pk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (x21v := sp + 0x6cf0#64) (x22v := sp + 0x0ed0#64)
     hpl.ven_6fa4 hsp16 (by simp [htHatBs_len, htailBs_len])
     (sp_off_len_bound hsp_bnd 0x4410 0x1e60) (sp_off_len_bound hsp_bnd 0x08d0 0x1e60)
+    (hw := fast_call26_word)
     (hcont := fun rbEnd hkEnd => ?_)
   -- Split `sp + 0x4410` (`tHat16` + `tailBs`) and `sp + 0x08d0`, forget unused parts, and consolidate:
   have hd_4410 : ptsTo (sp + 0x4410#64) .full (tHatBs ++ tailBs) =

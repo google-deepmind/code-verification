@@ -497,9 +497,101 @@ mkLegCert cert_revDh [] shcrRevDhLeg
 mkLegCert cert_revSpk [.kOn, .kOn] shcrRevSpkLeg
 theorem cert_regKey : legCertOK [] shcrRegKeyLeg = true := by decide +kernel
 
+private theorem eraseLoopsE_mapExpr {Γ : List (Ty pqSig)} {t : Ty pqSig} (e : Expr pqxdhOps Γ t) :
+    eraseLoopsE (Computational.Proofs.SignalPqxdh.AtomicLift.mapExpr e) =
+      Computational.Proofs.SignalPqxdh.AtomicLift.mapExpr (eraseLoopsE e) := by
+  induction e with
+  | op o _ ih =>
+    rcases o with (⟨_, _⟩ | ⟨_, _⟩ | ⟨_, _⟩ | ⟨_, _⟩ | ⟨_, _⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_⟩ | ⟨_, _⟩ | _) | (_ | _ | _ | _) <;>
+      exact congrArg _ ih
+  | _ => simp only [Computational.Proofs.SignalPqxdh.AtomicLift.mapExpr, eraseLoopsE, *]
+
+private theorem eraseLoopsC_mapComp {Γ : List (Ty pqSig)} {t : Ty pqSig}
+    (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Γ t) :
+    eraseLoopsC (mapComp tlPrimKeyInd c) = mapComp tlPrimKeyInd (eraseLoopsC c) := by
+  induction c with
+  | sample s _ => cases s <;> rfl
+  | query g e => cases g <;> first | rfl | exact congrArg _ (eraseLoopsE_mapExpr e)
+  | _ => simp only [mapComp, eraseLoopsC, eraseLoopsE_mapExpr, *]
+
 private theorem erase_roShadow {Γ : CCtx} (K : ℕ) (roL : CE Γ _) (tbl : CE Γ _) (sec : CE Γ _) :
     eraseLoopsC (roShadowQueryC tlPrimKeyInd K roL tbl sec) =
       eraseLoopsC (roShadowQueryC tlPrimKeyInd 0 roL tbl sec) := rfl
+
+private theorem erase_preCheckHC (S : Setup) (K : ℕ) {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Γ₆ Γ₇ Δ : List (Ty pqSig)}
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₁ Δ]
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₂ Δ]
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₃ Δ]
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₄ Δ]
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₅ Δ]
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₆ Δ]
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₇ Δ]
+    (st : Var Γ₁ SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndStateTy)
+    (sid : Var Γ₂ _root_.SignalPqxdh.LegacyCosted.sidT)
+    (u : Var Γ₃ .nat) (bu : Var Γ₄ _root_.SignalPqxdh.LegacyCosted.bundleT)
+    (ikP8 : Var Γ₅ (_root_.SignalPqxdh.LegacyCosted.B 32))
+    (spkP8 : Var Γ₆ (_root_.SignalPqxdh.LegacyCosted.B 32))
+    (opkP8 : Var Γ₇ (.opt (_root_.SignalPqxdh.LegacyCosted.B 32))) :
+    eraseLoopsC (SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKH.preCheckHC (Δ := Δ) S K st sid u bu ikP8 spkP8 opkP8) =
+      eraseLoopsC (SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKH.preCheckHC (Δ := Δ) kiS0 0 st sid u bu ikP8 spkP8 opkP8) := rfl
+
+private theorem erase_checkSigsHC (S : Setup) (K : ℕ) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)}
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₁ Δ]
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₂ Δ]
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₃ Δ]
+    (st : Var Γ₁ SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndStateTy)
+    (bu : Var Γ₂ _root_.SignalPqxdh.LegacyCosted.bundleT)
+    (ikP8 : Var Γ₃ (_root_.SignalPqxdh.LegacyCosted.B 32)) :
+    eraseLoopsC (SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKH.checkSigsHC (Δ := Δ) S K st bu ikP8) =
+      eraseLoopsC (SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKH.checkSigsHC (Δ := Δ) kiS0 0 st bu ikP8) := rfl
+
+private theorem erase_initFinishPostRoCH (S : Setup) (K : ℕ)
+    {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Γ₆ Γ₇ Γ₈ Γ₉ Δ : List (Ty pqSig)}
+    (st : Var Γ₁ SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndStateTy)
+    (sid : Var Γ₂ _root_.SignalPqxdh.LegacyCosted.sidT)
+    (bu : Var Γ₃ _root_.SignalPqxdh.LegacyCosted.bundleT)
+    (uE : Var Γ₄ (.prod .nat SignalPqxdh.Security.ReductionDsl.KeyInd.principalEntryTy))
+    (ekSk : Var Γ₅ (_root_.SignalPqxdh.LegacyCosted.B 32))
+    (sc : Var Γ₆ (.prod (_root_.SignalPqxdh.LegacyCosted.B 32) (_root_.SignalPqxdh.LegacyCosted.B 1568)))
+    (ekPk : Var Γ₇ (_root_.SignalPqxdh.LegacyCosted.B 32))
+    (dk : Var Γ₈ _root_.SignalPqxdh.LegacyCosted.drKeyT)
+    (roNew : Var Γ₉ SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK.roListLegacyTy)
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₁ Δ]
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₂ Δ]
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₃ Δ]
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₄ Δ]
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₅ Δ]
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₆ Δ]
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₇ Δ]
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₈ Δ]
+    [SignalPqxdh.Security.ReductionDsl.KeyInd.Ext Γ₉ Δ] :
+    eraseLoopsC (SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKH.initFinishPostRoCH (Δ := Δ) S K st sid bu uE ekSk sc ekPk dk roNew) =
+      eraseLoopsC (SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKH.initFinishPostRoCH (Δ := Δ) kiS0 0 st sid bu uE ekSk sc ekPk dk roNew) := rfl
+
+private theorem erase_shcrInitiatePreRoCH (S : Setup) (M : ℕ) (opk : Bool) :
+    eraseLoopsC (shcrInitiatePreRoCH S M opk) = eraseLoopsC (shcrInitiatePreRoCH kiS0 0 opk) := by
+  unfold shcrInitiatePreRoCH SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+    SignalPqxdh.Security.ReductionDsl.KeyInd.letV SignalPqxdh.Security.ReductionDsl.KeyInd.caseOptV
+  simp only [eraseLoopsC, erase_preCheckHC S M, erase_checkSigsHC S M]
+
+private theorem erase_shcrInitiatePostRoCH (S : Setup) (M : ℕ) :
+    eraseLoopsC (shcrInitiatePostRoCH S M) = eraseLoopsC (shcrInitiatePostRoCH kiS0 0) := by
+  unfold shcrInitiatePostRoCH SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+    SignalPqxdh.Security.ReductionDsl.KeyInd.letV
+  simp only [eraseLoopsC, erase_initFinishPostRoCH S M]
+
+private theorem erase_shcrResumePostRoCH (S : Setup) (M : ℕ) :
+    eraseLoopsC (SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKH.shcrResumePostRoCH S M) =
+      eraseLoopsC (SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKH.shcrResumePostRoCH kiS0 0) := by
+  unfold SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKH.shcrResumePostRoCH
+    SignalPqxdh.Security.ReductionDsl.KeyInd.bindV SignalPqxdh.Security.ReductionDsl.KeyInd.letV
+  simp only [eraseLoopsC, erase_initFinishPostRoCH S M]
+
+private theorem erase_tryPauseBody (S : Setup) (M : ℕ) (opk : Bool) :
+    eraseLoopsC (tryPauseBody S M opk) = eraseLoopsC (tryPauseBody kiS0 0 opk) := by
+  unfold tryPauseBody tryPauseHC SignalPqxdh.Security.ReductionDsl.KeyInd.bindV
+    SignalPqxdh.Security.ReductionDsl.KeyInd.letV SignalPqxdh.Security.ReductionDsl.KeyInd.caseOptV
+  simp only [eraseLoopsC, erase_preCheckHC S M, erase_checkSigsHC S M]
 
 theorem erase_roArm2G (K : ℕ) : eraseLoopsC (roArm2G K) = eraseLoopsC (roArm2G 0) := by
   unfold roArm2G
@@ -508,26 +600,29 @@ theorem erase_roArm2G (K : ℕ) : eraseLoopsC (roArm2G K) = eraseLoopsC (roArm2G
 theorem erase_initArmPost2G (S : Setup) (M K : ℕ) (opk : Bool) :
     eraseLoopsC (initArmPost2G S M K opk) = eraseLoopsC (initArmPost2G kiS0 0 0 opk) := by
   unfold initArmPost2G runAt2 runAt4
-  have h1 : eraseLoopsC (mapComp tlPrimKeyInd (shcrInitiatePreRoCH S M opk)) =
-      eraseLoopsC (mapComp tlPrimKeyInd (shcrInitiatePreRoCH kiS0 0 opk)) := by cases opk <;> rfl
-  simp only [eraseLoopsC, eraseLoopsC_compRename, erase_roShadow K, h1]; rfl
+  simp only [eraseLoopsC, eraseLoopsC_compRename, eraseLoopsC_mapComp, erase_roShadow K,
+    erase_shcrInitiatePreRoCH S M opk, erase_shcrInitiatePostRoCH S M]
 
 theorem erase_initArmPre2G (S : Setup) (M K : ℕ) (opk : Bool) :
     eraseLoopsC (initArmPre2G S M K opk) = eraseLoopsC (initArmPre2G kiS0 0 0 opk) := by
   unfold initArmPre2G runAt2
-  have h1 : eraseLoopsC (mapComp tlPrimKeyInd (tryPauseBody S M opk)) =
-      eraseLoopsC (mapComp tlPrimKeyInd (tryPauseBody kiS0 0 opk)) := by cases opk <;> rfl
-  simp only [eraseLoopsC, eraseLoopsC_compRename, erase_initArmPost2G S M K opk, h1]
+  simp only [eraseLoopsC, eraseLoopsC_compRename, eraseLoopsC_mapComp, erase_initArmPost2G S M K opk,
+    erase_tryPauseBody S M opk]
 
 theorem erase_accArmPost2G (S : Setup) (M K : ℕ) (opk : Bool) :
     eraseLoopsC (accArmPost2G S M K opk) = eraseLoopsC (accArmPost2G kiS0 0 0 opk) := by
   unfold accArmPost2G runAt2 runAt5
-  cases opk <;> simp only [eraseLoopsC, eraseLoopsC_compRename, erase_roShadow K] <;> rfl
+  have h1 : eraseLoopsC (shcrAcceptPreRoCH S M opk) = eraseLoopsC (shcrAcceptPreRoCH kiS0 0 opk) := by
+    cases opk <;> rfl
+  have h2 : eraseLoopsC (shcrAcceptPostRoCH S M opk) = eraseLoopsC (shcrAcceptPostRoCH kiS0 0 opk) := by
+    cases opk <;> rfl
+  simp only [eraseLoopsC, eraseLoopsC_compRename, eraseLoopsC_mapComp, erase_roShadow K, h1, h2]
 
 theorem erase_resume2G (S : Setup) (M K : ℕ) :
     eraseLoopsC (resume2G S M K) = eraseLoopsC (resume2G kiS0 0 0) := by
   unfold resume2G shcrKindResumeCH runAt3 runAt6
-  simp only [eraseLoopsC, eraseLoopsC_compRename, erase_roShadow K]; rfl
+  simp only [eraseLoopsC, eraseLoopsC_compRename, eraseLoopsC_mapComp, erase_roShadow K,
+    erase_shcrResumePostRoCH S M]
 
 @[expose] def csTryPause : List LoopCapTag := List.replicate 9 .kOn
 @[expose] def csInitPost : List LoopCapTag := List.replicate 9 .kOn ++ [.hCap, .hCap] ++ List.replicate 7 .kOn

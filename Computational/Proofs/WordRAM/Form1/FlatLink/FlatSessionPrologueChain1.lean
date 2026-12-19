@@ -26,6 +26,7 @@ import Computational.Proofs.WordRAM.Link.BankedChainLink
 import Computational.Proofs.WordRAM.Link.TransducerCompose
 import Computational.Proofs.WordRAM.Session.SessPrimCapDeadBranch
 import Computational.Proofs.WordRAM.Form1.FlatLink.HybGuardClose
+meta import Lean
 
 /-! # Tight Site-Aware Coin-Closer & `refuseCorrB0` Relocation Bounds (`FlatSessionPrologueChain1`) -/
 
@@ -33,6 +34,130 @@ public section
 set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueChain1
+
+private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
+
+private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
+  let ty := ty.cleanupAnnotations
+  let h := ty.getAppFn
+  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
+     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
+    let args := ty.getAppArgs
+    args.size >= 1 && isNatLikeType args[0]!
+  else if h.isConstOf ``Not then
+    let args := ty.getAppArgs
+    args.size == 1 && isArithProp args[0]!
+  else if h.isConstOf ``And || h.isConstOf ``Or then
+    let args := ty.getAppArgs
+    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
+  else false
+
+private meta def hasRamAccess (e : Lean.Expr) : Bool :=
+  (e.find? fun t => match t with
+    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
+    | _ => false).isSome
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  if (← Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.refl; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
+  let g ← if isFalseGoal then pure g else do
+    let some g' ← g.falseOrByContra | return
+    pure g'
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    let mut negFVar? : Option Lean.FVarId := none
+    if !isFalseGoal then
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        negFVar? := some decl.fvarId
+    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if some decl.fvarId == negFVar? then continue
+      let ty ← Lean.instantiateMVars decl.type
+      if !(← Lean.Meta.isProp ty) then continue
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      let isRam := hasRamAccess ty
+      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
+    if let some negFVar := negFVar? then
+      let negExpr := Lean.mkFVar negFVar
+      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+      if (← tryFacts [negExpr]) then return
+      let goalRam := hasRamAccess negTy
+      let seed0 := (Lean.collectFVars {} negTy).fvarSet
+      let mut t1a : Array Lean.Expr := #[negExpr]
+      let mut t1b : Array Lean.Expr := #[negExpr]
+      let mut fvs1 := seed0
+      for (e, fvs, nonAnd, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
+          t1b := t1b.push e
+          if nonAnd then t1a := t1a.push e
+          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
+      if t1a.size > 1 && (← tryFacts t1a.toList) then return
+      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+      let mut t2 : Array Lean.Expr := #[negExpr]
+      for (e, fvs, _, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
+          t2 := t2.push e
+      if t2.size > t1b.size && (← tryFacts t2.toList) then return
+      let mut t3 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > t2.size && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if (← tryFacts t4.toList) then return
+    else
+      let mut t3 : Array Lean.Expr := #[]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > 0 && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if t4.size > 0 && (← tryFacts t4.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    let prf ← Lean.instantiateMVars g'
+    g.assign prf
+
+local syntax (name := pmOmegaTac) "pm_omega" : tactic
+
+@[local tactic pmOmegaTac]
+private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
+  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
 open OracleComp OracleSpec
 open SessionPrim (sessPrimSpec)
 open CryptoVerification.E2E.Abstract (MPrimGA mprimAnsBudget)
@@ -133,7 +258,7 @@ private theorem relocCallUnit_instrSum_le_param {r₀ r_R r_A : ℕ} (emb : Fin 
       (advDispFuel qSites.length) 0 dispBase leaves).length ≤ endPC := by
     simp only [relocCallUnit, List.length_append, compileCallBodyAux_length,
       compileCallQStubsAux_length, compileCallHStubsAux_length] at hEnd
-    dsimp only [dispBase, hStubsBase, qStubsBase, qSites, hSites, leaves] at hEnd ⊢; omega
+    dsimp only [dispBase, hStubsBase, qStubsBase, qSites, hSites, leaves] at hEnd ⊢; pm_omega
   have hT1 : natFieldBits (regTmp1 (r_R := r_R) (r_A := r_A)).val ≤ 26 :=
     natFieldBits_of_regSmall (regSmall_sys (by decide))
   have hRegB : ∀ i : Fin r₀, natFieldBits (fR (r_A := r_A) (emb i)).val ≤ 26 :=
@@ -142,7 +267,7 @@ private theorem relocCallUnit_instrSum_le_param {r₀ r_R r_A : ℕ} (emb : Fin 
     fun t => by
       split_ifs with ht
       · have := callOff_le_sum p t
-        exact hPC _ (by dsimp only [dispBase, hStubsBase, qStubsBase] at hEndE; omega)
+        exact hPC _ (by dsimp only [dispBase, hStubsBase, qStubsBase] at hEndE; pm_omega)
       · exact hFl
   have hIns : ∀ (qOrd hOrd : ℕ) (ins : RAMInstr r₀),
       (∀ a b c d, ins = .query a b c d → qOrd < qSites.length) →
@@ -152,64 +277,64 @@ private theorem relocCallUnit_instrSum_le_param {r₀ r_R r_A : ℕ} (emb : Fin 
         ramInstrBits ins + max (168 + immB) (52 + pcB) := fun qOrd hOrd ins hqL hhL => by
     have hGe6 := ramInstrBits_ge_six ins
     cases ins with
-    | const d _ => have := hRegB d; simp [compileCallInstr, ramInstrBits] at hGe6 ⊢; omega
+    | const d _ => have := hRegB d; simp [compileCallInstr, ramInstrBits] at hGe6 ⊢; pm_omega
     | copy d s | load d s | store d s | rand d s =>
-        have := hRegB d; have := hRegB s; simp [compileCallInstr, ramInstrBits] at hGe6 ⊢; omega
+        have := hRegB d; have := hRegB s; simp [compileCallInstr, ramInstrBits] at hGe6 ⊢; pm_omega
     | bin _ d j₁ j₂ =>
         have := hRegB d; have := hRegB j₁; have := hRegB j₂
-        simp [compileCallInstr, ramInstrBits] at hGe6 ⊢; omega
-    | jump t => have := hSafeT t; simp [compileCallInstr, ramInstrBits] at hGe6 ⊢; omega
+        simp [compileCallInstr, ramInstrBits] at hGe6 ⊢; pm_omega
+    | jump t => have := hSafeT t; simp [compileCallInstr, ramInstrBits] at hGe6 ⊢; pm_omega
     | branch cnd t =>
         have := hSafeT t
         cases cnd with | eq i j | lt i j =>
-          have := hRegB i; have := hRegB j; simp [compileCallInstr, mapCond, ramInstrBits] at hGe6 ⊢; omega
-    | «macro» => simp [compileCallInstr, ramInstrBits] at hGe6 ⊢; omega
+          have := hRegB i; have := hRegB j; simp [compileCallInstr, mapCond, ramInstrBits] at hGe6 ⊢; pm_omega
+    | «macro» => simp [compileCallInstr, ramInstrBits] at hGe6 ⊢; pm_omega
     | query =>
         have := hqL _ _ _ _ rfl
-        have := hPC (qStubsBase + 11 * qOrd) (by dsimp only [dispBase, hStubsBase] at hEndE; omega)
-        simp [compileCallInstr, ramInstrBits] at hGe6 ⊢; omega
+        have := hPC (qStubsBase + 11 * qOrd) (by dsimp only [dispBase, hStubsBase] at hEndE; pm_omega)
+        simp [compileCallInstr, ramInstrBits] at hGe6 ⊢; pm_omega
     | halt =>
         have := hhL _ _ rfl
-        have := hPC (hStubsBase + 5 * hOrd) (by dsimp only [dispBase] at hEndE; omega)
-        simp [compileCallInstr, ramInstrBits] at hGe6 ⊢; omega
+        have := hPC (hStubsBase + 5 * hOrd) (by dsimp only [dispBase] at hEndE; pm_omega)
+        simp [compileCallInstr, ramInstrBits] at hGe6 ⊢; pm_omega
   let rec hBody : ∀ (qOrd hOrd : ℕ) (xs : List (RAMInstr r₀)),
       qOrd + (advQuerySitesAux 0 xs).length ≤ qSites.length →
       hOrd + (advHaltSitesAux 0 xs).length ≤ hSites.length →
       ((compileCallBodyAux (r_A := r_A) emb bankBase basePC qStubsBase hStubsBase faultPC p
         qOrd hOrd xs).map ramInstrBits).sum ≤
         (xs.map ramInstrBits).sum + max (168 + immB) (52 + pcB) * xs.length + (4 + pcB)
-    | _, _, [], _, _ => by simp [compileCallBodyAux, ramInstrBits]; omega
+    | _, _, [], _, _ => by simp [compileCallBodyAux, ramInstrBits]; pm_omega
     | qOrd, hOrd, ins :: rest, hqO, hhO => by
         have := advQuerySitesAux_len_shift 1 0 rest; have := advHaltSitesAux_len_shift 1 0 rest
         have hTail := hBody (match ins with | .query _ _ _ _ => qOrd + 1 | _ => qOrd)
           (match ins with | .halt _ _ => hOrd + 1 | _ => hOrd) rest
-          (by cases ins <;> simp only [advQuerySitesAux, List.length_cons, Nat.zero_add] at hqO ⊢ <;> omega)
-          (by cases ins <;> simp only [advHaltSitesAux, List.length_cons, Nat.zero_add] at hhO ⊢ <;> omega)
+          (by cases ins <;> simp only [advQuerySitesAux, List.length_cons, Nat.zero_add] at hqO ⊢ <;> pm_omega)
+          (by cases ins <;> simp only [advHaltSitesAux, List.length_cons, Nat.zero_add] at hhO ⊢ <;> pm_omega)
         have hI := hIns qOrd hOrd ins
-          (fun _ _ _ _ h => by subst h; simp only [advQuerySitesAux, List.length_cons] at hqO; omega)
-          (fun _ _ h => by subst h; simp only [advHaltSitesAux, List.length_cons] at hhO; omega)
+          (fun _ _ _ _ h => by subst h; simp only [advQuerySitesAux, List.length_cons] at hqO; pm_omega)
+          (fun _ _ h => by subst h; simp only [advHaltSitesAux, List.length_cons] at hhO; pm_omega)
         simp only [compileCallBodyAux, List.map_append, List.sum_append, List.map_cons,
           List.sum_cons, List.length_cons, Nat.mul_succ]
-        cases ins <;> (dsimp only at hTail ⊢; omega)
+        cases ins <;> (dsimp only at hTail ⊢; pm_omega)
   have hB := hBody 0 0 p (by simp [qSites]) (by simp [hSites])
   have hQ := compileCallQStubsAux_instrSum_le (r_A := r_A) emb hReg immB pcB bankBase bankSize
     qCallPC endPC hBank hBankSz hQC hPC qStubsBase 0 qSites
-    (by dsimp only [dispBase, hStubsBase] at hEndE; omega)
-    (by dsimp only [dispBase, hStubsBase] at hEndE; omega)
+    (by dsimp only [dispBase, hStubsBase] at hEndE; pm_omega)
+    (by dsimp only [dispBase, hStubsBase] at hEndE; pm_omega)
   have hH := compileCallHStubsAux_instrSum_le (r_A := r_A) emb hReg immB pcB bankBase exitPC
-    endPC hBank hEx hPC hStubsBase hSites (by dsimp only [dispBase] at hEndE; omega)
+    endPC hBank hEx hPC hStubsBase hSites (by dsimp only [dispBase] at hEndE; pm_omega)
   have hD := binTreeAux_instrSum_le_param regRetIdx regTmp1 regOutLen
     (regSmall_sys (by decide)) (regSmall_sys (by decide)) (regSmall_sys (by decide))
     pcB endPC hPC (advDispFuel qSites.length) 0 dispBase leaves
-    (by simp only [leaves, callDispLeaves, List.length_map]; dsimp only [dispBase, hStubsBase, qStubsBase] at hEndE; omega)
+    (by simp only [leaves, callDispLeaves, List.length_map]; dsimp only [dispBase, hStubsBase, qStubsBase] at hEndE; pm_omega)
     hEndE fun l hl => by
       simp only [leaves, callDispLeaves, List.mem_map] at hl
       rcases hl with ⟨⟨pc, _, _, _, outLen⟩, _, rfl⟩
-      exact ⟨hReg outLen, hPC _ (by have := callOff_le_sum p (pc + 1); dsimp only [dispBase, hStubsBase, qStubsBase] at hEndE ⊢; omega)⟩
+      exact ⟨hReg outLen, hPC _ (by have := callOff_le_sum p (pc + 1); dsimp only [dispBase, hStubsBase, qStubsBase] at hEndE ⊢; pm_omega)⟩
   simp only [relocCallUnit, leaves, callDispLeaves, List.length_map, List.map_append, List.sum_append] at hD ⊢
   have : (470 + 3 * immB + 5 * pcB) * qSites.length + (147 + 3 * pcB) * qSites.length =
       (617 + 3 * immB + 8 * pcB) * qSites.length := by ring
-  dsimp only [qSites, hSites, dispBase, hStubsBase, qStubsBase] at hB hQ hH hD this ⊢; omega
+  dsimp only [qSites, hSites, dispBase, hStubsBase, qStubsBase] at hB hQ hH hD this ⊢; pm_omega
 private theorem relocCallUnit_instrSum_le_sites_immCapC {r₀ r_R r_A : ℕ} (emb : Fin r₀ → Fin r_R)
     (bankBase bankSize basePC qCallPC exitPC faultPC : ℕ) (p : RAMProgram r₀)
     (hReg : ∀ i : Fin r₀, RegSmall (fR (r_A := r_A) (emb i)) = true)
@@ -224,9 +349,9 @@ private theorem relocCallUnit_instrSum_le_sites_immCapC {r₀ r_R r_A : ℕ} (em
   have h1 := relocCallUnit_instrSum_le_param (r_A := r_A) emb bankBase bankSize basePC qCallPC
     exitPC faultPC 392 392 immCapC p hReg (nfb hBank) (nfb hBankSz) (Nat.le_of_lt hEnd)
     (nfb hQC) (nfb hEx) (nfb hFl) (fun _ ht => nfb ht)
-  have hSumLe : (p.map ramInstrBits).sum ≤ ramProgramBits p := by unfold ramProgramBits; omega
+  have hSumLe : (p.map ramInstrBits).sum ≤ ramProgramBits p := by unfold ramProgramBits; pm_omega
   rw [show max (168 + 392) (52 + 392) = 560 by decide] at h1
-  unfold relocPhaseBitsCoinTight; omega
+  unfold relocPhaseBitsCoinTight; pm_omega
 
 /-! ## §2. Shared Coin-Closer Bit & Structure Helpers -/
 
@@ -238,14 +363,14 @@ private theorem coin_bank_immCapC {w slotWords : ℕ} (G_geom : BankGeom w slotW
     stageBank w j < immCapC ∧ stageBank w j + bankSz w < immCapC ∧ bankSz w < immCapC := by
   have hj8 := j.isLt; have hB1 : hubBuf1Addr w < immCapC := G_geom.bank_lt_immCap (by decide)
   have hStgEnd : stageBank w j + bankSz w < immCapC := by
-    unfold stageBank; have h1 := G_geom.bank_lt_immCap (by omega : 4 + j.val + 1 ≤ 15)
+    unfold stageBank; have h1 := G_geom.bank_lt_immCap (by pm_omega : 4 + j.val + 1 ≤ 15)
     rwa [Nat.add_mul, Nat.one_mul] at h1
-  exact ⟨hB1, G_geom.bank_lt_immCap (by decide), G_geom.bank_lt_immCap (by omega), hStgEnd,
-    lt_of_le_of_lt (by unfold hubBuf1Addr; omega) hB1⟩
+  exact ⟨hB1, G_geom.bank_lt_immCap (by decide), G_geom.bank_lt_immCap (by pm_omega), hStgEnd,
+    lt_of_le_of_lt (by unfold hubBuf1Addr; pm_omega) hB1⟩
 private theorem coin_tgtGe14 {r_A w prolPC : ℕ} (t : ℕ) (ht : 14 ≤ t) :
     ValidCapTarget 6 (queryDispatchLen .one) [6 + (bootPreBody (r_A := r_A) w prolPC).length] t :=
-  ⟨by omega, fun s hs => by
-    simp only [bootPreBody_length, List.mem_singleton] at hs; dsimp [queryDispatchLen]; omega⟩
+  ⟨by pm_omega, fun s hs => by
+    simp only [bootPreBody_length, List.mem_singleton] at hs; dsimp [queryDispatchLen]; pm_omega⟩
 private theorem coin_retTargets_prop {ι₀ : Type} {S₀ : OracleSpec ι₀}
     [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
     {bS₀ : S₀.Domain → ℕ} {Ctx : Type} {r_A w slotWords d : ℕ}
@@ -312,11 +437,11 @@ private theorem coin_stageUnit_ok {r₀ : ℕ} (G_geom : BankGeom w slotWords)
       (relocPhaseBitsCoinTight p₀) := by
   rcases hBnd with ⟨_, _, _, hUEnd, hQM, hEM⟩
   have hTgt := coin_tgtGe14 (r_A := r_A) (w := w) (prolPC := p1)
-  have hLt : ∀ x, x ≤ pMax → x < immCapC := fun _ hx => lt_of_le_of_lt (by omega) hAll
+  have hLt : ∀ x, x ≤ pMax → x < immCapC := fun _ hx => lt_of_le_of_lt (by pm_omega) hAll
   have ⟨_, _, hStg, _, hBSz⟩ := coin_bank_immCapC G_geom j
   exact ⟨relocCallUnit_progAllowed (r_A := r_A) (embStage j hr₀) (stageBank w j) (bankSz w)
-      uPC qPC ePC pMax p₀ (hTgt _ (by omega)) (hTgt _ (by omega)) (hTgt _ (by omega))
-      (fun _ ht => hTgt _ (by omega)),
+      uPC qPC ePC pMax p₀ (hTgt _ (by pm_omega)) (hTgt _ (by pm_omega)) (hTgt _ (by pm_omega))
+      (fun _ ht => hTgt _ (by pm_omega)),
     relocCallUnit_instrSum_le_sites_immCapC (embStage j hr₀) (stageBank w j) (bankSz w)
       uPC qPC ePC pMax p₀ (fun _ => regSmall_fR_chain _) hStg hBSz
       (by rw [relocCallUnit_stage_length]; exact hLt _ hUEnd)
@@ -329,12 +454,12 @@ private theorem coin_qCall3_ok (p1 cBase k : ℕ) (hFit : cBase + k + 3 < 2 ^ 64
         coinQCallCode (cBase + (k + 2)) (CE.rawPrimHubPC 14)) (500 * 6) := by
   have h2_64 : 2 ^ 64 ≤ immCapC := by unfold immCapC; decide
   have hRaw := CE.hRawHubOff 14
-  have hRawSm : CE.rawPrimHubPC 14 < immCapC := lt_of_lt_of_le (by omega) h2_64
+  have hRawSm : CE.rawPrimHubPC 14 < immCapC := lt_of_lt_of_le (by pm_omega) h2_64
   have mk : ∀ i, i < 3 →
       CoinOK r_A w p1 (coinQCallCode (cBase + (k + i)) (CE.rawPrimHubPC 14)) (500 * 2) := fun i hi =>
     ⟨coinQCallCode_progAllowed _ _ (coin_tgtGe14 _ hRaw.1),
       hSm_500 (coinQCallCode_progSmallC (r_A := r_A) (callerID := cBase + (k + i))
-        (lt_of_lt_of_le (by omega) h2_64) hRawSm) (by rw [coinQCallCode_length])⟩
+        (lt_of_lt_of_le (by pm_omega) h2_64) hRawSm) (by rw [coinQCallCode_length])⟩
   have h0 : CoinOK r_A w p1 (coinQCallCode (cBase + k) (CE.rawPrimHubPC 14)) (500 * 2) :=
     by simpa using mk 0 (by decide)
   exact (h0.app (mk 1 (by decide))).app (mk 2 (by decide))
@@ -361,38 +486,38 @@ private theorem coin_core_ok {q_prim nEx : ℕ} (G_geom : BankGeom w slotWords)
   have h2_64 : 2 ^ 64 ≤ immCapC := by unfold immCapC; decide
   have h14C : 14 + 460 < immCapC := by unfold immCapC; decide
   have ⟨hB1C, hB2C, _, _, _⟩ := coin_bank_immCapC G_geom j
-  have hLt : ∀ x, x ≤ pMax → x < immCapC := fun _ hx => lt_of_le_of_lt (by omega) hAll
+  have hLt : ∀ x, x ≤ pMax → x < immCapC := fun _ hx => lt_of_le_of_lt (by pm_omega) hAll
   have hMid := CE.AE.PE.hMidHubOff 14
-  have hMidSm : CE.AE.PE.midPrimHubPC 14 < immCapC := lt_of_lt_of_le (by omega) h2_64
+  have hMidSm : CE.AE.PE.midPrimHubPC 14 < immCapC := lt_of_lt_of_le (by pm_omega) h2_64
   have hTgt := coin_tgtGe14 (r_A := r_A) (w := w) (prolPC := p1)
-  have hRtLen : rt.length = cBase + nEx := by simp [rt, skel.hRetLen, prol.hRetLen, hExLen, cBase]; omega
+  have hRtLen : rt.length = cBase + nEx := by simp [rt, skel.hRetLen, prol.hRetLen, hExLen, cBase]; pm_omega
   have hQDL : queryDispatchLen .one = 6 := rfl
   refine ⟨le_trans (instrBits_append_le (instrBits_append_le
       (hSm_500 (constBootHeader_progSmallC (cap0 := q_prim) (cap1 := 0) (cap2 := 0) (cap3 := 0)
         G_geom.hw_hi) (by rw [constBootHeader_length]))
-      (hSm_500 (bootPreBody_progSmallC G_geom.hw_hi (hLt _ (by omega))) (by rw [bootPreBody_length])))
+      (hSm_500 (bootPreBody_progSmallC G_geom.hw_hi (hLt _ (by pm_omega))) (by rw [bootPreBody_length])))
       (hSm_500 (queryDispatchCode_progSmallC (r_R := rChain) (n_q := 2 ^ w - 1) .one
         (regALen (r_R := rChain)) (regOutLen (r_R := rChain)) pMax 8 G_geom.hw_hi
         (regSmall_sys _) (regSmall_sys _) (hLt _ le_rfl) (by unfold immCapC; decide))
-        (by rw [queryDispatchCode_length]))) (by omega),
+        (by rw [queryDispatchCode_length]))) (by pm_omega),
     ⟨primHubTailCode_progAllowed hrChain (hubBuf1Addr w) (hubBuf2Addr w) 8 14 rt pMax
-        ⟨by decide, fun s hs => by simp only [bootPreBody_length, List.mem_singleton] at hs; omega⟩
-        (hTgt _ (by omega)) (fun t ht _ => hTgt t ht)
-        (coin_retTargets_prop skel prol p4 p1 extra _ (fun t ht _ => hTgt t (by omega))
-          (fun t ht _ => hTgt t (by omega)) fun t ht => hTgt t (hExBnd t ht).1),
+        ⟨by decide, fun s hs => by simp only [bootPreBody_length, List.mem_singleton] at hs; pm_omega⟩
+        (hTgt _ (by pm_omega)) (fun t ht _ => hTgt t ht)
+        (coin_retTargets_prop skel prol p4 p1 extra _ (fun t ht _ => hTgt t (by pm_omega))
+          (fun t ht _ => hTgt t (by pm_omega)) fun t ht => hTgt t (hExBnd t ht).1),
       hSm_500 (primHubTailCode_progSmallC hrChain (hubBuf1Addr w) (hubBuf2Addr w) 8 14 rt pMax
         hB1C hB2C (by unfold immCapC; decide) (by unfold immCapC; decide) (hLt _ le_rfl)
         (by rw [hRtLen]; exact hCallersFit)
         (coin_retTargets_prop skel prol p4 p1 extra (· < immCapC)
-          (fun _ _ ht => hLt _ (by omega)) (fun _ _ ht => hLt _ (by omega))
+          (fun _ _ ht => hLt _ (by pm_omega)) (fun _ _ ht => hLt _ (by pm_omega))
           fun t ht => hLt t (hExBnd t ht).2)) (by rw [primHubTailCode_length, hRtLen])⟩,
-    ⟨prol.hProgAllowed _ _ 14 _ (hTgt _ (by omega)) (fun _ _ => hTgt _ (Nat.le_add_right 14 _))
-        (hTgt _ (by omega)) (fun t ht _ => hTgt t (by omega)),
-      prol.hInstrBits p1 p2 14 pMax (lt_of_le_of_lt (by omega) hAll) (hLt _ h2M) h14C (hLt _ le_rfl)⟩,
-    ⟨skel.hProgAllowed _ _ _ _ _ (hTgt _ (by omega)) (hTgt _ (by omega))
-        (hTgt _ hMid.1) (hTgt _ (by omega)) (fun t ht => hTgt t (by omega))
-        (fun t ht => hTgt t (by omega)),
-      skel.hInstrBits p4 p5 pExit (CE.AE.PE.midPrimHubPC 14) pMax (lt_of_le_of_lt (by omega) hAll)
+    ⟨prol.hProgAllowed _ _ 14 _ (hTgt _ (by pm_omega)) (fun _ _ => hTgt _ (Nat.le_add_right 14 _))
+        (hTgt _ (by pm_omega)) (fun t ht _ => hTgt t (by pm_omega)),
+      prol.hInstrBits p1 p2 14 pMax (lt_of_le_of_lt (by pm_omega) hAll) (hLt _ h2M) h14C (hLt _ le_rfl)⟩,
+    ⟨skel.hProgAllowed _ _ _ _ _ (hTgt _ (by pm_omega)) (hTgt _ (by pm_omega))
+        (hTgt _ hMid.1) (hTgt _ (by pm_omega)) (fun t ht => hTgt t (by pm_omega))
+        (fun t ht => hTgt t (by pm_omega)),
+      skel.hInstrBits p4 p5 pExit (CE.AE.PE.midPrimHubPC 14) pMax (lt_of_le_of_lt (by pm_omega) hAll)
         (hLt _ h5M) (hLt _ hExitM) hMidSm (hLt _ le_rfl)⟩⟩
 
 private theorem coin_finish_bits {q_prim p1 pMax B : ℕ}
@@ -412,13 +537,13 @@ private theorem coin_finish_bits {q_prim p1 pMax B : ℕ}
       (postPrefix ++ abortHaltCode w slotWords)).length ≤ pMax + 15 := by
     simp only [List.length_append, constBootHeader_length, bootPreBody_length,
       queryDispatchCode_length, abortHaltCode_length]
-    have : queryDispatchLen .one = 6 := rfl; omega
+    have : queryDispatchLen .one = 6 := rfl; pm_omega
   have hNfbReg := natFieldBits_linkRegs_rChain_le r_A
   have hNfbLen : natFieldBits _ ≤ 392 :=
     le_trans (natFieldBits_le_of_lt_pow (k := 195) (lt_of_le_of_lt hLen hAll)) (by decide)
   have hSum := instrBits_append_le hHdr hPost.2
   refine ⟨hPost.1, ?_⟩
-  unfold ramProgramBits; change _ + 1 ≤ _; exact Nat.add_le_add_right (by omega) 1
+  unfold ramProgramBits; change _ + 1 ≤ _; exact Nat.add_le_add_right (by pm_omega) 1
 
 private theorem coin_gadgets_ok (G_geom : BankGeom w slotWords) (inMode : StageInMode)
     (p1 pIn pEnd pMax : ℕ) (h14 : 14 ≤ p1) (hAll : pMax + 15 < immCapC)
@@ -432,20 +557,20 @@ private theorem coin_gadgets_ok (G_geom : BankGeom w slotWords) (inMode : StageI
     CoinOK r_A w p1 (abortHaltCode w slotWords) (500 * 3) := by
   have ⟨_, _, _, hStgEnd, _⟩ := coin_bank_immCapC G_geom j
   exact ⟨⟨stageInCode_progAllowed w slotWords j.val (stageBank w j) pIn inMode
-      (fun _ ht _ => coin_tgtGe14 _ (by omega)),
+      (fun _ ht _ => coin_tgtGe14 _ (by pm_omega)),
       hSm_500 (stageInCode_progSmallC G_geom (le_of_lt j.isLt) inMode hStgEnd
-        (by rw [stageInCode_length]; omega) (by cases inMode <;> exact hInSm)) (by rw [stageInCode_length])⟩,
-    fun pc h1 h2 => ⟨loadGQAtStageBankCode_progAllowed w j pc (fun _ ht _ => coin_tgtGe14 _ (by omega)),
-      hSm_500 (loadGQAtStageBankCode_progSmallC j pc G_geom (lt_of_le_of_lt (by omega) hAll))
+        (by rw [stageInCode_length]; pm_omega) (by cases inMode <;> exact hInSm)) (by rw [stageInCode_length])⟩,
+    fun pc h1 h2 => ⟨loadGQAtStageBankCode_progAllowed w j pc (fun _ ht _ => coin_tgtGe14 _ (by pm_omega)),
+      hSm_500 (loadGQAtStageBankCode_progSmallC j pc G_geom (lt_of_le_of_lt (by pm_omega) hAll))
         (by rw [loadGQAtStageBankCode_length])⟩,
     fun pc h1 h2 => ⟨extractBoolBitCode_progAllowed (sBit j) pc
-        (by unfold sBit; rw [not_isProtectedCapReg_fR]; rfl) (coin_tgtGe14 _ (by omega)),
+        (by unfold sBit; rw [not_isProtectedCapReg_fR]; rfl) (coin_tgtGe14 _ (by pm_omega)),
       hSm_500 (extractBoolBitCode_progSmallC (sBit j) pc (regSmall_fR_chain _)
-        (lt_of_le_of_lt (by omega) hAll)) (by rw [extractBoolBitCode_length])⟩,
+        (lt_of_le_of_lt (by pm_omega) hAll)) (by rw [extractBoolBitCode_length])⟩,
     ⟨loadBoolForStageCode_progAllowed w j,
       hSm_500 (loadBoolForStageCode_progSmallC j G_geom) (by rw [loadBoolForStageCode_length])⟩,
-    ⟨canonBoolHaltCode_progAllowed w slotWords pEnd (coin_tgtGe14 _ (by omega)),
-      hSm_500 (canonBoolHaltCode_progSmallC G_geom (lt_of_le_of_lt (by omega) hAll))
+    ⟨canonBoolHaltCode_progAllowed w slotWords pEnd (coin_tgtGe14 _ (by pm_omega)),
+      hSm_500 (canonBoolHaltCode_progSmallC G_geom (lt_of_le_of_lt (by pm_omega) hAll))
         (by rw [canonBoolHaltCode_length])⟩,
     ⟨abortHaltCode_progAllowed w slotWords,
       hSm_500 (abortHaltCode_progSmallC G_geom) (by rw [abortHaltCode_length])⟩⟩
@@ -453,7 +578,7 @@ private theorem coin_gadgets_ok (G_geom : BankGeom w slotWords) (inMode : StageI
 private theorem coin_disp_bnds {r₀ : ℕ} (hr₀ : r₀ ≤ 256) {uPC pMax : ℕ} {p₀ : RAMProgram r₀}
     (h14 : 14 ≤ uPC) (hEnd : uPC + stageUnitLen r_A j hr₀ p₀ ≤ pMax) :
     14 ≤ relocCallDispPC uPC p₀ ∧ relocCallDispPC uPC p₀ ≤ pMax := by
-  have hb := relocCallDispPC_bounds (r_A := r_A) j hr₀ uPC p₀; exact ⟨by omega, by omega⟩
+  have hb := relocCallDispPC_bounds (r_A := r_A) j hr₀ uPC p₀; exact ⟨by pm_omega, by pm_omega⟩
 
 private theorem coin_dec_gq_ok (G_geom : BankGeom w slotWords) (p1 pTgt pGQ pMax : ℕ)
     (rf : Fin (linkRegs rChain r_A)) (hP : isProtectedCapReg rf = false) (hSm : RegSmall rf = true)
@@ -463,11 +588,11 @@ private theorem coin_dec_gq_ok (G_geom : BankGeom w slotWords) (p1 pTgt pGQ pMax
       ([.branch (.eq rf regZero) pTgt, .bin .sub rf rf regOne] ++
         loadGQAtStageBankCode w j pGQ) (500 * 30) := by
   have hL : ValidCapTarget 6 (queryDispatchLen .one) [8] pTgt := by
-    simpa [bootPreBody_length] using coin_tgtGe14 (r_A := r_A) (w := w) (prolPC := p1) pTgt (by omega)
-  have hLt : pTgt < immCapC := lt_of_le_of_lt (by omega) hAll
+    simpa [bootPreBody_length] using coin_tgtGe14 (r_A := r_A) (w := w) (prolPC := p1) pTgt (by pm_omega)
+  have hLt : pTgt < immCapC := lt_of_le_of_lt (by pm_omega) hAll
   have hGQ : CoinOK r_A w p1 (loadGQAtStageBankCode w j pGQ) (500 * 28) :=
-    ⟨loadGQAtStageBankCode_progAllowed w j pGQ (fun _ ht _ => coin_tgtGe14 _ (by omega)),
-     hSm_500 (loadGQAtStageBankCode_progSmallC j pGQ G_geom (lt_of_le_of_lt (by omega) hAll))
+    ⟨loadGQAtStageBankCode_progAllowed w j pGQ (fun _ ht _ => coin_tgtGe14 _ (by pm_omega)),
+     hSm_500 (loadGQAtStageBankCode_progSmallC j pGQ G_geom (lt_of_le_of_lt (by pm_omega) hAll))
        (by rw [loadGQAtStageBankCode_length])⟩
   exact ((coin_small_ok r_A w p1 [.branch (.eq rf regZero) pTgt, .bin .sub rf rf regOne]
     (by simp [ProgAllowed, InstrAllowed, bootPreBody_length, hP, hL])
@@ -523,10 +648,10 @@ private theorem coin1_allow_and_bits (G_geom : BankGeom w slotWords)
     (coinQCallCode (cBase + 0) (CE.rawPrimHubPC 14) ++ coinQCallCode (cBase + 1) (CE.rawPrimHubPC 14) ++
       coinQCallCode (cBase + 2) (CE.rawPrimHubPC 14)) ++
     canonBoolHaltCode w slotWords p14
-  have hMrg : p15 + (margin - 525) < immCapC := by generalize immCapC = C at hProgLenSmall ⊢; omega
-  have hAll : p15 + 15 < immCapC := lt_of_le_of_lt (by omega) hMrg
+  have hMrg : p15 + (margin - 525) < immCapC := by generalize immCapC = C at hProgLenSmall ⊢; pm_omega
+  have hAll : p15 + 15 < immCapC := lt_of_le_of_lt (by pm_omega) hMrg
   have h14 : 14 ≤ p1 := Nat.le_add_right 14 _
-  have hRetLen : rt.length = cBase + 3 := by simp [rt, ex, skel.hRetLen, prol.hRetLen, cBase]; omega
+  have hRetLen : rt.length = cBase + 3 := by simp [rt, ex, skel.hRetLen, prol.hRetLen, cBase]; pm_omega
   have hpEq : closeCoin1Prog CE j prol skel R hr₀ inMode qFuel q_prim =
       constBootHeader w q_prim 0 0 0 ++ bootPreBody w p1 ++
       queryDispatchCode w (2 ^ w - 1) .one regALen regOutLen p15 8 ++
@@ -539,15 +664,15 @@ private theorem coin1_allow_and_bits (G_geom : BankGeom w slotWords)
     simp only [List.length_append, primHubTailCode_length, hRetLen, prol.hCodeLen, stageInCode_length,
       relocCallUnit_stage_length, skel.hCodeLen, loadGQAtStageBankCode_length, extractBoolBitCode_length,
       loadBoolForStageCode_length, coinQCallCode_length, canonBoolHaltCode_length, List.length_cons,
-      List.length_nil]; omega
+      List.length_nil]; pm_omega
   have hEnt := skel.hEntryOff; have hQR := skel.hQRetOff
   obtain ⟨hHdrB, hHub, hProl, hSkel⟩ :=
     coin_core_ok (q_prim := q_prim) (nEx := 3) CE j prol skel G_geom p1 p2 p4 p5 p7 p15 ex
-      (by omega) hAll rfl hCallersFit fun t ht => by
+      (by pm_omega) hAll rfl hCallersFit fun t ht => by
         simp only [ex, List.mem_cons, List.not_mem_nil, or_false] at ht
-        rcases ht with rfl | rfl | rfl <;> exact coin_disp_bnds (r_A := r_A) j hr₀ (by omega) (by omega)
+        rcases ht with rfl | rfl | rfl <;> exact coin_disp_bnds (r_A := r_A) j hr₀ (by pm_omega) (by pm_omega)
   obtain ⟨hStIn, _, hExt, hBool, hCan, hAb⟩ :=
-    coin_gadgets_ok j G_geom inMode p1 (p2 + 1) p14 p15 h14 hAll (by omega) (by omega) hInSm (by omega) (by omega)
+    coin_gadgets_ok j G_geom inMode p1 (p2 + 1) p14 p15 h14 hAll (by pm_omega) (by pm_omega) hInSm (by pm_omega) (by pm_omega)
   have hPost : CoinOK r_A w p1 (postPrefix ++ abortHaltCode w slotWords)
       (prol.instrBitsBound + skel.instrBitsBound + relocTransducer1BitsCoinTight R +
         500 * stageInCodeLen w inMode + 500 * (513 + 2 * cBase)) := by
@@ -555,22 +680,22 @@ private theorem coin1_allow_and_bits (G_geom : BankGeom w slotWords)
       (by simp [ProgAllowed, InstrAllowed, sFuel1, not_isProtectedCapReg_fR])
       (by simp [ProgSmallC, InstrSmallC, sFuel1, regSmall_fR_chain, hQSm])).app hStIn
     have hc2 := coin_dec_gq_ok (r_A := r_A) j G_geom p1 p8 (p5 + 2) p15 (sFuel1 j)
-      (not_isProtectedCapReg_fR _) (regSmall_fR_chain _) h14 hAll (by omega) (by omega) (by omega) (by omega)
-    have hc3 := (hExt p7 (by omega) (by omega)).app (coin_small_ok r_A w p1 [.jump p9, .const (sBit j) 0]
+      (not_isProtectedCapReg_fR _) (regSmall_fR_chain _) h14 hAll (by pm_omega) (by pm_omega) (by pm_omega) (by pm_omega)
+    have hc3 := (hExt p7 (by pm_omega) (by pm_omega)).app (coin_small_ok r_A w p1 [.jump p9, .const (sBit j) 0]
       (by simp [ProgAllowed, InstrAllowed, bootPreBody_length, sBit, not_isProtectedCapReg_fR,
           show ValidCapTarget 6 (queryDispatchLen .one) [8] p9 by
-            simpa [bootPreBody_length] using coin_tgtGe14 (r_A := r_A) (w := w) (prolPC := p1) p9 (by omega)])
+            simpa [bootPreBody_length] using coin_tgtGe14 (r_A := r_A) (w := w) (prolPC := p1) p9 (by pm_omega)])
       (by simp [ProgSmallC, InstrSmallC, sBit, regSmall_fR_chain, show 0 < immCapC by unfold immCapC; decide,
-          lt_of_le_of_lt (show p9 ≤ p15 + 15 by omega) hAll]))
+          lt_of_le_of_lt (show p9 ≤ p15 + 15 by pm_omega) hAll]))
     have mkU := fun u q e p₀ hB => coin_stageUnit_ok (r_A := r_A) j G_geom hr₀ p1 u q e p15 p₀ h14 hAll hB
     exact ((((((((((((hHub.app hProl).app hc1).app
-      (mkU p3 p11 (p4 + skel.entryOff) R.initP (by clear * - hEnt; omega))).app hSkel).app hc2).app
-      (mkU p6 p12 (p4 + skel.qRetOff) R.handleP (by clear * - hQR; omega))).app hc3).app hBool).app
-      (mkU p10 p13 p14 R.finishP (by clear * -; omega))).app
-      (coin_qCall3_ok CE p1 cBase 0 (by omega))).app hCan).app hAb).mono
-      (by clear * -; simp only [List.length_cons, List.length_nil]; unfold relocTransducer1BitsCoinTight; omega)
+      (mkU p3 p11 (p4 + skel.entryOff) R.initP (by clear * - hEnt; pm_omega))).app hSkel).app hc2).app
+      (mkU p6 p12 (p4 + skel.qRetOff) R.handleP (by clear * - hQR; pm_omega))).app hc3).app hBool).app
+      (mkU p10 p13 p14 R.finishP (by clear * -; pm_omega))).app
+      (coin_qCall3_ok CE p1 cBase 0 (by pm_omega))).app hCan).app hAb).mono
+      (by clear * -; simp only [List.length_cons, List.length_nil]; unfold relocTransducer1BitsCoinTight; pm_omega)
   have ⟨hPA, hBits⟩ := coin_finish_bits hPostLen hAll hHdrB hPost
-  exact ⟨p1, p15, postPrefix, h14, by omega, hMrg, hpEq, hPostLen, hPA, hpEq ▸ hBits.trans (by omega)⟩
+  exact ⟨p1, p15, postPrefix, h14, by pm_omega, hMrg, hpEq, hPostLen, hPA, hpEq ▸ hBits.trans (by pm_omega)⟩
 
 private theorem coin2_allow_and_bits (G_geom : BankGeom w slotWords)
     (R : TwoStageRAMTransducer) (hr₀ : R.r ≤ 256) (inMode : StageInMode)
@@ -630,13 +755,13 @@ private theorem coin2_allow_and_bits (G_geom : BankGeom w slotWords)
      (coinQCallCode (cBase + 3) (CE.rawPrimHubPC 14) ++ coinQCallCode (cBase + 4) (CE.rawPrimHubPC 14) ++
       coinQCallCode (cBase + 5) (CE.rawPrimHubPC 14))) ++
     canonBoolHaltCode w slotWords p25
-  have hAbSm : p26 + 555 < immCapC := by generalize immCapC = C at hProgLenSmall ⊢; omega
-  have hAll : p26 + 15 < immCapC := lt_of_le_of_lt (by omega) hAbSm
+  have hAbSm : p26 + 555 < immCapC := by generalize immCapC = C at hProgLenSmall ⊢; pm_omega
+  have hAll : p26 + 15 < immCapC := lt_of_le_of_lt (by pm_omega) hAbSm
   have h0C : 0 < immCapC := by unfold immCapC; decide
   have h1C : 1 < immCapC := by unfold immCapC; decide
-  have hLt : ∀ x, x ≤ p26 → x < immCapC := fun _ hx => lt_of_le_of_lt (by omega) hAll
+  have hLt : ∀ x, x ≤ p26 → x < immCapC := fun _ hx => lt_of_le_of_lt (by pm_omega) hAll
   have h14 : 14 ≤ p1 := Nat.le_add_right 14 _
-  have hRetLen : rt.length = cBase + 6 := by simp [rt, ex, skel.hRetLen, prol.hRetLen, cBase]; omega
+  have hRetLen : rt.length = cBase + 6 := by simp [rt, ex, skel.hRetLen, prol.hRetLen, cBase]; pm_omega
   have hpEq : closeCoin2Prog CE j prol skel R hr₀ inMode qFuel₁ qFuel₂ q_prim =
       constBootHeader w q_prim 0 0 0 ++ bootPreBody w p1 ++
       queryDispatchCode w (2 ^ w - 1) .one regALen regOutLen p26 8 ++
@@ -649,18 +774,18 @@ private theorem coin2_allow_and_bits (G_geom : BankGeom w slotWords)
     simp only [List.length_append, primHubTailCode_length, hRetLen, prol.hCodeLen, stageInCode_length,
       relocCallUnit_stage_length, skel.hCodeLen, loadGQAtStageBankCode_length, preExitCode_length,
       loadEmptyAtStageBankCode_length, extractBoolBitCode_length, loadBoolForStageCode_length,
-      coinQCallCode_length, canonBoolHaltCode_length, List.length_cons, List.length_nil]; omega
+      coinQCallCode_length, canonBoolHaltCode_length, List.length_cons, List.length_nil]; pm_omega
   have hEnt := skel.hEntryOff; have hQR := skel.hQRetOff
   have hL : ∀ x, p1 ≤ x → ValidCapTarget 6 (queryDispatchLen .one) [8] x := fun x hx => by
-    simpa [bootPreBody_length] using coin_tgtGe14 (r_A := r_A) (w := w) (prolPC := p1) x (by omega)
+    simpa [bootPreBody_length] using coin_tgtGe14 (r_A := r_A) (w := w) (prolPC := p1) x (by pm_omega)
   obtain ⟨hHdrB, hHub, hProl, hSkel⟩ :=
     coin_core_ok (q_prim := q_prim) (nEx := 6) CE j prol skel G_geom p1 p2 p4 p5 p12 p26 ex
-      (by omega) hAll rfl hCallersFit fun t ht => by
+      (by pm_omega) hAll rfl hCallersFit fun t ht => by
         simp only [ex, List.mem_cons, List.not_mem_nil, or_false] at ht
         rcases ht with rfl | rfl | rfl | rfl | rfl | rfl <;>
-          exact coin_disp_bnds (r_A := r_A) j hr₀ (by omega) (by omega)
+          exact coin_disp_bnds (r_A := r_A) j hr₀ (by pm_omega) (by pm_omega)
   obtain ⟨hStIn, hGQ, hExt, hBool, hCan, hAb⟩ :=
-    coin_gadgets_ok j G_geom inMode p1 (p2 + 3) p25 p26 h14 hAll (by omega) (by omega) hInSm (by omega) (by omega)
+    coin_gadgets_ok j G_geom inMode p1 (p2 + 3) p25 p26 h14 hAll (by pm_omega) (by pm_omega) hInSm (by pm_omega) (by pm_omega)
   have hPost : CoinOK r_A w p1 (postPrefix ++ abortHaltCode w slotWords)
       (prol.instrBitsBound + skel.instrBitsBound + relocTransducer2BitsCoinTight R +
         500 * stageInCodeLen w inMode + 500 * (602 + 2 * cBase)) := by
@@ -670,14 +795,14 @@ private theorem coin2_allow_and_bits (G_geom : BankGeom w slotWords)
     have hc2 := (coin_small_ok r_A w p1 [.branch (.eq (sMode j) regOne) p10,
         .branch (.eq (sFuel1 j) regZero) p14, .bin .sub (sFuel1 j) (sFuel1 j) regOne]
       (by simp [ProgAllowed, InstrAllowed, bootPreBody_length, sFuel1, not_isProtectedCapReg_fR,
-          hL p10 (by omega), hL p14 (by omega)])
+          hL p10 (by pm_omega), hL p14 (by pm_omega)])
       (by simp [ProgSmallC, InstrSmallC, regSmall_sys, sFuel1, sMode, regSmall_fR_chain,
-        hLt p10 (by omega), hLt p14 (by omega)])).app (hGQ (p5 + 3) (by omega) (by omega))
+        hLt p10 (by pm_omega), hLt p14 (by pm_omega)])).app (hGQ (p5 + 3) (by pm_omega) (by pm_omega))
     have hc3 : CoinOK r_A w p1 (preExitCode w slotWords j p7 (p4 + skel.qRetOff) p8) _ :=
       ⟨preExitCode_progAllowed w slotWords j p7 (p4 + skel.qRetOff) p8
-        (coin_tgtGe14 _ (by omega)) (coin_tgtGe14 _ (by omega)) (fun _ ht _ => coin_tgtGe14 _ (by omega)),
+        (coin_tgtGe14 _ (by pm_omega)) (coin_tgtGe14 _ (by pm_omega)) (fun _ ht _ => coin_tgtGe14 _ (by pm_omega)),
        hSm_500 (preExitCode_progSmallC j p7 (p4 + skel.qRetOff) p8 G_geom
-        (hLt _ (by omega)) (hLt _ (by omega)) (hLt _ (by omega))) (by rw [preExitCode_length])⟩
+        (hLt _ (by pm_omega)) (hLt _ (by pm_omega)) (hLt _ (by pm_omega))) (by rw [preExitCode_length])⟩
     have hc4 := (coin_small_ok r_A w p1 [.const (sMode j) 1]
       (by simp [ProgAllowed, InstrAllowed, sMode, not_isProtectedCapReg_fR])
       (by simp [ProgSmallC, InstrSmallC, sMode, regSmall_fR_chain, h1C])).app
@@ -685,25 +810,25 @@ private theorem coin2_allow_and_bits (G_geom : BankGeom w slotWords)
         ⟨loadEmptyAtStageBankCode_progAllowed w j,
           hSm_500 (loadEmptyAtStageBankCode_progSmallC j G_geom) (by rw [loadEmptyAtStageBankCode_length])⟩)
     have hc5 := coin_dec_gq_ok (r_A := r_A) j G_geom p1 p13 (p10 + 2) p26 (sFuel2 j)
-      (not_isProtectedCapReg_fR _) (regSmall_fR_chain _) h14 hAll (by omega) (by omega) (by omega) (by omega)
-    have hc6 := (hExt p12 (by omega) (by omega)).app (coin_small_ok r_A w p1
+      (not_isProtectedCapReg_fR _) (regSmall_fR_chain _) h14 hAll (by pm_omega) (by pm_omega) (by pm_omega) (by pm_omega)
+    have hc6 := (hExt p12 (by pm_omega) (by pm_omega)).app (coin_small_ok r_A w p1
       [.branch (.eq (sMode j) regOne) p17, .jump p15, .const (sBit j) 0, .jump p17, .const (sBit j) 0]
       (by simp [ProgAllowed, InstrAllowed, bootPreBody_length, sBit, not_isProtectedCapReg_fR,
-          hL p17 (by omega), hL p15 (by omega)])
+          hL p17 (by pm_omega), hL p15 (by pm_omega)])
       (by simp [ProgSmallC, InstrSmallC, regSmall_sys, sMode, sBit, regSmall_fR_chain, h0C,
-        hLt p17 (by omega), hLt p15 (by omega)]))
+        hLt p17 (by pm_omega), hLt p15 (by pm_omega)]))
     have mkU := fun u q e p₀ hB => coin_stageUnit_ok (r_A := r_A) j G_geom hr₀ p1 u q e p26 p₀ h14 hAll hB
     exact (((((((((((((((((((hHub.app hProl).app hc1).app
-      (mkU p3 p19 (p4 + skel.entryOff) R.initP (by clear * - hEnt; omega))).app hSkel).app hc2).app
-      (mkU p6 p20 p7 R.handlePreP (by clear * -; omega))).app hc3).app hc4).app
-      (mkU p9 p21 (p4 + skel.qRetOff) R.resumeP (by clear * - hQR; omega))).app hc5).app
-      (mkU p11 p22 (p4 + skel.qRetOff) R.handlePostP (by clear * - hQR; omega))).app hc6).app hBool).app
-      (mkU p16 p23 p17 R.chDoneP (by clear * -; omega))).app hBool).app
-      (mkU p18 p24 p25 R.finishP (by clear * -; omega))).app
-      ((coin_qCall3_ok CE p1 cBase 0 (by omega)).app (coin_qCall3_ok CE p1 cBase 3 (by omega)))).app hCan).app hAb).mono
-      (by clear * -; simp only [List.length_cons, List.length_nil]; unfold relocTransducer2BitsCoinTight; omega)
+      (mkU p3 p19 (p4 + skel.entryOff) R.initP (by clear * - hEnt; pm_omega))).app hSkel).app hc2).app
+      (mkU p6 p20 p7 R.handlePreP (by clear * -; pm_omega))).app hc3).app hc4).app
+      (mkU p9 p21 (p4 + skel.qRetOff) R.resumeP (by clear * - hQR; pm_omega))).app hc5).app
+      (mkU p11 p22 (p4 + skel.qRetOff) R.handlePostP (by clear * - hQR; pm_omega))).app hc6).app hBool).app
+      (mkU p16 p23 p17 R.chDoneP (by clear * -; pm_omega))).app hBool).app
+      (mkU p18 p24 p25 R.finishP (by clear * -; pm_omega))).app
+      ((coin_qCall3_ok CE p1 cBase 0 (by pm_omega)).app (coin_qCall3_ok CE p1 cBase 3 (by pm_omega)))).app hCan).app hAb).mono
+      (by clear * -; simp only [List.length_cons, List.length_nil]; unfold relocTransducer2BitsCoinTight; pm_omega)
   have ⟨hPA, hBits⟩ := coin_finish_bits hPostLen hAll hHdrB hPost
-  exact ⟨p1, p26, postPrefix, h14, by omega, hAbSm, hpEq, hPostLen, hPA, hpEq ▸ hBits.trans (by omega)⟩
+  exact ⟨p1, p26, postPrefix, h14, by pm_omega, hAbSm, hpEq, hPostLen, hPA, hpEq ▸ hBits.trans (by pm_omega)⟩
 
 end CoinShared
 
@@ -809,7 +934,7 @@ private theorem coin_close_wrap {q_prim abSlack T₀ D₀ : ℕ}
     (hAllow : CoinAllowBitsOut r_A w slotWords q_prim abSlack D₀ prog)
     (hGuardB : CoinGuardH(comp)) :
     CoinTargetOut(Pt, ℓ, w, q_prim, T₀ + B₀ + abortOnceCost w ℓ qLenMax + 16, D₀ + 1090000, comp) := by
-  have hw1 : 1 ≤ w := by have := G_geom.hw_lo; omega
+  have hw1 : 1 ≤ w := by have := G_geom.hw_lo; pm_omega
   obtain ⟨prolPC, abortPC, postPrefix, hGeP, hGeAb, hAbSm, hpEq, hAbortEq, hPostAllow, hBits₀⟩ := hAllow
   have hPreA := bootPreBody_progAllowed (r_A := r_A) (dLen := 6) w prolPC hGeP
   rw [hpEq] at hBits₀
@@ -820,7 +945,7 @@ private theorem coin_close_wrap {q_prim abSlack T₀ D₀ : ℕ}
     (postPrefix := postPrefix) kind .one G_geom (hybTargetMap_coin w ℓ G_geom.hw_lo)
     (fun _ _ => rfl) hSpec hPtEq hkPt hNE_cap₀ hNE_head₁ (Or.inl rfl)
     (modeSpec_one (HybS0 w ℓ Pt) hw1) (bootPreBody_length w prolPC)
-    hAbortEq hPreA hPostAllow hrA hEllFit (lt_of_le_of_lt (by omega) hAbSm) hAbortFit comp hBits₀
+    hAbortEq hPreA hPostAllow hrA hEllFit (lt_of_le_of_lt (by pm_omega) hAbSm) hAbortFit comp hBits₀
     le_rfl le_rfl fun rc hrc => by
       have hM := hMain₀ rc; rw [hpEq] at hM; exact ⟨hM.1, hM.2, hGuardB rc hrc⟩
   exact ⟨_, fun rc => hybGuard_isQueryBoundP_one (MPrimGA ℓ Pt) (cap0 := q_prim) (abortPC := abortPC)
@@ -865,7 +990,7 @@ theorem hybGuardCloseCoin1Tight (R : OracleRAMTransducer) (hr₀ : R.r ≤ 256)
   coin_close_wrap kind hSpec hPtEq hkPt G_geom hNE_cap₀ hNE_head₁ (by decide) hrA hEllFit hAbortFit
     (closeCoin1_prog_at15 (hybCoinTopEnv w ℓ Pt) j G_geom hNE_cap₀ prol skel sub hProlCaller
       hSkelMatch hSubAIn0 hSubTime R hr₀ ws toIn inMode qFuel Q_init Q_step Q_fin S q_prim
-      hFitQPrim hCallersFit (lt_of_le_of_lt (by omega) hProgLenSmall) hQBPrim).2.2
+      hFitQPrim hCallersFit (lt_of_le_of_lt (by pm_omega) hProgLenSmall) hQBPrim).2.2
     (coin1_allow_and_bits (hybCoinTopEnv w ℓ Pt) j prol skel G_geom R hr₀ inMode qFuel q_prim 1120
       (by decide) S.hQFuelSmall S.hInSmall hCallersFit hProgLenSmall) hGuardB
 
@@ -914,7 +1039,7 @@ theorem hybGuardCloseCoin2Tight {nAns_in : ℕ} (R : TwoStageRAMTransducer) (hr�
   coin_close_wrap kind hSpec hPtEq hkPt G_geom hNE_cap₀ hNE_head₁ le_rfl hrA hEllFit hAbortFit
     (closeCoin2_prog_at15 (hybCoinTopEnv w ℓ Pt) j G_geom hNE_cap₀ prol skel sub hProlCaller
       hSkelMatch hSubAIn0 hSubTime R hr₀ ws toIn inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post
-      Q_cd Q_fin S q_prim hFitQPrim hCallersFit (lt_of_le_of_lt (by omega) hProgLenSmall) hQBPrim).2.2
+      Q_cd Q_fin S q_prim hFitQPrim hCallersFit (lt_of_le_of_lt (by pm_omega) hProgLenSmall) hQBPrim).2.2
     (coin2_allow_and_bits (hybCoinTopEnv w ℓ Pt) j prol skel G_geom R hr₀ inMode qFuel₁ qFuel₂ q_prim
       S.hQFuel1Small S.hQFuel2Small S.hInSmall hCallersFit hProgLenSmall) hGuardB
 
@@ -936,7 +1061,7 @@ private theorem advQH_append_len {r₀ : ℕ} :
   | pc, x :: rest, ys => by
       have ⟨ihQ, ihH⟩ := advQH_append_len (pc + 1) rest ys
       cases x <;> simp only [List.cons_append, advQuerySitesAux, advHaltSitesAux, List.length_cons] <;>
-        exact ⟨by omega, by omega⟩
+        exact ⟨by pm_omega, by pm_omega⟩
 
 /-- Tight relocated bit bound for `refuseCorrB0Transducer M` (`≤ 1,240,000` bits). -/
 theorem refuseCorrB0Transducer_relocBitsTight_le {bankSize : ℕ} (M : RefuseParams)
@@ -945,7 +1070,7 @@ theorem refuseCorrB0Transducer_relocBitsTight_le {bankSize : ℕ} (M : RefusePar
   have hDesc : ramProgramBits (initProg M) + ramProgramBits (handleProg M) +
       ramProgramBits (finProg M) < 2 ^ 20 := by
     have h0 := refuseCorrB0Transducer_descBits_lt M hB
-    unfold OracleRAMTransducer.descBits refuseCorrB0Transducer at h0; dsimp only at h0; omega
+    unfold OracleRAMTransducer.descBits refuseCorrB0Transducer at h0; dsimp only at h0; pm_omega
   have hAppQ := fun {r₀} (xs ys : List (RAMInstr r₀)) => (advQH_append_len 0 xs ys).1
   have hAppH := fun {r₀} (xs ys : List (RAMInstr r₀)) => (advQH_append_len 0 xs ys).2
   have hHdlQH : (advQuerySitesAux 0 (handleProg M)).length = 1 ∧
@@ -961,7 +1086,7 @@ theorem refuseCorrB0Transducer_relocBitsTight_le {bankSize : ℕ} (M : RefusePar
     show (advHaltSitesAux 0 (initProg M)).length = 1 from rfl,
     show (advQuerySitesAux 0 (finProg M)).length = 0 from rfl,
     show (advHaltSitesAux 0 (finProg M)).length = 1 from rfl]
-  omega
+  pm_omega
 
 end RelocCallUnitCoinTight
 

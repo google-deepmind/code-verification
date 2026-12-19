@@ -86,24 +86,86 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseNttA (
 
 private def stage6Bytes : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x86cc 0x0060
 private def stage6SubAtom : CodeAtom := subAtom 334 stage6Bytes
-private theorem stage6_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded stage6SubAtom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x86cc#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x0060) rfl (by decide) (by decide) (by decide) (by rw [decaps_bytes_len]; omega) (by decide)
 private def stage7SetupBytes : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x872c 0x000c
 private def stage7SetupSubAtom : CodeAtom := subAtom 335 stage7SetupBytes
-private theorem stage7Setup_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded stage7SetupSubAtom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x872c#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x000c) rfl (by decide) (by decide) (by decide) (by rw [decaps_bytes_len]; omega) (by decide)
 private def stage7Bytes : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x8738 0x0058
 private def stage7SubAtom : CodeAtom := subAtom 336 stage7Bytes
-private theorem stage7_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded stage7SubAtom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x8738#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x0058) rfl (by decide) (by decide) (by decide) (by rw [decaps_bytes_len]; omega) (by decide)
 private def barrettBytes : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x8790 0x029c
 private def barrettSubAtom : CodeAtom := subAtom 337 barrettBytes
+private def rhatBrBytes : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x8a2c 0x0004
+private def rhatBrSubAtom : CodeAtom := subAtom 338 rhatBrBytes
+
+private noncomputable def fastMatchAll : List (List (BitVec 8)) → List (BitVec 8) → Bool
+  | [], _ => true
+  | s :: ss, rest =>
+    match AtomSep.Process.fastMatchBytes s rest with
+    | none => false
+    | some rem => fastMatchAll ss rem
+
+private theorem fastMatchAll_sound :
+    ∀ (ss : List (List (BitVec 8))) (rest : List (BitVec 8)),
+      fastMatchAll ss rest = true → ∃ tail, rest = ss.flatten ++ tail
+  | [], rest, _ => ⟨rest, rfl⟩
+  | s :: ss, rest, h => by
+    unfold fastMatchAll at h
+    cases hm : AtomSep.Process.fastMatchBytes s rest with
+    | none => rw [hm] at h; cases h
+    | some rem =>
+      rw [hm] at h
+      have hs := AtomSep.Process.fastMatchBytes_sound s hm
+      rcases fastMatchAll_sound ss rem h with ⟨tail, ht⟩
+      exact ⟨tail, by rw [hs, ht, List.flatten_cons, List.append_assoc]⟩
+
+private theorem rhat_norel_win :
+    decapsulateNeonAtom.relocs.all (fun r => decide (r.offset < 0x86cc ∨ 0x8a30 ≤ r.offset)) = true := by
+  decide
+
+private theorem rhat_norel {start len : Nat}
+    (hge : 0x86cc ≤ start := by decide) (hle : start + len ≤ 0x8a30 := by decide) :
+    decapsulateNeonAtom.relocs.all (fun r => decide (r.offset < start ∨ start + len ≤ r.offset)) = true := by
+  have hwin := List.all_eq_true.mp rhat_norel_win
+  rw [List.all_eq_true]
+  intro r hr
+  have h := of_decide_eq_true (hwin r hr)
+  exact decide_eq_true (by omega)
+
+private theorem ntt_all_slices :
+    stage6Bytes = (decapsulateNeonAtom.bytes.drop 0x86cc).take 0x0060 ∧
+    stage7SetupBytes = (decapsulateNeonAtom.bytes.drop 0x872c).take 0x000c ∧
+    stage7Bytes = (decapsulateNeonAtom.bytes.drop 0x8738).take 0x0058 ∧
+    barrettBytes = (decapsulateNeonAtom.bytes.drop 0x8790).take 0x029c ∧
+    rhatBrBytes = (decapsulateNeonAtom.bytes.drop 0x8a2c).take 0x0004 := by
+  have hm : fastMatchAll [stage6Bytes, stage7SetupBytes, stage7Bytes, barrettBytes, rhatBrBytes]
+      (AtomSep.Process.fastDropBytes 0x86cc decapsulateNeonAtom.bytes) = true := rfl
+  rcases fastMatchAll_sound _ _ hm with ⟨tail, htail⟩
+  rw [AtomSep.Process.fastDropBytes_eq_drop] at htail
+  have step : ∀ {s rest : List (BitVec 8)} {off len : Nat},
+      decapsulateNeonAtom.bytes.drop off = s ++ rest →
+      AtomSep.Process.fastLenBytes s = len →
+      s = (decapsulateNeonAtom.bytes.drop off).take len ∧
+      decapsulateNeonAtom.bytes.drop (off + len) = rest := by
+    intro s rest off len h hlen
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    refine ⟨by rw [h, ← hlen, List.take_left], ?_⟩
+    rw [← List.drop_drop, h, ← hlen, List.drop_left]
+  simp only [List.flatten_cons, List.flatten_nil, List.nil_append, List.append_assoc] at htail
+  obtain ⟨h0, r0⟩ := step htail (len := 0x0060) rfl
+  obtain ⟨h1, r1⟩ := step r0 (len := 0x000c) rfl
+  obtain ⟨h2, r2⟩ := step r1 (len := 0x0058) rfl
+  obtain ⟨h3, r3⟩ := step r2 (len := 0x029c) rfl
+  obtain ⟨h4, _⟩ := step r3 (len := 0x0004) rfl
+  exact ⟨h0, h1, h2, h3, h4⟩
+
+private theorem stage6_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded stage6SubAtom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x86cc#64)) :=
+  codeAtomLoaded_subslice_noRelocs (len := 0x0060) ntt_all_slices.1 (by decide) (by decide) (by decide) (by rw [decaps_bytes_len]; omega) rhat_norel
+private theorem stage7Setup_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded stage7SetupSubAtom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x872c#64)) :=
+  codeAtomLoaded_subslice_noRelocs (len := 0x000c) ntt_all_slices.2.1 (by decide) (by decide) (by decide) (by rw [decaps_bytes_len]; omega) rhat_norel
+private theorem stage7_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded stage7SubAtom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x8738#64)) :=
+  codeAtomLoaded_subslice_noRelocs (len := 0x0058) ntt_all_slices.2.2.1 (by decide) (by decide) (by decide) (by rw [decaps_bytes_len]; omega) rhat_norel
 private theorem barrett_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded barrettSubAtom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x8790#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x029c) rfl (by decide) (by decide) (by decide) (by rw [decaps_bytes_len]; omega) (by decide)
-private def rhatLoopBytes : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0x746c 0x15c4
-private def rhatLoopSubAtom : CodeAtom := subAtom 338 rhatLoopBytes
-private theorem rhatLoop_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded rhatLoopSubAtom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x746c#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x15c4) rfl (by decide) (by decide) (by decide) (by rw [decaps_bytes_len]; omega) (by decide)
+  codeAtomLoaded_subslice_noRelocs (len := 0x029c) ntt_all_slices.2.2.2.1 (by decide) (by decide) (by decide) (by rw [decaps_bytes_len]; omega) rhat_norel
+private theorem rhatBr_sub (pl : LinkPlacement) : CodeAtomLoaded decapsulateNeonAtom pl ⊢ CodeAtomLoaded rhatBrSubAtom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x8a2c#64)) :=
+  codeAtomLoaded_subslice_noRelocs (len := 0x0004) ntt_all_slices.2.2.2.2 (by decide) (by decide) (by decide) (by rw [decaps_bytes_len]; omega) rhat_norel
 
 private theorem zetas_slices_extract (zBase : BitVec 64) :
     ptsTo zBase .discarded zetasAtom.bytes ⊢
@@ -674,20 +736,17 @@ end NttBIrreducible
 
 private theorem rhatLoop_enter {onExit : ProcessOutcome → Prop} {pl0 : LinkPlacement}
     {rb : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
-    (hBody : Reaches onExit ((shiftPl pl0 (pl0.atomAddr decapsulateNeonAtom.id + 0x746c#64)).atomAddr rhatLoopSubAtom.id + 0x15c0#64)
-      (CodeAtomLoaded rhatLoopSubAtom (shiftPl pl0 (pl0.atomAddr decapsulateNeonAtom.id + 0x746c#64)) ∗
+    (hBody : Reaches onExit ((shiftPl pl0 (pl0.atomAddr decapsulateNeonAtom.id + 0x8a2c#64)).atomAddr rhatBrSubAtom.id)
+      (CodeAtomLoaded rhatBrSubAtom (shiftPl pl0 (pl0.atomAddr decapsulateNeonAtom.id + 0x8a2c#64)) ∗
         regsOwn rb ∗ (CodeAtomLoaded decapsulateNeonAtom pl0 ∗ RODataAtomLoaded zetasAtom pl0 ∗ R)) post) :
     Reaches onExit (pl0.atomAddr decapsulateNeonAtom.id + 0x8a2c#64)
       (CodeAtomLoaded decapsulateNeonAtom pl0 ∗ RODataAtomLoaded zetasAtom pl0 ∗ regsOwn rb ∗ R) post := by
-  have hSub := rhatLoop_sub pl0
+  have hSub := rhatBr_sub pl0
   have hDup : (CodeAtomLoaded decapsulateNeonAtom pl0 ∗ RODataAtomLoaded zetasAtom pl0 ∗ regsOwn rb ∗ R) ⊢
-      CodeAtomLoaded rhatLoopSubAtom (shiftPl pl0 (pl0.atomAddr decapsulateNeonAtom.id + 0x746c#64)) ∗
+      CodeAtomLoaded rhatBrSubAtom (shiftPl pl0 (pl0.atomAddr decapsulateNeonAtom.id + 0x8a2c#64)) ∗
       regsOwn rb ∗ (CodeAtomLoaded decapsulateNeonAtom pl0 ∗ RODataAtomLoaded zetasAtom pl0 ∗ R) := by
     conv => lhs; lhs; rw [AtomSep.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl0)]
     exact Entails.trans (AtomSep.sepConj_mono (AtomSep.sepConj_mono hSub (Entails.refl _)) (Entails.refl _)) (by sep_perm)
-  rw [show pl0.atomAddr decapsulateNeonAtom.id + 0x8a2c#64 =
-      (shiftPl pl0 (pl0.atomAddr decapsulateNeonAtom.id + 0x746c#64)).atomAddr rhatLoopSubAtom.id + 0x15c0#64 by
-    dsimp only [shiftPl]; rw [BitVec.add_assoc]; rfl]
   exact Reaches.mono_pre hDup hBody
 
 private theorem drop_loop_sub (subP mainP zP rP restP : SepProp) :
@@ -704,7 +763,11 @@ private theorem step_rhat_branch_taken {onExit : ProcessOutcome → Prop} {pl0 :
   refine rhatLoop_enter ?_
   rcases rb with ⟨x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, sp, pst, fpsr, sr⟩
   dsimp only at hpst; subst hpst; sym_branch _hbr
-  dsimp only [shiftPl]; rw [BitVec.add_zero]; exact Reaches.mono_pre (drop_loop_sub _ _ _ _ _) hNext
+  dsimp only [shiftPl]
+  rw [show (pl0.atomAddr decapsulateNeonAtom.id + 0x8a2c#64) - 0x15c0#64 =
+      pl0.atomAddr decapsulateNeonAtom.id + 0x746c#64 by
+    rw [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl]
+  exact Reaches.mono_pre (drop_loop_sub _ _ _ _ _) hNext
 
 private theorem step_rhat_branch_exit {onExit : ProcessOutcome → Prop} {pl0 : LinkPlacement}
     {rb : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp} (hpst : rb.pstate = subPState 3#64 3#64)
@@ -715,7 +778,7 @@ private theorem step_rhat_branch_exit {onExit : ProcessOutcome → Prop} {pl0 : 
   refine rhatLoop_enter ?_
   rcases rb with ⟨x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, sp, pst, fpsr, sr⟩
   dsimp only at hpst; subst hpst; sym_branch _hbr; dsimp only [shiftPl]
-  rw [show (pl0.atomAddr decapsulateNeonAtom.id + 0x746c#64) + 0x15c4#64 =
+  rw [show (pl0.atomAddr decapsulateNeonAtom.id + 0x8a2c#64) + 4#64 =
       pl0.atomAddr decapsulateNeonAtom.id + 0x8a30#64 by rw [BitVec.add_assoc]; rfl]
   exact Reaches.mono_pre (drop_loop_sub _ _ _ _ _) hNext
 
@@ -726,7 +789,7 @@ private theorem sp_poly_align_bnd {sp : BitVec 64} {off : Nat} (hsp : sp.toNat %
   rw [BitVec.toNat_add_of_lt (by omega), hoff_v]; omega
 
 section LoopIrreducible
-attribute [local irreducible] neonPolyNttBinomial16 neonCbd2Poly16 poly16ToBytes polyNtt samplePolyCbd2 cbd2CstSlots CodeAtomLoaded RODataAtomLoaded
+attribute [local irreducible] neonPolyNttBinomial16 neonCbd2Poly16 poly16ToBytes polyNtt samplePolyCbd2 cbd2CstSlots CodeAtomLoaded RODataAtomLoaded leBytes128 word128OfBytesLE
 
 /-- Full 3-iteration `rHat[0..2]` `cbd2` + forward binomial `NTT` loop (`+0x746c` -> `+0x8a30`). -/
 theorem step_rhat_cbd2_ntt_loop {onExit : ProcessOutcome → Prop} {pl0 : LinkPlacement}

@@ -20,6 +20,8 @@ public import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Defs -- proof-setup: 
 import GeneratedLean.CryptoAtoms
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1DotProdBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdMoves
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttPure
 import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2InvNttPure
@@ -27,7 +29,11 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleMeta
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNtt37Step
 import LibsignalBinary.Proofs.Crypto.MlKem.AutoFastNttStepper
+meta import Lean
+meta import ProofLib
 meta import GeneratedLean.CryptoAtoms
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdMoves
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleBase
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleMeta
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNtt37Step
@@ -51,7 +57,7 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencUInvNtt37
 open Arm64 (leBytes128)
 open Arm64.Process (ProcessOutcome)
 open AtomSep (MachineRegs Reaches SepProp emp ptsTo ptsToUninit regsOwn)
-open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (
@@ -163,22 +169,484 @@ private def uInv37s6 : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXA
 set_option maxRecDepth 8192 in
 private def uInv37s7 : List (BitVec 8) := slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0xb230 0x2b4
 
-private theorem cal_uInv37s0 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 620 uInv37s0) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x9f28#64)) :=
-  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 620) (start := 0x9f28) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
-private theorem cal_uInv37s1 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 621 uInv37s1) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xa1e0#64)) :=
-  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 621) (start := 0xa1e0) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
-private theorem cal_uInv37s2 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 622 uInv37s2) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xa498#64)) :=
-  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 622) (start := 0xa498) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
-private theorem cal_uInv37s3 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 623 uInv37s3) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xa750#64)) :=
-  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 623) (start := 0xa750) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
-private theorem cal_uInv37s4 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 624 uInv37s4) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xaa08#64)) :=
-  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 624) (start := 0xaa08) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
-private theorem cal_uInv37s5 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 625 uInv37s5) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xacc0#64)) :=
-  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 625) (start := 0xacc0) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
-private theorem cal_uInv37s6 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 626 uInv37s6) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xaf78#64)) :=
-  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 626) (start := 0xaf78) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
-private theorem cal_uInv37s7 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 627 uInv37s7) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xb230#64)) :=
-  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 627) (start := 0xb230) (len := 0x2b4) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
+private theorem fast_len_eq_u {xs : List (BitVec 8)} {n : Nat}
+    (h : AtomSep.Process.fastLenBytes xs = n) : xs.length = n := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; exact h
+
+private theorem shift8_or_eq_add_u (a b : Nat) (hb : b < 256) :
+    a <<< 8 ||| b = a * 256 + b := by
+  apply Nat.eq_of_testBit_eq; intro i
+  rw [Nat.testBit_or, Nat.testBit_shiftLeft, show a * 256 + b = 2 ^ 8 * a + b by omega,
+      Nat.testBit_two_pow_mul_add a (show b < 2 ^ 8 by omega) i]
+  by_cases hi : i < 8
+  · simp [hi, show ¬(i ≥ 8) by omega]
+  · have hb0 : b.testBit i = false := Nat.testBit_lt_two_pow (by
+      have hpow : 2 ^ 8 ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) (by omega); omega)
+    simp [hi, show i ≥ 8 by omega, hb0]
+
+private theorem fastWordEq_u (b0 b1 b2 b3 : BitVec 8) (w : BitVec 32) :
+    Nat.beq
+      (Nat.add b0.toFin.val (Nat.mul 256 (Nat.add b1.toFin.val
+        (Nat.mul 256 (Nat.add b2.toFin.val (Nat.mul 256 b3.toFin.val))))))
+      w.toFin.val = ((b3 ++ b2 ++ b1 ++ b0) == w) := by
+  have hval : (b3 ++ b2 ++ b1 ++ b0).toNat =
+      b0.toFin.val + 256 * (b1.toFin.val + 256 * (b2.toFin.val + 256 * b3.toFin.val)) := by
+    simp only [BitVec.toNat_append]
+    rw [shift8_or_eq_add_u _ _ b2.isLt, shift8_or_eq_add_u _ _ b1.isLt, shift8_or_eq_add_u _ _ b0.isLt]
+    change _ = b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)); omega
+  change Nat.beq _ w.toNat = ((b3 ++ b2 ++ b1 ++ b0) == w)
+  have hbeq : ((b3 ++ b2 ++ b1 ++ b0) == w) = Nat.beq (b3 ++ b2 ++ b1 ++ b0).toNat w.toNat := by
+    cases h : ((b3 ++ b2 ++ b1 ++ b0) == w)
+    · symm; cases hb : Nat.beq (b3 ++ b2 ++ b1 ++ b0).toNat w.toNat
+      · rfl
+      · have heq := BitVec.eq_of_toNat_eq (Nat.eq_of_beq_eq_true hb); subst heq; simp at h
+    · symm; rw [beq_iff_eq] at h; subst h; exact Nat.beq_refl _
+  rw [hbeq, hval]; rfl
+
+private inductive FastBytePhaseU where
+  | s0 | s1 (b0 : Nat) | s2 (b0 b1 : Nat) | s3 (b0 b1 b2 : Nat)
+
+private noncomputable def fastNttLookupU : Ntt768SimdMoves.WordTree → Nat → Nat :=
+  @Ntt768SimdMoves.WordTree.rec (fun _ => Nat → Nat)
+    (fun w _ => w.toFin.val)
+    (fun _ _ ihE ihO idx =>
+      @Bool.rec (fun _ => Nat) (ihO (Nat.div idx 2)) (ihE (Nat.div idx 2)) (Nat.beq (Nat.mod idx 2) 0))
+
+private theorem fastNttLookupU_eq : ∀ (t : Ntt768SimdMoves.WordTree) (idx : Nat),
+    fastNttLookupU t idx = (t.lookup idx).toFin.val
+  | .leaf _, _ => rfl
+  | .node even odd, idx => by
+    change @Bool.rec (fun _ => Nat) (fastNttLookupU odd (Nat.div idx 2)) (fastNttLookupU even (Nat.div idx 2))
+      (Nat.beq (Nat.mod idx 2) 0) = _
+    dsimp only [Ntt768SimdMoves.WordTree.lookup]
+    cases h : Nat.beq (Nat.mod idx 2) 0
+    · have h' : (idx % 2 == 0) = false := h; rw [h']; exact fastNttLookupU_eq odd (idx / 2)
+    · have h' : (idx % 2 == 0) = true := h; rw [h']; exact fastNttLookupU_eq even (idx / 2)
+
+private noncomputable def fastCheckNttWTreeU (t : Ntt768SimdMoves.WordTree) :
+    List (BitVec 8) → FastBytePhaseU → Nat → Bool :=
+  @List.rec (BitVec 8) (fun _ => FastBytePhaseU → Nat → Bool)
+    (fun _ _ => true)
+    (fun b _ ih phase base =>
+      @FastBytePhaseU.rec (fun _ => Bool)
+        (ih (.s1 b.toFin.val) base)
+        (fun b0 => ih (.s2 b0 b.toFin.val) base)
+        (fun b0 b1 => ih (.s3 b0 b1 b.toFin.val) base)
+        (fun b0 b1 b2 =>
+          @Bool.rec (fun _ => Bool) false (ih .s0 (Nat.succ base))
+            (Nat.beq (Nat.add b0 (Nat.mul 256 (Nat.add b1 (Nat.mul 256 (Nat.add b2 (Nat.mul 256 b.toFin.val))))))
+              (fastNttLookupU t base)))
+        phase)
+
+private theorem fastCheckNttWTreeU_eq (t : Ntt768SimdMoves.WordTree) : ∀ (bs : List (BitVec 8)) (base : Nat),
+    fastCheckNttWTreeU t bs .s0 base = Ntt768SimdMoves.checkWordTree bs base t
+  | b0 :: b1 :: b2 :: b3 :: rest, base => by
+    change @Bool.rec (fun _ => Bool) false (fastCheckNttWTreeU t rest .s0 (Nat.succ base))
+      (Nat.beq (Nat.add b0.toFin.val (Nat.mul 256 (Nat.add b1.toFin.val
+        (Nat.mul 256 (Nat.add b2.toFin.val (Nat.mul 256 b3.toFin.val)))))) (fastNttLookupU t base)) = _
+    dsimp only [Ntt768SimdMoves.checkWordTree]
+    rw [fastNttLookupU_eq, fastWordEq_u]
+    cases ((b3 ++ b2 ++ b1 ++ b0) == t.lookup base)
+    · rfl
+    · simp only [Bool.true_and]; exact fastCheckNttWTreeU_eq t rest (base + 1)
+  | [], _ | [_], _ | [_, _], _ | [_, _, _], _ => rfl
+
+private theorem fastCheckNttWTreeU_sound {t : Ntt768SimdMoves.WordTree} {bs : List (BitVec 8)}
+    (h : fastCheckNttWTreeU t bs .s0 0 = true) :
+    Ntt768SimdMoves.checkWordTree bs 0 t = true := by
+  rw [← fastCheckNttWTreeU_eq]; exact h
+
+private meta partial def buildNttWTreeExprU (words : Array Lean.Expr) : Lean.Expr :=
+  if _ : words.size ≤ 1 then
+    let w := if h0 : 0 < words.size then words[0] else
+      Lean.mkApp2 (Lean.mkConst ``BitVec.ofNat) (Lean.mkNatLit 32) (Lean.mkNatLit 0)
+    Lean.mkApp (Lean.mkConst ``Ntt768SimdMoves.WordTree.leaf) w
+  else Id.run do
+    let mut evens : Array Lean.Expr := #[]
+    let mut odds : Array Lean.Expr := #[]
+    for i in [0 : words.size] do
+      if i % 2 == 0 then evens := evens.push words[i]! else odds := odds.push words[i]!
+    return Lean.mkApp2 (Lean.mkConst ``Ntt768SimdMoves.WordTree.node)
+      (buildNttWTreeExprU evens) (buildNttWTreeExprU odds)
+
+private meta partial def extractWordsFromNttTreeU (t : Lean.Expr) : Array Lean.Expr :=
+  let tc := t.cleanupAnnotations
+  if tc.isAppOfArity ``Ntt768SimdMoves.WordTree.leaf 1 then #[tc.getArg! 0]
+  else if tc.isAppOfArity ``Ntt768SimdMoves.WordTree.node 2 then
+    let ev := extractWordsFromNttTreeU (tc.getArg! 0)
+    let od := extractWordsFromNttTreeU (tc.getArg! 1)
+    Id.run do
+      let mut res : Array Lean.Expr := Array.mkEmpty (ev.size + od.size)
+      for i in [0 : ev.size] do
+        res := res.push ev[i]!
+        if i < od.size then res := res.push od[i]!
+      return res
+  else #[]
+
+local elab "#derive_ntt_cached_u" id:ident : command => do
+  let atomDeclName ← Lean.Elab.Command.liftCoreM (Lean.Elab.realizeGlobalConstNoOverloadWithInfo id)
+  let atomExpr := Lean.mkConst atomDeclName
+  let bytesExpr := Lean.mkApp (Lean.mkConst ``AtomSep.ObjLink.CodeAtom.bytes) atomExpr
+  let (n, treeE) ← Lean.Elab.Command.liftCoreM do
+    Lean.withoutExporting do
+      Lean.Meta.MetaM.run' do
+        let mut cur ← Lean.Meta.whnf bytesExpr
+        let mut byteVals : Array Nat := #[]
+        while cur.isAppOfArity ``List.cons 3 do
+          let some b ← AtomSep.SymExecImpl.evalClosedBitVecNat? 8 (cur.getArg! 1)
+            | throwError "derive_ntt_cached_u: non-literal byte"
+          byteVals := byteVals.push b.toNat
+          cur ← Lean.Meta.whnf (cur.getArg! 2)
+        let n := byteVals.size; let nWords := n / 4
+        let mut wLits : Array Lean.Expr := Array.mkEmpty nWords
+        for k in [0 : nWords] do
+          let wNat := byteVals[4 * k]! ||| (byteVals[4 * k + 1]! <<< 8) |||
+            (byteVals[4 * k + 2]! <<< 16) ||| (byteVals[4 * k + 3]! <<< 24)
+          wLits := wLits.push (Lean.mkApp2 (Lean.mkConst ``BitVec.ofNat) (Lean.mkNatLit 32) (Lean.mkNatLit wNat))
+        return (n, buildNttWTreeExprU wLits)
+  let env ← Lean.getEnv; let curNs ← Lean.getCurrNamespace
+  let userDeclName := (Lean.privateToUserName? atomDeclName).getD atomDeclName
+  let baseFull := curNs ++ Lean.Name.mkSimple userDeclName.getString!
+  let tNm := Lean.mkPrivateName env (baseFull.appendAfter "_fast_ntt_wtree")
+  let cNm := Lean.mkPrivateName env (baseFull.appendAfter "_fast_ntt_wtree_ok")
+  let lNm := Lean.mkPrivateName env (baseFull.appendAfter "_fast_ntt_len_symm")
+  let aNm := Lean.mkPrivateName env (baseFull.appendAfter "_fast_ntt_align")
+  Lean.Elab.Command.liftCoreM do
+    Lean.withExporting (isExporting := false) do
+      Lean.addDecl (.defnDecl (Lean.mkDefinitionValEx tNm []
+        (Lean.mkConst ``Ntt768SimdMoves.WordTree) treeE (.regular 0) .safe [tNm]))
+      Lean.enableRealizationsForConst tNm
+      let tConst := Lean.mkConst tNm
+      let chkTy := Lean.mkApp3 (Lean.mkConst ``Eq [Lean.Level.one]) (Lean.mkConst ``Bool)
+        (Lean.mkApp3 (Lean.mkConst ``Ntt768SimdMoves.checkWordTree) bytesExpr (Lean.mkNatLit 0) tConst)
+        (Lean.mkConst ``Bool.true)
+      let chkPrf := Lean.mkAppN (Lean.mkConst ``fastCheckNttWTreeU_sound)
+        #[tConst, bytesExpr, Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Bool) (Lean.mkConst ``Bool.true)]
+      Lean.addDecl (.thmDecl { name := cNm, levelParams := [], type := chkTy, value := chkPrf })
+      Lean.enableRealizationsForConst cNm
+      let lenExpr := Lean.mkApp2 (Lean.mkConst ``List.length [Lean.Level.zero])
+        (Lean.mkApp (Lean.mkConst ``BitVec) (Lean.mkNatLit 8)) bytesExpr
+      let lenSymmTy := Lean.mkApp3 (Lean.mkConst ``Eq [Lean.Level.one]) (Lean.mkConst ``Nat) (Lean.mkNatLit n) lenExpr
+      let hLenFwd := Lean.mkAppN (Lean.mkConst ``fast_len_eq_u)
+        #[bytesExpr, Lean.mkNatLit n, Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Nat) (Lean.mkNatLit n)]
+      let lenSymmPrf := Lean.mkAppN (Lean.mkConst ``Eq.symm [Lean.Level.one])
+        #[Lean.mkConst ``Nat, lenExpr, Lean.mkNatLit n, hLenFwd]
+      Lean.addDecl (.thmDecl { name := lNm, levelParams := [], type := lenSymmTy, value := lenSymmPrf })
+      Lean.enableRealizationsForConst lNm
+      let alignTy ← Lean.Meta.MetaM.run' do
+        Lean.Meta.mkEq
+          (← Lean.Meta.mkAppM ``HMod.hMod #[
+            ← Lean.Meta.mkAppM ``Nat.max #[Lean.mkApp (Lean.mkConst ``AtomSep.ObjLink.CodeAtom.align) atomExpr, Lean.mkNatLit 4],
+            Lean.mkNatLit 4])
+          (Lean.mkNatLit 0)
+      let alignPrf := Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Nat) (Lean.mkNatLit 0)
+      Lean.addDecl (.thmDecl { name := aNm, levelParams := [], type := alignTy, value := alignPrf })
+      Lean.enableRealizationsForConst aNm
+
+private meta def regToExprU : Arm64.Reg → Lean.Expr
+  | .gpr r => Lean.mkApp (Lean.mkConst ``Arm64.Reg.gpr) (Lean.mkApp2 (Lean.mkConst ``BitVec.ofNat) (Lean.mkNatLit 5) (Lean.mkNatLit r.toNat))
+  | .sp => Lean.mkConst ``Arm64.Reg.sp
+  | .xzr => Lean.mkConst ``Arm64.Reg.xzr
+
+private meta def instrToExprU? (inst : Arm64.Instr) : Option Lean.Expr :=
+  let bE := fun (b : Bool) => if b then Lean.mkConst ``Bool.true else Lean.mkConst ``Bool.false
+  let bv := fun (w n : Nat) => Lean.mkApp2 (Lean.mkConst ``BitVec.ofNat) (Lean.mkNatLit w) (Lean.mkNatLit n)
+  let am := fun (base : Arm64.Reg) (imm : BitVec 64) => Lean.mkApp2 (Lean.mkConst ``Arm64.AddrMode.Offset) (regToExprU base) (bv 64 imm.toNat)
+  let qSz := Lean.mkConst ``Arm64.SimdMemSize.Q128
+  match inst with
+  | .simdThreeSame q u sz rm op rn rd =>
+    some (Lean.mkAppN (Lean.mkConst ``Arm64.Instr.simdThreeSame) #[bE q, bE u, bv 2 sz.toNat, bv 5 rm.toNat, bv 5 op.toNat, bv 5 rn.toNat, bv 5 rd.toNat])
+  | .simdImmShift q u immh immb opc rn rd =>
+    some (Lean.mkAppN (Lean.mkConst ``Arm64.Instr.simdImmShift) #[bE q, bE u, bv 4 immh.toNat, bv 3 immb.toNat, bv 5 opc.toNat, bv 5 rn.toNat, bv 5 rd.toNat])
+  | .simdInsDup q op imm5 imm4 rn rd =>
+    some (Lean.mkAppN (Lean.mkConst ``Arm64.Instr.simdInsDup) #[bE q, bE op, bv 5 imm5.toNat, bv 4 imm4.toNat, bv 5 rn.toNat, bv 5 rd.toNat])
+  | .ldrSimd .Q128 vt (.Offset base imm) => some (Lean.mkApp3 (Lean.mkConst ``Arm64.Instr.ldrSimd) qSz (bv 5 vt.toNat) (am base imm))
+  | .strSimd .Q128 vt (.Offset base imm) => some (Lean.mkApp3 (Lean.mkConst ``Arm64.Instr.strSimd) qSz (bv 5 vt.toNat) (am base imm))
+  | .ldpSimd .Q128 vt1 vt2 (.Offset base imm) => some (Lean.mkApp4 (Lean.mkConst ``Arm64.Instr.ldpSimd) qSz (bv 5 vt1.toNat) (bv 5 vt2.toNat) (am base imm))
+  | .stpSimd .Q128 vt1 vt2 (.Offset base imm) => some (Lean.mkApp4 (Lean.mkConst ``Arm64.Instr.stpSimd) qSz (bv 5 vt1.toNat) (bv 5 vt2.toNat) (am base imm))
+  | .moveWide .W32 .MOVZ rd imm16 hw =>
+    some (Lean.mkAppN (Lean.mkConst ``Arm64.Instr.moveWide) #[Lean.mkConst ``Arm64.RegWidth.W32, Lean.mkConst ``Arm64.MoveWideOp.MOVZ, regToExprU rd, bv 16 imm16.toNat, Lean.mkNatLit hw])
+  | .logicalShift .W64 .ORR rd rn rm .LSL amt =>
+    some (Lean.mkAppN (Lean.mkConst ``Arm64.Instr.logicalShift) #[Lean.mkConst ``Arm64.RegWidth.W64, Lean.mkConst ``Arm64.LogicalOp.ORR, regToExprU rd, regToExprU rn, regToExprU rm, Lean.mkConst ``Arm64.ShiftType.LSL, Lean.mkNatLit amt])
+  | .addSubImm .W64 .ADD rd rn imm12 sh =>
+    some (Lean.mkAppN (Lean.mkConst ``Arm64.Instr.addSubImm) #[Lean.mkConst ``Arm64.RegWidth.W64, Lean.mkConst ``Arm64.AddSubOp.ADD, regToExprU rd, regToExprU rn, bv 12 imm12.toNat, bE sh])
+  | .addSubImm .W64 .SUBS .xzr rn imm12 sh =>
+    some (Lean.mkAppN (Lean.mkConst ``Arm64.Instr.addSubImm) #[Lean.mkConst ``Arm64.RegWidth.W64, Lean.mkConst ``Arm64.AddSubOp.SUBS, Lean.mkConst ``Arm64.Reg.xzr, regToExprU rn, bv 12 imm12.toNat, bE sh])
+  | .addSubShift .W64 .ADD rd rn rm .LSL amt =>
+    some (Lean.mkAppN (Lean.mkConst ``Arm64.Instr.addSubShift) #[Lean.mkConst ``Arm64.RegWidth.W64, Lean.mkConst ``Arm64.AddSubOp.ADD, regToExprU rd, regToExprU rn, regToExprU rm, Lean.mkConst ``Arm64.ShiftType.LSL, Lean.mkNatLit amt])
+  | _ => none
+
+private meta def buildCachedFastNttU? (mvarId : Lean.MVarId) :
+    Lean.MetaM (Option Encaps1InvNtt37Step.FastNttAtomFacts) :=
+  mvarId.withContext do
+    let gTy := (← Lean.instantiateMVars (← mvarId.getType)).cleanupAnnotations
+    unless gTy.isAppOfArity ``AtomSep.Reaches 4 do return none
+    let pC := (gTy.getArg! 2).cleanupAnnotations
+    unless pC.isAppOfArity ``AtomSep.sepConj 2 do return none
+    let ctxC := (pC.getArg! 0).cleanupAnnotations
+    unless ctxC.isAppOfArity ``CodeAtomLoaded 2 do return none
+    let some atomDeclName := (ctxC.getArg! 0).cleanupAnnotations.constName? | return none
+    let env ← Lean.getEnv; let curNs ← Lean.getCurrNamespace
+    let userDeclName := (Lean.privateToUserName? atomDeclName).getD atomDeclName
+    let baseFull := curNs ++ Lean.Name.mkSimple userDeclName.getString!
+    let tNm := Lean.mkPrivateName env (baseFull.appendAfter "_fast_ntt_wtree")
+    let cNm := Lean.mkPrivateName env (baseFull.appendAfter "_fast_ntt_wtree_ok")
+    let lNm := Lean.mkPrivateName env (baseFull.appendAfter "_fast_ntt_len_symm")
+    let aNm := Lean.mkPrivateName env (baseFull.appendAfter "_fast_ntt_align")
+    let some (.defnInfo ti) := env.find? tNm | return none
+    unless env.contains cNm && env.contains lNm && env.contains aNm do return none
+    let atomExpr := Lean.mkConst atomDeclName
+    let bytesExpr := Lean.mkApp (Lean.mkConst ``AtomSep.ObjLink.CodeAtom.bytes) atomExpr
+    let wordLits := extractWordsFromNttTreeU ti.value
+    let cb : Ntt768Step.CachedAtomFacts := {
+      atomExpr := atomExpr, bytesExpr := bytesExpr, atomLen := wordLits.size * 4,
+      hAtomLenSymm := Lean.mkConst lNm, hAlignAtom := Lean.mkConst aNm,
+      wordTree? := some (Lean.mkConst tNm, Lean.mkConst cNm, wordLits)
+    }
+    let mut decoded : Array (Option (Arm64.Instr × Lean.Expr × Lean.Expr)) := Array.mkEmpty wordLits.size
+    for wLit in wordLits do
+      let some wBv ← AtomSep.SymExecImpl.evalClosedBitVecNat? 32 wLit | return none
+      match Arm64.decode wBv >>= fun i => (instrToExprU? i).map (i, ·) with
+      | some (inst, instExpr) =>
+        let hDec ← match ← Ntt768Step.mkFastDecodeProof wBv.toNat.toUInt32 wLit instExpr with
+          | some h => Pure.pure h
+          | none =>
+            let optInstr := Lean.mkApp (Lean.mkConst ``Option [Lean.Level.zero]) (Lean.mkConst ``Arm64.Instr)
+            let someInst := Lean.mkApp2 (Lean.mkConst ``Option.some [Lean.Level.zero]) (Lean.mkConst ``Arm64.Instr) instExpr
+            Lean.Meta.mkExpectedTypeHint (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) optInstr someInst)
+              (← Lean.Meta.mkEq (Lean.mkApp (Lean.mkConst ``Arm64.decode) wLit) someInst)
+        decoded := decoded.push (some (inst, instExpr, hDec))
+      | none => decoded := decoded.push none
+    return some ⟨cb, Lean.mkConst tNm, Lean.mkConst cNm, wordLits, decoded⟩
+
+private meta def rewriteDecodeFastCoreU? (e : Lean.Expr) : Lean.MetaM (Option Lean.Expr) := do
+  let fn := e.getAppFn
+  let some nm := fn.constName? | return none
+  if nm.toString.startsWith "LibsignalBinary.Proofs.Crypto.MlKem.SimdEval.decode_" && e.getAppNumArgs ≥ 2 then
+    let wLit := (e.getArg! 0).cleanupAnnotations
+    let instExpr := e.getArg! 1
+    if wLit.isAppOfArity ``BitVec.ofNat 2 then
+      if let some nVal := (wLit.getArg! 1).cleanupAnnotations.rawNatLit? then
+        let nLit := Lean.mkRawNatLit nVal
+        let optNat := Lean.mkApp (Lean.mkConst ``Option [Lean.Level.zero]) (Lean.mkConst ``Nat)
+        let someN := Lean.mkApp2 (Lean.mkConst ``Option.some [Lean.Level.zero]) (Lean.mkConst ``Nat) nLit
+        let encCall := Lean.mkApp (Lean.mkConst ``AtomSep.FastDecode.encodeFastNat) instExpr
+        if ← Lean.Meta.isDefEq encCall someN then
+          let hEnc ← Lean.Meta.mkExpectedTypeHint
+            (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) optNat someN) (← Lean.Meta.mkEq encCall someN)
+          return some (Lean.mkApp3 (Lean.mkConst ``AtomSep.FastDecode.decode_of_encodeFastNat) instExpr nLit hEnc)
+  return none
+
+private meta partial def rewriteInvNttProofU (e : Lean.Expr) :
+    Lean.MonadCacheT Lean.ExprStructEq Lean.Expr Lean.MetaM Lean.Expr :=
+  Lean.checkCache (⟨e⟩ : Lean.ExprStructEq) fun _ => do
+    if let some prf ← rewriteDecodeFastCoreU? e then return prf
+    if e.isAppOfArity ``of_decide_eq_true 3 then
+      let p := (e.getArg! 0).cleanupAnnotations
+      if p.isAppOfArity ``LE.le 4 && (p.getArg! 0).cleanupAnnotations.isConstOf ``Nat then
+        let a := p.getArg! 2; let b := p.getArg! 3
+        if !a.hasLooseBVars && !b.hasLooseBVars then
+          return Lean.mkApp3 (Lean.mkConst ``Nat.le_of_ble_eq_true) a b
+            (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Bool) (Lean.mkConst ``Bool.true))
+    match e with
+    | .app f a => return e.updateApp! (← rewriteInvNttProofU f) (← rewriteInvNttProofU a)
+    | .lam _ t b _ => return e.updateLambdaE! t (← rewriteInvNttProofU b)
+    | .letE _ t v b _ => return e.updateLetE! t (← rewriteInvNttProofU v) (← rewriteInvNttProofU b)
+    | .mdata _ b => return e.updateMData! (← rewriteInvNttProofU b)
+    | _ => return e
+
+private meta def atStopOffU (goal : Lean.MVarId) (stopOff : Nat) : Lean.MetaM Bool :=
+  goal.withContext do
+    let gTy := (← Lean.instantiateMVars (← goal.getType)).cleanupAnnotations
+    if gTy.isAppOfArity ``AtomSep.Reaches 4 then
+      if let some (_, _, curOff, _) ← AtomSep.SymExecImpl.parseAtomPc? (gTy.getArg! 1) then
+        return curOff == stopOff
+    return false
+
+private meta def latchFpsrU (mvarId0 : Lean.MVarId) : Lean.MetaM Lean.MVarId := do
+  let fpsrCand? ← mvarId0.withContext do
+    let gTy := (← Lean.instantiateMVars (← mvarId0.getType)).cleanupAnnotations
+    unless gTy.isAppOfArity ``AtomSep.Reaches 4 do return none
+    let some (_, rbExpr) := AtomSep.InvFrameImpl.replaceFirstRegsOwnInSep? (gTy.getArg! 2) (gTy.getArg! 2) | return none
+    let (f34, _) := AtomSep.SymExecImpl.extractMachineRegsFields rbExpr
+    let fp := f34[33]!
+    if !fp.hasMVar && !fp.cleanupAnnotations.isFVar then return some fp
+    return none
+  let some fpVal := fpsrCand? | return mvarId0
+  let (gIntro, fid) ← mvarId0.withContext do
+    let freshNm ← AtomSep.InvFrameImpl.freshUserName `fpsr_c
+    let gDef ← mvarId0.define freshNm (Lean.mkApp (Lean.mkConst ``BitVec) (Lean.mkNatLit 32)) fpVal
+    let (fid, gIntro) ← gDef.intro1P
+    Pure.pure (gIntro, fid)
+  gIntro.withContext do
+    let gTy := (← Lean.instantiateMVars (← gIntro.getType)).cleanupAnnotations
+    let P := gTy.getArg! 2
+    let some (_, oldRb) := AtomSep.InvFrameImpl.replaceFirstRegsOwnInSep? P P | return gIntro
+    let (f34Init, sv32Init) := AtomSep.SymExecImpl.extractMachineRegsFields oldRb
+    let rbNew := AtomSep.SymExecImpl.mkMachineRegsMk (f34Init.set! 33 (Lean.mkFVar fid))
+      (AtomSep.SymExecImpl.mkSimdRegsMk sv32Init)
+    let (PNew, _) := (AtomSep.InvFrameImpl.replaceFirstRegsOwnInSep? P rbNew).getD (P, oldRb)
+    gIntro.replaceTargetDefEq (Lean.mkApp4 (Lean.mkConst ``AtomSep.Reaches) (gTy.getArg! 0) (gTy.getArg! 1) PNew (gTy.getArg! 3))
+
+local syntax (name := fastInvNttUSyn) "fast_invntt_steps_u" " to " num : tactic
+
+@[local tactic fastInvNttUSyn]
+private meta def elabFastInvNttU : Lean.Elab.Tactic.Tactic
+  | `(tactic| fast_invntt_steps_u to $offStx:num) => Lean.Elab.Tactic.withMainContext do
+    let stopOff := offStx.getNat
+    let g0 ← Lean.Elab.Tactic.getMainGoal
+    let gOut ← AtomSep.SymExecImpl.withStepperRecDepth <| AtomSep.SymExecImpl.withDeepSliceMode do
+      let mut curGoal ← AtomSep.SymExecImpl.normGoalRegsInPlace g0 (etaBareFVar := false)
+      let dCache ← IO.mkRef ({} : Lean.ExprMap Lean.Expr)
+      let some c ← buildCachedFastNttU? curGoal
+        | throwError "fast_invntt_steps_u: missing cached FastNttAtomFacts"
+      let (packedGoal, _) ← Ntt768Step.packBalGoalRest? curGoal
+      curGoal := packedGoal
+      let bv64Ty := AtomSep.SymExecImpl.bv64Type
+      for _ in [0 : 64] do
+        if (← atStopOffU curGoal stopOff) then break
+        let (nextGoal, stepsDone, reachedStop) ← curGoal.withContext do
+          let goalTy := (← Lean.instantiateMVars (← curGoal.getType)).cleanupAnnotations
+          let (onExit, pc0, P0, post) := (goalTy.getArg! 0, goalTy.getArg! 1, goalTy.getArg! 2, goalTy.getArg! 3)
+          let (mPcNext, mPNext) := (← Lean.Meta.mkFreshExprMVar bv64Ty, ← Lean.Meta.mkFreshExprMVar (Lean.mkConst ``AtomSep.SepProp))
+          let midPost := Lean.Expr.lam `pc' bv64Ty (Lean.mkApp2 (Lean.mkConst ``AtomSep.sepConj)
+            (Lean.mkApp (Lean.mkConst ``AtomSep.pure) (Lean.mkApp3 (Lean.mkConst ``Eq [Lean.Level.one]) bv64Ty (.bvar 0) mPcNext)) mPNext) .default
+          let rawChunkTy := Lean.mkApp4 (Lean.mkConst ``AtomSep.Reaches) onExit pc0 P0 midPost
+          let mChunk ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar rawChunkTy
+          let mut subGoal := mChunk.mvarId!; let mut steps := 0; let mut hit := false
+          while steps < 48 do
+            if (← atStopOffU subGoal stopOff) then hit := true; break
+            subGoal ← AutoFastNttStepper.stepDirectFast dCache subGoal c
+            steps := steps + 1
+            if steps % 8 == 0 then subGoal ← Encaps1InvNtt37Step.foldGoalInvNtt subGoal
+          subGoal ← Encaps1InvNtt37Step.foldGoalInvNtt subGoal
+          if (← atStopOffU subGoal stopOff) then hit := true
+          let (pcEnd, PEnd) ← subGoal.withContext do
+            let endTy := (← Lean.instantiateMVars (← subGoal.getType)).cleanupAnnotations
+            let (pcE, pE) := (endTy.getArg! 1, endTy.getArg! 2)
+            unless (← Lean.Meta.isDefEq mPcNext pcE) && (← Lean.Meta.isDefEq mPNext pE) do
+              throwError "fast_invntt_steps_u: chunk unify failed"
+            subGoal.assign (Lean.mkApp3 (Lean.mkConst ``AtomSep.Reaches.refl) onExit pcE pE)
+            Pure.pure (← Lean.instantiateMVars pcE, ← Lean.instantiateMVars pE)
+          let chunkPrfRaw ← Lean.instantiateMVars mChunk
+          let chunkPrf ← (rewriteInvNttProofU chunkPrfRaw).run
+          let chunkTy ← Lean.instantiateMVars rawChunkTy
+          let mNext ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar (Lean.mkApp4 (Lean.mkConst ``AtomSep.Reaches) onExit pcEnd PEnd post)
+          let cutBody := Lean.mkAppN (Lean.mkConst ``AtomSep.Reaches.cut_at) #[onExit, pc0, pcEnd, P0, PEnd, post, .bvar 0, mNext]
+          curGoal.assign (Lean.mkApp (Lean.Expr.lam `_hChunk chunkTy cutBody .default) chunkPrf)
+          Pure.pure (← latchFpsrU mNext.mvarId!, steps, hit)
+        curGoal ← Encaps1InvNtt37Step.foldGoalInvNtt nextGoal
+        if reachedStop || stepsDone < 48 then break
+      curGoal ← Ntt768Step.unpackBalGoalRest? curGoal
+      Pure.pure curGoal
+    Lean.Elab.Tactic.replaceMainGoal [gOut]
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+private def uInv37s0Atom : CodeAtom := subAtom 620 uInv37s0
+private def uInv37s1Atom : CodeAtom := subAtom 621 uInv37s1
+private def uInv37s2Atom : CodeAtom := subAtom 622 uInv37s2
+private def uInv37s3Atom : CodeAtom := subAtom 623 uInv37s3
+private def uInv37s4Atom : CodeAtom := subAtom 624 uInv37s4
+private def uInv37s5Atom : CodeAtom := subAtom 625 uInv37s5
+private def uInv37s6Atom : CodeAtom := subAtom 626 uInv37s6
+private def uInv37s7Atom : CodeAtom := subAtom 627 uInv37s7
+set_option maxRecDepth 8192 in #derive_ntt_cached_u uInv37s0Atom
+set_option maxRecDepth 8192 in #derive_ntt_cached_u uInv37s1Atom
+set_option maxRecDepth 8192 in #derive_ntt_cached_u uInv37s2Atom
+set_option maxRecDepth 8192 in #derive_ntt_cached_u uInv37s3Atom
+set_option maxRecDepth 8192 in #derive_ntt_cached_u uInv37s4Atom
+set_option maxRecDepth 8192 in #derive_ntt_cached_u uInv37s5Atom
+set_option maxRecDepth 8192 in #derive_ntt_cached_u uInv37s6Atom
+set_option maxRecDepth 8192 in #derive_ntt_cached_u uInv37s7Atom
+
+private noncomputable def fastMatchAll : List (List (BitVec 8)) → List (BitVec 8) → Bool
+  | [], _ => true
+  | s :: ss, rest =>
+    match AtomSep.Process.fastMatchBytes s rest with
+    | none => false
+    | some rem => fastMatchAll ss rem
+
+private theorem fastMatchAll_sound :
+    ∀ (ss : List (List (BitVec 8))) (rest : List (BitVec 8)),
+      fastMatchAll ss rest = true → ∃ tail, rest = ss.flatten ++ tail
+  | [], rest, _ => ⟨rest, rfl⟩
+  | s :: ss, rest, h => by
+    unfold fastMatchAll at h
+    cases hm : AtomSep.Process.fastMatchBytes s rest with
+    | none => rw [hm] at h; cases h
+    | some rem =>
+      rw [hm] at h
+      have hs := AtomSep.Process.fastMatchBytes_sound s hm
+      rcases fastMatchAll_sound ss rem h with ⟨tail, ht⟩
+      exact ⟨tail, by rw [hs, ht, List.flatten_cons, List.append_assoc]⟩
+
+private theorem uInv37_all_slices :
+    uInv37s0 = (decapsulateNeonAtom.bytes.drop 0x9f28).take 0x2b8 ∧
+    uInv37s1 = (decapsulateNeonAtom.bytes.drop 0xa1e0).take 0x2b8 ∧
+    uInv37s2 = (decapsulateNeonAtom.bytes.drop 0xa498).take 0x2b8 ∧
+    uInv37s3 = (decapsulateNeonAtom.bytes.drop 0xa750).take 0x2b8 ∧
+    uInv37s4 = (decapsulateNeonAtom.bytes.drop 0xaa08).take 0x2b8 ∧
+    uInv37s5 = (decapsulateNeonAtom.bytes.drop 0xacc0).take 0x2b8 ∧
+    uInv37s6 = (decapsulateNeonAtom.bytes.drop 0xaf78).take 0x2b8 ∧
+    uInv37s7 = (decapsulateNeonAtom.bytes.drop 0xb230).take 0x2b4 := by
+  have hm : fastMatchAll [uInv37s0, uInv37s1, uInv37s2, uInv37s3, uInv37s4, uInv37s5, uInv37s6, uInv37s7]
+      (AtomSep.Process.fastDropBytes 0x9f28 decapsulateNeonAtom.bytes) = true := rfl
+  rcases fastMatchAll_sound _ _ hm with ⟨tail, htail⟩
+  rw [AtomSep.Process.fastDropBytes_eq_drop] at htail
+  have step : ∀ {s rest : List (BitVec 8)} {off len : Nat},
+      decapsulateNeonAtom.bytes.drop off = s ++ rest →
+      AtomSep.Process.fastLenBytes s = len →
+      s = (decapsulateNeonAtom.bytes.drop off).take len ∧
+      decapsulateNeonAtom.bytes.drop (off + len) = rest := by
+    intro s rest off len h hlen
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    refine ⟨by rw [h, ← hlen, List.take_left], ?_⟩
+    rw [← List.drop_drop, h, ← hlen, List.drop_left]
+  simp only [List.flatten_cons, List.flatten_nil, List.nil_append, List.append_assoc] at htail
+  obtain ⟨h0, r0⟩ := step htail (len := 0x2b8) rfl
+  obtain ⟨h1, r1⟩ := step r0 (len := 0x2b8) rfl
+  obtain ⟨h2, r2⟩ := step r1 (len := 0x2b8) rfl
+  obtain ⟨h3, r3⟩ := step r2 (len := 0x2b8) rfl
+  obtain ⟨h4, r4⟩ := step r3 (len := 0x2b8) rfl
+  obtain ⟨h5, r5⟩ := step r4 (len := 0x2b8) rfl
+  obtain ⟨h6, r6⟩ := step r5 (len := 0x2b8) rfl
+  obtain ⟨h7, _⟩ := step r6 (len := 0x2b4) rfl
+  exact ⟨h0, h1, h2, h3, h4, h5, h6, h7⟩
+
+private theorem uInv37_norel_win :
+    decapsulateNeonAtom.relocs.all (fun r => decide (r.offset < 0x9f28 ∨ 0xb4e4 ≤ r.offset)) = true := by
+  decide
+
+private theorem uInv37_norel {start len : Nat}
+    (hge : 0x9f28 ≤ start := by decide) (hle : start + len ≤ 0xb4e4 := by decide) :
+    decapsulateNeonAtom.relocs.all (fun r => decide (r.offset < start ∨ start + len ≤ r.offset)) = true := by
+  have hwin := List.all_eq_true.mp uInv37_norel_win
+  rw [List.all_eq_true]
+  intro r hr
+  have h := of_decide_eq_true (hwin r hr)
+  exact decide_eq_true (by omega)
+
+private theorem sub_pc_adv_named (atom sub : CodeAtom) (pl : LinkPlacement) (s len e : BitVec 64)
+    (h : s + len = e) :
+    (shiftPl pl (pl.atomAddr atom.id + s)).atomAddr sub.id + len = pl.atomAddr atom.id + e := by
+  change (pl.atomAddr atom.id + s) + len = _; rw [BitVec.add_assoc, h]
+
+private theorem cal_uInv37s0 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded uInv37s0Atom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x9f28#64)) :=
+  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 620) (start := 0x9f28) (len := 0x2b8) uInv37_all_slices.1 (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) uInv37_norel)
+private theorem cal_uInv37s1 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded uInv37s1Atom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xa1e0#64)) :=
+  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 621) (start := 0xa1e0) (len := 0x2b8) uInv37_all_slices.2.1 (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) uInv37_norel)
+private theorem cal_uInv37s2 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded uInv37s2Atom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xa498#64)) :=
+  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 622) (start := 0xa498) (len := 0x2b8) uInv37_all_slices.2.2.1 (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) uInv37_norel)
+private theorem cal_uInv37s3 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded uInv37s3Atom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xa750#64)) :=
+  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 623) (start := 0xa750) (len := 0x2b8) uInv37_all_slices.2.2.2.1 (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) uInv37_norel)
+private theorem cal_uInv37s4 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded uInv37s4Atom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xaa08#64)) :=
+  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 624) (start := 0xaa08) (len := 0x2b8) uInv37_all_slices.2.2.2.2.1 (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) uInv37_norel)
+private theorem cal_uInv37s5 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded uInv37s5Atom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xacc0#64)) :=
+  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 625) (start := 0xacc0) (len := 0x2b8) uInv37_all_slices.2.2.2.2.2.1 (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) uInv37_norel)
+private theorem cal_uInv37s6 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded uInv37s6Atom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xaf78#64)) :=
+  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 626) (start := 0xaf78) (len := 0x2b8) uInv37_all_slices.2.2.2.2.2.2.1 (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) uInv37_norel)
+private theorem cal_uInv37s7 (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded uInv37s7Atom (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0xb230#64)) :=
+  (ctx_decapsNeon pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 627) (start := 0xb230) (len := 0x2b4) uInv37_all_slices.2.2.2.2.2.2.2 (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) uInv37_norel)
 
 attribute [local irreducible] Decaps768LoadedCtx zetaTableAt
 
@@ -219,29 +687,29 @@ theorem step_reencU_invntt_37 {onExit : ProcessOutcome → Prop}
   dsimp only at hsp hx21 hx26 hv11 hv16 hv17
   subst spR x21 x26 hv11 hv16 hv17
   apply with_sub_front (cal_uInv37s0 pl); conv => arg 2; rw [sub_pc_enter_gen decapsulateNeonAtom pl 620 uInv37s0 0x9f28#64]
-  fast_invntt_steps to 0x2b8
-  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen decapsulateNeonAtom pl 620 uInv37s0 0x9f28#64 0x2b8#64 0xa1e0#64 rfl]
+  fast_invntt_steps_u to 0x2b8
+  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_named decapsulateNeonAtom uInv37s0Atom pl 0x9f28#64 0x2b8#64 0xa1e0#64 rfl]
   apply with_sub_front (cal_uInv37s1 pl); conv => arg 2; rw [sub_pc_enter_gen decapsulateNeonAtom pl 621 uInv37s1 0xa1e0#64]
-  fast_invntt_steps to 0x2b8
-  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen decapsulateNeonAtom pl 621 uInv37s1 0xa1e0#64 0x2b8#64 0xa498#64 rfl]
+  fast_invntt_steps_u to 0x2b8
+  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_named decapsulateNeonAtom uInv37s1Atom pl 0xa1e0#64 0x2b8#64 0xa498#64 rfl]
   apply with_sub_front (cal_uInv37s2 pl); conv => arg 2; rw [sub_pc_enter_gen decapsulateNeonAtom pl 622 uInv37s2 0xa498#64]
-  fast_invntt_steps to 0x2b8
-  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen decapsulateNeonAtom pl 622 uInv37s2 0xa498#64 0x2b8#64 0xa750#64 rfl]
+  fast_invntt_steps_u to 0x2b8
+  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_named decapsulateNeonAtom uInv37s2Atom pl 0xa498#64 0x2b8#64 0xa750#64 rfl]
   apply with_sub_front (cal_uInv37s3 pl); conv => arg 2; rw [sub_pc_enter_gen decapsulateNeonAtom pl 623 uInv37s3 0xa750#64]
-  fast_invntt_steps to 0x2b8
-  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen decapsulateNeonAtom pl 623 uInv37s3 0xa750#64 0x2b8#64 0xaa08#64 rfl]
+  fast_invntt_steps_u to 0x2b8
+  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_named decapsulateNeonAtom uInv37s3Atom pl 0xa750#64 0x2b8#64 0xaa08#64 rfl]
   apply with_sub_front (cal_uInv37s4 pl); conv => arg 2; rw [sub_pc_enter_gen decapsulateNeonAtom pl 624 uInv37s4 0xaa08#64]
-  fast_invntt_steps to 0x2b8
-  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen decapsulateNeonAtom pl 624 uInv37s4 0xaa08#64 0x2b8#64 0xacc0#64 rfl]
+  fast_invntt_steps_u to 0x2b8
+  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_named decapsulateNeonAtom uInv37s4Atom pl 0xaa08#64 0x2b8#64 0xacc0#64 rfl]
   apply with_sub_front (cal_uInv37s5 pl); conv => arg 2; rw [sub_pc_enter_gen decapsulateNeonAtom pl 625 uInv37s5 0xacc0#64]
-  fast_invntt_steps to 0x2b8
-  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen decapsulateNeonAtom pl 625 uInv37s5 0xacc0#64 0x2b8#64 0xaf78#64 rfl]
+  fast_invntt_steps_u to 0x2b8
+  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_named decapsulateNeonAtom uInv37s5Atom pl 0xacc0#64 0x2b8#64 0xaf78#64 rfl]
   apply with_sub_front (cal_uInv37s6 pl); conv => arg 2; rw [sub_pc_enter_gen decapsulateNeonAtom pl 626 uInv37s6 0xaf78#64]
-  fast_invntt_steps to 0x2b8
-  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen decapsulateNeonAtom pl 626 uInv37s6 0xaf78#64 0x2b8#64 0xb230#64 rfl]
+  fast_invntt_steps_u to 0x2b8
+  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_named decapsulateNeonAtom uInv37s6Atom pl 0xaf78#64 0x2b8#64 0xb230#64 rfl]
   apply with_sub_front (cal_uInv37s7 pl); conv => arg 2; rw [sub_pc_enter_gen decapsulateNeonAtom pl 627 uInv37s7 0xb230#64]
-  fast_invntt_steps to 0x2b4
-  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen decapsulateNeonAtom pl 627 uInv37s7 0xb230#64 0x2b4#64 0xb4e4#64 rfl]
+  fast_invntt_steps_u to 0x2b4
+  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_named decapsulateNeonAtom uInv37s7Atom pl 0xb230#64 0x2b4#64 0xb4e4#64 rfl]
   sponge_free_range sp 0x7c0 0x950
   have hfold_u : natVecSlotsFrom uAddr (stOut p2) 0 32 =
       ptsTo uAddr .full (poly16ToBytes (neonInvNttMontgomery16 dot)) :=

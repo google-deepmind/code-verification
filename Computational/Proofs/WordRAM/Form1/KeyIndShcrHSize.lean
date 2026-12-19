@@ -19,6 +19,8 @@ import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyIndHoist
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKH
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableCost
+import Computational.Proofs.WordRAM.Compile.Auto.AstMetric
+meta import Computational.Proofs.WordRAM.Compile.Auto.AstTactic
 
 /-!
 # Static Size Bound for the Hoisted One-Key `KemShCr` Reduction (E8 lane A2)
@@ -200,43 +202,42 @@ private theorem shcr1KeyKindInitC_size_le (S : Setup) (b : QueryBudget) :
       pqAtomicOps, _root_.ReductionDsl.atomicPureOps, _root_.ReductionDsl.AtomicPureOp.opSize]
   simp only [shcr1KeyKindInitC, Comp.size, Expr.size]; omega
 
-local macro "shcr_size_simp" : tactic => `(tactic| (
-  have hF_len : _root_.SignalPqxdh.F_X25519.length = 32 := rfl;
-  simp (config := { maxSteps := 2000000 }) only [
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.freshE,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.rDh,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.dhOptNZ,
-    _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.rrCt,
-    scBase, scTB, scTPk, scTSk, scCnt, scIR, scRR, scSIdx, scChosen, scMk, scUpd,
-    stSecb, stPrin, stSpks, stOpks, stSess, stResps, stUsedO, stUsedN, stKyb, stRo, stAdv,
-    stMk, stUpd, peSecIKA0, peIkAPk, peSecIKAsign, peIkSignPk, peCorrupted, peMk, peUpd,
-    sbSpkSk, sbSpkPk, sbSpkSig, sbPqspkSk, sbPqspkPk, sbPqspkSig, sbRevealed, sbMk, sbUpd,
-    oeOpkSk, oeOpkPk, oeConsumed, oeMk, oeUpd,
-    seSid, seHonestPeer, sePeerIk, sePeerSpk, sePeerOpk, sePeerPqspk, seSpkHon, seOpkHon,
-    sePqspkHon, seEkASk, seFresh, seDrReal, seDrRand, seHdr, seTested, seRevealed, seMk, seUpd,
-    reSid, reRespIk, reSpk, reOpk, rePqspk, reHdr, reSenderHonest, reDrReal, reDrRand,
-    reTested, reRevealed, reMk, reUpd,
-    buIkB, buSpkId, buSpkB, buSpkSig, buOpkB, buPqspkId, buPqspkB, buPqspkSig, buMk,
-    hdIkAPk, hdEkAPk, hdSpkId, hdOpkId, hdPqspkId, hdKemCt, hdMk,
-    rNone, rInitPrin, rPk, rCorr, rBundle, rHdr, rInitUnfresh, rAccFresh, rDrKey, rSpkSk, rs,
-    initGuardE, initSidE, shcrFinE, isNoneRespE, isSomeE, getDBytes, optFst, optSnd, orE,
-    natEq, nat2Eq, nat3Eq, optBytesEq, optU32Eq, sidEq, kyberEq, kyberCheckE,
-    buildSecretsE, guardE, nonZero32, qK, qJ, qO, qHdr, qKJO,
-    aiIkSk, aiSpkSk, aiOpkSk, aiPqSk, aiReplay, aiHdr,
-    letV, bindV, caseOptV, caseSumV, findMV, anyMV, eLet, eLet2, eCaseOpt, eCaseSum,
-    eFind, eAny, eMap, v, litB, catB, consB, widenB, lenB, eqB, u32OfNat, eqU32, encEC, encKEM,
-    sBool, sBytes32, sRandom64, sDrKey96, sIndex, qX25519, qX25519Base, qIsCanonical, qPow8,
-    qSigPkGen, qSigSign, qSigVerify, qKemKeyGen, qKemEncaps, qKemDecaps, qHkdfDerive96,
-    hF_len, Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize,
-    ↓reduceIte, Bool.not_true, Bool.false_eq_true];
-  simp only [Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize,
-    _root_.SignalPqxdh.LegacyCosted.pqxdhOps, _root_.SignalPqxdh.LegacyCosted.pqBytesOps,
-    _root_.SignalPqxdh.LegacyCosted.pqU32Ops, _root_.ReductionDsl.Ops.sum,
-    Sum.elim_inl, Sum.elim_inr, _root_.SignalPqxdh.TAG_EC_DJB, _root_.SignalPqxdh.TAG_KYBER_1024,
-    hF_len, bits_0, bits_1, bits_32,
-    List.length_nil, List.length_cons, List.length_replicate, Nat.add_zero, Nat.zero_add]))
+private def szLitSpec {ι : Type} {T : OracleSpec ι} (I : Iface pqSig T) :
+    Computational.Proofs.WordRAM.Compile.Auto.AstMetric.AstCostSpec pqSig pqxdhOps I where
+  cVar := 10; cUnit := 10; cBool := 10; cNat := fun k => 10 * bits k
+  cNone := 10; cNil := 10
+  cOp := fun o => 10 * (pqxdhOps.opSize o + 1) + pqOpLitSize o
+  cNot := 10; cFst := 10; cSnd := 10; cInl := 10; cInr := 10; cSome := 10; cLen := 10; cTconst := 10
+  cMulK := fun k => 10 * bits k; cDivK := fun k => 10 * bits k; cModK := fun k => 10 * bits k
+  cAdd := 10; cSub := 10; cLt := 10; cEqN := 10; cAnd := 10; cPair := 10; cCons := 10
+  cTake := 10; cTget := 10; cLetE := 10
+  cAppendL := fun k => 10 * (bits k + 1); cFindB := fun k => 10 * (bits k + 1)
+  cAnyB := fun k => 10 * (bits k + 1); cMapB := fun k => 10 * (bits k + 1)
+  cIte := 10; cCaseOpt := 10; cCaseSum := 10; cTset := 10; cFoldrB := fun k => 10 * (bits k + 1)
+  cRet := 10; cBind := 10; cCIte := 10; cCCaseOpt := 10; cCCaseSum := 10
+  cSample := fun _ => 10; cQuery := fun _ => 10
+  cIter := fun k => 10 * (bits k + 1); cFindM := fun k => 10 * (bits k + 1)
+  cAnyM := fun k => 10 * (bits k + 1); cMapM := fun k => 10 * (bits k + 1)
+  cConsumeFirstM := fun k => 10 * (bits k + 1); cFoldM := fun k => 10 * (bits k + 1)
 
-set_option linter.unusedSimpArgs false in
+private theorem ten_expr_size_add_lit_eq_ast {ι : Type} {T : OracleSpec ι} (I : Iface pqSig T)
+    {Γ : List (Ty pqSig)} {t : Ty pqSig} (e : Expr pqxdhOps Γ t) :
+    10 * e.size + exprLitSize e =
+      Computational.Proofs.WordRAM.Compile.Auto.AstMetric.astExprM (szLitSpec I) e := by
+  induction e <;>
+    simp only [Expr.size, exprLitSize, Computational.Proofs.WordRAM.Compile.Auto.AstMetric.astExprM,
+      *] <;>
+    dsimp only [szLitSpec] at * <;> omega
+
+private theorem ten_comp_size_add_lit_le_ast {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {Γ : List (Ty pqSig)} {t : Ty pqSig} (c : Comp pqxdhOps I Γ t) :
+    10 * c.size + compLitSize c ≤
+      Computational.Proofs.WordRAM.Compile.Auto.AstMetric.astCompM (szLitSpec I) c := by
+  induction c <;>
+    simp only [Comp.size, compLitSize, Computational.Proofs.WordRAM.Compile.Auto.AstMetric.astCompM,
+      ← ten_expr_size_add_lit_eq_ast I, *] <;>
+    dsimp only [szLitSpec] at * <;> omega
+
 private theorem shcrNonSessionLegs_size_le (S : Setup) (K : ℕ) :
     let bK := bits K; let bD := bits (min K S.N_dh)
     10 * (shcrInitPrin1KeyLeg K).size + compLitSize (shcrInitPrin1KeyLeg K) ≤ 3500 + 30 * bK ∧
@@ -248,15 +249,12 @@ private theorem shcrNonSessionLegs_size_le (S : Setup) (K : ℕ) :
     10 * (shcrRevSessLeg K).size + compLitSize (shcrRevSessLeg K) ≤ 13000 + 90 * bK ∧
     10 * shcrRegKeyLeg.size + compLitSize shcrRegKeyLeg ≤ 4000 ∧
     10 * (shcrRevSpkLeg K).size + compLitSize (shcrRevSpkLeg K) ≤ 4500 + 40 * bK + 20 * bD := by
-  intro bK bD; have hMin : K.min S.N_dh = min K S.N_dh := rfl
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> {
-    simp only [shcrInitPrin1KeyLeg, shcrCorruptLeg, shcrActiveGenSpkLeg, shcrGenOpkLeg,
-      shcrTestLeg, shcrRevDhLeg, shcrRevSessLeg, shcrRegKeyLeg, shcrRevSpkLeg, onBase,
-      initPrin1KeyB, corruptB, genSpkB, genOpkB, testB, revealDhB, revealB, registerB,
-      revealSpkB, hMin]
-    shcr_size_simp; (try dsimp only [bK, bD]); omega }
+  intro bK bD
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+    refine Nat.le_trans (ten_comp_size_add_lit_le_ast _) ?_ <;>
+    (try dsimp only [bK, bD]) <;>
+    auto_ast
 
-set_option linter.unusedSimpArgs false in
 private theorem shcrInitStagesH_size_le (S : Setup) (K : ℕ) :
     let bK := bits K; let bD := bits (min K S.N_dh); let bS := bits (min K S.N_sess_tot)
     (∀ opk, 10 * (shcrInitiatePreRoCH S K opk).size +
@@ -268,19 +266,13 @@ private theorem shcrInitStagesH_size_le (S : Setup) (K : ℕ) :
       compLitSize (tryPauseHC S K opk (Γ₁ := [shcrStTy, initQTy]) (Γ₂ := [initQTy])
         (Δ := [shcrStTy, initQTy]) .zero .zero) ≤ 15000 + 100 * bK + 40 * bD) := by
   intro bK bD bS
-  have hMin1 : K.min S.N_dh = min K S.N_dh := rfl
-  have hMin2 : K.min S.N_sess_tot = min K S.N_sess_tot := rfl
   refine ⟨fun opk => ?_, ?_, fun opk => ?_⟩
   all_goals try cases opk
-  all_goals {
-    simp only [shcrInitiatePreRoCH, initFinishPreRoC, shcrInitiatePostRoCH,
-      initFinishPostRoCH, tryPauseHC, preCheckC, checkSigsC, findHonestC, isAdvRegC, isGameSpkC,
-      isGameOpkC, koskBundleOkC, resolveSigPkC, honestPeerC, checkProvC, partnerC, recordRespC,
-      preCheckHC, checkSigsHC, koskBundleOkHC, bundleP8C, findHonestHC, isGameSpkHC, isGameOpkHC,
-      resolveSigPkHC, honestPeerHC, checkProvHC, partnerHC, recordRespHC, hMin1, hMin2]
-    shcr_size_simp; (try dsimp only [bK, bD, bS]); omega }
+  all_goals
+    refine Nat.le_trans (ten_comp_size_add_lit_le_ast _) ?_
+    dsimp only [bK, bD, bS]
+    auto_ast
 
-set_option linter.unusedSimpArgs false in
 private theorem shcrAcceptStagesH_size_le (S : Setup) (K : ℕ) :
     let bK := bits K; let bD := bits (min K S.N_dh)
     (∀ opk, 10 * (shcrAcceptPreRoCH S K opk).size +
@@ -288,17 +280,13 @@ private theorem shcrAcceptStagesH_size_le (S : Setup) (K : ℕ) :
     (∀ opk, 10 * (shcrAcceptPostRoCH S K opk).size +
       compLitSize (shcrAcceptPostRoCH S K opk) ≤ 20000 + 80 * bK + 40 * bD) := by
   intro bK bD
-  have hMin1 : K.min S.N_dh = min K S.N_dh := rfl
   refine ⟨fun opk => ?_, fun opk => ?_⟩
   all_goals cases opk
-  all_goals {
-    simp only [shcrAcceptPreRoCH, coreAcceptPreRoC, coreAcceptPreRoCH, shcrAcceptPostRoCH,
-      findHonestC, isAdvRegC, isGameSpkC, isGameOpkC, koskSenderOkC, resolveSigPkC, honestPeerC,
-      checkProvC, partnerC, recordRespC, koskSenderOkHC, findHonestHC, isGameSpkHC, isGameOpkHC,
-      resolveSigPkHC, honestPeerHC, checkProvHC, partnerHC, recordRespHC, acceptKeysC, hMin1]
-    shcr_size_simp; (try dsimp only [bK, bD]); omega }
+  all_goals
+    refine Nat.le_trans (ten_comp_size_add_lit_le_ast _) ?_
+    dsimp only [bK, bD]
+    auto_ast
 
-set_option linter.unusedSimpArgs false in
 private theorem shcrMiscStagesH_size_le (S : Setup) (K : ℕ) :
     let bK := bits K; let bD := bits (min K S.N_dh); let bS := bits (min K S.N_sess_tot)
     10 * shcrChDoneLeg.size + compLitSize shcrChDoneLeg ≤ 600 ∧
@@ -307,17 +295,11 @@ private theorem shcrMiscStagesH_size_le (S : Setup) (K : ℕ) :
       20000 + 100 * bK + 50 * bD + 20 * bS ∧
     10 * (shcrExtractLeg K).size + compLitSize (shcrExtractLeg K) ≤ 12000 + 70 * bK := by
   intro bK bD bS
-  have hMin1 : K.min S.N_dh = min K S.N_dh := rfl
-  have hMin2 : K.min S.N_sess_tot = min K S.N_sess_tot := rfl
   refine ⟨?_, ?_, ?_, ?_⟩
-  all_goals {
-    simp only [shcrChDoneLeg, shcrResumePreRoC, shcrResumePostRoCH, initFinishPreRoC,
-      initFinishPostRoCH, shcrExtractLeg, shcrExtractC, preCheckC, checkSigsC, findHonestC,
-      isAdvRegC, isGameSpkC, isGameOpkC, koskBundleOkC, koskSenderOkC, resolveSigPkC, honestPeerC,
-      checkProvC, partnerC, recordRespC, preCheckHC, checkSigsHC, koskBundleOkHC, koskSenderOkHC,
-      bundleP8C, findHonestHC, isGameSpkHC, isGameOpkHC, resolveSigPkHC, honestPeerHC, checkProvHC,
-      partnerHC, recordRespHC, hMin1, hMin2]
-    shcr_size_simp; (try dsimp only [bK, bD, bS]); omega }
+  all_goals
+    refine Nat.le_trans (ten_comp_size_add_lit_le_ast _) ?_
+    (try dsimp only [bK, bD, bS])
+    auto_ast
 
 private theorem shcrSessionArmsKH_size_le (S : Setup) (b : QueryBudget) :
     let f := keyIndCoreFuels S b; let bs := bits (stepCostBudget S b)

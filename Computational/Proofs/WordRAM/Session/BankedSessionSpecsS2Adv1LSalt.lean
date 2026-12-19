@@ -943,6 +943,38 @@ private def lSaltDecGuardE {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt
       (.not (eqSaltE C clampedProtoSignalCodec ℓ encT idOf 1 (Γ := Γ_sw)
         (.snd (.snd (.var .zero))) (saltOfE C clampedProtoSignalCodec ℓ encT idOf 1 (.fst (.var .zero))))))
 
+private def lSaltDecGuardCanon {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
+    (C : Crypto) (encT : Pt → PublicKey) :
+    Expr (atomicFsOps ℓ Pt C encT) [.prod slotAdT wireSaltCtT, saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q] .bool :=
+  .ite (.ite (.fst (.var (.succ .zero))) (.bool true)
+    (.caseOpt (.snd (.var (.succ .zero))) (.bool false)
+      (.and (.letE (.pair (.fst (.var .zero)) (.fst (.var (.succ .zero))))
+          (Expr.wkTop1 (Computational.Proofs.ReductionDsl.FsAtomicOps.eqSlotAdExpr ℓ Pt C encT (.fst (.var .zero)) (.snd (.var .zero)))))
+        (.letE (.pair (.snd (.var .zero)) (.snd (.var (.succ .zero))))
+          (Expr.wkTop1 (Computational.Proofs.ReductionDsl.FsAtomicOps.eqWireSaltCtExpr ℓ Pt C encT (.fst (.var .zero)) (.snd (.var .zero))))))))
+    (.bool true)
+    (.not (.letE (.pair (.snd (.snd (.var .zero)))
+        (.letE (.fst (.var .zero)) (Expr.wkTop1 (saltOfSlotAdExpr ℓ Pt C encT (.var .zero)))))
+      (Expr.wkTop1 (eqSaltExpr ℓ Pt C encT (.fst (.var .zero)) (.snd (.var .zero))))))
+
+private def lSaltDecGuardExtCanon {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
+    (C : Crypto) (encT : Pt → PublicKey) :
+    Expr (dynExtOps (atomicFsOps ℓ Pt C encT)) [.prod slotAdT wireSaltCtT, saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q] .bool :=
+  .ite (.ite (.fst (.var (.succ .zero))) (.bool true)
+    (.caseOpt (.snd (.var (.succ .zero))) (.bool false)
+      (.and (.letE (.pair (.fst (.var .zero)) (.fst (.var (.succ .zero))))
+          (Expr.wkTop1 (Computational.Proofs.WordRAM.Session.DynIdBase.liftStaticE
+            (Computational.Proofs.ReductionDsl.FsAtomicOps.eqSlotAdExpr ℓ Pt C encT (.fst (.var .zero)) (.snd (.var .zero))))))
+        (.letE (.pair (.snd (.var .zero)) (.snd (.var (.succ .zero))))
+          (Expr.wkTop1 (Computational.Proofs.WordRAM.Session.DynIdBase.liftStaticE
+            (Computational.Proofs.ReductionDsl.FsAtomicOps.eqWireSaltCtExpr ℓ Pt C encT (.fst (.var .zero)) (.snd (.var .zero)))))))))
+    (.bool true)
+    (.not (.letE (.pair (.snd (.snd (.var .zero)))
+        (.letE (.fst (.var .zero)) (Expr.wkTop1 (Computational.Proofs.WordRAM.Session.DynIdBase.liftStaticE
+          (saltOfSlotAdExpr ℓ Pt C encT (.var .zero))))))
+      (Expr.wkTop1 (Computational.Proofs.WordRAM.Session.DynIdBase.liftStaticE
+        (eqSaltExpr ℓ Pt C encT (.fst (.var .zero)) (.snd (.var .zero)))))))
+
 private def lSaltDecKE_E {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) :
     Expr (atomicFsOps ℓ Pt C encT)
@@ -1133,46 +1165,87 @@ private theorem exactX_static_decLifted_cap_le {ℓ w n qep q : ℕ} {Pt : Type}
   have hfin : GsuppFiniteAll (saltPadI ℓ Pt C encT w hw0) (fsSaltPadA ℓ Pt C encT w hw0 n) :=
     saltPadA_gsuppFinite (ℓ := ℓ) (n := n) hw0 hPtL C encT
   let guardE := lSaltDecGuardE (ℓ := ℓ) (Pt := Pt) C encT idOf
+  have hGuardCanon : guardE = lSaltDecGuardCanon C encT := rfl
+  have hNoLoopGuard : noLoopQE C encT guardE = true := by
+    rw [hGuardCanon]
+    dsimp only [lSaltDecGuardCanon, Expr.wkTop1, noLoopQE]
+    rw [noLoopQE_renameM, noLoopQE_renameM, noLoopQE_renameM, noLoopQE_renameM]
+    rfl
   have hqGuardS := lSaltDecGuardE_qFree (ℓ := ℓ) (Pt := Pt) C encT idOf
   have hGuardSlotOK := lSaltDecGuardE_sessOK (n := n) (qep := qep) (q := q) hWin hw0 hPtF hℓ hW C encT idOf
-  let ρ_dec : Env Γ_dec := .cons ac (.cons st (.cons qv .nil))
-  have hEnv_dec : EnvFitsW w (aEnc ℓ Pt) ρ_dec := ⟨hac, hst, hqv, trivial⟩
+  have hEnv_dec : EnvFitsW w (aEnc ℓ Pt)
+      (.cons ac (.cons st (.cons qv .nil)) : Env Γ_dec) := ⟨hac, hst, hqv, trivial⟩
   have hGuardX : exactX (fsSaltPadA ℓ Pt C encT w hw0 n) (saltE ℓ Pt C encT w) (saltEC ℓ Pt C encT w hw0 n)
-      (saltLiftE hw0 C encT guardE) ρ_dec ≤ 400 * ℓ + 2 ^ 26 + 2 ^ 16 :=
-    (exactX_saltLiftE_le_slotDynX hw0 C encT guardE rfl ρ_dec).trans
-      (hGuardSlotOK.dyn ρ_dec ⟨hChal, ⟨hadB.1.trans hcap, fun ad h => (hadB.2 ad h).trans hcap⟩, hctB.trans hcap⟩ hEnv_dec)
-  let decKE_E := lSaltDecKE_E (ℓ := ℓ) (Pt := Pt) C encT idOf
-  let decRetE : Expr (atomicFsOps ℓ Pt C encT) (derivedMsgKeysT :: Γ_dec) (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt)) :=
-    .pair (.inr decKE_E) (.var (.succ (.succ .zero)))
+      (saltLiftE hw0 C encT guardE) (.cons ac (.cons st (.cons qv .nil))) ≤ 400 * ℓ + 2 ^ 26 + 2 ^ 16 :=
+    (exactX_saltLiftE_le_slotDynX hw0 C encT guardE hNoLoopGuard (.cons ac (.cons st (.cons qv .nil)))).trans
+      (hGuardSlotOK.dyn (.cons ac (.cons st (.cons qv .nil))) ⟨hChal, ⟨hadB.1.trans hcap, fun ad h => (hadB.2 ad h).trans hcap⟩, hctB.trans hcap⟩ hEnv_dec)
   have hDecRetX := lSaltDecRetE_exactX_le (n := n) (qep := qep) (q := q) hWin hw0 hPtF hℓ hW C encT idOf cap hcap ac st qv hac hst hqv hadB hctB
-  let prfQryD := lSaltDecPrfQryS (ℓ := ℓ) (Pt := Pt) hw0 C encT
-  let acceptC : Comp (atomicFsOps ℓ Pt C encT) (saltPadI ℓ Pt C encT w hw0) Γ_dec (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt)) :=
-    .bind prfQryD (saltLiftE hw0 C encT decRetE)
+  dsimp only at hDecRetX
+  let prfQryRaw : Comp (atomicFsOps ℓ Pt C encT) (saltPrfTargetIface ℓ Pt) Γ_dec derivedMsgKeysT :=
+    .bind (.ret (.letE (.fst (.var .zero)) (Expr.wkTop1 (saltOfSlotAdExpr ℓ Pt C encT (.var .zero)))))
+      (compWkTop1 (Comp.query (I := saltPrfTargetIface ℓ Pt) () (.var .zero)))
+  let prfQryD : Comp (atomicFsOps ℓ Pt C encT) (saltPadI ℓ Pt C encT w hw0) Γ_dec derivedMsgKeysT :=
+    saltLiftC hw0 C encT prfQryRaw
+  let decRetE : Expr (atomicFsOps ℓ Pt C encT) (derivedMsgKeysT :: Γ_dec) (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt)) :=
+    .pair (.inr (lSaltDecKE_E (ℓ := ℓ) (Pt := Pt) C encT idOf)) (.var (.succ (.succ .zero)))
   let rejectC : Comp (atomicFsOps ℓ Pt C encT) (saltPadI ℓ Pt C encT w hw0) Γ_dec (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt)) :=
     .ret (.pair (.inr .none) (.var (.succ .zero)))
-  have hDecEq : decLifted = .bind (saltLiftE hw0 C encT guardE) (.ite (.var .zero) rejectC.wk1 acceptC.wk1) := by
+  have hDecEq : decLifted =
+      .bind (saltLiftE hw0 C encT guardE)
+        (.ite (.var .zero) rejectC.wk1 (Comp.bind prfQryD (saltLiftE hw0 C encT decRetE)).wk1) := by
     let cRej : Comp (atomicFsOps ℓ Pt C encT) (saltPrfTargetIface ℓ Pt) Γ_dec (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt)) :=
       .ret (.pair (.inr .none) (.var (.succ .zero)))
     let cAcc : Comp (atomicFsOps ℓ Pt C encT) (saltPrfTargetIface ℓ Pt) Γ_dec (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt)) :=
-      .bind (.bind (.ret (.letE (.fst (.var .zero)) (Expr.wkTop1 (saltOfSlotAdExpr ℓ Pt C encT (.var .zero)))))
-        (compWkTop1 (Comp.query (I := saltPrfTargetIface ℓ Pt) () (.var .zero)))) (.ret decRetE)
-    change saltLiftC hw0 C encT (.ite guardE cRej cAcc) = _
-    dsimp only [saltLiftC, reSampC, liftC]
-    rw [show qFree (fsTblAdv ℓ Pt C encT SaltPrfG) guardE = false from hqGuardS]
-    simp only [Bool.false_eq_true, ↓reduceIte, Comp.inlR, Comp.wk1]
-    rw [inlR_renameM_symm, inlR_renameM_symm]; rfl
+      .bind prfQryRaw (.ret decRetE)
+    have hCompCanon : (compilePureComp (lSaltMacroBundle (Pt := Pt) C ℓ encT idOf)
+        (lSaltDecC C clampedProtoSignalCodec ℓ encT idOf 1 1 (Γ := [CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ |>.Q])) :
+        Comp (atomicFsOps ℓ Pt C encT) (saltPrfTargetIface ℓ Pt) Γ_dec (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt))) =
+        .ite (lSaltDecGuardCanon C encT) cRej cAcc := rfl
+    have hComp : (compilePureComp (lSaltMacroBundle (Pt := Pt) C ℓ encT idOf)
+        (lSaltDecC C clampedProtoSignalCodec ℓ encT idOf 1 1 (Γ := [CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ |>.Q])) :
+        Comp (atomicFsOps ℓ Pt C encT) (saltPrfTargetIface ℓ Pt) Γ_dec (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt))) =
+        .ite guardE cRej cAcc :=
+      hCompCanon.trans (congrArg (fun g => Comp.ite g cRej cAcc) hGuardCanon.symm)
+    have hStep : saltLiftC hw0 C encT (.ite guardE cRej cAcc) =
+        .bind (saltLiftE hw0 C encT guardE)
+          (.ite (.var .zero) (saltLiftC hw0 C encT cRej).wk1 (saltLiftC hw0 C encT cAcc).wk1) := by
+      unfold saltLiftC saltLiftE
+      dsimp only [reSampC, liftC]
+      rw [show qFree (fsTblAdv ℓ Pt C encT SaltPrfG) guardE = false from hqGuardS]
+      simp only [Bool.false_eq_true, ↓reduceIte, Comp.inlR, Comp.wk1, inlR_renameM_symm]; rfl
+    have hRej : saltLiftC hw0 C encT cRej = rejectC := by
+      dsimp only [cRej, rejectC, saltLiftC, reSampC, liftC, liftE, guardQ, qFree, Comp.inlR]; rfl
+    have hAcc : saltLiftC hw0 C encT cAcc = Comp.bind prfQryD (saltLiftE hw0 C encT decRetE) := by
+      have hBindRet : ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {a b : Ty (atomicSig ℓ Pt)}
+          (c : Comp (atomicFsOps ℓ Pt C encT) (saltPrfTargetIface ℓ Pt) Γ a)
+          (e : Expr (atomicFsOps ℓ Pt C encT) (a :: Γ) b),
+          saltLiftC hw0 C encT (.bind c (.ret e)) = .bind (saltLiftC hw0 C encT c) (saltLiftE hw0 C encT e) := fun _ _ => rfl
+      exact hBindRet prfQryRaw decRetE
+    have hRejAcc : (saltLiftE hw0 C encT guardE).bind
+        (.ite (.var .zero) (saltLiftC hw0 C encT cRej).wk1 (saltLiftC hw0 C encT cAcc).wk1) =
+        (saltLiftE hw0 C encT guardE).bind
+          (.ite (.var .zero) rejectC.wk1 (Comp.bind prfQryD (saltLiftE hw0 C encT decRetE)).wk1) := by
+      rw [hRej, hAcc]
+    exact (congrArg (saltLiftC hw0 C encT) hComp).trans (hStep.trans hRejAcc)
   have hPrf := saltLiftC_prfQry_le_and_fit hWin hw0 hPtL C encT (fits_fsPrimAnsCap hWin hℓ hW)
-    (.fst (.var .zero) : Expr _ Γ_dec slotAdT) rfl (fun _ => rfl) ρ_dec
-  have hAccX : exactX (fsSaltPadA ℓ Pt C encT w hw0 n) (saltE ℓ Pt C encT w) (saltEC ℓ Pt C encT w hw0 n) acceptC ρ_dec ≤
+    (.fst (.var .zero) : Expr _ Γ_dec slotAdT) rfl (fun _ => rfl) (.cons ac (.cons st (.cons qv .nil)))
+  dsimp only at hPrf
+  have hAccX : exactX (fsSaltPadA ℓ Pt C encT w hw0 n) (saltE ℓ Pt C encT w) (saltEC ℓ Pt C encT w hw0 n)
+      (Comp.bind prfQryD (saltLiftE hw0 C encT decRetE)) (.cons ac (.cons st (.cons qv .nil))) ≤
       2 ^ 20 + (340 * cap + 2000 * ℓ + 2 ^ 27) :=
-    exactX_bind_le _ hfin _ _ _ _ ρ_dec (2 ^ 20) (340 * cap + 2000 * ℓ + 2 ^ 27) hPrf.1 (fun mk hmk => hDecRetX mk (hPrf.2 mk hmk))
+    exactX_bind_le (fsSaltPadA ℓ Pt C encT w hw0 n) hfin (saltE ℓ Pt C encT w) (saltEC ℓ Pt C encT w hw0 n)
+      prfQryD (saltLiftE hw0 C encT decRetE) (.cons ac (.cons st (.cons qv .nil)))
+      (2 ^ 20) (340 * cap + 2000 * ℓ + 2 ^ 27) hPrf.1 (fun mk hmk => hDecRetX mk (hPrf.2 mk hmk))
   rw [hDecEq]
-  refine (exactX_bind_le _ hfin _ _ _ _ ρ_dec (400 * ℓ + 2 ^ 26 + 2 ^ 16) (2 ^ 20 + (340 * cap + 2000 * ℓ + 2 ^ 27))
-    hGuardX fun b _ => ?_).trans (by omega)
+  refine (exactX_bind_le (fsSaltPadA ℓ Pt C encT w hw0 n) hfin (saltE ℓ Pt C encT w) (saltEC ℓ Pt C encT w hw0 n)
+    (saltLiftE hw0 C encT guardE) (.ite (.var .zero) rejectC.wk1 (Comp.bind prfQryD (saltLiftE hw0 C encT decRetE)).wk1)
+    (.cons ac (.cons st (.cons qv .nil)))
+    (400 * ℓ + 2 ^ 26 + 2 ^ 16) (2 ^ 20 + (340 * cap + 2000 * ℓ + 2 ^ 27))
+    hGuardX fun b _ => ?_).trans (by clear * -; omega)
   rw [exactX_ite_var0_wk1]
   cases b
   · dsimp only [cond]; exact hAccX
-  · dsimp only [cond, rejectC, exactX, exprExtra]; omega
+  · dsimp only [cond, rejectC, exactX, exprExtra]; clear * -; omega
 
 end
 
@@ -1743,7 +1816,7 @@ private theorem dynFsLSaltRed_cost_lay_queries {ℓ w n_red : ℕ} {Pt : Type}
         Computational.Proofs.ReductionDsl.FsAtomicOps.optBytesEqExpr, Computational.Proofs.ReductionDsl.FsAtomicOps.eqPlainExpr,
         Computational.Proofs.ReductionDsl.FsAtomicOps.eqWireSaltCtExpr, Computational.Proofs.ReductionDsl.FsAtomicOps.eqWireSignalHdrExpr,
         eqSaltExpr, lHeaderExpr, signalEncodeSerOnlyExpr, pkLitExpr, idKeyLitExpr, Expr.wkTop1, exprWkTop1, Expr.renameM, liftRen,
-        opSym, opPure, opPtEncPk, eDepth, exprOpWeight, nonPureW]; exact ⟨by decide, by omega⟩)
+        opSym, opPure, opPtEncPk, eDepth, exprOpWeight, nonPureW]; exact ⟨by decide, by decide⟩)
     · cases o₂ <;> (dsimp only [saltWireOps, ReductionDsl.Ops.sum, Sum.elim, lSaltMacroBundle,
         Computational.Proofs.ReductionDsl.FsAtomicBundles.swOpMacro, swOpQ,
         Computational.Proofs.ReductionDsl.FsAtomicOps.aeadREncExpr, Computational.Proofs.ReductionDsl.FsAtomicOps.aeadRDecExpr,
@@ -1753,13 +1826,13 @@ private theorem dynFsLSaltRed_cost_lay_queries {ℓ w n_red : ℕ} {Pt : Type}
         Computational.Proofs.ReductionDsl.FsAtomicOps.optBytesEqExpr, Computational.Proofs.ReductionDsl.FsAtomicOps.eqPlainExpr,
         Computational.Proofs.ReductionDsl.FsAtomicOps.eqWireSaltCtExpr, Computational.Proofs.ReductionDsl.FsAtomicOps.eqWireSignalHdrExpr,
         eqSaltExpr, lHeaderExpr, signalEncodeSerOnlyExpr, pkLitExpr, idKeyLitExpr, Expr.wkTop1, exprWkTop1, Expr.renameM, liftRen,
-        opSym, opPure, opPtEncPk, eDepth, exprOpWeight, nonPureW]; exact ⟨by decide, by omega⟩)
+        opSym, opPure, opPtEncPk, eDepth, exprOpWeight, nonPureW]; exact ⟨by decide, by decide⟩)
     · cases o₃ <;> (dsimp only [saltWireOps, ReductionDsl.Ops.sum, Sum.elim, lSaltMacroBundle,
         Computational.Proofs.ReductionDsl.FsAtomicBundles.swOpMacro, swOpQ,
         Computational.Proofs.ReductionDsl.FsAtomicOps.lIdsExpr, Computational.Proofs.ReductionDsl.FsAtomicOps.fitPlainExpr,
         lHeaderExpr, Computational.Proofs.ReductionDsl.FsAtomicOps.eqWireSignalHdrExpr,
         Computational.Proofs.ReductionDsl.FsAtomicOps.optBytesEqExpr, pkLitExpr, idKeyLitExpr,
-        Expr.wkTop1, exprWkTop1, Expr.renameM, liftRen, opSym, opPure, opPtEncPk, eDepth, exprOpWeight, nonPureW]; exact ⟨by decide, by omega⟩)
+        Expr.wkTop1, exprWkTop1, Expr.renameM, liftRen, opSym, opPure, opPtEncPk, eDepth, exprOpWeight, nonPureW]; exact ⟨by decide, by decide⟩)
   have hsDQ : ∀ s, cDepth ((lSaltMacroBundle (Pt := Pt) C ℓ encT (idsOf id0 id0)).sampMacro s) ≤ 40 ∧
       compOpWeight nonPureW ((lSaltMacroBundle (Pt := Pt) C ℓ encT (idsOf id0 id0)).sampMacro s) ≤ lSaltSQ s ∧
       ((lSaltMacroBundle (Pt := Pt) C ℓ encT (idsOf id0 id0)).sampMacro s).queries (fun _ => 1) (fun _ => 0) ≤ 0 := by
@@ -1768,16 +1841,16 @@ private theorem dynFsLSaltRed_cost_lay_queries {ℓ w n_red : ℕ} {Pt : Type}
     · dsimp only [lSaltMacroBundle, lSaltSQ, sampleIdealComp, sampleU64Comp, lHeaderExpr, signalEncodeSerOnlyExpr,
         saltOfSlotAdExpr, pkLitExpr, idKeyLitExpr, exprWkTop1, Expr.wkTop1, Expr.renameM, liftRen,
         opSym, opPure, opPtEncPk, cDepth, eDepth, compOpWeight, exprOpWeight, nonPureW, Comp.queries]
-      simp only [Nat.add_zero, Nat.mul_zero]; exact ⟨by decide, by omega, by omega⟩
+      simp only [Nat.add_zero, Nat.mul_zero]; exact ⟨by decide, by decide, by decide⟩
     · dsimp only [lSaltMacroBundle, lSaltSQ, cDepth, eDepth, compOpWeight, exprOpWeight,
-        nonPureW, Comp.queries]; exact ⟨by decide, by omega, by omega⟩
+        nonPureW, Comp.queries]; exact ⟨by decide, by decide, by decide⟩
     · dsimp only [lSaltMacroBundle, lSaltSQ, cDepth, eDepth, compOpWeight, exprOpWeight,
-        nonPureW, Comp.queries]; exact ⟨by decide, by omega, by omega⟩
+        nonPureW, Comp.queries]; exact ⟨by decide, by decide, by decide⟩
     · exact nomatch e
   have hqDQ : ∀ g, cDepth ((lSaltMacroBundle (Pt := Pt) C ℓ encT (idsOf id0 id0)).queryMacro g) ≤ 10 ∧
       compOpWeight nonPureW ((lSaltMacroBundle (Pt := Pt) C ℓ encT (idsOf id0 id0)).queryMacro g) ≤ 0 ∧
       ((lSaltMacroBundle (Pt := Pt) C ℓ encT (idsOf id0 id0)).queryMacro g).queries (fun _ => 1) (fun _ => 0) ≤ 1 := by
-    rintro ⟨⟩; dsimp only [lSaltMacroBundle, cDepth, eDepth, compOpWeight, exprOpWeight, nonPureW, Comp.queries]; exact ⟨by decide, by omega, by omega⟩
+    rintro ⟨⟩; dsimp only [lSaltMacroBundle, cDepth, eDepth, compOpWeight, exprOpWeight, nonPureW, Comp.queries]; exact ⟨by decide, by decide, by decide⟩
   have hPhase : ∀ {Γ t Γs ts} (cSrc : Comp _ _ Γs ts)
       (cExt : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) (saltPrfTargetIface ℓ Pt) Γ t)
       (hΓ : Γ = mapPureCtx (lSaltMacroBundle (Pt := Pt) C ℓ encT (idsOf id0 id0)).baseTy Γs)
@@ -1836,11 +1909,11 @@ private theorem dynFsLSaltRed_cost_lay_queries {ℓ w n_red : ℕ} {Pt : Type}
     exact ⟨by clear * - hCost hStatC; omega, by clear * - hDep hStatD; bound_solve, hQP, hQG⟩
   have hp0 := costedRed_heq_parts hInst0
   have hPhI := hPhase (lSaltRedProg C clampedProtoSignalCodec ℓ encT (idsOf id0 id0) 1 1).init cI0 rfl rfl
-    hp0.1 hNoI (by dsimp +zetaDelta only [Emb, tbl, id0] at hTot1 ⊢; omega)
+    hp0.1 hNoI ((Nat.le_add_right _ _).trans ((Nat.le_add_right _ _).trans hTot1))
     (by dsimp only [lSaltRedProg, CryptoGames.Ratchet.LibsignalInst.Costed.lSaltInitC, CryptoGames.Ratchet.LibsignalInst.Costed.sampleSaltBoolC, Expr.v0, srcCDepth, srcEDepth]; decide)
     0 0
-    (by dsimp only [lSaltRedProg, CryptoGames.Ratchet.LibsignalInst.Costed.lSaltInitC, CryptoGames.Ratchet.LibsignalInst.Costed.sampleSaltBoolC, Expr.v0, srcNonPureC, exprOpWeight, lSaltSQ]; omega)
-    (by dsimp only [lSaltRedProg, CryptoGames.Ratchet.LibsignalInst.Costed.lSaltInitC, CryptoGames.Ratchet.LibsignalInst.Costed.sampleSaltBoolC, Comp.queries]; omega)
+    (by dsimp only [lSaltRedProg, CryptoGames.Ratchet.LibsignalInst.Costed.lSaltInitC, CryptoGames.Ratchet.LibsignalInst.Costed.sampleSaltBoolC, Expr.v0, srcNonPureC, exprOpWeight, lSaltSQ]; decide)
+    (by dsimp only [lSaltRedProg, CryptoGames.Ratchet.LibsignalInst.Costed.lSaltInitC, CryptoGames.Ratchet.LibsignalInst.Costed.sampleSaltBoolC, Comp.queries]; decide)
   have hPhH := hPhase (lSaltRedProg C clampedProtoSignalCodec ℓ encT (idsOf id0 id0) 1 1).handle cH0 rfl rfl
     hp0.2.1 hNoH (by
       refine Nat.le_trans ?_ hTot1
@@ -1860,11 +1933,11 @@ private theorem dynFsLSaltRed_cost_lay_queries {ℓ w n_red : ℕ} {Pt : Type}
     (by dsimp only [lSaltRedProg, lSaltEncC, lSaltDecC, CryptoGames.Ratchet.LibsignalInst.Costed.querySaltPrfC,
           CryptoGames.Ratchet.LibsignalInst.Costed.sampleSaltIdealC, Comp.queries]; decide)
   have hPhF := hPhase (lSaltRedProg C clampedProtoSignalCodec ℓ encT (idsOf id0 id0) 1 1).finish cF0 rfl rfl
-    hp0.2.2 hNoF (by dsimp +zetaDelta only [Emb, tbl, id0] at hTot1 ⊢; omega)
+    hp0.2.2 hNoF ((Nat.le_add_left _ _).trans hTot1)
     (by dsimp only [lSaltRedProg, CryptoGames.Ratchet.LibsignalInst.Costed.lSaltFinishC, CryptoGames.Ratchet.LibsignalInst.Costed.eqBoolE, Expr.v0, Expr.v1, srcCDepth, srcEDepth]; decide)
     0 0
-    (by dsimp only [lSaltRedProg, CryptoGames.Ratchet.LibsignalInst.Costed.lSaltFinishC, CryptoGames.Ratchet.LibsignalInst.Costed.eqBoolE, Expr.v0, Expr.v1, srcNonPureC, exprOpWeight]; omega)
-    (by dsimp only [lSaltRedProg, CryptoGames.Ratchet.LibsignalInst.Costed.lSaltFinishC, Comp.queries]; omega)
+    (by dsimp only [lSaltRedProg, CryptoGames.Ratchet.LibsignalInst.Costed.lSaltFinishC, CryptoGames.Ratchet.LibsignalInst.Costed.eqBoolE, Expr.v0, Expr.v1, srcNonPureC, exprOpWeight]; decide)
+    (by dsimp only [lSaltRedProg, CryptoGames.Ratchet.LibsignalInst.Costed.lSaltFinishC, Comp.queries]; decide)
   have hqc5 : ∀ g, (saltPrfQC ℓ Pt C encT w hw0 n_red).rQ g ≤ 5 := by
     rintro ((_ | ⟨_, hs⟩ | _) | _) <;> first | exact nomatch hs | (dsimp only [saltPrfQC]; decide)
   have mkLay : ∀ {Γ' t'} (cm : Comp (atomicFsOps ℓ Pt C encT) I_pad Γ' t'),
@@ -1872,10 +1945,10 @@ private theorem dynFsLSaltRed_cost_lay_queries {ℓ w n_red : ℕ} {Pt : Type}
     intro Γ' t' cm hd
     have hr := compReq_asm_le_cDepth E (fsEMF_extR7 hWin.1 C encT)
       (fsAdvSampCode ℓ Pt C encT SaltPrfG (J := I_R) w hw0) (saltPrfQC ℓ Pt C encT w hw0 n_red)
-      (fun s => by have := (fsAdvSampCode_R ℓ Pt C encT SaltPrfG (J := I_R) hw0 (by decide : 3 ≤ 5) rfl).req_le s; omega)
+      (fun s => by have h := (fsAdvSampCode_R ℓ Pt C encT SaltPrfG (J := I_R) hw0 (by decide : 3 ≤ 5) rfl).req_le s; clear * - h; omega)
       hqc5 cm
     have hr' : compReq E EC cm ≤ 7 * cDepth cm := hr
-    dsimp only [LayoutOK, fsFB, fsHB, fsDst]; exact ⟨by omega, by omega, by omega⟩
+    dsimp only [LayoutOK, fsFB, fsHB, fsDst]; clear * - hd hr' hℓ; exact ⟨by omega, by omega, by omega⟩
   have hwtP : (fun g : (withOpQ I_R Emb tbl (noStbl I_R)).Tag =>
       (fun g' : I_pad.Tag => match g' with | .inl (.inl _) => 1 | _ => 0) (.inl g)) =
       (fun g => match g with | .inl _ => 1 | _ => 0) :=
@@ -1885,45 +1958,68 @@ private theorem dynFsLSaltRed_cost_lay_queries {ℓ w n_red : ℕ} {Pt : Type}
       (fun g => match g with | .inr (.inr _) => 1 | _ => 0) :=
         funext fun g => by rcases g with _ | (_ | _) <;> rfl
   let padR := Computational.Proofs.ReductionDsl.OpQueryPad.padRestL ℓ Pt SaltPrfG Computational.Proofs.ReductionDsl.OpQueryPad.fsCov
-  let cIdyn := Comp.inlR (withOpQ I_R Emb tbl (noStbl I_R)) padR (liftC I_R Emb tbl (noStbl I_R) (elimDynComp L (reSampC f cI0)))
-  let cHdyn := Comp.inlR (withOpQ I_R Emb tbl (noStbl I_R)) padR (liftC I_R Emb tbl (noStbl I_R) (elimDynComp L (reSampC f cH0)))
-  let cFdyn := Comp.inlR (withOpQ I_R Emb tbl (noStbl I_R)) padR (liftC I_R Emb tbl (noStbl I_R) (elimDynComp L (reSampC f cF0)))
-  have hShPh : R_sh.init = dynInitWrap cIdyn ∧
-    R_sh.handle = dynHandleWrap cHdyn ∧
-    R_sh.finish = dynFinishWrap cFdyn := by
+  have hShGen : ∀ (ci : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) I_R [.unit] (.prod .unit (saltStAT ℓ Pt)))
+      (ch : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) I_R [saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q] (.prod (slotOtccaCodec ℓ Pt).R (saltStAT ℓ Pt)))
+      (cf : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) I_R [saltStAT ℓ Pt, .bool] .bool),
+      let r := fsLiftRest1 ℓ Pt C encT SaltPrfG I_R (elimDynRed L (mkSaltReSampRed hw0 ci ch cf))
+      r.init = dynInitWrap (Comp.inlR (withOpQ I_R Emb tbl (noStbl I_R)) padR (liftC I_R Emb tbl (noStbl I_R) (elimDynComp L ci))) ∧
+      r.handle = dynHandleWrap (Comp.inlR (withOpQ I_R Emb tbl (noStbl I_R)) padR (liftC I_R Emb tbl (noStbl I_R) (elimDynComp L ch))) ∧
+      r.finish = dynFinishWrap (Comp.inlR (withOpQ I_R Emb tbl (noStbl I_R)) padR (liftC I_R Emb tbl (noStbl I_R) (elimDynComp L cf))) := fun ci ch cf => by
     refine ⟨?_, ?_, ?_⟩ <;> (
-      dsimp only [R_sh, mkSaltReSampRed, fsLiftRest1, liftRestRed, liftRed, inlRed, elimDynRed,
+      dsimp only [mkSaltReSampRed, fsLiftRest1, liftRestRed, liftRed, inlRed, elimDynRed,
         dynInitWrap, dynHandleWrap, dynFinishWrap, liftC, liftE, guardQ, qFree, Expr.v0, Expr.v1, Expr.v2, Expr.v3]
       simp only [Bool.and_self, ↓reduceIte, Comp.inlR]
       rw [fsLiftC_renameM hw0 C encT, inlR_renameM_symm])
+  have hInlProps : ∀ {Γ' t'} (c : Comp (atomicFsOps ℓ Pt C encT) (withOpQ I_R Emb tbl (noStbl I_R)) Γ' t'),
+      (Comp.inlR (withOpQ I_R Emb tbl (noStbl I_R)) padR c : Comp (atomicFsOps ℓ Pt C encT) I_pad Γ' t').cost = c.cost ∧
+      cDepth (Comp.inlR (withOpQ I_R Emb tbl (noStbl I_R)) padR c : Comp (atomicFsOps ℓ Pt C encT) I_pad Γ' t') = cDepth c ∧
+      (Comp.inlR (withOpQ I_R Emb tbl (noStbl I_R)) padR c : Comp (atomicFsOps ℓ Pt C encT) I_pad Γ' t').queries
+        (fun g : I_pad.Tag => match g with | .inl (.inl _) => 1 | _ => 0) (fun _ => 0) =
+        c.queries (fun g : (withOpQ I_R Emb tbl (noStbl I_R)).Tag => match g with | .inl _ => 1 | _ => 0) (fun _ => 0) ∧
+      (Comp.inlR (withOpQ I_R Emb tbl (noStbl I_R)) padR c : Comp (atomicFsOps ℓ Pt C encT) I_pad Γ' t').queries
+        (fun g : I_pad.Tag => match g with | .inl (.inr (.inr _)) => 1 | _ => 0) (fun _ => 0) =
+        c.queries (fun g : (withOpQ I_R Emb tbl (noStbl I_R)).Tag => match g with | .inr (.inr _) => 1 | _ => 0) (fun _ => 0) := fun c =>
+    ⟨by erw [cost_inlR], by erw [cDepth_inlR],
+     by erw [queries_inlR_eq, hwtP]; rfl, by erw [queries_inlR_eq, hwtG]; rfl⟩
+  let cIdyn := Comp.inlR (withOpQ I_R Emb tbl (noStbl I_R)) padR (liftC I_R Emb tbl (noStbl I_R) (elimDynComp L (reSampC f cI0)))
+  let cHdyn := Comp.inlR (withOpQ I_R Emb tbl (noStbl I_R)) padR (liftC I_R Emb tbl (noStbl I_R) (elimDynComp L (reSampC f cH0)))
+  let cFdyn := Comp.inlR (withOpQ I_R Emb tbl (noStbl I_R)) padR (liftC I_R Emb tbl (noStbl I_R) (elimDynComp L (reSampC f cF0)))
+  have hShPh := hShGen (reSampC f cI0) (reSampC f cH0) (reSampC f cF0)
   have hW_p := dynWrap_cost_nodes_queries (fun g : I_pad.Tag => match g with | .inl (.inl _) => 1 | _ => 0) cIdyn cHdyn cFdyn
   have hW_g := dynWrap_cost_nodes_queries (fun g : I_pad.Tag => match g with | .inl (.inr (.inr _)) => 1 | _ => 0) cIdyn cHdyn cFdyn
   have hPairD : ∀ {O : Ops (atomicSig ℓ Pt)} {Γ a b c}
       (v0 : Var Γ (.prod a b)) (v1 : Var Γ c),
       eDepth (Expr.pair (O := O) (.fst (.var v0))
         (.pair (.snd (.var v0)) (.var v1))) = 4 := fun _ _ => rfl
+  have hWrapD : ∀ (ci : Comp (atomicFsOps ℓ Pt C encT) I_pad [.unit, IdsT ℓ Pt] (.prod .unit (saltStAT ℓ Pt)))
+      (ch : Comp (atomicFsOps ℓ Pt C encT) I_pad [saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q, IdsT ℓ Pt] (.prod (slotOtccaCodec ℓ Pt).R (saltStAT ℓ Pt)))
+      (cf : Comp (atomicFsOps ℓ Pt C encT) I_pad [saltStAT ℓ Pt, .bool, IdsT ℓ Pt] .bool),
+      cDepth (dynInitWrap ci) ≤ cDepth ci + 10 ∧
+      cDepth (dynHandleWrap ch) ≤ cDepth ch + 10 ∧
+      cDepth (dynFinishWrap cf) ≤ cDepth cf + 10 := fun ci ch cf =>
+    ⟨by dsimp only [dynInitWrap, cDepth, Expr.v0, Expr.v1, Expr.v2]
+        erw [hPairD, cDepth_renameM]; simp only [eDepth]; clear * -; omega,
+     by dsimp only [dynHandleWrap, cDepth, Expr.v0, Expr.v2, Expr.v3]
+        erw [hPairD, cDepth_renameM]; simp only [eDepth]; clear * -; omega,
+     by dsimp only [dynFinishWrap, cDepth, Expr.v0, Expr.v2]
+        simp only [eDepth]; erw [cDepth_renameM]; clear * -; omega⟩
+  have hP_I := hInlProps (Γ' := [.unit, IdsT ℓ Pt]) (liftC I_R Emb tbl (noStbl I_R) (elimDynComp L (reSampC f cI0)))
+  have hP_H := hInlProps (Γ' := [saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q, IdsT ℓ Pt]) (liftC I_R Emb tbl (noStbl I_R) (elimDynComp L (reSampC f cH0)))
+  have hP_F := hInlProps (Γ' := [saltStAT ℓ Pt, .bool, IdsT ℓ Pt]) (liftC I_R Emb tbl (noStbl I_R) (elimDynComp L (reSampC f cF0)))
+  have hWD := hWrapD cIdyn cHdyn cFdyn
   rw [hShPh.1, hShPh.2.1, hShPh.2.2]
-  refine ⟨⟨hW_p.1.1.trans (by dsimp only [cIdyn]; erw [cost_inlR]; have := hPhI.1; clear * - this; omega),
-      hW_p.1.2.1.trans (by dsimp only [cHdyn]; erw [cost_inlR]; have := hPhH.1; clear * - this; omega),
-      hW_p.1.2.2.trans (by dsimp only [cFdyn]; erw [cost_inlR]; have := hPhF.1; clear * - this; omega)⟩,
-    ⟨mkLay _ (by
-        dsimp only [dynInitWrap, cDepth, Expr.v0, Expr.v1, Expr.v2]
-        erw [hPairD, cDepth_renameM]; simp only [eDepth]; dsimp only [cIdyn]; erw [cDepth_inlR]
-        have := hPhI.2.1; clear * - this; omega),
-      mkLay _ (by
-        dsimp only [dynHandleWrap, cDepth, Expr.v0, Expr.v2, Expr.v3]
-        erw [hPairD, cDepth_renameM]; simp only [eDepth]; dsimp only [cHdyn]; erw [cDepth_inlR]
-        have := hPhH.2.1; clear * - this; omega),
-      mkLay _ (by
-        dsimp only [dynFinishWrap, cDepth, Expr.v0, Expr.v2]
-        simp only [eDepth]; erw [cDepth_renameM]; dsimp only [cFdyn]; erw [cDepth_inlR]
-        have := hPhF.2.1; clear * - this; omega)⟩,
-    ⟨hW_p.2.2.1.trans_le (by dsimp only [cIdyn]; erw [queries_inlR_eq, hwtP]; exact hPhI.2.2.1),
-      hW_g.2.2.1.trans_le (by dsimp only [cIdyn]; erw [queries_inlR_eq, hwtG]; exact hPhI.2.2.2),
-      hW_p.2.2.2.1.trans_le (by dsimp only [cHdyn]; erw [queries_inlR_eq, hwtP]; exact hPhH.2.2.1),
-      hW_g.2.2.2.1.trans_le (by dsimp only [cHdyn]; erw [queries_inlR_eq, hwtG]; exact hPhH.2.2.2),
-      hW_p.2.2.2.2.trans_le (by dsimp only [cFdyn]; erw [queries_inlR_eq, hwtP]; exact hPhF.2.2.1),
-      hW_g.2.2.2.2.trans_le (by dsimp only [cFdyn]; erw [queries_inlR_eq, hwtG]; exact hPhF.2.2.2)⟩⟩
+  refine ⟨⟨hW_p.1.1.trans ((Nat.add_le_add_right (le_of_eq hP_I.1) _).trans (by have := hPhI.1; clear * - this; omega)),
+      hW_p.1.2.1.trans ((Nat.add_le_add_right (le_of_eq hP_H.1) _).trans (by have := hPhH.1; clear * - this; omega)),
+      hW_p.1.2.2.trans ((Nat.add_le_add_right (le_of_eq hP_F.1) _).trans (by have := hPhF.1; clear * - this; omega))⟩,
+    ⟨mkLay _ (hWD.1.trans ((Nat.add_le_add_right (le_of_eq hP_I.2.1) 10).trans (by have := hPhI.2.1; clear * - this; omega))),
+      mkLay _ (hWD.2.1.trans ((Nat.add_le_add_right (le_of_eq hP_H.2.1) 10).trans (by have := hPhH.2.1; clear * - this; omega))),
+      mkLay _ (hWD.2.2.trans ((Nat.add_le_add_right (le_of_eq hP_F.2.1) 10).trans (by have := hPhF.2.1; clear * - this; omega)))⟩,
+    ⟨hW_p.2.2.1.trans_le (hP_I.2.2.1.trans_le hPhI.2.2.1),
+      hW_g.2.2.1.trans_le (hP_I.2.2.2.trans_le hPhI.2.2.2),
+      hW_p.2.2.2.1.trans_le (hP_H.2.2.1.trans_le hPhH.2.2.1),
+      hW_g.2.2.2.1.trans_le (hP_H.2.2.2.trans_le hPhH.2.2.2),
+      hW_p.2.2.2.2.trans_le (hP_F.2.2.1.trans_le hPhF.2.2.1),
+      hW_g.2.2.2.2.trans_le (hP_F.2.2.2.trans_le hPhF.2.2.2)⟩⟩
 
 private theorem exprExtra_isSome_snd_v1_zero {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     (C : Crypto) (encT : Pt → PublicKey) {Γ : List (Ty (atomicSig ℓ Pt))}
@@ -1985,17 +2081,26 @@ private theorem dynFsLSaltRed_realBrD_exactX_le {ℓ w n_red qep q : ℕ} {Pt : 
       emb I_R Emb tbl (noStbl _) hTbl A_unpad hfin_unpad E EC_unpad ids.1 ids.2 realExtExpr
       (.cons mk (.cons am (.cons st (.cons qv .nil))))
     have hinstE : Computational.Proofs.WordRAM.Session.DynIdBase.instDynExpr L ids.1 ids.2 realExtExpr =
-        lSaltRealBrE (ℓ := ℓ) (Pt := Pt) C encT (idsOf ids.1 ids.2) :=
-      Eq.trans (Computational.Proofs.WordRAM.Session.DynIdsFsSim.instDynExpr_compilePureExpr
-        (O₁ := Computational.Proofs.WordRAM.Session.DynIdsFsSim.swOpsOf (Pt := Pt) ℓ C encT defaultIdOf)
-        (O₁' := Computational.Proofs.WordRAM.Session.DynIdsFsSim.swOpsOf (Pt := Pt) ℓ C encT (idsOf ids.1 ids.2))
-        Computational.Proofs.WordRAM.Session.DynIdsFsSim.swOpMap
-        (Computational.Proofs.WordRAM.Session.DynIdsFsSim.swDomEq ℓ C encT (idsOf ids.1 ids.2))
-        (Computational.Proofs.WordRAM.Session.DynIdsFsSim.swCodEq ℓ C encT (idsOf ids.1 ids.2))
-        L ids.1 ids.2 swBaseTy Computational.Proofs.ReductionDsl.FsAtomicBundles.swToDen _ _
-        (lSaltMacroBundleExt (Pt := Pt) ℓ C encT).sampMacro (lSaltMacroBundle (Pt := Pt) C ℓ encT (idsOf ids.1 ids.2)).sampMacro
-        (lSaltMacroBundleExt (Pt := Pt) ℓ C encT).queryMacro (lSaltMacroBundle (Pt := Pt) C ℓ encT (idsOf ids.1 ids.2)).queryMacro
-        (Computational.Proofs.WordRAM.Session.DynIdsFsSim.instDynExpr_swOpMacroExt ℓ C encT ids.1 ids.2) _) rfl
+        lSaltRealBrE (ℓ := ℓ) (Pt := Pt) C encT (idsOf ids.1 ids.2) := by
+      let eRealCanon : Expr (dynExtOps (atomicFsOps ℓ Pt C encT))
+          [derivedMsgKeysT, .prod slotAdT PlainT, saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q]
+          (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt)) :=
+        .pair (.inl (.some (.letE (.pair (.var .zero) (.pair (.fst (.var (.succ .zero))) (.snd (.var (.succ .zero)))))
+          (Expr.wkTop1 (Computational.Proofs.WordRAM.Session.DynIdsFsSim.aeadKEncExprExt ℓ C encT)))))
+          (.pair (.fst (.var (.succ (.succ .zero))))
+            (.some (.pair (.fst (.var (.succ .zero)))
+              (.letE (.pair (.var .zero) (.pair (.fst (.var (.succ .zero))) (.snd (.var (.succ .zero)))))
+                (Expr.wkTop1 (Computational.Proofs.WordRAM.Session.DynIdsFsSim.aeadKEncExprExt ℓ C encT))))))
+      have hRealExtEq : (realExtExpr : Expr (dynExtOps (atomicFsOps ℓ Pt C encT))
+          [derivedMsgKeysT, .prod slotAdT PlainT, saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q]
+          (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt))) = eRealCanon := rfl
+      have hInstCanon : Computational.Proofs.WordRAM.Session.DynIdBase.instDynExpr L ids.1 ids.2 eRealCanon =
+          lSaltRealBrE (ℓ := ℓ) (Pt := Pt) C encT (idsOf ids.1 ids.2) := by
+        dsimp only [eRealCanon, Computational.Proofs.WordRAM.Session.DynIdBase.instDynExpr, Expr.wkTop1]
+        rw [Computational.Proofs.WordRAM.Session.DynIdBase.instDynExpr_renameM,
+          Computational.Proofs.WordRAM.Session.DynIdsFsSim.instDynExpr_aeadKEncExprExt]
+        dsimp only [lSaltRealBrE, lSaltRealCtE, Expr.wkTop1]
+      exact (congrArg (Computational.Proofs.WordRAM.Session.DynIdBase.instDynExpr L ids.1 ids.2) hRealExtEq).trans hInstCanon
     have hstat := (exactX_saltLiftE_le_slotDynX (n := n_red) hw0 C encT (lSaltRealBrE C encT (idsOf ids.1 ids.2))
       (by dsimp only [lSaltRealBrE, lSaltRealCtE, Expr.wkTop1, noLoopQE]; rw [noLoopQE_renameM, noLoopQE_aeadKEncExpr]; rfl)
       (.cons mk (.cons am (.cons st (.cons qv .nil))))).trans
@@ -2058,21 +2163,63 @@ private theorem dynFsLSaltRed_Cenc_compXBSum {ℓ w n_red qep q : ℕ} {Pt : Typ
       (fun b => Comp.sample (I := saltPrfTargetIface ℓ Pt) (UniformSamplerTag.base b) .unit)))
   let idealBrD : Comp (atomicFsOps ℓ Pt C encT) I_pad Γ_mkD (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt)) :=
     .bind (.bind (.ret idealArgD) idealWkC) (.ret idealRetD)
-  let realExtExpr := compilePureExpr (lSaltMacroBundleExt (Pt := Pt) ℓ C encT)
-    (Γ := .base .msgKey :: .prod (slotAdTy Pt ℓ) (.base .plain) :: saltRedStTy (Pt := Pt) ℓ :: [CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ |>.Q])
-    (t := .prod (.sum (.opt (lctTy Pt ℓ)) (.opt (.base .plain))) (saltRedStTy (Pt := Pt) ℓ))
-    (.pair (.inl (.some (CryptoGames.Ratchet.LibsignalInst.Costed.encKE C clampedProtoSignalCodec ℓ encT defaultIdOf 1 (.var .zero) (.fst (.var (.succ .zero))) (.snd (.var (.succ .zero))))))
-      (.pair (.fst (.var (.succ (.succ .zero))))
-        (.some (.pair (.fst (.var (.succ .zero)))
-          (CryptoGames.Ratchet.LibsignalInst.Costed.encKE C clampedProtoSignalCodec ℓ encT defaultIdOf 1 (.var .zero) (.fst (.var (.succ .zero))) (.snd (.var (.succ .zero))))))))
+  let realExtExpr : Expr (dynExtOps (atomicFsOps ℓ Pt C encT))
+      (derivedMsgKeysT :: .prod slotAdT PlainT :: [saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q])
+      (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt)) :=
+    compilePureExpr (lSaltMacroBundleExt (Pt := Pt) ℓ C encT)
+      (Γ := .base .msgKey :: .prod (slotAdTy Pt ℓ) (.base .plain) :: saltRedStTy (Pt := Pt) ℓ :: [CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ |>.Q])
+      (t := .prod (.sum (.opt (lctTy Pt ℓ)) (.opt (.base .plain))) (saltRedStTy (Pt := Pt) ℓ))
+      (.pair (.inl (.some (CryptoGames.Ratchet.LibsignalInst.Costed.encKE C clampedProtoSignalCodec ℓ encT defaultIdOf 1 (.var .zero) (.fst (.var (.succ .zero))) (.snd (.var (.succ .zero))))))
+        (.pair (.fst (.var (.succ (.succ .zero))))
+          (.some (.pair (.fst (.var (.succ .zero)))
+            (CryptoGames.Ratchet.LibsignalInst.Costed.encKE C clampedProtoSignalCodec ℓ encT defaultIdOf 1 (.var .zero) (.fst (.var (.succ .zero))) (.snd (.var (.succ .zero))))))))
   let realBrD : Comp (atomicFsOps ℓ Pt C encT) I_pad Γ_mkD (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt)) :=
     Comp.inlR _ _ (liftE I_R Emb tbl (noStbl _) (Computational.Proofs.WordRAM.Session.DynIdBase.elimDynExpr L realExtExpr))
   have hCencEq : C_enc = .ite (.caseOpt (.snd (.var (.succ .zero))) (.bool false) (.bool true))
       (.ret (.pair (.inl .none) (.var (.succ .zero)))) (.bind prfQryEncD (.ite (.fst (.var (.succ (.succ .zero)))) idealBrD realBrD)) := by
-    dsimp only [C_enc, encExt, lSaltEncC, CryptoGames.Ratchet.LibsignalInst.Costed.isSomeE,
-      CryptoGames.Ratchet.LibsignalInst.Costed.querySaltPrfC, CryptoGames.Ratchet.LibsignalInst.Costed.sampleSaltIdealC,
-      lSaltMacroBundleExt, lSaltMacroBundle, compilePureComp, compilePureExpr, elimDynComp,
-      Computational.Proofs.WordRAM.Session.DynIdBase.elimDynExpr]; simp only [reSampC, liftC, qFree]; rfl
+    have hOuter : ∀ (eReal : Expr (dynExtOps (atomicFsOps ℓ Pt C encT))
+        (derivedMsgKeysT :: .prod slotAdT PlainT :: [saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q])
+        (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt))),
+        let cSrc : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) (saltPrfTargetIface ℓ Pt)
+            (.prod slotAdT PlainT :: [saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q]) (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt)) :=
+          .ite (.caseOpt (.snd (.var (.succ .zero))) (.bool false) (.bool true))
+            (.ret (.pair (.inl .none) (.var (.succ .zero))))
+            (.bind (.bind (.ret (.letE (.fst (.var .zero)) (Expr.wkTop1 (Computational.Proofs.WordRAM.Session.DynIdBase.liftStaticE (saltOfSlotAdExpr ℓ Pt C encT (.var .zero))))))
+                (compWkTop1 (Comp.query (I := saltPrfTargetIface ℓ Pt) () (.var .zero))))
+              (.ite (.fst (.var (.succ (.succ .zero))))
+                (.bind (.bind (.ret (.fst (.var (.succ .zero))))
+                  (compWkTop1 (Γ := derivedMsgKeysT :: .prod slotAdT PlainT :: [saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q])
+                    (Computational.Proofs.WordRAM.Session.DynIdBase.liftStaticC
+                      (sampleIdealComp ℓ Pt C encT (fun b => Comp.sample (I := saltPrfTargetIface ℓ Pt) (UniformSamplerTag.base b) .unit)))))
+                  (.ret (.pair (.inl (.some (.var .zero))) (.pair (.fst (.var (.succ (.succ (.succ .zero))))) (.some (.pair (.fst (.var (.succ (.succ .zero)))) (.var .zero)))))))
+                (.ret eReal)))
+        Comp.inlR (withOpQ I_R Emb tbl (noStbl I_R)) padR (liftC I_R Emb tbl (noStbl I_R) (reSampC f (elimDynComp L cSrc))) =
+        .ite (.caseOpt (.snd (.var (.succ .zero))) (.bool false) (.bool true))
+          (.ret (.pair (.inl .none) (.var (.succ .zero))))
+          (.bind prfQryEncD (.ite (.fst (.var (.succ (.succ .zero))))
+            idealBrD
+            (Comp.inlR (withOpQ I_R Emb tbl (noStbl I_R)) padR (liftE I_R Emb tbl (noStbl I_R) (Computational.Proofs.WordRAM.Session.DynIdBase.elimDynExpr L eReal))))) := fun eReal => by
+      dsimp only [prfQryEncD, idealBrD, idealArgD, idealWkC, idealRetD, saltLiftC, elimDynComp,
+        Computational.Proofs.WordRAM.Session.DynIdBase.elimDynExpr,
+        Computational.Proofs.WordRAM.Session.DynIdBase.wkBotVar,
+        reSampC, liftC, liftE, guardQ, qFree, Comp.inlR, Expr.wkTop1, compWkTop1]
+      simp only [Bool.and_self, ↓reduceIte]
+      rfl
+    have hSrcEq : encExt =
+        .ite (.caseOpt (.snd (.var (.succ .zero))) (.bool false) (.bool true))
+          (.ret (.pair (.inl .none) (.var (.succ .zero))))
+          (.bind (.bind (.ret (.letE (.fst (.var .zero)) (Expr.wkTop1 (Computational.Proofs.WordRAM.Session.DynIdBase.liftStaticE (saltOfSlotAdExpr ℓ Pt C encT (.var .zero))))))
+              (compWkTop1 (Comp.query (I := saltPrfTargetIface ℓ Pt) () (.var .zero))))
+            (.ite (.fst (.var (.succ (.succ .zero))))
+              (.bind (.bind (.ret (.fst (.var (.succ .zero))))
+                (compWkTop1 (Γ := derivedMsgKeysT :: .prod slotAdT PlainT :: [saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q])
+                  (Computational.Proofs.WordRAM.Session.DynIdBase.liftStaticC
+                    (sampleIdealComp ℓ Pt C encT (fun b => Comp.sample (I := saltPrfTargetIface ℓ Pt) (UniformSamplerTag.base b) .unit)))))
+                (.ret (.pair (.inl (.some (.var .zero))) (.pair (.fst (.var (.succ (.succ (.succ .zero))))) (.some (.pair (.fst (.var (.succ (.succ .zero)))) (.var .zero)))))))
+              (.ret realExtExpr))) := rfl
+    dsimp only [C_enc, realBrD]
+    rw [hSrcEq]
+    exact hOuter realExtExpr
   obtain ⟨X_wkD, hWkSumD, hWkLeD⟩ := compXBSum_dyn_sampleIdealComp hWin hw0 hLaw hPtFixed hℓ hWRAM C encT (qep := qep) (q := q) (Γ := Γ_mkD)
   let P_idD : Env Γ_mkD → Prop := fun ρ' => SlotAdBound (sessSendMaxSlot ℓ) (envHd (envTl ρ')).1 ∧
     ValFitsW w (aEnc ℓ Pt) slotAdT (envHd (envTl ρ')).1
@@ -2106,7 +2253,7 @@ private theorem dynFsLSaltRed_Cenc_compXBSum {ℓ w n_red qep q : ℕ} {Pt : Typ
       · simp only [Bool.false_eq_true, ↓reduceIte]
         exact dynFsLSaltRed_realBrD_exactX_le (n_red := n_red) (qep := qep) (q := q) hWin hLaw hPtFixed hℓ hWRAM C encT ρ mk hp.1 hp.2.1 hp.2.2.1 hp.2.2.2 hmk
       · simp only [↓reduceIte]; have hp_id : P_idD (.cons mk ρ) := ⟨hp.1, hp.2.1.1⟩
-        rw [hId2D.2 (.cons mk ρ) hp_id, hId1D.2 (.cons mk ρ) hp_id]; omega)
+        rw [hId2D.2 (.cons mk ρ) hp_id, hId1D.2 (.cons mk ρ) hp_id]; clear * -; omega)
   let X_encD : Env Γ_encD → ℕ := fun ρ =>
     if (Expr.caseOpt (.snd (.var (.succ .zero))) (.bool false) (.bool true) : Expr (atomicFsOps ℓ Pt C encT) Γ_encD .bool).eval ρ
     then 0 else bindSumBound I_pad A prfQryEncD (exactX A E EC prfQryEncD) X_innerD P_noneD (fun _ => 1210000 * ℓ + 2 ^ 30) ρ
@@ -2120,7 +2267,7 @@ private theorem dynFsLSaltRed_Cenc_compXBSum {ℓ w n_red qep q : ℕ} {Pt : Typ
     rw [hNoneSumD.2 ρ_e ⟨hadB, hqvFit, hstFit, hqvFit⟩]
     have hPrfX : exactX A E EC prfQryEncD ρ_e ≤ 2 ^ 20 :=
       (saltLiftC_prfQry_le_and_fit hWin hw0 hLaw C encT hcapPRed (.fst (.var .zero)) rfl (fun _ => rfl) ρ_e).1
-    dsimp only [fsSlotActualXS]; omega
+    dsimp only [fsSlotActualXS]; clear * - hPrfX; omega
   dsimp only [X_encD]
   split_ifs
   · exact Nat.zero_le _
@@ -2194,15 +2341,44 @@ private theorem dynFsLSaltRed_handle_compXBSum {ℓ w n_red qep q : ℕ} {Pt : T
           simp only [Env.get_cons_zero, Env.get_cons_succ]
           cases qv <;> simp only [Sum.elim_inl, Sum.elim_inr, Nat.zero_add, le_rfl]
   have hHdlEq : R_dyn1.handle = dynHandleWrap C_core := by
-    change (fsLiftRest1 ℓ Pt C encT SaltPrfG I_R (elimDynRed L (mkSaltReSampRed hw0 (reSampC f R_ext.init)
-      (Comp.caseSum (.var (.succ .zero)) (reSampC f encExt) (reSampC f decExt)) (reSampC f R_ext.finish)))).handle = _
-    dsimp only [mkSaltReSampRed, fsLiftRest1, liftRestRed, liftRed, inlRed, elimDynRed, elimDynComp,
-      dynHandleWrap, Computational.Proofs.WordRAM.Session.DynIdBase.elimDynExpr,
-      Computational.Proofs.WordRAM.Session.DynIdBase.wkBotVar, liftC, liftE, guardQ, qFree,
-      Comp.inlR, Expr.v0, Expr.v1, Expr.v2, Expr.v3]
-    simp only [Bool.and_self, ↓reduceIte, Comp.inlR]
-    rw [← reSampC_elimDynComp L f encExt, ← reSampC_elimDynComp L f decExt,
-      fsLiftC_renameM hw0 C encT, inlR_renameM_symm]; rfl
+    have hCore : elimDynComp L (reSampC (I := saltPrfTargetIface ℓ Pt) f R_ext.handle :
+        Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) I_R
+          [saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q] (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt))) =
+        Comp.caseSum (.var (.succ .zero)) (reSampC f (elimDynComp L encExt)) (reSampC f (elimDynComp L decExt)) := by
+      have hRaw : (R_ext.handle : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) (saltPrfTargetIface ℓ Pt)
+          [saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q] (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt))) =
+          .caseSum (.var (.succ .zero)) encExt decExt := rfl
+      have h1 : (reSampC (I := saltPrfTargetIface ℓ Pt) f R_ext.handle :
+          Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) I_R
+            [saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q] (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt))) =
+          .caseSum (.var (.succ .zero)) (reSampC f encExt) (reSampC f decExt) :=
+        congrArg (reSampC (I := saltPrfTargetIface ℓ Pt) f) hRaw
+      rw [h1]
+      dsimp only [elimDynComp, Computational.Proofs.WordRAM.Session.DynIdBase.elimDynExpr,
+        Computational.Proofs.WordRAM.Session.DynIdBase.wkBotVar]
+      rw [← reSampC_elimDynComp L f encExt, ← reSampC_elimDynComp L f decExt]; rfl
+    have hGen : ∀ (h : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) I_R
+        [saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q] (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt)))
+        (c1 : Comp (atomicFsOps ℓ Pt C encT) I_R
+          [.prod slotAdT PlainT, saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q, IdsT ℓ Pt]
+          (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt)))
+        (c2 : Comp (atomicFsOps ℓ Pt C encT) I_R
+          [.prod slotAdT wireSaltCtT, saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q, IdsT ℓ Pt]
+          (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt))),
+        elimDynComp L h = .caseSum (.var (.succ .zero)) c1 c2 →
+        (fsLiftRest1 ℓ Pt C encT SaltPrfG I_R
+          (elimDynRed L (mkSaltReSampRed hw0 (reSampC f R_ext.init) h (reSampC f R_ext.finish)))).handle =
+        dynHandleWrap (.caseSum (.var (.succ .zero))
+          (Comp.inlR (withOpQ I_R Emb tbl (noStbl I_R)) padR (liftC I_R Emb tbl (noStbl I_R) c1))
+          (Comp.inlR (withOpQ I_R Emb tbl (noStbl I_R)) padR (liftC I_R Emb tbl (noStbl I_R) c2))) := by
+      intro h c1 c2 hh
+      dsimp only [mkSaltReSampRed, fsLiftRest1, liftRestRed, liftRed, inlRed, elimDynRed,
+        dynHandleWrap, liftC, liftE, guardQ, qFree, Comp.inlR, Expr.v0, Expr.v1, Expr.v2, Expr.v3]
+      simp only [Bool.and_self, ↓reduceIte, Comp.inlR]
+      rw [hh, fsLiftC_renameM hw0 C encT, inlR_renameM_symm]
+      rfl
+    exact hGen (reSampC (I := saltPrfTargetIface ℓ Pt) f R_ext.handle)
+      (reSampC f (elimDynComp L encExt)) (reSampC f (elimDynComp L decExt)) hCore
   let XS : Env [R_dyn1.σ, (slotOtccaCodec ℓ Pt).Q] → ℕ := fun ρ =>
     X_core (.cons (envHd ρ).1 (.cons (envHd (envTl ρ)) (.cons (envHd ρ).2 .nil)))
   have hXSSum : CompXBSum A E EC R_dyn1.handle XS :=
@@ -2224,7 +2400,8 @@ private theorem dynFsLSaltRed_handle_compXBSum {ℓ w n_red qep q : ℕ} {Pt : T
         (by rw [Computational.Proofs.WordRAM.Session.FsWireSurj.slotAdOfV_slotAdV]; exact hpf.1), ?_⟩
       have hc := encode_wireSaltCtOfV_len (ℓ := ℓ) (Pt := Pt) (wireSaltCtV c)
       rw [Computational.Proofs.WordRAM.Session.FsWireSurj.wireSaltCtOfV_wireSaltCtV] at hc
-      change 9 * (wireSaltCtV c).1.1.length + 1 ≤ capDec; omega
+      have hpf2 := hpf.2
+      change 9 * (wireSaltCtV c).1.1.length + 1 ≤ capDec; clear * - hc hpf2; omega
     let ac := (slotAdV (ℓ := ℓ) (Pt := Pt) a, wireSaltCtV (ℓ := ℓ) (Pt := Pt) c)
     let qv : (slotOtccaCodec ℓ Pt).Q.denote := .inr ac
     change exactX A E EC C_dec (appendEnv (.cons ac (.cons st (.cons qv .nil))) (.cons (idA, idB) .nil)) ≤ fsSlotActualXS ℓ n_red q
@@ -2236,18 +2413,42 @@ private theorem dynFsLSaltRed_handle_compXBSum {ℓ w n_red qep q : ℕ} {Pt : T
         reSampC (I := saltPrfTargetIface ℓ Pt) f (compilePureComp (lSaltMacroBundle (Pt := Pt) C ℓ encT (idsOf idA idB))
           (lSaltDecC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 (Γ := [CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ |>.Q]))) := by
       rw [← reSampC_instDynComp]; refine congrArg (reSampC (I := saltPrfTargetIface ℓ Pt) f) ?_
-      exact Eq.trans (Computational.Proofs.WordRAM.Session.DynIdsFsSim.instDynComp_compilePureComp
-        (O₁ := Computational.Proofs.WordRAM.Session.DynIdsFsSim.swOpsOf (Pt := Pt) ℓ C encT defaultIdOf)
-        (O₁' := Computational.Proofs.WordRAM.Session.DynIdsFsSim.swOpsOf (Pt := Pt) ℓ C encT (idsOf idA idB))
-        Computational.Proofs.WordRAM.Session.DynIdsFsSim.swOpMap
-        (Computational.Proofs.WordRAM.Session.DynIdsFsSim.swDomEq ℓ C encT (idsOf idA idB))
-        (Computational.Proofs.WordRAM.Session.DynIdsFsSim.swCodEq ℓ C encT (idsOf idA idB))
-        L idA idB swBaseTy Computational.Proofs.ReductionDsl.FsAtomicBundles.swToDen _ _ _ _ _ _
-        (Computational.Proofs.WordRAM.Session.DynIdsFsSim.instDynExpr_swOpMacroExt ℓ C encT idA idB)
-        (fun _ => Computational.Proofs.WordRAM.Session.DynIdBase.instDynComp_liftStaticC _ _ _ _)
-        (fun _ => Computational.Proofs.WordRAM.Session.DynIdBase.instDynComp_liftStaticC _ _ _ _) _) rfl
+      let decCanonExt : Comp (dynExtOps (atomicFsOps ℓ Pt C encT)) (saltPrfTargetIface ℓ Pt)
+          [.prod slotAdT wireSaltCtT, saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q] (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt)) :=
+        .ite (lSaltDecGuardExtCanon C encT)
+          (.ret (.pair (.inr .none) (.var (.succ .zero))))
+          (.bind (.bind (.ret (.letE (.fst (.var .zero))
+              (Expr.wkTop1 (Computational.Proofs.WordRAM.Session.DynIdBase.liftStaticE
+                (saltOfSlotAdExpr ℓ Pt C encT (.var .zero))))))
+            (compWkTop1 (Comp.query (I := saltPrfTargetIface ℓ Pt) () (.var .zero))))
+            (.ret (.pair (.inr (.letE (.pair (.var .zero) (.pair (.fst (.var (.succ .zero))) (.snd (.var (.succ .zero)))))
+              (Expr.wkTop1 (Computational.Proofs.WordRAM.Session.DynIdsFsSim.aeadKDecExprExt ℓ C encT)))) (.var (.succ (.succ .zero))))))
+      let decCanonStat : Comp (atomicFsOps ℓ Pt C encT) (saltPrfTargetIface ℓ Pt)
+          [.prod slotAdT wireSaltCtT, saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q] (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt)) :=
+        .ite (lSaltDecGuardCanon C encT)
+          (.ret (.pair (.inr .none) (.var (.succ .zero))))
+          (.bind (.bind (.ret (.letE (.fst (.var .zero))
+              (Expr.wkTop1 (saltOfSlotAdExpr ℓ Pt C encT (.var .zero)))))
+            (compWkTop1 (Comp.query (I := saltPrfTargetIface ℓ Pt) () (.var .zero))))
+            (.ret (.pair (.inr (lSaltDecKE_E C encT (idsOf idA idB))) (.var (.succ (.succ .zero))))))
+      have hExtC : decExt = decCanonExt := rfl
+      have hStatC : (compilePureComp (lSaltMacroBundle (Pt := Pt) C ℓ encT (idsOf idA idB))
+          (lSaltDecC C clampedProtoSignalCodec ℓ encT (idsOf idA idB) 1 1 (Γ := [CryptoGames.AEAD.Costed.slotOtccaCodec Pt ℓ |>.Q])) :
+          Comp (atomicFsOps ℓ Pt C encT) (saltPrfTargetIface ℓ Pt)
+            [.prod slotAdT wireSaltCtT, saltStAT ℓ Pt, (slotOtccaCodec ℓ Pt).Q] (.prod (saltReplyAT ℓ Pt) (saltStAT ℓ Pt))) =
+          decCanonStat := rfl
+      have hInstCanonD : instDynComp L idA idB decCanonExt = decCanonStat := by
+        dsimp only [L, decCanonExt, decCanonStat, lSaltDecGuardExtCanon, lSaltDecGuardCanon,
+          lSaltDecKE_E, instDynComp, Computational.Proofs.WordRAM.Session.DynIdBase.instDynExpr,
+          Expr.wkTop1, compWkTop1]
+        simp only [Computational.Proofs.WordRAM.Session.DynIdBase.instDynExpr_renameM,
+          Computational.Proofs.WordRAM.Session.DynIdBase.instDynComp_renameM,
+          Computational.Proofs.WordRAM.Session.DynIdBase.instDynExpr_liftStaticE,
+          Computational.Proofs.WordRAM.Session.DynIdsFsSim.instDynExpr_aeadKDecExprExt]
+        rfl
+      exact (congrArg (instDynComp L idA idB) hExtC).trans (hInstCanonD.trans hStatC.symm)
     have hstat := exactX_static_decLifted_cap_le hWin hw0 hLaw hPtFixed hℓ hWRAM C encT (idsOf idA idB) capDec
-      (by dsimp only [capDec, Computational.Proofs.WordRAM.Session.BankedSessionSpecs.sessQueryMaxFs, sessQueryMaxSlot]; omega)
+      (by dsimp only [capDec, Computational.Proofs.WordRAM.Session.BankedSessionSpecs.sessQueryMaxFs, sessQueryMaxSlot]; clear * -; omega)
       ac st qv hqvFit hstFit hqvFit hChal hpfB.1 hpfB.2
     dsimp only [saltLiftC] at hstat; rw [exactX_inlR_eq] at hstat
     have hmaxD : maxLIdsC (reSampC (I := saltPrfTargetIface ℓ Pt) f decExt) = 0 :=
@@ -2259,7 +2460,7 @@ private theorem dynFsLSaltRed_handle_compXBSum {ℓ w n_red qep q : ℕ} {Pt : T
                 CryptoGames.Ratchet.LibsignalInst.Costed.eqCE, eqSaltE, saltOfE, CryptoGames.Ratchet.LibsignalInst.Costed.querySaltPrfC,
                 CryptoGames.Ratchet.LibsignalInst.Costed.decKE, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, CompOps, ExprOps]; simp only [and_self]))
     rw [hinstD, hmaxD, Nat.mul_zero, Nat.add_zero] at htr
-    exact (htr.trans hstat).trans (by dsimp only [fsSlotActualXS, capDec, Computational.Proofs.WordRAM.Session.BankedSessionSpecs.sessQueryMaxFs]; omega)
+    exact (htr.trans hstat).trans (by dsimp only [fsSlotActualXS, capDec, Computational.Proofs.WordRAM.Session.BankedSessionSpecs.sessQueryMaxFs]; clear * -; omega)
 
 private theorem mkSaltReSampRed_eq_reSampR_atomic {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     (hw0 : 0 < w) (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) :

@@ -302,6 +302,96 @@ abbrev SuppC {S₀ : Sig} {O : Ops S₀} {ι ι' : Type} {T : OracleSpec ι} {T'
     {Γ : List (Ty S₀)} {t : Ty S₀} (c : Comp O I Γ t) (ρ : Env Γ) (v : t.denote) : Prop :=
   SuppCBy (SuppE tbl) c ρ v
 
+section SuppDestructors
+variable {S₀ : Sig} {O : Ops S₀}
+  {isP : ∀ {Γ : List (Ty S₀)} {t : Ty S₀}, Expr O Γ t → Bool}
+  {opPost : (o : O.Op) → (O.cod o).denote → Prop}
+
+private theorem suppEBy_var {Γ t} {x : Var Γ t} {ρ : Env Γ} {v : t.denote}
+    (h : SuppEBy isP opPost (.var x) ρ v) : v = ρ.get x := h
+
+private theorem suppEBy_pair {Γ a b} {x : Expr O Γ a} {y : Expr O Γ b} {ρ : Env Γ} {v : (Ty.prod a b).denote}
+    (h : SuppEBy isP opPost (.pair x y) ρ v) :
+    ∃ va vb, SuppEBy isP opPost x ρ va ∧ SuppEBy isP opPost y ρ vb ∧ v = (va, vb) := h
+
+private theorem suppEBy_fst {Γ a b} {x : Expr O Γ (.prod a b)} {ρ : Env Γ} {v : a.denote}
+    (h : SuppEBy isP opPost (.fst x) ρ v) :
+    ∃ va, SuppEBy isP opPost x ρ va ∧ v = va.1 := h
+
+private theorem suppEBy_snd {Γ a b} {x : Expr O Γ (.prod a b)} {ρ : Env Γ} {v : b.denote}
+    (h : SuppEBy isP opPost (.snd x) ρ v) :
+    ∃ va, SuppEBy isP opPost x ρ va ∧ v = va.2 := h
+
+private theorem suppEBy_some {Γ a} {x : Expr O Γ a} {ρ : Env Γ} {v : (Ty.opt a).denote}
+    (h : SuppEBy isP opPost (.some x) ρ v) :
+    ∃ va, SuppEBy isP opPost x ρ va ∧ v = some va := h
+
+private theorem suppEBy_none {Γ a} {ρ : Env Γ} {v : (Ty.opt a).denote}
+    (h : SuppEBy isP opPost (.none (t := a)) ρ v) : v = none := h
+
+private theorem suppEBy_inl {Γ a b} {x : Expr O Γ a} {ρ : Env Γ} {v : (Ty.sum a b).denote}
+    (h : SuppEBy isP opPost (.inl x) ρ v) :
+    ∃ va, SuppEBy isP opPost x ρ va ∧ v = .inl va := h
+
+private theorem suppEBy_inr {Γ a b} {x : Expr O Γ b} {ρ : Env Γ} {v : (Ty.sum a b).denote}
+    (h : SuppEBy isP opPost (.inr x) ρ v) :
+    ∃ va, SuppEBy isP opPost x ρ va ∧ v = .inr va := h
+
+private theorem suppEBy_letE {Γ a b} {x : Expr O Γ a} {y : Expr O (a :: Γ) b} {ρ : Env Γ} {v : b.denote}
+    (h : SuppEBy isP opPost (.letE x y) ρ v) :
+    ∃ va, SuppEBy isP opPost x ρ va ∧ SuppEBy isP opPost y (.cons va ρ) v := h
+
+private theorem suppEBy_ite {Γ t} {c : Expr O Γ .bool} {a b : Expr O Γ t} {ρ : Env Γ} {v : t.denote}
+    (h : SuppEBy isP opPost (.ite c a b) ρ v) :
+    ∃ vc, SuppEBy isP opPost c ρ vc ∧ (if vc then SuppEBy isP opPost a ρ v else SuppEBy isP opPost b ρ v) := h
+
+private theorem suppEBy_caseOpt {Γ a t} {e : Expr O Γ (.opt a)} {n : Expr O Γ t} {s : Expr O (a :: Γ) t}
+    {ρ : Env Γ} {v : t.denote} (h : SuppEBy isP opPost (.caseOpt e n s) ρ v) :
+    ∃ ve, SuppEBy isP opPost e ρ ve ∧ match ve with
+      | none => SuppEBy isP opPost n ρ v
+      | some x => SuppEBy isP opPost s (.cons x ρ) v := h
+
+private theorem suppEBy_caseSum {Γ a b t} {e : Expr O Γ (.sum a b)} {l : Expr O (a :: Γ) t}
+    {r : Expr O (b :: Γ) t} {ρ : Env Γ} {v : t.denote} (h : SuppEBy isP opPost (.caseSum e l r) ρ v) :
+    ∃ ve, SuppEBy isP opPost e ρ ve ∧ match ve with
+      | .inl x => SuppEBy isP opPost l (.cons x ρ) v
+      | .inr y => SuppEBy isP opPost r (.cons y ρ) v := h
+
+private theorem suppCBy_ret {ι : Type} {T : OracleSpec ι} {I : Iface S₀ T}
+    {suppE : ∀ {Γ : List (Ty S₀)} {t : Ty S₀}, Expr O Γ t → Env Γ → t.denote → Prop}
+    {Γ t} {e : Expr O Γ t} {ρ : Env Γ} {v : t.denote}
+    (h : SuppCBy (I := I) suppE (.ret e) ρ v) : suppE e ρ v := h
+
+private theorem suppCBy_bind {ι : Type} {T : OracleSpec ι} {I : Iface S₀ T}
+    {suppE : ∀ {Γ : List (Ty S₀)} {t : Ty S₀}, Expr O Γ t → Env Γ → t.denote → Prop}
+    {Γ a b} {c : Comp O I Γ a} {k : Comp O I (a :: Γ) b} {ρ : Env Γ} {v : b.denote}
+    (h : SuppCBy (I := I) suppE (.bind c k) ρ v) :
+    ∃ vc, SuppCBy suppE c ρ vc ∧ SuppCBy suppE k (.cons vc ρ) v := h
+
+private theorem suppCBy_ite {ι : Type} {T : OracleSpec ι} {I : Iface S₀ T}
+    {suppE : ∀ {Γ : List (Ty S₀)} {t : Ty S₀}, Expr O Γ t → Env Γ → t.denote → Prop}
+    {Γ t} {b : Expr O Γ .bool} {c d : Comp O I Γ t} {ρ : Env Γ} {v : t.denote}
+    (h : SuppCBy (I := I) suppE (.ite b c d) ρ v) :
+    ∃ vb, suppE b ρ vb ∧ (if vb then SuppCBy suppE c ρ v else SuppCBy suppE d ρ v) := h
+
+private theorem suppCBy_caseOpt {ι : Type} {T : OracleSpec ι} {I : Iface S₀ T}
+    {suppE : ∀ {Γ : List (Ty S₀)} {t : Ty S₀}, Expr O Γ t → Env Γ → t.denote → Prop}
+    {Γ a t} {e : Expr O Γ (.opt a)} {n : Comp O I Γ t} {s : Comp O I (a :: Γ) t}
+    {ρ : Env Γ} {v : t.denote} (h : SuppCBy (I := I) suppE (.caseOpt e n s) ρ v) :
+    ∃ ve, suppE e ρ ve ∧ match ve with
+      | none => SuppCBy suppE n ρ v
+      | some x => SuppCBy suppE s (.cons x ρ) v := h
+
+private theorem suppCBy_caseSum {ι : Type} {T : OracleSpec ι} {I : Iface S₀ T}
+    {suppE : ∀ {Γ : List (Ty S₀)} {t : Ty S₀}, Expr O Γ t → Env Γ → t.denote → Prop}
+    {Γ a b t} {e : Expr O Γ (.sum a b)} {l : Comp O I (a :: Γ) t} {r : Comp O I (b :: Γ) t}
+    {ρ : Env Γ} {v : t.denote} (h : SuppCBy (I := I) suppE (.caseSum e l r) ρ v) :
+    ∃ ve, suppE e ρ ve ∧ match ve with
+      | .inl x => SuppCBy suppE l (.cons x ρ) v
+      | .inr y => SuppCBy suppE r (.cons y ρ) v := h
+
+end SuppDestructors
+
 private theorem suppEBy_eq_eval_of_pure {S₀ : Sig} {O : Ops S₀}
     (isP : ∀ {Γ : List (Ty S₀)} {t : Ty S₀}, Expr O Γ t → Bool)
     (opPost : (o : O.Op) → (O.cod o).denote → Prop)
@@ -615,6 +705,57 @@ section LiftE2ESupp
   | _, _, .letE a b => E2EPureExpr a && E2EPureExpr b
   | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
   | _, _, .tset a b c => E2EPureExpr a && E2EPureExpr b && E2EPureExpr c
+
+private def isE2EPureOpB {ℓ : ℕ} {P : Primitives} {C : Crypto} {K : MlKem}
+    {Pt : Type} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} :
+    (e2eOps ℓ P C K decT encT).Op → Bool
+  | .inl _ => true
+  | .inr _ => false
+
+private noncomputable def fastE2EPureExpr {ℓ : ℕ} {P : Primitives} {C : Crypto} {K : MlKem}
+    {Pt : Type} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)} (e : Expr (e2eOps ℓ P C K decT encT) Γ t) : Bool :=
+  @Expr.rec (e2eSig ℓ) (e2eOps ℓ P C K decT encT) (fun _ _ _ => Bool)
+    (fun _ => true) true (fun _ => true) (fun _ => true)
+    (fun _ _ a b => Bool.and a b) (fun _ _ a b => Bool.and a b)
+    (fun _ _ a => a) (fun _ _ a => a) (fun _ _ a => a)
+    (fun _ _ a b => Bool.and a b) (fun _ _ a b => Bool.and a b)
+    (fun _ a => a) (fun _ _ a b => Bool.and a b)
+    (fun _ _ _ c a b => Bool.and (Bool.and c a) b)
+    (fun _ _ a b => Bool.and a b) (fun _ a => a) (fun _ a => a)
+    (fun _ a => a) (fun _ a => a)
+    true (fun _ a => a)
+    (fun _ _ _ e n s => Bool.and (Bool.and e n) s) (fun _ _ _ e l r => Bool.and (Bool.and e l) r)
+    (fun _ _ x b => Bool.and x b)
+    (fun o _ a => Bool.and (isE2EPureOpB o) a)
+    true (fun _ _ x l => Bool.and x l) (fun _ l => l)
+    (fun _ _ n l => Bool.and n l) (fun _ _ _ a b => Bool.and a b)
+    (fun _ _ _ l q => Bool.and l q) (fun _ _ _ l q => Bool.and l q) (fun _ _ _ l q => Bool.and l q)
+    (fun _ _ _ _ l z f => Bool.and (Bool.and l z) f)
+    (fun _ a => a) (fun _ _ m i => Bool.and m i) (fun _ _ _ m i a => Bool.and (Bool.and m i) a)
+    Γ t e
+
+private theorem e2ePureExpr_of_fast {ℓ : ℕ} {P : Primitives} {C : Crypto} {K : MlKem}
+    {Pt : Type} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)} (e : Expr (e2eOps ℓ P C K decT encT) Γ t)
+    (h : fastE2EPureExpr (Pt := Pt) e = true) : E2EPureExpr (Pt := Pt) e = true := by
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih h
+  | op o _ ih =>
+    cases o with
+    | inl _ => exact ih h
+    | inr _ => cases h
+  | add _ _ i1 i2 | sub _ _ i1 i2 | lt _ _ i1 i2 | eqN _ _ i1 i2 | and _ _ i1 i2
+  | pair _ _ i1 i2 | letE _ _ i1 i2 | cons _ _ i1 i2 | take _ _ i1 i2 | appendL _ _ _ i1 i2
+  | findB _ _ _ i1 i2 | anyB _ _ _ i1 i2 | mapB _ _ _ i1 i2 | tget _ _ i1 i2 =>
+    have h1 := Bool.and_eq_true_iff.1 h
+    exact Bool.and_eq_true_iff.2 ⟨i1 h1.1, i2 h1.2⟩
+  | ite _ _ _ i1 i2 i3 | caseOpt _ _ _ i1 i2 i3 | caseSum _ _ _ i1 i2 i3
+  | foldrB _ _ _ _ i1 i2 i3 | tset _ _ _ i1 i2 i3 =>
+    have h1 := Bool.and_eq_true_iff.1 h; have h2 := Bool.and_eq_true_iff.1 h1.1
+    exact Bool.and_eq_true_iff.2 ⟨Bool.and_eq_true_iff.2 ⟨i1 h2.1, i2 h2.2⟩, i3 h1.2⟩
 
 @[expose] def E2EOpPostVal {ℓ : ℕ} {P : Primitives} {C : Crypto} {K : MlKem}
     {Pt : Type} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} :
@@ -1142,8 +1283,8 @@ local notation "E2EE" => Expr (e2eOps ℓ P C K decT encT) Γ
 local notation "stepH" => mkStepAPqxdhHooks ℓ P C K decT encT I₀
 
 private theorem suppE2E_pure_eq {t : Ty (e2eSig ℓ)} {e : E2EE t} {ρ : Env Γ} {val : t.denote}
-    (h : SuppE2E (Pt := Pt) e ρ val) (hp : E2EPureExpr (Pt := Pt) e = true) : val = e.eval ρ :=
-  suppE2E_eq_eval_of_pure e ρ hp h
+    (h : SuppE2E (Pt := Pt) e ρ val) (hp : fastE2EPureExpr (Pt := Pt) e = true) : val = e.eval ρ :=
+  suppE2E_eq_eval_of_pure e ρ (e2ePureExpr_of_fast e hp) h
 
 private theorem suppE2E_v_eq {Δ : List (Ty (e2eSig ℓ))} [Ext Γ Δ] {τ : Ty (e2eSig ℓ)}
     {x : Var Γ τ} {ρ' : Env Δ} {val : τ.denote}
@@ -1160,7 +1301,7 @@ private theorem suppE2E_rsE_snd {rE : E2EE kiRT} {stE : E2EE (e2eKeyIndStateTy �
 private theorem suppE2E_eFind_some_mem {K0 : ℕ} {τ : Ty (e2eSig ℓ)} {lE : E2EE (.list τ)}
     {p : Var (τ :: Γ) τ → Expr E2EO (τ :: Γ) .bool} {ρ : Env Γ} {x : τ.denote}
     (hve : SuppE2E (Pt := Pt) (eFind K0 lE p) ρ (some x))
-    (hpure : E2EPureExpr (Pt := Pt) (eFind K0 lE p) = true) : x ∈ lE.eval ρ :=
+    (hpure : fastE2EPureExpr (Pt := Pt) (eFind K0 lE p) = true) : x ∈ lE.eval ρ :=
   List.mem_of_mem_take (List.mem_of_find?_eq_some (suppE2E_pure_eq hve hpure).symm)
 
 private theorem callPrim_supp_post (op : E2ECryptoOp)
@@ -1285,13 +1426,25 @@ private theorem suppE_atomicListSetE_len {S₀ : Sig} {O : Ops S₀} {ι' : Type
   dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.eval, Env.get]
   exact foldr_step_cons_snd_length _ ((lE.eval ρ).take N)
 
+section IrredBhMirror
+attribute [local irreducible] SuppEBy SuppCBy
+
 private theorem bhE2EMirrorE_supp_tail (σE : E2EE (e2eDrvStateTy S ℓ)) (kqE : E2EE (kiQT S))
     (krE : E2EE kiRT) (ρ : Env Γ) {d' : (e2eDrvStateTy S ℓ).denote}
     (hσPure : E2EPureExpr (Pt := Pt) σE = true) (hd' : SuppE2E (Pt := Pt) (bhE2EMirrorE σE kqE krE) ρ d') :
     d'.2.2.2 = (σE.eval ρ).2.2.2 := by
   unfold bhE2EMirrorE eLet at hd'
-  obtain ⟨_, ⟨vσ, _, hvσ, -, rfl⟩, _, _, -, ⟨_, _, -, ⟨_, vTail, -, hvTail, rfl⟩, rfl⟩, rfl⟩ := hd'
+  obtain ⟨_, hP, hB⟩ := suppEBy_letE hd'
+  obtain ⟨vσ, _, hvσ, -, rfl⟩ := suppEBy_pair hP
+  obtain ⟨_, _, h2, h3, rfl⟩ := suppEBy_pair hB
+  obtain ⟨_, _, -, h4, rfl⟩ := suppEBy_pair h3
+  obtain ⟨_, vTail, -, hvTail, rfl⟩ := suppEBy_pair h4
   rw [suppE2E_eq_eval_of_pure σE ρ hσPure hvσ] at hvTail; exact suppE2E_eq_eval_of_pure _ _ rfl hvTail
+
+end IrredBhMirror
+
+section IrredBhBaseShort
+attribute [local irreducible] SuppEBy SuppCBy
 
 private theorem bhBaseMirrorE_pres_short {dsE : E2EE (e2eMirrorBaseTy S ℓ)} {kqE : E2EE (kiQT S)}
     {krE : E2EE kiRT} {ρ : Env Γ} {mb' : (e2eMirrorBaseTy S ℓ).denote}
@@ -1300,13 +1453,13 @@ private theorem bhBaseMirrorE_pres_short {dsE : E2EE (e2eMirrorBaseTy S ℓ)} {k
     (hkrPure : E2EPureExpr (Pt := Pt) krE = true) (hMir : E2EMirrorShort (dsE.eval ρ))
     (hkqShort : E2EBundleShortKQ (S := S) (ℓ := ℓ) (kqE.eval ρ))
     (hkrShort : E2EKiRespShort (ℓ := ℓ) (krE.eval ρ)) : E2EMirrorShort mb' := by
-  have hpure : E2EPureExpr (Pt := Pt) (bhBaseMirrorE dsE kqE krE) = true := by
-    simp [bhBaseMirrorE, kqInitSend?, kqAsInitPrin?, kqAsGenSPK?, kqAsGenOPK?, kqAsInitiateOPK?,
-      kqAsInitiateNoOPK?, kqR1, kqR2, kqR3, kqR4, kqR5, krAsInitPrinResp?, krAsPkResp?,
-      krAsBundleResp?, krAsHdrResp?, krR1, krR2, krR3, krR4, krR5, sumLeft?, sumRight?, optSumLeft?,
-      optSumRight?, optZipE, optMapE, mbPrins, mbBundles, mbOpks, mbSends, bndSpkB, bndPqB, eLet,
-      eCaseOpt, Expr.v0, v, Ext.wk, E2EPureExpr, hdsPure, hkqPure, hkrPure]
-  rw [suppE2E_pure_eq hmb' hpure]; dsimp only [bhBaseMirrorE, eLet, Expr.eval]
+  unfold bhBaseMirrorE eLet at hmb'
+  obtain ⟨_, hP, hB⟩ := suppEBy_letE hmb'
+  obtain ⟨vds, _, hvds, hP2, rfl⟩ := suppEBy_pair hP
+  obtain ⟨vkq, vkr, hvkq, hvkr, rfl⟩ := suppEBy_pair hP2
+  rw [suppE2E_eq_eval_of_pure dsE ρ hdsPure hvds, suppE2E_eq_eval_of_pure kqE ρ hkqPure hvkq,
+      suppE2E_eq_eval_of_pure krE ρ hkrPure hvkr] at hB
+  rw [suppE2E_pure_eq hB rfl]
   set kq0 := kqE.eval ρ; set kr0 := krE.eval ρ
   refine ⟨?_, ?_, ?_, ?_⟩
   · dsimp only [eLet, eCaseOpt, optZipE, kqAsInitPrin?, krAsInitPrinResp?, krR1, sumLeft?, sumRight?, optSumLeft?, mbPrins]; ev_e2e
@@ -1334,6 +1487,11 @@ private theorem bhBaseMirrorE_pres_short {dsE : E2EE (e2eMirrorBaseTy S ℓ)} {k
          · exact ⟨hkqShort.1, hkqShort.2.1, hkqShort.2.2, hkrShort⟩
          · exact hMir.2.2.2 e hOld)
 
+end IrredBhBaseShort
+
+section IrredBhMirrorShort
+attribute [local irreducible] SuppEBy SuppCBy
+
 private theorem bhE2EMirrorE_supp_short (σE : E2EE (e2eDrvStateTy S ℓ)) (kqE : E2EE (kiQT S))
     (krE : E2EE kiRT) (ρ : Env Γ) {d' : (e2eDrvStateTy S ℓ).denote}
     (hd' : SuppE2E (Pt := Pt) (bhE2EMirrorE σE kqE krE) ρ d')
@@ -1343,31 +1501,48 @@ private theorem bhE2EMirrorE_supp_short (σE : E2EE (e2eDrvStateTy S ℓ)) (kqE 
     (hkrShort : E2EKiRespShort (ℓ := ℓ) (krE.eval ρ)) :
     E2EMirrorShort d'.1 ∧ d'.2.2.2 = (σE.eval ρ).2.2.2 := by
   unfold bhE2EMirrorE eLet at hd'
-  obtain ⟨_, ⟨vσ, _, hvσ, ⟨vkq, vkr, hvkq, hvkr, rfl⟩, rfl⟩,
-    vBase, _, hBase, ⟨_, _, -, ⟨_, vTail, -, hvTail, rfl⟩, rfl⟩, rfl⟩ := hd'
+  obtain ⟨_, hP, hB⟩ := suppEBy_letE hd'
+  obtain ⟨vσ, _, hvσ, hP2, rfl⟩ := suppEBy_pair hP
+  obtain ⟨vkq, vkr, hvkq, hvkr, rfl⟩ := suppEBy_pair hP2
+  obtain ⟨vBase, _, hBase, h3, rfl⟩ := suppEBy_pair hB
+  obtain ⟨_, _, -, h4, rfl⟩ := suppEBy_pair h3
+  obtain ⟨_, vTail, -, hvTail, rfl⟩ := suppEBy_pair h4
   rw [suppE2E_eq_eval_of_pure σE ρ hσPure hvσ, suppE2E_eq_eval_of_pure kqE ρ hkqPure hvkq,
       suppE2E_eq_eval_of_pure krE ρ hkrPure hvkr] at hBase hvTail
   exact ⟨bhBaseMirrorE_pres_short hBase rfl rfl rfl (by dsimp only [drvBase]; ev_e2e; exact hMir)
       (by ev_e2e; exact hkqShort) (by ev_e2e; exact hkrShort), suppE2E_eq_eval_of_pure _ _ rfl hvTail⟩
+
+end IrredBhMirrorShort
+
+section IrredGuardSlot
+attribute [local irreducible] SuppEBy SuppCBy
 
 private theorem bhE2EGuardE_supp_some_hdr (qStart nPrins nBundles nOpks nSends : ℕ)
     {σE : E2EE (e2eDrvStateTy S ℓ)} {sidE : E2EE (e2eSidT S)} {ρ : Env Γ} {gHit : _}
     (hg : SuppE2E (Pt := Pt) (bhE2EGuardE qStart nPrins nBundles nOpks nSends σE sidE) ρ (some gHit))
     (hσPure : E2EPureExpr (Pt := Pt) σE = true) (hMir : E2EMirrorShort (σE.eval ρ).1) :
     E2EHdrShort gHit.1 := by
-  unfold bhE2EGuardE eLet eCaseOpt at hg; obtain ⟨_, ⟨vσ, _, hvσ, -, rfl⟩, vc1, -, h1⟩ := hg
-  rw [suppE2E_eq_eval_of_pure σE ρ hσPure hvσ] at h1; cases vc1; swap; exact nomatch h1
-  simp only [Bool.false_eq_true, ↓reduceIte] at h1; obtain ⟨vsbh, hvsbh, h2⟩ := h1; cases vsbh with
-  | none => exact nomatch h2
+  unfold bhE2EGuardE eLet eCaseOpt at hg
+  obtain ⟨_, hP, h0⟩ := suppEBy_letE hg
+  obtain ⟨vσ, _, hvσ, -, rfl⟩ := suppEBy_pair hP
+  obtain ⟨vc1, -, h1⟩ := suppEBy_ite h0
+  rw [suppE2E_eq_eval_of_pure σE ρ hσPure hvσ] at h1
+  cases vc1; swap; exact nomatch suppEBy_none h1
+  simp only [Bool.false_eq_true, ↓reduceIte] at h1
+  obtain ⟨vsbh, hvsbh, h2⟩ := suppEBy_caseOpt h1; cases vsbh with
+  | none => exact nomatch suppEBy_none h2
   | some sbh =>
       have hsbhMem := suppE2E_eFind_some_mem hvsbh rfl
       dsimp only [mbSends, drvBase, v, Ext.wk, Ext.refl, Ext.step, ext_refl_wk, ext_step_wk,
         Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.eval, Env.get,
         any_env_get_zero, any_env_get_succ, env_get_zero, env_get_succ] at hsbhMem
-      obtain ⟨vc2, -, h3⟩ := h2; cases vc2; swap; exact nomatch h3
-      simp only [Bool.false_eq_true, ↓reduceIte] at h3; obtain ⟨vuj, -, h4⟩ := h3; cases vuj; exact nomatch h4
-      obtain ⟨vc3, -, h5⟩ := h4; cases vc3; exact nomatch h5; simp only [↓reduceIte] at h5
-      obtain ⟨_, ⟨vhdr, _, hvhdr, -, rfl⟩, hSome⟩ := h5; cases hSome
+      obtain ⟨vc2, -, h3⟩ := suppEBy_ite h2; cases vc2; swap; exact nomatch suppEBy_none h3
+      simp only [Bool.false_eq_true, ↓reduceIte] at h3
+      obtain ⟨vuj, -, h4⟩ := suppEBy_caseOpt h3; cases vuj; exact nomatch suppEBy_none h4
+      obtain ⟨vc3, -, h5⟩ := suppEBy_ite h4; cases vc3; exact nomatch suppEBy_none h5
+      simp only [↓reduceIte] at h5
+      obtain ⟨_, hP5, hSome⟩ := suppEBy_some h5; cases hSome
+      obtain ⟨vhdr, _, hvhdr, -, rfl⟩ := suppEBy_pair hP5
       rw [suppE2E_pure_eq hvhdr rfl]; exact (hMir.2.2.2 sbh hsbhMem).2.2.2
 
 private theorem finishStartSlotE_supp_some_hdr
@@ -1377,11 +1552,22 @@ private theorem finishStartSlotE_supp_some_hdr
     (hs : SuppE2E (Pt := Pt) (finishStartSlotE guardHitE argsE) ρ (some slotPair))
     (hgPure : E2EPureExpr (Pt := Pt) guardHitE = true) (hHdr : E2EHdrShort (guardHitE.eval ρ).2.1) :
     E2EHdrShort slotPair.1.2.1 := by
-  unfold finishStartSlotE eLet eCaseOpt at hs; obtain ⟨_, ⟨vgh, _, hvgh, -, rfl⟩, vdk, -, h1⟩ := hs
-  rw [suppE2E_eq_eval_of_pure guardHitE ρ hgPure hvgh] at h1; cases vdk; exact nomatch h1
-  obtain ⟨vsk, -, h2⟩ := h1; cases vsk; exact nomatch h2
-  obtain ⟨_, -, _, ⟨_, _, ⟨_, _, -, ⟨vhdr, _, hvhdr, -, rfl⟩, rfl⟩, -, rfl⟩, hSome⟩ := h2
-  cases hSome; rw [suppE2E_pure_eq hvhdr rfl]; exact hHdr
+  unfold finishStartSlotE eLet eCaseOpt at hs
+  obtain ⟨_, hP, h0⟩ := suppEBy_letE hs
+  obtain ⟨vgh, _, hvgh, -, rfl⟩ := suppEBy_pair hP
+  obtain ⟨vdk, -, h1⟩ := suppEBy_caseOpt h0
+  rw [suppE2E_eq_eval_of_pure guardHitE ρ hgPure hvgh] at h1
+  cases vdk; exact nomatch suppEBy_none h1
+  obtain ⟨vsk, -, h2⟩ := suppEBy_caseOpt h1
+  cases vsk; exact nomatch suppEBy_none h2
+  obtain ⟨_, hLet, hSome⟩ := suppEBy_letE h2
+  obtain ⟨_, hP0, hSome'⟩ := suppEBy_some hSome; cases hSome'
+  obtain ⟨_, _, hP1, -, rfl⟩ := suppEBy_pair hP0
+  obtain ⟨_, _, -, hP2, rfl⟩ := suppEBy_pair hP1
+  obtain ⟨vhdr, _, hvhdr, -, rfl⟩ := suppEBy_pair hP2
+  rw [suppE2E_pure_eq hvhdr rfl]; exact hHdr
+
+end IrredGuardSlot
 
 end E2EHelpers
 
@@ -1569,7 +1755,7 @@ private theorem mem_cons_all {α : Type} {P : α → Prop} {x : α} {xs : List �
 
 private theorem suppE2E_set2_eq {a b c : Ty (e2eSig ℓ)} {e1 : E2EE a} {e2 : E2EE b}
     {body : Expr E2EO (.prod a b :: Γ) c} {f : a.denote → b.denote → c.denote} {ρ : Env Γ} {v : c.denote}
-    (h : SuppE2E (Pt := Pt) (.letE (.pair e1 e2) body) ρ v) (hp : E2EPureExpr (Pt := Pt) body = true)
+    (h : SuppE2E (Pt := Pt) (.letE (.pair e1 e2) body) ρ v) (hp : fastE2EPureExpr (Pt := Pt) body = true)
     (heq : ∀ x y, body.eval (.cons (x, y) ρ) = f x y) :
     ∃ x y, SuppE2E (Pt := Pt) e1 ρ x ∧ SuppE2E (Pt := Pt) e2 ρ y ∧ v = f x y := by
   obtain ⟨_, ⟨x, y, hx, hy, rfl⟩, hb⟩ := h; exact ⟨x, y, hx, hy, (suppE2E_pure_eq hb hp).trans (heq x y)⟩
@@ -1711,6 +1897,9 @@ private theorem genOpkBFuel_supp_delta {nFuel : ℕ} {stV : Var Γ (e2eKeyIndSta
   exact ⟨fun hKey => ⟨hKey.1, hKey.2.1, mem_cons_all hpkLen hKey.2.2.1, hKey.2.2.2⟩,
     id, fun _ _ => hpkLen, fun _ _ _ hSt => ⟨hSt.1, hSt.2.1, mem_cons_all hskLen hSt.2.2.1, hSt.2.2.2⟩⟩
 
+section IrredInitAccept
+attribute [local irreducible] SuppEBy SuppCBy
+
 private theorem initiateCFuel_supp_delta {nFuel : ℕ} {stV : Var Γ (e2eKeyIndStateTy ℓ S)}
     {sidE : E2EE (e2eSidT S)} {uE : E2EE (FinT S.N_id)} {bndE : E2EE e2eBndT}
     {ρ : Env Γ} {out : _}
@@ -1718,30 +1907,54 @@ private theorem initiateCFuel_supp_delta {nFuel : ℕ} {stV : Var Γ (e2eKeyIndS
     (hsPure : E2EPureExpr (Pt := Pt) sidE = true) (huPure : E2EPureExpr (Pt := Pt) uE = true)
     (hbPure : E2EPureExpr (Pt := Pt) bndE = true) :
     E2EStStepDelta (ρ.get stV) out.2 out.1 (E2EBndShort (ℓ := ℓ) (bndE.eval ρ)) := by
-  unfold initiateCFuel letV caseOptV bindV at hout; obtain ⟨vsub, hvsub, vc1, -, h1⟩ := hout
-  have hbndEq : vsub.2.2 = bndE.eval ρ := congrArg (fun p => p.2.2) (suppE2E_pure_eq hvsub (by
+  unfold initiateCFuel letV caseOptV bindV at hout
+  obtain ⟨vsub, hvsub, h0⟩ := suppCBy_bind hout
+  have hbndEq : vsub.2.2 = bndE.eval ρ := congrArg (fun p => p.2.2) (suppE2E_eq_eval_of_pure _ ρ (by
     change (E2EPureExpr (Pt := Pt) sidE && (E2EPureExpr (Pt := Pt) uE && E2EPureExpr (Pt := Pt) bndE)) = true
-    simp only [hsPure, huPure, hbPure, Bool.and_self]))
-  cases vc1; swap; exact suppE2E_rsE_none_delta h1
-  obtain ⟨vo1, hvo1, h2⟩ := h1; cases vo1 with
-  | none => exact suppE2E_rsE_none_delta h2
+    simp only [hsPure, huPure, hbPure, Bool.and_self]) (suppCBy_ret hvsub))
+  obtain ⟨vc1, -, h1⟩ := suppCBy_ite h0
+  cases vc1; swap; exact suppE2E_rsE_none_delta (suppCBy_ret h1)
+  obtain ⟨vo1, hvo1, h2⟩ := suppCBy_caseOpt h1; cases vo1 with
+  | none => exact suppE2E_rsE_none_delta (suppCBy_ret h2)
   | some uFound =>
       have huMem := suppE2E_eFind_some_mem hvo1 rfl; dsimp only [stPrin] at huMem; ev_e2e_at huMem
-      obtain ⟨_, -, vc2, -, h3⟩ := h2; cases vc2; swap; exact suppE2E_rsE_none_delta h3
-      obtain ⟨_, hekASk, _, -, _, -, _, -, _, -, vc3, -, h4⟩ := h3
-      have hekSkLen := sBytes32C_supp_len hekASk; cases vc3; swap; exact suppE2E_rsE_none_delta h4
-      obtain ⟨enc?, henc?, vo2, hvo2, h5⟩ := h4; have hvo2Eq : vo2 = enc? := suppE2E_v_eq hvo2; subst vo2
+      obtain ⟨_, -, h2a⟩ := suppCBy_bind h2
+      obtain ⟨vc2, -, h3⟩ := suppCBy_ite h2a
+      cases vc2; swap; exact suppE2E_rsE_none_delta (suppCBy_ret h3)
+      obtain ⟨_, hekASk, h3a⟩ := suppCBy_bind h3
+      obtain ⟨_, -, h3b⟩ := suppCBy_bind h3a
+      obtain ⟨_, -, h3c⟩ := suppCBy_bind h3b
+      obtain ⟨_, -, h3d⟩ := suppCBy_bind h3c
+      obtain ⟨_, -, h3e⟩ := suppCBy_bind h3d
+      obtain ⟨vc3, -, h4⟩ := suppCBy_ite h3e
+      have hekSkLen := sBytes32C_supp_len hekASk; cases vc3; swap; exact suppE2E_rsE_none_delta (suppCBy_ret h4)
+      obtain ⟨enc?, henc?, h4a⟩ := suppCBy_bind h4
+      obtain ⟨vo2, hvo2, h5⟩ := suppCBy_caseOpt h4a
+      have hvo2Eq : vo2 = enc? := suppE2E_v_eq hvo2; subst vo2
       cases hEnc : enc? with
-      | none => rw [hEnc] at h5; exact suppE2E_rsE_none_delta h5
+      | none => rw [hEnc] at h5; exact suppE2E_rsE_none_delta (suppCBy_ret h5)
       | some sc =>
           rw [hEnc] at h5; obtain ⟨_, hscCtLen⟩ := callPrim_supp_post .kemEncaps henc? sc hEnc
-          obtain ⟨_, hekAPk, _, -, _, -, _, -, _, -, _, hdrKeyReal, _, -, _, -,
-            hdrOut, hhdrOut, sessV, hsessV, prk?, hprk?, drKeyRand, ⟨vprk, hvprk, hcprk⟩, fh, -, hret⟩ := h5
+          obtain ⟨_, hekAPk, h5a⟩ := suppCBy_bind h5
+          obtain ⟨_, -, h5b⟩ := suppCBy_bind h5a
+          obtain ⟨_, -, h5c⟩ := suppCBy_bind h5b
+          obtain ⟨_, -, h5d⟩ := suppCBy_bind h5c
+          obtain ⟨_, -, h5e⟩ := suppCBy_bind h5d
+          obtain ⟨_, hdrKeyReal, h5f⟩ := suppCBy_bind h5e
+          obtain ⟨_, -, h5g⟩ := suppCBy_bind h5f
+          obtain ⟨_, -, h5h⟩ := suppCBy_bind h5g
+          obtain ⟨hdrOut, hhdrOut, h5i⟩ := suppCBy_bind h5h
+          obtain ⟨sessV, hsessV, h5j⟩ := suppCBy_bind h5i
+          obtain ⟨prk?, hprk?, h5k⟩ := suppCBy_bind h5j
+          obtain ⟨drKeyRand, h5l, h5m⟩ := suppCBy_bind h5k
+          obtain ⟨vprk, hvprk, hcprk⟩ := suppCBy_caseOpt h5l
+          obtain ⟨fh, -, hretC⟩ := suppCBy_bind h5m
+          have hret := suppCBy_ret hretC
           have hekLen := callPrim_supp_post .x25519Base hekAPk
           have hdrRealLen := callPrim_supp_post .hkdfDerive96 hdrKeyReal
-          have hhdrEq := suppE2E_pure_eq hhdrOut rfl
+          have hhdrEq := suppE2E_pure_eq (suppCBy_ret hhdrOut) rfl
           dsimp only [peIkPk, bndSpkId, bndOpkB, bndPqId, optMapE, eCaseOpt] at hhdrEq; ev_e2e_at hhdrEq
-          have hsessEq := suppE2E_pure_eq hsessV rfl
+          have hsessEq := suppE2E_pure_eq (suppCBy_ret hsessV) rfl
           dsimp only [bndIkB, bndSpkB, bndOpkB, bndPqB, optMapE, eCaseOpt, isSomeE] at hsessEq; ev_e2e_at hsessEq
           have hvprkEq : vprk = prk? := suppE2E_v_eq hvprk; subst vprk
           have hdrRandOfKi : E2EKiRespLenInv (ρ.get stV) → DrKeyLen32 drKeyRand := fun hKi => by
@@ -1750,7 +1963,7 @@ private theorem initiateCFuel_supp_delta {nFuel : ℕ} {stV : Var Γ (e2eKeyIndS
               simp only [eval_v_cons, eval_v_refl] at hr; exact (hKi.2.2.2 r hr).2
             cases hPrk : prk? <;> rw [hPrk] at hcprk
             · exact sDrKey96C_supp_len hcprk
-            · rw [suppE2E_v_eq hcprk]; exact hprkLen _ hPrk
+            · rw [suppE2E_v_eq (suppCBy_ret hcprk)]; exact hprkLen _ hPrk
           have hrEq := suppE2E_pure_eq (suppE2E_rsE_fst hret) rfl
           dsimp only [eCaseOpt, rInitUnfreshE, rHdrE] at hrEq; ev_e2e_at hrEq
           obtain ⟨vst, vss, hvst, hvss, hstEq⟩ := suppE2E_setSessE_eq (suppE2E_rsE_snd hret)
@@ -1772,6 +1985,8 @@ private theorem initiateCFuel_supp_delta {nFuel : ℕ} {stV : Var Γ (e2eKeyIndS
               · intro _ h; cases Option.mem_def.mp h
               · intro pk hpk; rw [Option.mem_def] at hpk; injection hpk with hpkEq
                 exact hpkEq ▸ hbShort.2.2 opk (Option.mem_def.2 hOpt)) hSt.2.2.2.1, hSt.2.2.2.2⟩⟩
+
+end IrredInitAccept
 
 private theorem accept_hdr_lens {b1 b2 b3 : Bool} {ik ek : Bytes}
     (h : false = !(b1 && (b2 && (b3 && (decide (ik.length = 32) && decide (ek.length = 32)))))) :
@@ -1815,44 +2030,58 @@ private theorem accept_common_tail {Δ : List (Ty (e2eSig ℓ))} {st0 : (e2eKeyI
     mem_cons_all ⟨v1, v2, v3, v4, ⟨v5, v6⟩, hVrDr, hrk (hSe ▸ fun s hs => (hKi.2.2.1 s hs).2)⟩ (hRe ▸ hSt.2.2.2.2.1),
     hSn hSt.2.2.2.2.2.1, hAd ▸ hSt.2.2.2.2.2.2⟩
 
+section IrredAcceptOps
+attribute [local irreducible] SuppEBy SuppCBy
+
 private theorem acceptOpkBFuel_supp_delta {nFuel : ℕ} {stV : Var Γ (e2eKeyIndStateTy ℓ S)}
     {kE : E2EE (FinT S.N_id)} {jE : E2EE (FinT S.N_recv)} {oE : E2EE (FinT S.N_opk)}
     {hdrE : E2EE e2eHdrT} {ρ : Env Γ} {out : _} {kqShort : Prop}
     (hout : SuppC2E (Pt := Pt) (acceptOpkBFuel (S := S) stepH nFuel stV kE jE oE hdrE) ρ out) :
     E2EStStepDelta (ρ.get stV) out.2 out.1 kqShort := by
   unfold acceptOpkBFuel letV caseOptV bindV at hout
-  obtain ⟨_, -, vc1, hvc1, h1⟩ := hout; cases vc1; swap; exact suppE2E_rsE_none_delta h1
+  obtain ⟨_, -, h0⟩ := suppCBy_bind hout
+  obtain ⟨vc1, hvc1, h1⟩ := suppCBy_ite h0
+  cases vc1; swap; exact suppE2E_rsE_none_delta (suppCBy_ret h1)
   have hGF := suppE2E_pure_eq hvc1 rfl
   dsimp only [mkStepAPqxdhHooks, e2ePureOp, optPu32EqE, natEqE, hdrSpkId, hdrPqId, hdrOpkId,
     hdrIkA, hdrEkA, finValE, e2eOps, Ops.sum, e2ePureOps, E2EPureOp.eval] at hGF; ev_e2e_at hGF
   obtain ⟨hHdrIk, hHdrEk⟩ := accept_hdr_lens hGF
-  obtain ⟨vc2, -, h2⟩ := h1; cases vc2; swap; exact suppE2E_rsE_none_delta h2
-  obtain ⟨_, -, vc3, -, h3⟩ := h2; cases vc3; swap; exact suppE2E_rsE_none_delta h3
-  obtain ⟨vo1, hvo1, h4⟩ := h3; cases vo1 with
-  | none => exact suppE2E_rsE_none_delta h4
+  obtain ⟨vc2, -, h2⟩ := suppCBy_ite h1; cases vc2; swap; exact suppE2E_rsE_none_delta (suppCBy_ret h2)
+  obtain ⟨_, -, h2a⟩ := suppCBy_bind h2
+  obtain ⟨vc3, -, h3⟩ := suppCBy_ite h2a; cases vc3; swap; exact suppE2E_rsE_none_delta (suppCBy_ret h3)
+  obtain ⟨vo1, hvo1, h4⟩ := suppCBy_caseOpt h3; cases vo1 with
+  | none => exact suppE2E_rsE_none_delta (suppCBy_ret h4)
   | some kFound =>
       have hkMem := suppE2E_eFind_some_mem hvo1 rfl; dsimp only [stPrin] at hkMem; ev_e2e_at hkMem
-      obtain ⟨vo2, hvo2, h5⟩ := h4; cases vo2 with
-      | none => exact suppE2E_rsE_none_delta h5
+      obtain ⟨vo2, hvo2, h5⟩ := suppCBy_caseOpt h4; cases vo2 with
+      | none => exact suppE2E_rsE_none_delta (suppCBy_ret h5)
       | some bFound =>
           have hbMem := suppE2E_eFind_some_mem hvo2 rfl; dsimp only [stSpk] at hbMem; ev_e2e_at hbMem
-          obtain ⟨vo3, hvo3, h6⟩ := h5; cases vo3 with
-          | none => exact suppE2E_rsE_none_delta h6
+          obtain ⟨vo3, hvo3, h6⟩ := suppCBy_caseOpt h5; cases vo3 with
+          | none => exact suppE2E_rsE_none_delta (suppCBy_ret h6)
           | some oFound =>
               have hoMem := suppE2E_eFind_some_mem hvo3 rfl; dsimp only [stOpk] at hoMem; ev_e2e_at hoMem
-              obtain ⟨vc4, -, h7⟩ := h6; cases vc4; swap; exact suppE2E_rsE_none_delta h7
-              obtain ⟨seenRes, hseenRes, acc?, hacc?, vo4, hvo4, h8⟩ := h7
-              have hseenEq := suppE2E_pure_eq hseenRes rfl; have hvo4Eq : vo4 = acc? := suppE2E_v_eq hvo4; subst vo4
+              obtain ⟨vc4, -, h7⟩ := suppCBy_ite h6; cases vc4; swap; exact suppE2E_rsE_none_delta (suppCBy_ret h7)
+              obtain ⟨seenRes, hseenRes, h7a⟩ := suppCBy_bind h7
+              obtain ⟨acc?, hacc?, h7b⟩ := suppCBy_bind h7a
+              obtain ⟨vo4, hvo4, h8⟩ := suppCBy_caseOpt h7b
+              have hseenEq := suppE2E_pure_eq (suppCBy_ret hseenRes) rfl; have hvo4Eq : vo4 = acc? := suppE2E_v_eq hvo4; subst vo4
               cases hAcc : acc? with
-              | none => rw [hAcc] at h8; exact suppE2E_rsE_none_delta h8
+              | none => rw [hAcc] at h8; exact suppE2E_rsE_none_delta (suppCBy_ret h8)
               | some drKey =>
                   rw [hAcc] at h8; have hdrLen := acceptKeysC_supp_len hacc? drKey hAcc
-                  obtain ⟨fh, -, st2, hst2, hret⟩ := h8
+                  obtain ⟨fh, -, h8a⟩ := suppCBy_bind h8
+                  obtain ⟨st2, hst2, hretC⟩ := suppCBy_bind h8a
+                  have hret := suppCBy_ret hretC
                   have hrEq := suppE2E_pure_eq (suppE2E_rsE_fst hret) rfl
                   dsimp only [eCaseOpt, rDrKeyE, rAcceptFreshE] at hrEq; ev_e2e_at hrEq
                   refine accept_common_tail hdrLen hst2 (by cases fh <;> [exact Or.inl hrEq; exact Or.inr hrEq])
-                    (suppE2E_rsE_snd hret) (fun vst1 hvst1 => ?_) (fun vr hvr => ?_)
-                  · obtain ⟨_, ⟨vst0, _, hvst0, ⟨vos, _, hvos, ⟨_, vseen, -, hvseen, rfl⟩, rfl⟩, rfl⟩, hb⟩ := hvst1
+                    (suppE2E_v_eq (suppE2E_rsE_snd hret)) (fun vst1 hvst1 => ?_) (fun vr hvr => ?_)
+                  · unfold setAcceptOpkE eLet at hvst1
+                    obtain ⟨_, hP0, hb⟩ := suppEBy_letE hvst1
+                    obtain ⟨vst0, _, hvst0, hP1, rfl⟩ := suppEBy_pair hP0
+                    obtain ⟨vos, _, hvos, hP2, rfl⟩ := suppEBy_pair hP1
+                    obtain ⟨_, vseen, -, hvseen, rfl⟩ := suppEBy_pair hP2
                     have hvst0Eq := suppE2E_v_eq hvst0; simp only [eval_v_cons, eval_v_refl] at hvst0Eq
                     have hvosEq := suppE2E_pure_eq hvos rfl
                     dsimp only [eMap, oeSetConsE, stOpk, eLet, Expr.eval] at hvosEq
@@ -1877,33 +2106,43 @@ private theorem acceptNoOpkBFuel_supp_delta {nFuel : ℕ} {stV : Var Γ (e2eKeyI
     (hout : SuppC2E (Pt := Pt) (acceptNoOpkBFuel (S := S) stepH nFuel stV kE jE lE hdrE) ρ out) :
     E2EStStepDelta (ρ.get stV) out.2 out.1 kqShort := by
   unfold acceptNoOpkBFuel letV caseOptV bindV at hout
-  obtain ⟨_, -, vc1, hvc1, h1⟩ := hout; cases vc1; swap; exact suppE2E_rsE_none_delta h1
+  obtain ⟨_, -, h0⟩ := suppCBy_bind hout
+  obtain ⟨vc1, hvc1, h1⟩ := suppCBy_ite h0
+  cases vc1; swap; exact suppE2E_rsE_none_delta (suppCBy_ret h1)
   have hGF := suppE2E_pure_eq hvc1 rfl
   dsimp only [mkStepAPqxdhHooks, e2ePureOp, isNoneE, natEqE, hdrSpkId, hdrPqId, hdrOpkId,
     hdrIkA, hdrEkA, finValE, e2eOps, Ops.sum, e2ePureOps, E2EPureOp.eval] at hGF; ev_e2e_at hGF
   obtain ⟨hHdrIk, hHdrEk⟩ := accept_hdr_lens hGF
-  obtain ⟨vc2, -, h2⟩ := h1; cases vc2; swap; exact suppE2E_rsE_none_delta h2
-  obtain ⟨_, -, vc3, -, h3⟩ := h2; cases vc3; swap; exact suppE2E_rsE_none_delta h3
-  obtain ⟨vo1, hvo1, h4⟩ := h3; cases vo1 with
-  | none => exact suppE2E_rsE_none_delta h4
+  obtain ⟨vc2, -, h2⟩ := suppCBy_ite h1; cases vc2; swap; exact suppE2E_rsE_none_delta (suppCBy_ret h2)
+  obtain ⟨_, -, h2a⟩ := suppCBy_bind h2
+  obtain ⟨vc3, -, h3⟩ := suppCBy_ite h2a; cases vc3; swap; exact suppE2E_rsE_none_delta (suppCBy_ret h3)
+  obtain ⟨vo1, hvo1, h4⟩ := suppCBy_caseOpt h3; cases vo1 with
+  | none => exact suppE2E_rsE_none_delta (suppCBy_ret h4)
   | some kFound =>
       have hkMem := suppE2E_eFind_some_mem hvo1 rfl; dsimp only [stPrin] at hkMem; ev_e2e_at hkMem
-      obtain ⟨vo2, hvo2, h5⟩ := h4; cases vo2 with
-      | none => exact suppE2E_rsE_none_delta h5
+      obtain ⟨vo2, hvo2, h5⟩ := suppCBy_caseOpt h4; cases vo2 with
+      | none => exact suppE2E_rsE_none_delta (suppCBy_ret h5)
       | some bFound =>
           have hbMem := suppE2E_eFind_some_mem hvo2 rfl; dsimp only [stSpk] at hbMem; ev_e2e_at hbMem
-          obtain ⟨seenRes, hseenRes, acc?, hacc?, vo3, hvo3, h6⟩ := h5
-          have hseenEq := suppE2E_pure_eq hseenRes rfl; have hvo3Eq : vo3 = acc? := suppE2E_v_eq hvo3; subst vo3
+          obtain ⟨seenRes, hseenRes, h5a⟩ := suppCBy_bind h5
+          obtain ⟨acc?, hacc?, h5b⟩ := suppCBy_bind h5a
+          obtain ⟨vo3, hvo3, h6⟩ := suppCBy_caseOpt h5b
+          have hseenEq := suppE2E_pure_eq (suppCBy_ret hseenRes) rfl; have hvo3Eq : vo3 = acc? := suppE2E_v_eq hvo3; subst vo3
           cases hAcc : acc? with
-          | none => rw [hAcc] at h6; exact suppE2E_rsE_none_delta h6
+          | none => rw [hAcc] at h6; exact suppE2E_rsE_none_delta (suppCBy_ret h6)
           | some drKey =>
               rw [hAcc] at h6; have hdrLen := acceptKeysC_supp_len hacc? drKey hAcc
-              obtain ⟨fh, -, st2, hst2, hret⟩ := h6
+              obtain ⟨fh, -, h6a⟩ := suppCBy_bind h6
+              obtain ⟨st2, hst2, hretC⟩ := suppCBy_bind h6a
+              have hret := suppCBy_ret hretC
               have hrEq := suppE2E_pure_eq (suppE2E_rsE_fst hret) rfl
               dsimp only [eCaseOpt, rDrKeyE, rAcceptFreshE] at hrEq; ev_e2e_at hrEq
               refine accept_common_tail hdrLen hst2 (by cases fh <;> [exact Or.inl hrEq; exact Or.inr hrEq])
-                (suppE2E_rsE_snd hret) (fun vst1 hvst1 => ?_) (fun vr hvr => ?_)
-              · obtain ⟨_, ⟨vst0, _, hvst0, ⟨_, vseen, -, hvseen, rfl⟩, rfl⟩, hb⟩ := hvst1
+                (suppE2E_v_eq (suppE2E_rsE_snd hret)) (fun vst1 hvst1 => ?_) (fun vr hvr => ?_)
+              · unfold setAcceptNoOpkE eLet at hvst1
+                obtain ⟨_, hP0, hb⟩ := suppEBy_letE hvst1
+                obtain ⟨vst0, _, hvst0, hP1, rfl⟩ := suppEBy_pair hP0
+                obtain ⟨_, vseen, -, hvseen, rfl⟩ := suppEBy_pair hP1
                 have hvst0Eq := suppE2E_v_eq hvst0; simp only [eval_v_cons, eval_v_refl] at hvst0Eq
                 rw [suppE2E_pure_eq hb rfl, hvst0Eq]
                 refine ⟨rfl, rfl, rfl, rfl, rfl, id, id, fun h ke hke => ?_⟩
@@ -1916,6 +2155,8 @@ private theorem acceptNoOpkBFuel_supp_delta {nFuel : ℕ} {stV : Var Γ (e2eKeyI
                 dsimp only [peIkPk, beSpkPk, bePqPk, isSomeE] at hvrEq; ev_e2e_at hvrEq; rw [hvrEq]
                 exact ⟨hdrLen, fun hKey hSt => ⟨hKey.1 kFound hkMem, hKey.2.1 bFound hbMem,
                   (fun _ h => by cases Option.mem_def.mp h), (hSt.2.1 bFound hbMem).2.2.1, hHdrIk, hHdrEk⟩⟩
+
+end IrredAcceptOps
 
 private theorem delta_map_resp {st0 st' : (e2eKeyIndStateTy ℓ S).denote} {kr : (kiRT (ℓ := ℓ)).denote}
     {kqShort : Prop} {K0 : ℕ} {p : _ → Bool} {f : _ → _}
@@ -2058,35 +2299,45 @@ private theorem revealSpkBFuel_supp_delta {nFuel : ℕ} {stV : Var Γ (e2eKeyInd
         fun hKi => ⟨hKi.1, map_take_ite_pres hKi.2.1 fun _ h => h, hKi.2.2⟩, fun _ hKi => hKi.2.1 bFound hbMem,
         fun _ _ _ hSt => ⟨hSt.1, map_take_ite_pres hSt.2.1 fun _ h => h, hSt.2.2⟩⟩
 
+section IrredKeyRealStep
+attribute [local irreducible] SuppEBy SuppCBy
+
 private theorem pqxdh1KeyRealStepClampedC_supp_delta {nAdv : ℕ}
     {stE : E2EE (e2eKeyIndStateTy ℓ S)} {qE : E2EE (kiQT S)} {ρ : Env Γ} {out : _}
     (hout : SuppC2E (Pt := Pt) (pqxdh1KeyRealStepClampedC (Pt := Pt) ℓ S P C K decT encT I₀ nAdv stE qE) ρ out)
     (hstPure : E2EPureExpr (Pt := Pt) stE = true) (hqPure : E2EPureExpr (Pt := Pt) qE = true) :
     E2EStStepDelta (stE.eval ρ) out.2 out.1 (E2EBundleShortKQ (S := S) (ℓ := ℓ) (qE.eval ρ)) := by
   unfold pqxdh1KeyRealStepClampedC pqxdh1KeyRealStepClampedG at hout
-  obtain ⟨_, ⟨va, vq, hva, hvq, rfl⟩, _, ⟨_, rfl, rfl⟩, hbody⟩ := hout
+  obtain ⟨_, hP0, hB0⟩ := suppCBy_bind hout
+  obtain ⟨va, vq, hva, hvq, rfl⟩ := suppEBy_pair (suppCBy_ret hP0)
+  obtain ⟨_, hP1, hbody⟩ := suppCBy_bind hB0
+  obtain ⟨_, hV1, rfl⟩ := suppEBy_fst (suppCBy_ret hP1)
+  have hV1Eq := suppEBy_var hV1; subst hV1Eq
   rw [suppE2E_eq_eval_of_pure stE ρ hstPure hva, suppE2E_eq_eval_of_pure qE ρ hqPure hvq] at hbody
-  unfold pqxdh1KeyRealBodyClampedG at hbody; obtain ⟨s1, hs1, hb⟩ := hbody
+  unfold pqxdh1KeyRealBodyClampedG at hbody; obtain ⟨s1, hs1, hb⟩ := suppCBy_caseSum hbody
   have hs1Eq := suppE2E_eq_eval_of_pure _ _ rfl hs1; ev_e2e_at hs1Eq; subst s1
   rcases hq0 : qE.eval ρ with _ | r1; · rw [hq0] at hb; exact initPrin1KeyBFuel_supp_delta hb
-  rw [hq0] at hb; obtain ⟨s2, rfl, hb⟩ := hb; rcases s2 with _ | _; · exact corruptBFuel_supp_delta hb
-  obtain ⟨s3, rfl, hb⟩ := hb; rcases s3 with _ | _; · exact genSpkBFuel_supp_delta hb
-  obtain ⟨s4, rfl, hb⟩ := hb; rcases s4 with _ | _; · exact genOpkBFuel_supp_delta hb
-  obtain ⟨s5, rfl, hb⟩ := hb; rcases s5 with _ | _
-  · unfold initiateOpkBFuel at hb; obtain ⟨vb, -, hbr⟩ := hb
-    cases vb <;> [exact initiateCFuel_supp_delta hbr rfl rfl rfl; exact suppE2E_rsE_none_delta hbr rfl]
-  obtain ⟨s6, rfl, hb⟩ := hb; rcases s6 with _ | _
-  · unfold initiateNoOpkBFuel at hb; obtain ⟨vb, -, hbr⟩ := hb
-    cases vb <;> [exact initiateCFuel_supp_delta hbr rfl rfl rfl; exact suppE2E_rsE_none_delta hbr rfl]
-  obtain ⟨s7, rfl, hb⟩ := hb; rcases s7 with _ | _; · exact acceptOpkBFuel_supp_delta hb
-  obtain ⟨s8, rfl, hb⟩ := hb; rcases s8 with _ | _; · exact acceptNoOpkBFuel_supp_delta hb
-  obtain ⟨s9, rfl, hb⟩ := hb; rcases s9 with _ | _; · exact testBFuel_supp_delta hb
-  obtain ⟨s10, rfl, hb⟩ := hb; rcases s10 with _ | _; · exact ro1KeyRealB_supp_delta hb
-  obtain ⟨s11, rfl, hb⟩ := hb; rcases s11 with _ | _; · unfold revealDh1KeyRealB at hb; exact suppE2E_rsE_none_delta hb rfl
-  obtain ⟨s12, rfl, hb⟩ := hb; rcases s12 with _ | _; · exact revealBFuel_supp_delta hb
-  obtain ⟨s13, rfl, hb⟩ := hb; rcases s13 with _ | _
+  rw [hq0] at hb
+  obtain ⟨s2, hs2, hb⟩ := suppCBy_caseSum hb; have _ : s2 = r1 := suppEBy_var hs2; subst s2; rcases r1 with _ | r2; · exact corruptBFuel_supp_delta hb
+  obtain ⟨s3, hs3, hb⟩ := suppCBy_caseSum hb; have _ : s3 = r2 := suppEBy_var hs3; subst s3; rcases r2 with _ | r3; · exact genSpkBFuel_supp_delta hb
+  obtain ⟨s4, hs4, hb⟩ := suppCBy_caseSum hb; have _ : s4 = r3 := suppEBy_var hs4; subst s4; rcases r3 with _ | r4; · exact genOpkBFuel_supp_delta hb
+  obtain ⟨s5, hs5, hb⟩ := suppCBy_caseSum hb; have _ : s5 = r4 := suppEBy_var hs5; subst s5; rcases r4 with _ | r5
+  · unfold initiateOpkBFuel at hb; obtain ⟨vb, -, hbr⟩ := suppCBy_ite hb
+    cases vb <;> [exact initiateCFuel_supp_delta hbr rfl rfl rfl; exact suppE2E_rsE_none_delta (suppCBy_ret hbr) rfl]
+  obtain ⟨s6, hs6, hb⟩ := suppCBy_caseSum hb; have _ : s6 = r5 := suppEBy_var hs6; subst s6; rcases r5 with _ | r6
+  · unfold initiateNoOpkBFuel at hb; obtain ⟨vb, -, hbr⟩ := suppCBy_ite hb
+    cases vb <;> [exact initiateCFuel_supp_delta hbr rfl rfl rfl; exact suppE2E_rsE_none_delta (suppCBy_ret hbr) rfl]
+  obtain ⟨s7, hs7, hb⟩ := suppCBy_caseSum hb; have _ : s7 = r6 := suppEBy_var hs7; subst s7; rcases r6 with _ | r7; · exact acceptOpkBFuel_supp_delta hb
+  obtain ⟨s8, hs8, hb⟩ := suppCBy_caseSum hb; have _ : s8 = r7 := suppEBy_var hs8; subst s8; rcases r7 with _ | r8; · exact acceptNoOpkBFuel_supp_delta hb
+  obtain ⟨s9, hs9, hb⟩ := suppCBy_caseSum hb; have _ : s9 = r8 := suppEBy_var hs9; subst s9; rcases r8 with _ | r9; · exact testBFuel_supp_delta hb
+  obtain ⟨s10, hs10, hb⟩ := suppCBy_caseSum hb; have _ : s10 = r9 := suppEBy_var hs10; subst s10; rcases r9 with _ | r10; · exact ro1KeyRealB_supp_delta hb
+  obtain ⟨s11, hs11, hb⟩ := suppCBy_caseSum hb; have _ : s11 = r10 := suppEBy_var hs11; subst s11; rcases r10 with _ | r11; · unfold revealDh1KeyRealB at hb; exact suppE2E_rsE_none_delta (suppCBy_ret hb) rfl
+  obtain ⟨s12, hs12, hb⟩ := suppCBy_caseSum hb; have _ : s12 = r11 := suppEBy_var hs12; subst s12; rcases r11 with _ | r12; · exact revealBFuel_supp_delta hb
+  obtain ⟨s13, hs13, hb⟩ := suppCBy_caseSum hb; have _ : s13 = r12 := suppEBy_var hs13; subst s13; rcases r12 with _ | _
   · exact registerB_supp_delta hb
   · exact revealSpkBFuel_supp_delta hb
+
+end IrredKeyRealStep
 
 private theorem pqxdhTestStepC_supp_delta {nFuel : ℕ} {stE : E2EE (e2eKeyIndStateTy ℓ S)}
     {sidE : E2EE (e2eSidT S)} {ρ : Env Γ} {out : _}
@@ -2126,6 +2377,9 @@ variable {ℓ : ℕ} {S : Setup} {P : Primitives} {C : Crypto} {K : MlKem}
 local notation "E2EO" => e2eOps ℓ P C K decT encT
 local notation "E2EE" => Expr (e2eOps ℓ P C K decT encT) Γ
 
+section IrredDriverSubprogs
+attribute [local irreducible] SuppEBy SuppCBy
+
 private theorem finishStartSpkGenE_supp_all (qStart nPrins nBundles nOpks nSends : ℕ)
     (bModeE : E2EE (.opt .bool)) (σE : E2EE (e2eDrvStateTy S ℓ))
     (argsE : E2EE (.prod (e2eSidT S) (.prod kiRT (.prod kiRT BV256)))) (ρ : Env Γ)
@@ -2137,12 +2391,15 @@ private theorem finishStartSpkGenE_supp_all (qStart nPrins nBundles nOpks nSends
       (E2EMirrorShort (σE.eval ρ).1 → E2EInstsHdrShort (σE.eval ρ).2.2.2.1 →
         E2EMirrorShort out.2.1 ∧ E2EInstsHdrShort out.2.2.2.2.1) := by
   unfold finishStartSpkGenE eLet eCaseOpt at hout
-  obtain ⟨_, ⟨_, _, ⟨_, vσ, -, hvσ, rfl⟩, -, rfl⟩, vg, hvg, hc1⟩ := hout
+  obtain ⟨_, hP0, h0⟩ := suppEBy_letE hout
+  obtain ⟨_, _, hP1, -, rfl⟩ := suppEBy_pair hP0
+  obtain ⟨_, vσ, -, hvσ, rfl⟩ := suppEBy_pair hP1
+  obtain ⟨vg, hvg, hc1⟩ := suppEBy_caseOpt h0
   rw [suppE2E_eq_eval_of_pure σE ρ hσPure hvσ] at hvg hc1
   cases vg with
   | none => rw [suppE2E_pure_eq hc1 rfl]; exact ⟨rfl, Or.inl ⟨rfl, rfl⟩, fun hM hI => ⟨hM, hI⟩⟩
   | some _ =>
-      obtain ⟨vs, hvs, hc2⟩ := hc1; cases vs with
+      obtain ⟨vs, hvs, hc2⟩ := suppEBy_caseOpt hc1; cases vs with
       | none => rw [suppE2E_pure_eq hc2 rfl]; exact ⟨rfl, Or.inl ⟨rfl, rfl⟩, fun hM hI => ⟨hM, hI⟩⟩
       | some _ =>
           rw [suppE2E_pure_eq hc2 rfl]
@@ -2164,7 +2421,10 @@ private theorem promoteSlotKE_supp_all (nInsts : ℕ) (kE : E2EE .nat) (idxOptE 
     PromoteSlotKPost S ℓ (Pt := Pt) (kE.eval ρ) (idxOptE.eval ρ) d0 res ∧
       (E2EDrvShort d0 → E2EDrvShort (Sum.elim (fun p => p.2) (fun p => p.2.2) res)) := by
   intro d0; unfold promoteSlotKE eLet eCaseOpt at hres
-  obtain ⟨_, ⟨_, _, hvk, ⟨_, _, hvi, hvσ, rfl⟩, rfl⟩, vc, hvc, hite⟩ := hres
+  obtain ⟨_, hP0, h0⟩ := suppEBy_letE hres
+  obtain ⟨_, _, hvk, hP1, rfl⟩ := suppEBy_pair hP0
+  obtain ⟨_, _, hvi, hvσ, rfl⟩ := suppEBy_pair hP1
+  obtain ⟨vc, hvc, hite⟩ := suppEBy_ite h0
   rw [suppE2E_eq_eval_of_pure kE ρ hkPure hvk, suppE2E_eq_eval_of_pure idxOptE ρ hiPure hvi,
       suppE2E_eq_eval_of_pure σE ρ hσPure hvσ] at hvc hite
   have hvcEq : vc = decide (kE.eval ρ < d0.2.2.2.1.length) := suppE2E_pure_eq hvc rfl
@@ -2184,14 +2444,18 @@ private theorem promoteSlotKE_supp_all (nInsts : ℕ) (kE : E2EE .nat) (idxOptE 
         PromoteSlotKPost S ℓ (Pt := Pt) (kE.eval ρ) (idxOptE.eval ρ) d0 res ∧
           (E2EDrvShort d0 → E2EDrvShort (Sum.elim (fun p => p.2) (fun p => p.2.2) res)) := by
       intro Δ ρ' cE iE σ1E insE pE hc hiP hiE hσP hσE hIns
-      obtain ⟨_, ⟨_, _, -, ⟨vi', _, hvi', hd'Supp, rfl⟩, rfl⟩, rfl⟩ := hc
+      obtain ⟨_, hP0', rfl⟩ := suppEBy_inr hc
+      obtain ⟨_, _, -, hP1', rfl⟩ := suppEBy_pair hP0'
+      obtain ⟨vi', _, hvi', hd'Supp, rfl⟩ := suppEBy_pair hP1'
       unfold drvSetInstsAndPausedE eLet at hd'Supp
-      obtain ⟨_, ⟨vσ1, _, hvσ1, ⟨vins, _, hvins, -, rfl⟩, rfl⟩, hbody⟩ := hd'Supp
+      obtain ⟨_, hP2', hbody⟩ := suppEBy_letE hd'Supp
+      obtain ⟨vσ1, _, hvσ1, hP3', rfl⟩ := suppEBy_pair hP2'
+      obtain ⟨vins, _, hvins, -, rfl⟩ := suppEBy_pair hP3'
       have hvσ1Eq : vσ1 = d0 := (suppE2E_eq_eval_of_pure σ1E ρ' hσP hvσ1).trans hσE; subst hvσ1Eq
       obtain ⟨hlen, hmem, hhdr⟩ := hIns vins hvins
       rw [(suppE2E_eq_eval_of_pure iE ρ' hiP hvi').trans hiE, suppE2E_pure_eq hbody rfl]
       exact ⟨⟨rfl, hlt, rfl, rfl, hlen, hmem⟩, fun h => ⟨h.1, hhdr h.2.1, h.2.2⟩⟩
-    obtain ⟨vd, hvd, hcopt⟩ := hite; cases vd with
+    obtain ⟨vd, hvd, hcopt⟩ := suppEBy_caseOpt hite; cases vd with
     | none =>
         refine hInr hcopt rfl (by ev_e2e) rfl (by ev_e2e) fun vins hvins => ?_
         have hEq := suppE2E_pure_eq hvins rfl; dsimp only [drvInsts] at hEq; ev_e2e_at hEq; rw [hEq]
@@ -2224,7 +2488,7 @@ private theorem extSmStepC_supp_all (qStart nCorr nPrins : ℕ)
       E2EPureExpr (Pt := Pt) eσ = true → eσ.eval ρ' = σE.eval ρ →
       out.2.2.2.2.2.2.1 = (σE.eval ρ).2.2.2.2.2.1 ∧ out.2.2.2.2.1 = (σE.eval ρ).2.2.2.1 ∧
         out.2.2.2.2.2.1.length ≤ (σE.eval ρ).2.2.2.2.1.length ∧ (E2EDrvShort (σE.eval ρ) → E2EDrvShort out.2) :=
-    fun h heσ hEq => by obtain ⟨_, _, -, hd', rfl⟩ := h; rw [suppE2E_eq_eval_of_pure _ _ heσ hd', hEq]; exact ⟨rfl, rfl, le_rfl, id⟩
+    fun h heσ hEq => by obtain ⟨_, _, -, hd', rfl⟩ := suppEBy_pair h; rw [suppE2E_eq_eval_of_pure _ _ heσ hd', hEq]; exact ⟨rfl, rfl, le_rfl, id⟩
   have hSetMeta : ∀ {Δ} {ρ' : Env Δ} {eσ : Expr E2EO Δ (e2eDrvStateTy S ℓ)}
       {idxE : Expr E2EO Δ .nat} {valE : Expr E2EO Δ (e2eInstMetaTy S ℓ)} {d' : (e2eDrvStateTy S ℓ).denote},
       SuppE2E (Pt := Pt) (drvSetInstMetaE eσ (startListSetE qStart (drvInstMeta eσ) idxE valE)) ρ' d' →
@@ -2232,22 +2496,32 @@ private theorem extSmStepC_supp_all (qStart nCorr nPrins : ℕ)
       d'.2.2.2.2.2.1 = (σE.eval ρ).2.2.2.2.2.1 ∧ d'.2.2.2.1 = (σE.eval ρ).2.2.2.1 ∧
         d'.2.2.2.2.1.length ≤ (σE.eval ρ).2.2.2.2.1.length ∧ (E2EDrvShort (σE.eval ρ) → E2EDrvShort d') := by
     intro Δ ρ' eσ idxE valE d' hd' heσ hEq; unfold drvSetInstMetaE eLet at hd'
-    obtain ⟨_, ⟨vσ1, _, hvσ1, hvm1, rfl⟩, hbody⟩ := hd'
+    obtain ⟨_, hP, hbody⟩ := suppEBy_letE hd'
+    obtain ⟨vσ1, _, hvσ1, hvm1, rfl⟩ := suppEBy_pair hP
     have hvσ1Eq : vσ1 = σE.eval ρ := (suppE2E_eq_eval_of_pure eσ ρ' heσ hvσ1).trans hEq; subst hvσ1Eq
     have hlen := suppE2E_start_listSetE_len qStart (drvInstMeta eσ) idxE valE ρ' (by simp [drvInstMeta, E2EPureExpr, heσ]) hvm1
-    rw [suppE2E_eq_eval_of_pure _ _ rfl hbody]
+    rw [suppE2E_eq_eval_of_pure _ _ (e2ePureExpr_of_fast _ rfl) hbody]
     dsimp only [drvBase, drvCorrPrins, drvRevSpks, drvInsts, drvInstMeta] at hlen ⊢; ev_e2e_at hlen; ev_e2e
     rw [hEq] at hlen; exact ⟨rfl, rfl, hlen.trans_le (List.length_take_le' qStart _), fun h => ⟨h.1, h.2.1, h.2.2⟩⟩
   unfold extSmStepC letV caseOptV bindV at hout
-  obtain ⟨_, ⟨_, _, -, ⟨vσ, _, hvσ, -, rfl⟩, rfl⟩, vc1, -, h1⟩ := hout
+  obtain ⟨_, hP0, h0⟩ := suppCBy_bind hout
+  obtain ⟨_, _, -, hP1, rfl⟩ := suppEBy_pair (suppCBy_ret hP0)
+  obtain ⟨vσ, _, hvσ, -, rfl⟩ := suppEBy_pair hP1
+  obtain ⟨vc1, -, h1⟩ := suppCBy_ite h0
   rw [suppE2E_eq_eval_of_pure σE ρ hσPure hvσ] at h1
-  cases vc1; swap; exact hEarly h1 rfl rfl
-  obtain ⟨vd, -, h2⟩ := h1; cases vd; exact hEarly h2 rfl rfl
-  obtain ⟨vim, -, h3⟩ := h2; cases vim; exact hEarly h3 rfl rfl
-  obtain ⟨vc2, -, h4⟩ := h3; cases vc2
-  · obtain ⟨vsq', -, h5⟩ := h4; cases vsq'; exact hEarly h5 rfl rfl
-    obtain ⟨_, -, _, _, -, hd', rfl⟩ := h5; exact hSetMeta hd' rfl rfl
-  · obtain ⟨_, _, -, hd', rfl⟩ := h4; exact hSetMeta hd' rfl rfl
+  cases vc1; swap; exact hEarly (suppCBy_ret h1) rfl rfl
+  obtain ⟨vd, -, h2⟩ := suppCBy_caseOpt h1; cases vd; exact hEarly (suppCBy_ret h2) rfl rfl
+  obtain ⟨vim, -, h3⟩ := suppCBy_caseOpt h2; cases vim; exact hEarly (suppCBy_ret h3) rfl rfl
+  obtain ⟨vc2, -, h4⟩ := suppCBy_ite h3; cases vc2
+  · obtain ⟨vsq', -, h5⟩ := suppCBy_caseOpt h4; cases vsq'; exact hEarly (suppCBy_ret h5) rfl rfl
+    obtain ⟨_, -, h5a⟩ := suppCBy_bind h5
+    obtain ⟨_, _, -, hd', rfl⟩ := suppEBy_pair (suppCBy_ret h5a); exact hSetMeta hd' rfl rfl
+  · obtain ⟨_, _, -, hd', rfl⟩ := suppEBy_pair (suppCBy_ret h4); exact hSetMeta hd' rfl rfl
+
+end IrredDriverSubprogs
+
+section IrredPrepLocalSm
+attribute [local irreducible] SuppEBy SuppCBy
 
 private theorem prepLocalSmE2EE_supp_all (qStart nCorr nPrins : ℕ)
     (x : (prepLocalSmInTy S ℓ).denote) {out : (prepLocalSmOutTy S ℓ).denote}
@@ -2264,23 +2538,30 @@ private theorem prepLocalSmE2EE_supp_all (qStart nCorr nPrins : ℕ)
           p.2.2.2.2.2.1.length ≤ x.1.2.2.2.2.1.length ∧ (E2EDrvShort x.1 → E2EDrvShort p.2))
         (fun y => E2EDrvShort x.1 → E2EHdrShort y.2.2.1.2.1) out :=
     fun h heσ hEq => by
-      obtain ⟨_, ⟨_, _, -, hvd, rfl⟩, rfl⟩ := h
+      obtain ⟨_, hP, rfl⟩ := suppEBy_inl h
+      obtain ⟨_, _, -, hvd, rfl⟩ := suppEBy_pair hP
       dsimp only [Sum.elim]; rw [suppE2E_eq_eval_of_pure _ _ heσ hvd, hEq]; exact ⟨rfl, rfl, le_rfl, id⟩
-  unfold prepLocalSmE2EE at hsupp; obtain ⟨vc1, -, h1⟩ := hsupp
+  unfold prepLocalSmE2EE at hsupp; obtain ⟨vc1, -, h1⟩ := suppEBy_ite hsupp
   cases vc1; swap; exact hEarly h1 rfl rfl
-  obtain ⟨vd, hvd, h2⟩ := h1; cases vd with
+  obtain ⟨vd, hvd, h2⟩ := suppEBy_caseOpt h1; cases vd with
   | none => exact hEarly h2 rfl rfl
   | some dHit =>
       have hvdEq := (suppE2E_pure_eq hvd rfl).symm; dsimp only [locListGetOptE] at hvdEq; ev_e2e_at hvdEq
       have hdHitMem : dHit ∈ x.1.2.2.2.1 :=
         List.mem_of_mem_take (foldGetStep_some_mem (fun n => decide (n + 1 + _ = _)) _ hvdEq)
-      obtain ⟨vim, -, h3⟩ := h2; cases vim; exact hEarly h3 rfl rfl
-      obtain ⟨_, -, vc2, -, h4⟩ := h3; cases vc2
-      · obtain ⟨vgs, -, h5⟩ := h4; cases vgs; exact hEarly h5 rfl rfl
-        obtain ⟨vqf, -, h6⟩ := h5; cases vqf; exact hEarly h6 rfl rfl
+      obtain ⟨vim, -, h3⟩ := suppEBy_caseOpt h2; cases vim; exact hEarly h3 rfl rfl
+      obtain ⟨_, -, h3'⟩ := suppEBy_letE h3
+      obtain ⟨vc2, -, h4⟩ := suppEBy_ite h3'; cases vc2
+      · obtain ⟨vgs, -, h5⟩ := suppEBy_caseOpt h4; cases vgs; exact hEarly h5 rfl rfl
+        obtain ⟨vqf, -, h6⟩ := suppEBy_caseOpt h5; cases vqf; exact hEarly h6 rfl rfl
         rw [suppE2E_pure_eq h6 rfl]; dsimp only [Sum.elim]; ev_e2e; exact fun hDrv => hDrv.2.1 dHit hdHitMem
-      · obtain ⟨_, ⟨_, _, -, ⟨vb, _, hvb, ⟨_, _, -, ⟨_, _, -,
-          ⟨vi, _, hvi, ⟨vm, vt, hvm, hvt, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩, rfl⟩ := h4
+      · obtain ⟨_, hP0, rfl⟩ := suppEBy_inl h4
+        obtain ⟨_, _, -, hP1, rfl⟩ := suppEBy_pair hP0
+        obtain ⟨vb, _, hvb, hP2, rfl⟩ := suppEBy_pair hP1
+        obtain ⟨_, _, -, hP3, rfl⟩ := suppEBy_pair hP2
+        obtain ⟨_, _, -, hP4, rfl⟩ := suppEBy_pair hP3
+        obtain ⟨vi, _, hvi, hP5, rfl⟩ := suppEBy_pair hP4
+        obtain ⟨vm, vt, hvm, hvt, rfl⟩ := suppEBy_pair hP5
         dsimp only [Sum.elim]
         have hvb' : vb = x.1.1 := suppE2E_pure_eq hvb rfl
         have hvi' : vi = x.1.2.2.2.1 := suppE2E_pure_eq hvi rfl
@@ -2288,6 +2569,8 @@ private theorem prepLocalSmE2EE_supp_all (qStart nCorr nPrins : ℕ)
         have hvmLen := suppE2E_local_listSetE_len qStart _ _ _ _ rfl hvm; ev_e2e_at hvmLen
         rw [hvb', hvi', hvt']
         exact ⟨rfl, rfl, hvmLen.trans_le (List.length_take_le' qStart _), fun h => ⟨h.1, h.2.1, h.2.2⟩⟩
+
+end IrredPrepLocalSm
 
 private theorem finishLocalSmE2EE_supp_all (qStart : ℕ)
     (x : (finishLocalSmInTy S ℓ).denote) {d' : (e2eDrvStateTy S ℓ).denote}
@@ -2333,6 +2616,9 @@ private theorem emptyDrvStateHaltedE_supp_all (nInst : ℕ) (bE : Expr (KO ℓ M
     E2EDrvShort, E2EMirrorShort, E2EInstsHdrShort, E2EStShort, List.not_mem_nil, IsEmpty.forall_iff,
     List.length_nil, Nat.zero_le, and_self, implies_true]
 
+section IrredKiStep
+attribute [local irreducible] SuppEBy SuppCBy
+
 private theorem kiStepHaltedClampedC_supp_all [BitCodec Pt] (qStart : ℕ) (b : QueryBudget)
     (σE : Expr (KO ℓ MP) Γ (drvTy S ℓ Pt)) (kqE : Expr (KO ℓ MP) Γ (keyIndQT (ℓ := ℓ) (Pt := Pt) S))
     (ρ : Env Γ) {vOut : (Ty.prod (e2eTargetGameCodec S ℓ Pt).R (drvTy S ℓ Pt)).denote}
@@ -2344,9 +2630,10 @@ private theorem kiStepHaltedClampedC_supp_all [BitCodec Pt] (qStart : ℕ) (b : 
       (qFree MT kqE = true → QBundleShort (S := S) (ℓ := ℓ) (Pt := Pt) (.inl (.inl (kqE.eval ρ))) →
         PKL (σE.eval ρ).2.2.2.2.2.1 → PKR (σE.eval ρ).2.2.2.2.2.1 →
         EDS (UNL (σE.eval ρ)) → EDS (UNL vOut.2)) := by
-  unfold kiStepHaltedClampedC at hv; obtain ⟨r0, hr0, hvRet⟩ := hv
-  rw [show vOut = (Sum.inl (Sum.inl r0.1), r0.2) from suppE_eq_eval_of_qFree MT _ _ rfl hvRet]
-  obtain ⟨_, ⟨_, vkq, hvσ, hvkq, rfl⟩, hBody⟩ := suppC_lift1Comp_sub MP _ _ ρ hr0
+  unfold kiStepHaltedClampedC at hv; obtain ⟨r0, hr0, hvRet⟩ := suppCBy_bind hv
+  rw [show vOut = (Sum.inl (Sum.inl r0.1), r0.2) from suppE_eq_eval_of_qFree MT _ _ rfl (suppCBy_ret hvRet)]
+  obtain ⟨_, hP0, hBody⟩ := suppC_lift1Comp_sub MP _ _ ρ hr0
+  obtain ⟨_, vkq, hvσ, hvkq, rfl⟩ := suppEBy_pair hP0
   rw [suppE_eq_eval_of_qFree MT σE ρ hσ hvσ,
     unliftVal_id (y := (σE.eval ρ, vkq)) HEq.rfl, unliftVal_id (y := r0) HEq.rfl] at hBody
   have hkrLift : liftVal (Pt := Pt) (t := kiRT (ℓ := ℓ)) r0.1 = r0.1 := eq_of_heq (liftVal_heq (Pt := Pt) (t := kiRT (ℓ := ℓ)) r0.1)
@@ -2354,10 +2641,11 @@ private theorem kiStepHaltedClampedC_supp_all [BitCodec Pt] (qStart : ℕ) (b : 
       E2EStStepDelta (ℓ := ℓ) (σE.eval ρ).2.2.2.2.2.1 r0.2.2.2.2.2.2.1 r0.1 (E2EBundleShortKQ (S := S) (ℓ := ℓ) vkq) ∧
       (E2EBundleShortKQ (S := S) (ℓ := ℓ) vkq → E2EKeyLenInv (ℓ := ℓ) (σE.eval ρ).2.2.2.2.2.1 →
         E2EKiRespLenInv (ℓ := ℓ) (σE.eval ρ).2.2.2.2.2.1 → EDS (σE.eval ρ) → EDS r0.2) := by
-    unfold kiStepBodyClampedC at hBody; obtain ⟨vc, -, hite⟩ := hBody; cases vc
-    · have hEq := suppE2E_eq_eval_of_pure _ _ rfl hite; ev_e2e_at hEq
+    unfold kiStepBodyClampedC at hBody; obtain ⟨vc, -, hite⟩ := suppCBy_ite hBody; cases vc
+    · have hEq := suppE2E_eq_eval_of_pure _ _ rfl (suppCBy_ret hite); ev_e2e_at hEq
       rw [congrArg Prod.fst hEq, congrArg Prod.snd hEq]; exact ⟨rfl, rfl, e2eStStepDelta_noop, fun _ _ _ hD => hD⟩
-    · obtain ⟨_, hStep, _, _, hvkr, hMir, hEq⟩ := hite
+    · obtain ⟨_, hStep, hRet⟩ := suppCBy_bind hite
+      obtain ⟨_, _, hvkr, hMir, hEq⟩ := suppEBy_pair (suppCBy_ret hRet)
       have hTail := bhE2EMirrorE_supp_tail _ _ _ _ rfl hMir; dsimp only [drvSetStE] at hTail; ev_e2e_at hTail
       have hDelta := pqxdh1KeyRealStepClampedC_supp_delta hStep rfl rfl; dsimp only [drvSt] at hDelta; ev_e2e_at hDelta
       rw [congrArg Prod.snd hEq, congrArg Prod.fst hEq, suppE2E_eq_eval_of_pure _ _ rfl hvkr]
@@ -2372,6 +2660,8 @@ private theorem kiStepHaltedClampedC_supp_all [BitCodec Pt] (qStart : ℕ) (b : 
   have hvkqEq : vkq = kqE.eval ρ := suppE_eq_eval_of_qFree MT kqE ρ hqk hvkq
   subst vkq; dsimp only [QBundleShort] at hQB; rw [kq_unlift_eq_self] at hQB
   rw [drv_unlift_eq_self] at hD ⊢; exact hDrvS hQB hK hKi hD
+
+end IrredKiStep
 
 private theorem localStartBodyClampedC_supp_all {P : Primitives} {C : Crypto} {K : MlKem}
     {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} (b : QueryBudget) (qStart : ℕ) (bm : Bool)
@@ -2615,8 +2905,8 @@ private theorem kiStepHaltedClampedC_prefixSem_anyA {Pt : Type} [BitCodec Pt]
   refine ⟨hInstEq, ⟨hKeyStep hSem.1, hInstEq ▸ hSemMono.2.1,
       ⟨hInstEq ▸ hSemMono.2.2.1.1, hMetaEq ▸ hSemMono.2.2.1.2.1, hSemMono.2.2.1.2.2⟩, hSemMono.2.2.2⟩,
     hKi', by unfold KindGsInv at hGs ⊢; dsimp only; rw [hInstEq]; exact hGs, ?_⟩
-  obtain ⟨r0, _, hvRet⟩ := hSupp
-  have hvEq : y = (Sum.inl (Sum.inl r0.1), r0.2) := suppE_eq_eval_of_qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) _ _ rfl hvRet
+  obtain ⟨r0, _, hvRet⟩ := suppCBy_bind (by unfold kiStepHaltedClampedC at hSupp; exact hSupp)
+  have hvEq : y = (Sum.inl (Sum.inl r0.1), r0.2) := suppE_eq_eval_of_qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) _ _ rfl (suppCBy_ret hvRet)
   rw [hvEq] at hAns0 ⊢; exact hAns0
 
 private theorem PSuppNF.bind_step {Pt : Type} [BitCodec Pt]
@@ -2678,6 +2968,9 @@ theorem prefixKiStepHaltedC_prefixSem_anyA {Pt : Type} [BitCodec Pt]
     (s : (PrefixExecSigmaTy S ℓ Pt).denote) : Prop :=
   PrefixKeyAndKiRespInv nInst s ∧ E2EDrvShort (S := S) (ℓ := ℓ) (unliftVal (Pt := Pt) (t := e2eDrvStateTy S ℓ) s.1)
 
+section IrredPhasesAll
+attribute [local irreducible] SuppEBy SuppCBy
+
 theorem redsHalted_prefixRed_phases_supp_all {Pt : Type} [BitCodec Pt]
     (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (qep : ℕ) (b : QueryBudget) (qStart qDR qInst k : ℕ) :
     let tbl := modelRawTbl ℓ Pt (SessG ℓ) MP
@@ -2703,10 +2996,13 @@ theorem redsHalted_prefixRed_phases_supp_all {Pt : Type} [BitCodec Pt]
         (prefixKiStepHaltedC (prefixSubprogramsHalted S ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT qStart) b_on σE kqE) ρ rs →
         PrefixAllSuppInv nInst rs.2 := by
     intro Γ ρ s kq σE kqE hqS hqK hSE hKE hQB hs rs hc
-    unfold prefixKiStepHaltedC at hc; obtain ⟨_, ⟨vσ, vkq, hvσ, hvkq, rfl⟩, _, hrStep, hrKi⟩ := hc
+    unfold prefixKiStepHaltedC at hc
+    obtain ⟨_, hP0, hc1⟩ := suppCBy_bind hc
+    obtain ⟨vσ, vkq, hvσ, hvkq, rfl⟩ := suppEBy_pair (suppCBy_ret hP0)
+    obtain ⟨_, hrStep, hrKi⟩ := suppCBy_bind hc1
     have hvσEq : vσ = s := (suppE_eq_eval_of_qFree _ _ _ hqS hvσ).trans hSE; subst vσ
     have hvkqEq : vkq = kq := (suppE_eq_eval_of_qFree _ _ _ hqK hvkq).trans hKE; subst vkq
-    have hrKiEq := suppE_eq_eval_of_qFree _ _ _ rfl hrKi; ev_e2e_at hrKiEq; rw [hrKiEq]
+    have hrKiEq := suppE_eq_eval_of_qFree _ _ _ rfl (suppCBy_ret hrKi); ev_e2e_at hrKiEq; rw [hrKiEq]
     obtain ⟨hIEq, hMEq, hK', hKi', hSh'⟩ := kiStepHaltedClampedC_supp_all MP qStart b_on (.fst (.fst .v0)) (.snd .v0) _ rfl (suppC_congr_comp rfl hrStep)
     exact ⟨⟨⟨hK' hs.1.1.1, hIEq.symm ▸ hs.1.1.2.1, hMEq.symm ▸ hs.1.1.2.2.1, hs.1.1.2.2.2⟩, (hKi' hs.1.1.1 hs.1.2).1⟩,
       hSh' rfl hQB hs.1.1.1 hs.1.2 hs.2⟩
@@ -2721,43 +3017,48 @@ theorem redsHalted_prefixRed_phases_supp_all {Pt : Type} [BitCodec Pt]
       (e2eSessionTargetIface ℓ Pt) rfl b_on qStart qInst qep nInst .v1 (.fst .v0) (.snd .v0) _ rfl (suppC_congr_comp rfl hvSm)
     exact ⟨⟨⟨hStEq.symm ▸ hs.1.1.1, hC' hs.1.1.2⟩, show PrefixKiRespLenInv _ from hStEq.symm ▸ hs.1.2⟩, hSh' hs.2⟩
   refine ⟨fun out hSub => ?_, fun s q hQB hs res hSub => ?_, fun s pv flip hs rs hSub => ?_, fun s q hQB hs rs hSub => ?_⟩
-  · dsimp only [redsHalted, prefixRedHalted, prefixSubprogramsHalted, SuppC, SuppCBy] at hSub
-    obtain ⟨_, _, -, ⟨_, _, hvd, hvnil, rfl⟩, rfl⟩ := hSub
+  · dsimp only [redsHalted, prefixRedHalted, prefixSubprogramsHalted] at hSub
+    obtain ⟨_, _, -, hP1, rfl⟩ := suppEBy_pair (suppCBy_ret hSub)
+    obtain ⟨_, _, hvd, hvnil, rfl⟩ := suppEBy_pair hP1
     have hvnilEq := suppE_eq_eval_of_qFree _ .nil _ rfl hvnil
     obtain ⟨hK, ⟨hI, hM⟩, hKi, hSh⟩ := emptyDrvStateHaltedE_supp_all MP nInst (.bool false) _ rfl hvd
     exact ⟨⟨⟨hK, hI, hM, by rw [hvnilEq]; exact Nat.zero_le _⟩, hKi⟩, hSh⟩
   · dsimp only [redsHalted, prefixRedHalted, prefixHandlePreHalted] at hSub
-    obtain ⟨vq, hqEq, hc1⟩ := hSub; have hqVal : vq = q := hqEq; subst vq
+    obtain ⟨vq, hqEq, hc1⟩ := suppCBy_caseSum hSub; have hqVal : vq = q := suppEBy_var hqEq; subst vq
     rcases q with kqOrCtl | iSq
-    · obtain ⟨vkc, hvkcEq, hc2⟩ := hc1; have hvkcVal : vkc = kqOrCtl := hvkcEq; subst vkc
+    · obtain ⟨vkc, hvkcEq, hc2⟩ := suppCBy_caseSum hc1; have hvkcVal : vkc = kqOrCtl := suppEBy_var hvkcEq; subst vkc
       rcases kqOrCtl with kq | sid
-      · obtain ⟨rKi, hrKi, hRet⟩ := hc2
-        have hRetEq := suppE_eq_eval_of_qFree _ _ _ rfl hRet; ev_e2e_at hRetEq; rw [hRetEq]
+      · obtain ⟨rKi, hrKi, hRet⟩ := suppCBy_bind hc2
+        have hRetEq := suppE_eq_eval_of_qFree _ _ _ rfl (suppCBy_ret hRet); ev_e2e_at hRetEq; rw [hRetEq]
         exact hKiPres s kq rfl rfl rfl rfl hQB hs rKi hrKi
-      · obtain ⟨vStart, hvStart, vProm, hvProm, vcs, hvcsEq, hc3⟩ := hc2
+      · obtain ⟨vStart, hvStart, hc2a⟩ := suppCBy_bind hc2
+        obtain ⟨vProm, hvProm, hc2b⟩ := suppCBy_bind hc2a
+        obtain ⟨vcs, hvcsEq, hc3⟩ := suppCBy_caseSum hc2b
         obtain ⟨hK1, hC1, hKi1, hSh1⟩ := localStartHaltedClampedC_supp_all MP b_on qStart true nInst le_rfl .v2 .v0 _ rfl (suppC_congr_comp rfl hvStart)
         have hS1 : PrefixAllSuppInv nInst vStart.2 := ⟨⟨⟨hK1 hs.1.1.1, hC1 hs.1.1.2⟩, hKi1 hs.1.2⟩, hSh1 hs.1.1.1 hs.1.2 hs.2⟩
         have hvProm' : SuppC _ (.bind (.ret (.pair (.nat (min k nInst)) (.pair (.fst .v0) (.fst (.snd .v0)))))
             (.ite (.lt (.fst .v0) (.nat nInst)) (promoteSlotKHaltedC nInst (.fst .v0) (.fst (.snd .v0)) (.snd (.snd .v0)))
               (.ret (.inl (.pair (.fst (.snd .v0)) (.snd (.snd .v0))))))) _ vProm := suppC_congr_comp rfl hvProm
-        obtain ⟨vpProm, hvpProm, vcLt, -, hiteProm⟩ := hvProm'
-        have hvpPromEq := suppE_eq_eval_of_qFree _ _ _ rfl hvpProm; ev_e2e_at hvpPromEq; subst vpProm
+        obtain ⟨vpProm, hvpProm, hProm1⟩ := suppCBy_bind hvProm'
+        obtain ⟨vcLt, -, hiteProm⟩ := suppCBy_ite hProm1
+        have hvpPromEq := suppE_eq_eval_of_qFree _ _ _ rfl (suppCBy_ret hvpProm); ev_e2e_at hvpPromEq; subst vpProm
         have hPromAll : PrefixAllSuppInv nInst (Sum.elim (fun p => p.2) (fun p => p.2.2) vProm, vStart.2.2) := by
           cases vcLt
-          · have hEq := suppE_eq_eval_of_qFree _ _ _ rfl hiteProm; ev_e2e_at hEq; rw [hEq]; exact hS1
+          · have hEq := suppE_eq_eval_of_qFree _ _ _ rfl (suppCBy_ret hiteProm); ev_e2e_at hEq; rw [hEq]; exact hS1
           · obtain ⟨hPost, hDSh⟩ := promoteSlotKHaltedC_supp_all MP nInst (.fst .v0) (.fst (.snd .v0)) (.snd (.snd .v0)) _ rfl rfl rfl hiteProm
             rcases vProm with ⟨_, _⟩ | ⟨_, _, _⟩
             · obtain ⟨_, rfl, _⟩ := hPost; exact hS1
             · obtain ⟨_, _, hStEq, hMetaEq, hInstLe, _⟩ := hPost
               exact ⟨⟨⟨hStEq.symm ▸ hS1.1.1.1, hInstLe.trans hS1.1.1.2.1, hMetaEq.symm ▸ hS1.1.1.2.2.1, hS1.1.1.2.2.2⟩,
                 show PrefixKiRespLenInv _ from hStEq.symm ▸ hS1.1.2⟩, hDSh hS1.2⟩
-        have hvcsVal : vcs = vProm := hvcsEq; subst vcs
+        have hvcsVal : vcs = vProm := suppEBy_var hvcsEq; subst vcs
         rcases vProm with ⟨_, _⟩ | ⟨_, _, _⟩ <;>
-          (have hRetEq := suppE_eq_eval_of_qFree _ _ _ rfl hc3; ev_e2e_at hRetEq; rw [hRetEq]; exact hPromAll)
-    · obtain ⟨vSm, hvSm, hRet⟩ := hc1
-      have hRetEq := suppE_eq_eval_of_qFree _ _ _ rfl hRet; ev_e2e_at hRetEq; rw [hRetEq]; exact hSmPres s iSq hs vSm hvSm
-  · dsimp only [redsHalted, prefixRedHalted, prefixSubprogramsHalted, SuppC, SuppCBy] at hSub
-    obtain ⟨_, _, -, ⟨vd, vsh, hvd, hvsh, rfl⟩, rfl⟩ := hSub
+          (have hRetEq := suppE_eq_eval_of_qFree _ _ _ rfl (suppCBy_ret hc3); ev_e2e_at hRetEq; rw [hRetEq]; exact hPromAll)
+    · obtain ⟨vSm, hvSm, hRet⟩ := suppCBy_bind hc1
+      have hRetEq := suppE_eq_eval_of_qFree _ _ _ rfl (suppCBy_ret hRet); ev_e2e_at hRetEq; rw [hRetEq]; exact hSmPres s iSq hs vSm hvSm
+  · dsimp only [redsHalted, prefixRedHalted, prefixSubprogramsHalted] at hSub
+    obtain ⟨_, _, -, hP1, rfl⟩ := suppEBy_pair (suppCBy_ret hSub)
+    obtain ⟨vd, vsh, hvd, hvsh, rfl⟩ := suppEBy_pair hP1
     have hvshEq : vsh = s.2 := suppE_eq_eval_of_qFree _ (.snd .v0) _ rfl hvsh
     obtain ⟨hEq1, hEq4, hEq5, hEq6⟩ := drvSetBitHaltedE_supp_eq MP (.fst .v0) .v2 _ rfl rfl hvd
     ev_e2e_at hEq1; ev_e2e_at hEq4; ev_e2e_at hEq5; ev_e2e_at hEq6
@@ -2765,23 +3066,25 @@ theorem redsHalted_prefixRed_phases_supp_all {Pt : Type} [BitCodec Pt]
       show PrefixKiRespLenInv _ from hEq6.symm ▸ hs.1.2⟩,
       by have hD := hs.2; rw [drv_unlift_eq_self] at hD ⊢; exact ⟨hEq1.symm ▸ hD.1, hEq4.symm ▸ hD.2.1, hEq6.symm ▸ hD.2.2⟩⟩
   · dsimp only [redsHalted, prefixRedHalted, prefixHandlePostHalted] at hSub
-    obtain ⟨vq, hqEq, hc1⟩ := hSub; have hqVal : vq = q := hqEq; subst vq
+    obtain ⟨vq, hqEq, hc1⟩ := suppCBy_caseSum hSub; have hqVal : vq = q := suppEBy_var hqEq; subst vq
     rcases q with kqOrCtl | iSq
-    · obtain ⟨vkc, hvkcEq, hc2⟩ := hc1; have hvkcVal : vkc = kqOrCtl := hvkcEq; subst vkc
+    · obtain ⟨vkc, hvkcEq, hc2⟩ := suppCBy_caseSum hc1; have hvkcVal : vkc = kqOrCtl := suppEBy_var hvkcEq; subst vkc
       rcases kqOrCtl with kq | sid
       · exact hKiPres s kq rfl rfl rfl rfl hQB hs rs hc2
-      · obtain ⟨vStart, hvStart, hRet⟩ := hc2
-        have hRetEq := suppE_eq_eval_of_qFree _ _ _ rfl hRet; ev_e2e_at hRetEq; rw [hRetEq]
+      · obtain ⟨vStart, hvStart, hRet⟩ := suppCBy_bind hc2
+        have hRetEq := suppE_eq_eval_of_qFree _ _ _ rfl (suppCBy_ret hRet); ev_e2e_at hRetEq; rw [hRetEq]
         obtain ⟨hK1, hC1, hKi1, hSh1⟩ := localStartHaltedClampedC_supp_all MP b_on qStart false nInst le_rfl .v2 .v0 _ rfl (suppC_congr_comp rfl hvStart)
         exact ⟨⟨⟨hK1 hs.1.1.1, hC1 hs.1.1.2⟩, hKi1 hs.1.2⟩, hSh1 hs.1.1.1 hs.1.2 hs.2⟩
-    · obtain ⟨vcEq, -, hite⟩ := hc1; cases vcEq
-      · obtain ⟨vSm, hvSm, hRet⟩ := hite
-        have hRetEq := suppE_eq_eval_of_qFree _ _ _ rfl hRet; ev_e2e_at hRetEq; rw [hRetEq]; exact hSmPres s iSq hs vSm hvSm
-      · obtain ⟨vExt, hvExt, hRet⟩ := hite
-        have hRetEq := suppE_eq_eval_of_qFree _ _ _ rfl hRet; ev_e2e_at hRetEq; rw [hRetEq]
+    · obtain ⟨vcEq, -, hite⟩ := suppCBy_ite hc1; cases vcEq
+      · obtain ⟨vSm, hvSm, hRet⟩ := suppCBy_bind hite
+        have hRetEq := suppE_eq_eval_of_qFree _ _ _ rfl (suppCBy_ret hRet); ev_e2e_at hRetEq; rw [hRetEq]; exact hSmPres s iSq hs vSm hvSm
+      · obtain ⟨vExt, hvExt, hRet⟩ := suppCBy_bind hite
+        have hRetEq := suppE_eq_eval_of_qFree _ _ _ rfl (suppCBy_ret hRet); ev_e2e_at hRetEq; rw [hRetEq]
         obtain ⟨hStEq, hDC, hDSh⟩ := extSmStepHaltedC_supp_all MP b_on nInst nInst (.nat (min k nInst)) (.fst .v1) (.snd .v0) _ rfl (suppC_congr_comp rfl hvExt)
         obtain ⟨hI', hM'⟩ := hDC ⟨hs.1.1.2.1, hs.1.1.2.2.1⟩
         exact ⟨⟨⟨hStEq.symm ▸ hs.1.1.1, hI', hM', hs.1.1.2.2.2⟩, show PrefixKiRespLenInv _ from hStEq.symm ▸ hs.1.2⟩, hDSh hs.2⟩
+
+end IrredPhasesAll
 
 end LoweredSubprogramsAndPhases
 

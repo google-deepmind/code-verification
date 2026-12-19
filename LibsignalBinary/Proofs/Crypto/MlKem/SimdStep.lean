@@ -31,9 +31,10 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
 open Lean Meta Elab Tactic
 open AtomSep (flattenSepConj)
 open AtomSep.SymExecImpl (parseAtomPc? resolveCodeAtomAndCtx evalClosedBitVecNat?
-  preReduceConcreteRegs findRegsOwnInAtoms mkBv64OfNat evalUnfoldDecls evalRewriteLemmas
-  runSimpWith rearrangeReachesGoal applyStepLemma finishStepCont symStepCore
-  normGoalRegsInPlace bv64Type withStepperRecDepth withDeepSliceMode fmtHexOff)
+  mkCheckedDecideProof? preReduceConcreteRegs findRegsOwnInAtoms mkBv64OfNat
+  evalUnfoldDecls evalRewriteLemmas runSimpWith rearrangeReachesGoal applyStepLemma
+  finishStepCont symStepCore normGoalRegsInPlace bv64Type withStepperRecDepth
+  withDeepSliceMode fmtHexOff)
 open AtomSep.BlockChunkImpl (LatchMode isGoalAtAtomStopOff latchGoalRegsIfNeeded parseSymChunkKVs)
 open LibsignalBinary.Proofs.Crypto.MlKem.SimdEval (
   evalSimdThreeSamePure?_sqdmulh_4s
@@ -46,6 +47,135 @@ open LibsignalBinary.Proofs.Crypto.MlKem.SimdEval (
   evalSimdImmShiftPure?_shrn_4h_16
   evalSimdTwoRegMiscPure?_xtn_4h
 )
+
+/-- `O(1)` header-bypass proof of `Arm64.decode wLit = some instExpr` using `SimdEval.decode_*_eq`
+    lemmas (visible in all `MlKem` consumers), returning `none` only if uncovered. -/
+def mkFastDecodeProofCore? (wU32 : UInt32) (wLit instExpr : Expr) : MetaM (Option Expr) := do
+  let optInstr := mkApp (mkConst ``Option [Level.zero]) (mkConst ``Arm64.Instr)
+  let someInst := mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr
+  if !(← getEnv).contains ``SimdEval.decode_simdThreeSame_eq then return none
+  let bv32Ty := mkApp (mkConst ``BitVec) (mkNatLit 32)
+  let hf := mkApp2 (mkConst ``Eq.refl [Level.one]) optInstr someInst
+  let hF := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.false)
+  let mk2 := fun (nm : Name) (val : UInt32) =>
+    let vl := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit val.toNat)
+    mkAppN (mkConst nm) #[wLit, instExpr, mkApp2 (mkConst ``Eq.refl [Level.one]) bv32Ty vl, hf]
+  let mk3 := fun (nm : Name) (val : UInt32) =>
+    let vl := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit val.toNat)
+    mkAppN (mkConst nm) #[wLit, instExpr, mkApp2 (mkConst ``Eq.refl [Level.one]) bv32Ty vl, hF, hf]
+  let mk5 := fun (nm : Name) (val : UInt32) =>
+    let vl := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit val.toNat)
+    mkAppN (mkConst nm) #[wLit, instExpr, mkApp2 (mkConst ``Eq.refl [Level.one]) bv32Ty vl, hF, hF, hF, hf]
+  if (wU32 &&& 0x1f800000) == 0x11000000 then return some (mk2 ``SimdEval.decode_addSubImm_eq 0x11000000)
+  if (wU32 &&& 0x1f800000) == 0x12000000 then return some (mk2 ``SimdEval.decode_logicalImm_eq 0x12000000)
+  if (wU32 &&& 0x1f800000) == 0x12800000 then return some (mk2 ``SimdEval.decode_moveWide_eq 0x12800000)
+  if (wU32 &&& 0x1f800000) == 0x13000000 then return some (mk2 ``SimdEval.decode_bitfield_eq 0x13000000)
+  if (wU32 &&& 0x7f800000) == 0x13800000 then return some (mk2 ``SimdEval.decode_extr_eq 0x13800000)
+  if (wU32 &&& 0x7c000000) == 0x14000000 then return some (mk2 ``SimdEval.decode_branchImm_eq 0x14000000)
+  if (wU32 &&& 0x7e000000) == 0x34000000 then return some (mk2 ``SimdEval.decode_cbz_eq 0x34000000)
+  if (wU32 &&& 0x7e000000) == 0x36000000 then return some (mk2 ``SimdEval.decode_tbz_eq 0x36000000)
+  if (wU32 &&& 0xff000010) == 0x54000000 then return some (mk2 ``SimdEval.decode_bCond_eq 0x54000000)
+  if (wU32 &&& 0x1f000000) == 0x0a000000 then return some (mk2 ``SimdEval.decode_logicalShift_eq 0x0a000000)
+  if (wU32 &&& 0x1f200000) == 0x0b000000 then return some (mk2 ``SimdEval.decode_addSubShift_eq 0x0b000000)
+  if (wU32 &&& 0x1fe00000) == 0x0b200000 then return some (mk2 ``SimdEval.decode_addSubExt_eq 0x0b200000)
+  if (wU32 &&& 0x1fe0fc00) == 0x1a000000 then return some (mk2 ``SimdEval.decode_addSubCarry_eq 0x1a000000)
+  if (wU32 &&& 0x3fe00800) == 0x1a800000 then return some (mk2 ``SimdEval.decode_condSelect_eq 0x1a800000)
+  if (wU32 &&& 0x7fff0000) == 0x5ac00000 then return some (mk2 ``SimdEval.decode_dataProc1_eq 0x5ac00000)
+  if (wU32 &&& 0x7fe00000) == 0x1ac00000 && (wU32 &&& 0x7fe0e000) != 0x1ac04000 then
+    return some (mk3 ``SimdEval.decode_dataProc2_eq 0x1ac00000)
+  if (wU32 &&& 0x7f000000) == 0x1b000000 then return some (mk2 ``SimdEval.decode_dataProc3_eq 0x1b000000)
+  if (wU32 &&& 0x3e000000) == 0x28000000 && (wU32 &&& 0x7f800000) != 0x28000000 then
+    return some (mk3 ``SimdEval.decode_ldpStpGpr_eq 0x28000000)
+  if (wU32 &&& 0x3f000000) == 0x39000000 && (wU32 &&& 0xffc00000) != 0xf9800000 then
+    return some (mk3 ``SimdEval.decode_ldstUnsignedGpr_eq 0x39000000)
+  if (wU32 &&& 0x3f000000) == 0x38000000 &&
+     (wU32 &&& 0xffe00c00) != 0xf8800000 &&
+     (wU32 &&& 0xffe00c00) != 0xf8a00800 &&
+     (wU32 &&& 0x3f200c00) != 0x38200000 then
+    return some (mk5 ``SimdEval.decode_ldstUnscaledPrePostRegGpr_eq 0x38000000)
+  if (wU32 &&& 0x3e000000) == 0x2c000000 && (wU32 &&& 0x3f800000) != 0x2c000000 then
+    return some (mk3 ``SimdEval.decode_simdLdpStpPair_eq 0x2c000000)
+  if (wU32 &&& 0x3f000000) == 0x3d000000 then return some (mk2 ``SimdEval.decode_simdLdstUnsigned_eq 0x3d000000)
+  if (wU32 &&& 0x3f000000) == 0x3c000000 then return some (mk2 ``SimdEval.decode_simdLdstUnscaledPrePostReg_eq 0x3c000000)
+  if (wU32 &&& 0xbfdfd000) == 0x0d40c000 then return some (mk2 ``SimdEval.decode_simdLd1r_noPost_eq 0x0d40c000)
+  if (wU32 &&& 0x7f20fc00) == 0x1e200000 then return some (mk2 ``SimdEval.decode_fmovGprVec_eq 0x1e200000)
+  if (wU32 &&& 0x9f800400) == 0x0f000400 then return some (mk2 ``SimdEval.decode_simdImmShift_eq 0x0f000400)
+  if (wU32 &&& 0xbfe08c00) == 0x0e000000 then return some (mk2 ``SimdEval.decode_simdTbl_eq 0x0e000000)
+  if (wU32 &&& 0xffe0fc00) == 0x5e000400 then return some (mk2 ``SimdEval.decode_simdDupScalar_eq 0x5e000400)
+  if (wU32 &&& 0x9fe08400) == 0x0e000400 then return some (mk2 ``SimdEval.decode_simdInsDup_eq 0x0e000400)
+  if (wU32 &&& 0x9f200400) == 0x0e200400 then return some (mk2 ``SimdEval.decode_simdThreeSame_eq 0x0e200400)
+  if (wU32 &&& 0x9f3e0c00) == 0x0e200800 then return some (mk2 ``SimdEval.decode_simdTwoRegMisc_eq 0x0e200800)
+  if (wU32 &&& 0x9f3e0c00) == 0x0e300800 then return some (mk2 ``SimdEval.decode_simdAcrossLanes_eq 0x0e300800)
+  if (wU32 &&& 0xbf208c00) == 0x0e000800 then return some (mk2 ``SimdEval.decode_simdPermute_eq 0x0e000800)
+  if (wU32 &&& 0xbfe08400) == 0x2e000000 then return some (mk2 ``SimdEval.decode_simdExt_eq 0x2e000000)
+  if (wU32 &&& 0x9f200c00) == 0x0e200000 && (wU32 &&& 0xbf20fc00) != 0x0e20e000 then
+    return some (mk3 ``SimdEval.decode_simdThreeDiff_eq 0x0e200000)
+  if (wU32 &&& 0xffe0f000) == 0xce608000 then return some (mk2 ``SimdEval.decode_cryptoSha512Reg3_eq 0xce608000)
+  if (wU32 &&& 0xffc08000) == 0xce000000 then return some (mk2 ``SimdEval.decode_cryptoSha3FourReg_eq 0xce000000)
+  if (wU32 &&& 0xffe00000) == 0xce800000 then return some (mk2 ``SimdEval.decode_cryptoXar_eq 0xce800000)
+  if (wU32 &&& 0x9f000400) == 0x0f000000 && (wU32 &&& 0xffc0f400) != 0x0f809000 then
+    return some (mk3 ``SimdEval.decode_simdElem_vec_eq 0x0f000000)
+  return none
+
+/-- `O(1)` header-bypass proof of `Arm64.decode wLit = some instExpr` (falls back to `decide`
+    only for uncovered instruction classes or environments without `SimdEval`). -/
+def mkFastDecodeProof (wU32 : UInt32) (wLit instExpr : Expr) : MetaM (Option Expr) := do
+  if let some prf ← mkFastDecodeProofCore? wU32 wLit instExpr then
+    return some prf
+  let someInst := mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr
+  mkCheckedDecideProof? (← mkEq (mkApp (mkConst ``Arm64.decode) wLit) someInst)
+
+/-- `O(1)` header-bypass proof of `Arm64.decode wLit = some instExpr`, falling back to `Eq.refl`. -/
+def mkFastDecodeProofOrRefl (wU32 : UInt32) (wLit instExpr : Expr) : MetaM Expr := do
+  if let some prf ← mkFastDecodeProofCore? wU32 wLit instExpr then
+    return prf
+  let someInst := mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr
+  mkExpectedTypeHint (← mkEqRefl someInst) (← mkEq (mkApp (mkConst ``Arm64.decode) wLit) someInst)
+
+/-- `O(log K)` proof of `Arm64.word32OfBytesLE atomConst.bytes curOff = wLit` via
+    `AtomSep.ObjLink.CodeWordTree.word32OfBytesLE_of_lookupRaw` (sharing the per-atom `_wtree`
+    declaration with `symStepCore`), falling back to `Eq.refl` for small or non-const atoms. -/
+def mkFastWord32EqProof (atomConst atomBytesExpr : Expr) (curOff : Nat) (wLit : Expr) : MetaM Expr := do
+  let offLit := mkNatLit curOff
+  let w0Expr := mkApp2 (mkConst ``Arm64.word32OfBytesLE) atomBytesExpr offLit
+  if curOff % 4 == 0 then
+    if let some (atomNm, _, tExpr, nWords) ← AtomSep.SymExecImpl.getAtomWordTreeData? atomConst then
+      if curOff / 4 < nWords then
+        try
+          let prf ← Lean.withExporting (isExporting := false) do
+            let (defNm, okNm) ← AtomSep.SymExecImpl.ensureAtomWordTreeDecl atomNm atomConst tExpr nWords
+            let treeConst := mkConst defNm
+            let treeOkConst := mkConst okNm
+            let bv32Ty := mkApp (mkConst ``BitVec) (mkNatLit 32)
+            let optBv32 := mkApp (mkConst ``Option [Level.zero]) bv32Ty
+            let someW := mkApp2 (mkConst ``Option.some [Level.zero]) bv32Ty wLit
+            let hAlign ← mkExpectedTypeHint
+              (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit 0))
+              (← mkEq (← mkAppM ``HMod.hMod #[offLit, mkNatLit 4]) (mkNatLit 0))
+            let divExpr ← mkAppM ``HDiv.hDiv #[offLit, mkNatLit 4]
+            let hLookup ← mkExpectedTypeHint
+              (mkApp2 (mkConst ``Eq.refl [Level.one]) optBv32 someW)
+              (← mkEq (mkApp2 (mkConst ``AtomSep.ObjLink.CodeWordTree.lookupRaw) treeConst divExpr) someW)
+            Pure.pure (mkAppN (mkConst ``AtomSep.ObjLink.CodeWordTree.word32OfBytesLE_of_lookupRaw)
+              #[atomConst, treeConst, mkNatLit nWords, offLit, wLit, treeOkConst, hAlign, hLookup])
+          return prf
+        catch _ => Pure.pure ()
+  mkExpectedTypeHint (← mkEqRefl wLit) (← mkEq w0Expr wLit)
+
+/-- `O(1)` header-bypass proof of `Arm64.decode w0 = some instExpr` via `w0 = wLit` + `mkFastDecodeProof`. -/
+def mkFastDecodeWord0Proof (wU32 : UInt32) (w0 wLit instExpr : Expr)
+    (atomConst? : Option (Expr × Nat) := none) : MetaM (Option Expr) := do
+  if (← getEnv).contains ``SimdEval.decode_eq_of_word_eq then
+    if let some hDecLit ← mkFastDecodeProofCore? wU32 wLit instExpr then
+      let hW ← match atomConst? with
+        | some (atomConst, curOff) =>
+          mkFastWord32EqProof atomConst (mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.bytes) atomConst) curOff wLit
+        | none =>
+          let bv32Ty := mkApp (mkConst ``BitVec) (mkNatLit 32)
+          Pure.pure (mkApp2 (mkConst ``Eq.refl [Level.one]) bv32Ty wLit)
+      return some (mkAppN (mkConst ``SimdEval.decode_eq_of_word_eq) #[w0, wLit, instExpr, hW, hDecLit])
+  let someInst := mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr
+  mkCheckedDecideProof? (← mkEq (mkApp (mkConst ``Arm64.decode) w0) someInst)
 
 /-- Fallback single-instruction pure stepper handling extended `.simdImmShift`, `.simdThreeSame`,
     and `.simdTwoRegMisc` instructions via our `@[simp]` bridges and modified-immediate evaluation. -/
@@ -82,12 +212,15 @@ def tryStepMlkemPure? (mvarId : MVarId) : MetaM (Option MVarId) := do
       Expr.isAppOfArity instC ``Arm64.Instr.simdImmShift 7 ||
       Expr.isAppOfArity instC ``Arm64.Instr.simdTwoRegMisc 6
     unless isTarget do return none
-    let hDec ← mkExpectedTypeHint
-      (mkApp2 (mkConst ``Eq.refl [Level.one])
-        (mkApp (mkConst ``Option [Level.zero]) (mkConst ``Arm64.Instr))
-        (mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr))
-      (← mkEq (mkApp (mkConst ``Arm64.decode) w0)
-        (mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr))
+    let hDec ← match ← mkFastDecodeWord0Proof wBv.toNat.toUInt32 w0 wLit instExpr (some (atomExpr, curOff)) with
+      | some h => Pure.pure h
+      | none =>
+        mkExpectedTypeHint
+          (mkApp2 (mkConst ``Eq.refl [Level.one])
+            (mkApp (mkConst ``Option [Level.zero]) (mkConst ``Arm64.Instr))
+            (mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr))
+          (← mkEq (mkApp (mkConst ``Arm64.decode) w0)
+            (mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr))
     let (regsIdx, rbExpr) ← findRegsOwnInAtoms flat.atoms ctxIdxs0
     let atomIdCanon := mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.id) atomExpr
     let baseExpr := mkApp2 (mkConst ``AtomSep.ObjLink.LinkPlacement.atomAddr) plExpr atomIdCanon

@@ -494,19 +494,104 @@ private theorem muKeysOK_cons {ks} (h : MuKeysOK ks)
 private theorem dec_true_iff {p : Prop} (h : Decidable p) : @decide p h = true ↔ p :=
   ⟨@of_decide_eq_true p h, @decide_eq_true p h⟩
 
+private theorem eval_mapExpr_eLet2 {Γ : List (Ty pqSig)} {a b t : Ty pqSig}
+    (ea : Expr pqxdhOps Γ a) (eb : Expr pqxdhOps Γ b)
+    (k : Var (a :: .prod a b :: Γ) a → Var (b :: a :: .prod a b :: Γ) b →
+      Expr pqxdhOps (b :: a :: .prod a b :: Γ) t)
+    (env : Env (embedCtx Γ)) :
+    (mapExpr (eLet2 ea eb k)).eval env =
+      (mapExpr (k .zero .zero)).eval
+        (.cons ((mapExpr eb).eval env)
+          (.cons ((mapExpr ea).eval env)
+            (.cons (((mapExpr ea).eval env), ((mapExpr eb).eval env)) env))) := rfl
+
+private theorem eval_mapExpr_eCaseSum_inl {Γ : List (Ty pqSig)} {a b t : Ty pqSig}
+    (e : Expr pqxdhOps Γ (.sum a b)) (l : Var (a :: Γ) a → Expr pqxdhOps (a :: Γ) t)
+    (r : Var (b :: Γ) b → Expr pqxdhOps (b :: Γ) t) (env : Env (embedCtx Γ))
+    {x : (embedTy a).denote} (he : (mapExpr e).eval env = .inl x) :
+    (mapExpr (eCaseSum e l r)).eval env = (mapExpr (l .zero)).eval (.cons x env) := by
+  dsimp only [eCaseSum, mapExpr, Expr.eval]; rw [he]
+
+private theorem eval_mapExpr_eCaseSum_inr {Γ : List (Ty pqSig)} {a b t : Ty pqSig}
+    (e : Expr pqxdhOps Γ (.sum a b)) (l : Var (a :: Γ) a → Expr pqxdhOps (a :: Γ) t)
+    (r : Var (b :: Γ) b → Expr pqxdhOps (b :: Γ) t) (env : Env (embedCtx Γ))
+    {y : (embedTy b).denote} (he : (mapExpr e).eval env = .inr y) :
+    (mapExpr (eCaseSum e l r)).eval env = (mapExpr (r .zero)).eval (.cons y env) := by
+  dsimp only [eCaseSum, mapExpr, Expr.eval]; rw [he]
+
+private theorem sidEq_eval_iff {Γ : List (Ty pqSig)}
+    (e₁ e₂ : Expr pqxdhOps Γ SignalPqxdh.Security.ReductionDsl.AuthPrf.sessionIdTy)
+    (env : Env (embedCtx Γ)) :
+    (mapExpr (sidEq e₁ e₂)).eval env = true ↔ (mapExpr e₁).eval env = (mapExpr e₂).eval env := by
+  dsimp only [sidEq]
+  rw [eval_mapExpr_eLet2]
+  generalize (mapExpr e₁).eval env = x; generalize (mapExpr e₂).eval env = y
+  rcases x with ⟨ax, bx⟩ | (⟨ax, bx⟩ | (⟨ax, bx, cx⟩ | ⟨ax, bx, cx⟩))
+  · rw [eval_mapExpr_eCaseSum_inl (x := (ax, bx)) _ _ _ _ rfl]
+    rcases y with ⟨ay, by_⟩ | _
+    · rw [eval_mapExpr_eCaseSum_inl (x := (ay, by_)) _ _ _ _ rfl]
+      simp only [nat2Eq, natEq, v, Ext.wk, mapExpr, embedVar, Expr.eval, env_get_zero, env_get_succ,
+        Bool.and_eq_true, Sum.inl.injEq, Prod.mk.injEq]
+      exact and_congr (dec_true_iff _) (dec_true_iff _)
+    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl]; simp [mapExpr, Expr.eval]
+  · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inl (x := (ax, bx)) _ _ _ _ rfl]
+    rcases y with _ | (⟨ay, by_⟩ | _)
+    · rw [eval_mapExpr_eCaseSum_inl _ _ _ _ rfl]; simp [mapExpr, Expr.eval]
+    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inl (x := (ay, by_)) _ _ _ _ rfl]
+      simp only [nat2Eq, natEq, v, Ext.wk, mapExpr, embedVar, Expr.eval, env_get_zero, env_get_succ,
+        Bool.and_eq_true, Sum.inr.injEq, Sum.inl.injEq, Prod.mk.injEq]
+      exact and_congr (dec_true_iff _) (dec_true_iff _)
+    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inr _ _ _ _ rfl]
+      simp [mapExpr, Expr.eval]
+  · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inr _ _ _ _ rfl,
+      eval_mapExpr_eCaseSum_inl (x := (ax, bx, cx)) _ _ _ _ rfl]
+    rcases y with _ | (_ | (⟨ay, by_, cy⟩ | _))
+    · rw [eval_mapExpr_eCaseSum_inl _ _ _ _ rfl]; simp [mapExpr, Expr.eval]
+    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inl _ _ _ _ rfl]
+      simp [mapExpr, Expr.eval]
+    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inr _ _ _ _ rfl,
+        eval_mapExpr_eCaseSum_inl (x := (ay, by_, cy)) _ _ _ _ rfl]
+      simp only [nat3Eq, nat2Eq, natEq, v, Ext.wk, mapExpr, embedVar, Expr.eval, env_get_zero, env_get_succ,
+        Bool.and_eq_true, Sum.inr.injEq, Sum.inl.injEq, Prod.mk.injEq]
+      exact and_congr (dec_true_iff _) (and_congr (dec_true_iff _) (dec_true_iff _))
+    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inr _ _ _ _ rfl,
+        eval_mapExpr_eCaseSum_inr _ _ _ _ rfl]
+      simp [mapExpr, Expr.eval]
+  · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inr _ _ _ _ rfl,
+      eval_mapExpr_eCaseSum_inr (y := (ax, bx, cx)) _ _ _ _ rfl]
+    rcases y with _ | (_ | (_ | ⟨ay, by_, cy⟩))
+    · rw [eval_mapExpr_eCaseSum_inl _ _ _ _ rfl]; simp [mapExpr, Expr.eval]
+    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inl _ _ _ _ rfl]
+      simp [mapExpr, Expr.eval]
+    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inr _ _ _ _ rfl,
+        eval_mapExpr_eCaseSum_inl _ _ _ _ rfl]
+      simp [mapExpr, Expr.eval]
+    · rw [eval_mapExpr_eCaseSum_inr _ _ _ _ rfl, eval_mapExpr_eCaseSum_inr _ _ _ _ rfl,
+        eval_mapExpr_eCaseSum_inr (y := (ay, by_, cy)) _ _ _ _ rfl]
+      simp only [nat3Eq, nat2Eq, natEq, v, Ext.wk, mapExpr, embedVar, Expr.eval, env_get_zero, env_get_succ,
+        Bool.and_eq_true, Sum.inr.injEq, Prod.mk.injEq]
+      exact and_congr (dec_true_iff _) (and_congr (dec_true_iff _) (dec_true_iff _))
+
 private theorem muKeyIdEq_eval_iff {Γ : List (Ty pqSig)}
     (e₁ e₂ : Expr pqxdhOps Γ muKeyIdTy) (env : Env (embedCtx Γ)) :
     (mapExpr (muKeyIdEq e₁ e₂)).eval env = true ↔ (mapExpr e₁).eval env = (mapExpr e₂).eval env := by
-  dsimp [muKeyIdEq, eLet2, eLet, eCaseSum, sidEq, nat3Eq, nat2Eq, natEq, v, Ext.wk,
-    mapExpr, embedTy, embedVar, Expr.eval, Ty.denote, env_get_zero, env_get_succ]
+  dsimp only [muKeyIdEq]
+  rw [eval_mapExpr_eLet2]
   generalize (mapExpr e₁).eval env = x; generalize (mapExpr e₂).eval env = y
-  rcases x with (⟨ax, bx⟩ | (⟨ax, bx⟩ | (⟨ax, bx, cx⟩ | ⟨ax, bx, cx⟩))) | nx <;>
-    rcases y with (⟨ay, by_⟩ | (⟨ay, by_⟩ | (⟨ay, by_, cy⟩ | ⟨ay, by_, cy⟩))) | ny <;> simp
-  · exact and_congr (dec_true_iff _) (dec_true_iff _)
-  · exact and_congr (dec_true_iff _) (dec_true_iff _)
-  · exact and_congr (dec_true_iff _) (and_congr (dec_true_iff _) (dec_true_iff _))
-  · exact and_congr (dec_true_iff _) (and_congr (dec_true_iff _) (dec_true_iff _))
-  · exact dec_true_iff _
+  rcases x with sx | nx <;> rcases y with sy | ny
+  · rw [eval_mapExpr_eCaseSum_inl (x := sx) _ _ _ _ rfl,
+      eval_mapExpr_eCaseSum_inl (x := sy) _ _ _ _ rfl, sidEq_eval_iff]
+    simp only [v, Ext.wk, mapExpr, embedVar, Expr.eval, env_get_zero, env_get_succ, Sum.inl.injEq]
+  · rw [eval_mapExpr_eCaseSum_inl (x := sx) _ _ _ _ rfl,
+      eval_mapExpr_eCaseSum_inr (y := ny) _ _ _ _ rfl]
+    simp [mapExpr, Expr.eval]
+  · rw [eval_mapExpr_eCaseSum_inr (y := nx) _ _ _ _ rfl,
+      eval_mapExpr_eCaseSum_inl (x := sy) _ _ _ _ rfl]
+    simp [mapExpr, Expr.eval]
+  · rw [eval_mapExpr_eCaseSum_inr (y := nx) _ _ _ _ rfl,
+      eval_mapExpr_eCaseSum_inr (y := ny) _ _ _ _ rfl]
+    simp only [natEq, v, Ext.wk, mapExpr, embedVar, Expr.eval, env_get_zero, env_get_succ, Sum.inr.injEq]
+    exact dec_true_iff _
 
 private theorem foldr_ite_cons_length_le {α : Type} (p : α → List α → Bool) :
     ∀ (xs : List α), (xs.foldr (fun x acc => if p x acc then acc else x :: acc) []).length ≤ xs.length
@@ -1143,7 +1228,13 @@ private theorem m5IntSendArmHC_queriesLeave {S : Setup} {b : QueryBudget} {w : �
   have hOnK : onUsed < F.K_on := by dsimp only [F]; rw [AuthKindFuels.K_on_eq_M_on]; exact hOnLt hKind0
   have hKindEq : (if isGameKind (authGame S) 0 (.inr t0) then 1 else 0) = 1 := by simp [hKind0]
   have hRecvEq : (if isAuthRecvQuery (.inr t0) then 1 else 0) = 0 := by simp [hNotRecv]
-  dsimp only [m5IntSendArmHC]
+  have hDef : m5IntSendArmHC S F opk =
+      shadowBindC (t := embedTy RSIntArm)
+        (liftM5Comp1 tlPrfHmac (m5IntSendHC S F opk)
+          (.pair (.pair (.pair (.fst (.fst .v1)) (.snd .v1)) .v0) .v2))
+        (.bind (syncM5ShadowRespC F.K_cap (.fst .v0) (.snd (.fst .v2)))
+          (.ret (.pair (.fst .v0) (.pair (.snd .v0) (.snd .v1))))) := rfl
+  rw [hDef]
   refine m5IntShadowBind_queriesLeave (pqBaseSampFn w hw) _ _ xv st t0
     (Mid := fun (v1 : (embedTy RSIntArm).denote × shA.denote) r =>
       ∃ chalRem', M5ArmInv (onUsed + 1) chalRem' v1.1.2 ∧ m5ArmPendLen v1.1.2 + recvRem + chalRem' ≤ r)
@@ -1292,6 +1383,17 @@ private theorem m5IntRecvHC_queriesLeave {S : Setup} {b : QueryBudget} {w : ℕ}
 section RecvArmWrap
 attribute [local irreducible] m5IntRecvHC syncM5ShadowRespC
 
+private theorem queriesLeave_canonHm_bind_ret {w : ℕ} (hw : 0 < w)
+    {Γ : List (Ty pqAtomicSig)} {a b : Ty pqAtomicSig}
+    (c : Comp pqAtomicOps pqPrfHmacIface Γ a) (e : Expr pqAtomicOps (a :: Γ) b)
+    (ρ : Env Γ) {rem : ℕ} {Mid : a.denote → ℕ → Prop} {Post : b.denote → ℕ → Prop}
+    (hc : QueriesLeave (hmP0 (pqBaseSampFn w hw)) Mid
+      (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths c)) ρ) rem)
+    (he : ∀ v r, Mid v r → Post (e.eval (.cons v ρ)) r) :
+    QueriesLeave (hmP0 (pqBaseSampFn w hw)) Post
+      (wireEval (reSampC (pqBaseSampFn w hw) (canonPrfHmacC tightWidths (.bind c (.ret e)))) ρ) rem :=
+  queriesLeave_bind hc (fun v r hv => queriesLeave_pure _ (he v r hv))
+
 private theorem m5IntRecvArmHC_queriesLeave {S : Setup} {b : QueryBudget} {w : ℕ} (hw : 0 < w)
     (opk : Bool) (onUsed recvRem chalRem rem : ℕ) (st : HmStM5.denote) (t0 : AuthQuery S)
     (hInv : M5ArmInv onUsed chalRem st.1.2) (hRem : m5PendLen st + recvRem + chalRem ≤ rem)
@@ -1305,14 +1407,23 @@ private theorem m5IntRecvArmHC_queriesLeave {S : Setup} {b : QueryBudget} {w : �
         (.cons xv (.cons st (.cons ((authCodec S).qenc t0) .nil)))) rem := by
   intro F
   have hRecvEq : (if isAuthRecvQuery (.inr t0) then 1 else 0) = 1 := by simp [hRecvT]
-  dsimp only [m5IntRecvArmHC]
+  have hDef : m5IntRecvArmHC S F opk =
+      shadowBindC (t := embedTy RSIntArm)
+        (.bind (liftM5Comp1 tlPrfHmac (m5IntRecvHC S F opk)
+            (.pair (.pair (.pair (.fst (.fst .v1)) (.snd .v1)) .v0) .v2))
+          (.ret (.pair .v0 .v3)))
+        (.bind (syncM5ShadowRespC F.K_cap (.fst .v0) (.snd (.fst .v2)))
+          (.ret (.pair (.fst .v0) (.pair (.snd .v0) (.snd .v1))))) := rfl
+  rw [hDef]
+  have hRecv0 := m5IntRecvHC_queriesLeave (S := S) (b := b) hw opk onUsed recvRem chalRem rem st xv hInv hRem hRecvPos
+  dsimp only at hRecv0
+  generalize m5IntRecvHC S F opk = c_recv at hRecv0 ⊢
   refine m5IntShadowBind_queriesLeave (pqBaseSampFn w hw) _ _ xv st t0
     (Mid := fun (v1 : (embedTy RSIntArm).denote × shA.denote) r =>
       M5ArmInv onUsed chalRem v1.1.2 ∧ m5ArmPendLen v1.1.2 + (recvRem - 1) + chalRem ≤ r)
-    (queriesLeave_bind
-      (queriesLeave_canonHm_liftM5Comp1 hw (m5IntRecvHC S F opk) _ _
-        (m5IntRecvHC_queriesLeave hw opk onUsed recvRem chalRem rem st xv hInv hRem hRecvPos))
-      (fun _ _ h => queriesLeave_pure _ h))
+    (queriesLeave_canonHm_bind_ret hw _ _ _
+      (queriesLeave_canonHm_liftM5Comp1 hw c_recv _ _ hRecv0)
+      (fun _ _ h => h))
     fun v1 r ⟨hI1, hR1⟩ =>
       m5IntSyncPost_queriesLeave hw F.K_cap v1.1 xv st.1 t0 r fun q0 hq =>
         ⟨chalRem, m5ArmInv_mono_on (Nat.le_add_right _ _) (hq.symm ▸ hI1),

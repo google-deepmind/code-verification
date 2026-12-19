@@ -1197,12 +1197,10 @@ def tryStepExtSimdPure? (mvarId : MVarId) : MetaM (Option MVarId) := do
       | return none
     let instC := instExpr.cleanupAnnotations
     unless instC.isAppOfArity ``Arm64.Instr.simdThreeSame 7 do return none
-    let hDec ← mkExpectedTypeHint
-      (mkApp2 (mkConst ``Eq.refl [Level.one])
-        (mkApp (mkConst ``Option [Level.zero]) (mkConst ``Arm64.Instr))
-        (mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr))
-      (← mkEq (mkApp (mkConst ``Arm64.decode) w0)
-        (mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr))
+    let hw ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) SymExecImpl.bv32Type wLit)
+      (← mkEq w0 wLit)
+    let hDecLit ← SymExecImpl.mkFastDecodeProof (some wBv) wLit instExpr
+    let hDec ← mkEqTrans (← mkCongrArg (mkConst ``Arm64.decode) hw) hDecLit
     let (regsIdx, rbExpr) ← SymExecImpl.findRegsOwnInAtoms flat.atoms ctxIdxs0
     let atomIdCanon := mkApp (mkConst ``ObjLink.CodeAtom.id) atomExpr
     let baseExpr := mkApp2 (mkConst ``ObjLink.LinkPlacement.atomAddr) plExpr atomIdCanon

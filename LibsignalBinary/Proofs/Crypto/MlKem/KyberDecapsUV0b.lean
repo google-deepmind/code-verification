@@ -1000,6 +1000,24 @@ theorem ptsTo_merge4_352 (sp : BitVec 64) (off : Nat)
   rb.simd.v11 = 0x0000000000000000fffffffe00000000#128 ∧
   rb.simd.v12 = 0x00000000000000000007040100060300#128
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true := by rfl) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private theorem fast_call26_word {off : Nat}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off kyberDecapsNeonAtom.bytes) &&& 0xfc000000#32 = 0x94000000#32 := by rfl) :
+    Arm64.word32OfBytesLE kyberDecapsNeonAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
 private def c1CopyAllBytes : List (BitVec 8) := kyber_slice_bytes% kyberDecapsNeonAtom 0xbc58 0x24
 
 private def c1SetupAtom : CodeAtom :=
@@ -1072,7 +1090,7 @@ theorem step_c1_copy_and_setup {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       sp_uninit_split spF 0x38e0 8 0x2818, sp_uninit_split spF 0x38e8 8 0x2810,
       sp_uninit_split spF 0x38f0 0x800 0x2010, sp_uninit_split spF 0x40f0 8 0x2008,
       show rb = { rb with sp := spF, x29 := spF + 0x8830#64 } by cases rb; simp_all]
-  refine enter_dec_subAtom 5640 0xbc58 0x24 c1CopyAllBytes ?_
+  refine enter_dec_subAtom 5640 0xbc58 0x24 c1CopyAllBytes (hbs := fast_slice_eq) ?_
   ntt768_chunk_steps to 0x24
   refine exit_dec_subAtom 5640 0xbc58 0x24 0xbc7c c1CopyAllBytes rfl ?_
   simp only [hadd_norm, BitVec.add_assoc, BitVec.reduceAdd]
@@ -1095,7 +1113,7 @@ theorem step_c1_copy_and_setup {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (memcpyUninitSpec_frameX30 .full (uBs0 ++ uBs1 ++ uBs2 ++ uBs3))
     (ctx_decNeon pl) (by decide +kernel) (hpl.veneer_decaps 0xbc7c) rfl
     (kyberCtx_memcpy_uninit_ok hpl .full (uBs0 ++ uBs1 ++ uBs2 ++ uBs3))
-    (hndef := rfl) (hw0 := by decide +kernel) (hsp := by rw [hsp_C]; exact hsp_al)
+    (hndef := rfl) (hw0 := fast_call26_word) (hsp := by rw [hsp_C]; exact hsp_al)
     (hcap := by dsimp [memcpyUninitSpec]; decide)
     (hpre := by
       dsimp -zeta only [memcpyUninitSpec]

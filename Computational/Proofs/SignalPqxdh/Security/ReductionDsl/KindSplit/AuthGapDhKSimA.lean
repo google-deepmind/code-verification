@@ -20,6 +20,7 @@ import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapD
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKSimSend
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableSpec
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDhEvalEq
 
 /-!
 # Forgetful Step Simulation for One-Key `Auth` Gap-DH and EUF-CMA Reductions
@@ -40,7 +41,7 @@ open _root_.ReductionDsl
 open _root_.Computational.Proofs.ReductionDsl.StepSim (ForgetSim bumpPred)
 open _root_.Computational.Proofs.SignalPqxdh.AtomicLift
   (embedTy embedVal embedEnv projVal embedVal_projVal projVal_embedVal
-   exprRename exprRename_eval compRename compRename_eval
+   liftRen exprRename exprRename_eval compRename compRename_eval
    mapExpr mapExpr_eval mapComp mapComp_eval comp_queries_zero_of_zero
    tlAuthSigDdh liftAuthHandle liftAuthHandle_eval liftAuth1Stage authQenc_eq)
 open _root_.SignalPqxdh
@@ -223,6 +224,480 @@ private def gdhStepRen {Γq Δ : List (Ty pqSig)} [hq : Ext Γq Δ] (q : Var Γq
       | .succ x => match x with
         | .zero => .succ (.succ (.succ (hq.wk q)))
 
+private theorem liftRen_zero {Δ₁ Δ₂ : List (Ty pqSig)} {b : Ty pqSig}
+    (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t) :
+    liftRen (u := b) ξ .zero = .zero := rfl
+
+private theorem liftRen_succ {Δ₁ Δ₂ : List (Ty pqSig)} {a b : Ty pqSig}
+    (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t) (x : Var Δ₁ a) :
+    liftRen (u := b) ξ (.succ x) = .succ (ξ x) := rfl
+
+private theorem ext_step_wk {Γ Δ : List (Ty pqSig)} {a b : Ty pqSig} [h : Ext Γ Δ] (x : Var Γ a) :
+    (@Ext.step Γ Δ b h).wk x = .succ (h.wk x) := rfl
+
+private theorem ext_refl_wk {Γ : List (Ty pqSig)} {a : Ty pqSig} (x : Var Γ a) :
+    (@Ext.refl Γ).wk x = x := rfl
+
+private theorem compRename_ret {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {a : Ty pqSig} {Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {e₁ : Expr pqxdhOps Δ₁ a} {e₂ : Expr pqxdhOps Δ₂ a} (he : exprRename ξ e₁ = e₂) :
+    compRename (I := I) ξ (.ret e₁) = .ret e₂ :=
+  congrArg Comp.ret he
+
+private theorem compRename_letV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {a b : Ty pqSig} {Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {e₁ : Expr pqxdhOps Δ₁ a} {e₂ : Expr pqxdhOps Δ₂ a}
+    {k₁ : Var (a :: Δ₁) a → Comp pqxdhOps I (a :: Δ₁) b}
+    {k₂ : Var (a :: Δ₂) a → Comp pqxdhOps I (a :: Δ₂) b}
+    (he : exprRename ξ e₁ = e₂)
+    (hk : compRename (liftRen ξ) (k₁ .zero) = k₂ .zero) :
+    compRename ξ (letV e₁ k₁) = letV e₂ k₂ := by
+  simp only [letV, Comp.letC, compRename, he, hk]
+
+private theorem compRename_bindV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {a b : Ty pqSig} {Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {c₁ : Comp pqxdhOps I Δ₁ a} {c₂ : Comp pqxdhOps I Δ₂ a}
+    {k₁ : Var (a :: Δ₁) a → Comp pqxdhOps I (a :: Δ₁) b}
+    {k₂ : Var (a :: Δ₂) a → Comp pqxdhOps I (a :: Δ₂) b}
+    (hc : compRename ξ c₁ = c₂)
+    (hk : compRename (liftRen ξ) (k₁ .zero) = k₂ .zero) :
+    compRename ξ (bindV c₁ k₁) = bindV c₂ k₂ := by
+  simp only [bindV, compRename, hc, hk]
+
+private theorem compRename_iteC {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {b : Ty pqSig} {Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {c₁ : Expr pqxdhOps Δ₁ .bool} {c₂ : Expr pqxdhOps Δ₂ .bool}
+    {t₁ e₁ : Comp pqxdhOps I Δ₁ b} {t₂ e₂ : Comp pqxdhOps I Δ₂ b}
+    (hc : exprRename ξ c₁ = c₂)
+    (ht : compRename ξ t₁ = t₂) (he : compRename ξ e₁ = e₂) :
+    compRename ξ (Comp.iteC c₁ t₁ e₁) = Comp.iteC c₂ t₂ e₂ := by
+  simp only [Comp.iteC, compRename, hc, ht, he]
+
+private theorem compRename_caseOptV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {a b : Ty pqSig} {Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {e₁ : Expr pqxdhOps Δ₁ (.opt a)} {e₂ : Expr pqxdhOps Δ₂ (.opt a)}
+    {n₁ : Comp pqxdhOps I Δ₁ b} {n₂ : Comp pqxdhOps I Δ₂ b}
+    {s₁ : Var (a :: Δ₁) a → Comp pqxdhOps I (a :: Δ₁) b}
+    {s₂ : Var (a :: Δ₂) a → Comp pqxdhOps I (a :: Δ₂) b}
+    (he : exprRename ξ e₁ = e₂) (hn : compRename ξ n₁ = n₂)
+    (hs : compRename (liftRen ξ) (s₁ .zero) = s₂ .zero) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.caseOptV e₁ n₁ s₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.caseOptV e₂ n₂ s₂ := by
+  simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.caseOptV, Comp.caseOptC, compRename,
+    he, hn, hs]
+
+private theorem compRename_caseSumV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {a b c : Ty pqSig} {Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {e₁ : Expr pqxdhOps Δ₁ (.sum a b)} {e₂ : Expr pqxdhOps Δ₂ (.sum a b)}
+    {l₁ : Var (a :: Δ₁) a → Comp pqxdhOps I (a :: Δ₁) c}
+    {l₂ : Var (a :: Δ₂) a → Comp pqxdhOps I (a :: Δ₂) c}
+    {r₁ : Var (b :: Δ₁) b → Comp pqxdhOps I (b :: Δ₁) c}
+    {r₂ : Var (b :: Δ₂) b → Comp pqxdhOps I (b :: Δ₂) c}
+    (he : exprRename ξ e₁ = e₂)
+    (hl : compRename (liftRen ξ) (l₁ .zero) = l₂ .zero)
+    (hr : compRename (liftRen ξ) (r₁ .zero) = r₂ .zero) :
+    compRename ξ (caseSumV e₁ l₁ r₁) = caseSumV e₂ l₂ r₂ := by
+  simp only [caseSumV, Comp.caseSumC, compRename, he, hl, hr]
+
+private theorem compRename_findMV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {a : Ty pqSig} {Δ₁ Δ₂ : List (Ty pqSig)} {K : ℕ} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {l₁ : Expr pqxdhOps Δ₁ (.list a)} {l₂ : Expr pqxdhOps Δ₂ (.list a)}
+    {p₁ : Var (a :: Δ₁) a → Comp pqxdhOps I (a :: Δ₁) .bool}
+    {p₂ : Var (a :: Δ₂) a → Comp pqxdhOps I (a :: Δ₂) .bool}
+    (hl : exprRename ξ l₁ = l₂)
+    (hp : compRename (liftRen ξ) (p₁ .zero) = p₂ .zero) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.findMV K l₁ p₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.findMV K l₂ p₂ := by
+  simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.findMV, Comp.findBoundedM, compRename,
+    hl, hp]
+
+private theorem compRename_anyMV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
+    {a : Ty pqSig} {Δ₁ Δ₂ : List (Ty pqSig)} {K : ℕ} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {l₁ : Expr pqxdhOps Δ₁ (.list a)} {l₂ : Expr pqxdhOps Δ₂ (.list a)}
+    {p₁ : Var (a :: Δ₁) a → Comp pqxdhOps I (a :: Δ₁) .bool}
+    {p₂ : Var (a :: Δ₂) a → Comp pqxdhOps I (a :: Δ₂) .bool}
+    (hl : exprRename ξ l₁ = l₂)
+    (hp : compRename (liftRen ξ) (p₁ .zero) = p₂ .zero) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.anyMV K l₁ p₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.anyMV K l₂ p₂ := by
+  simp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.anyMV, Comp.anyBoundedM, compRename,
+    hl, hp]
+
+private theorem compRename_queryPrimC {C : _root_.SignalPqxdh.LegacyCosted.ChallengerOracle}
+    {Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {op : _root_.SignalPqxdh.LegacyCosted.PTag}
+    {e₁ : Expr pqxdhOps Δ₁ op.dom} {e₂ : Expr pqxdhOps Δ₂ op.dom} (he : exprRename ξ e₁ = e₂) :
+    compRename ξ (Comp.queryPrimC (C := C) op e₁) = Comp.queryPrimC (C := C) op e₂ := by
+  subst he; rfl
+
+private theorem compRename_queryPrim
+    {Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {op : _root_.SignalPqxdh.LegacyCosted.PTag}
+    {e₁ : Expr pqxdhOps Δ₁ op.dom} {e₂ : Expr pqxdhOps Δ₂ op.dom} (he : exprRename ξ e₁ = e₂) :
+    compRename ξ (Comp.queryPrim op e₁) = Comp.queryPrim op e₂ := by
+  subst he; rfl
+
+private theorem compRename_queryDdh
+    {Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {e₁ : Expr pqxdhOps Δ₁ _} {e₂ : Expr pqxdhOps Δ₂ _} (he : exprRename ξ e₁ = e₂) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.Comp.queryDdh e₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.Comp.queryDdh e₂ := by
+  subst he; rfl
+
+private theorem compRename_liftChal {C : _root_.SignalPqxdh.LegacyCosted.ChallengerOracle}
+    {Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {t : Ty pqSig} (c : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface Δ₁ t) :
+    compRename ξ (Comp.liftChal (C := C) c) = Comp.liftChal (C := C) (compRename ξ c) := by
+  induction c generalizing Δ₂ with
+  | ret e => rfl
+  | bind c k ihc ihk => simp only [Comp.liftChal, compRename, ihc, ihk]
+  | ite b c d ihc ihd => simp only [Comp.liftChal, compRename, ihc, ihd]
+  | caseOpt e n s ihn ihs => simp only [Comp.liftChal, compRename, ihn, ihs]
+  | caseSum e l r ihl ihr => simp only [Comp.liftChal, compRename, ihl, ihr]
+  | sample s e => rfl
+  | query g e => rfl
+  | iter n e b ihb => simp only [Comp.liftChal, compRename, ihb]
+  | findM K l p ihp => simp only [Comp.liftChal, compRename, ihp]
+  | anyM K l p ihp => simp only [Comp.liftChal, compRename, ihp]
+  | mapM K l f ihf => simp only [Comp.liftChal, compRename, ihf]
+  | consumeFirstM K l p mk ihp => simp only [Comp.liftChal, compRename, ihp]
+  | foldM K l z f ihf => simp only [Comp.liftChal, compRename, ihf]
+
+local macro "ren_expr" "[" hs:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| (
+  try dsimp only [
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.pkP1,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.pkP2,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.pkP3,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.pkP4,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.pkSs,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.feSs,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.feP1,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.feP2,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.feP3,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.feP4,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.feDk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.reRk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.rePos,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.reRk1,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.reCk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fsBase,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fsPows,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fsL,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fsRootL,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fsRaw,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fsLog,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fsResp,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fsUpd,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fsMk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.pa2Role,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.pa2U,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.pa2V,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.pa2TS,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sendGuardE,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.buIkB,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.buSpkB,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.buOpkB,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stPrin,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stSpks,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stOpks,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stAdv,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stUsedS,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stUsedO,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stUsedN,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stKyb,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stSess,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stSecb,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stHasWon,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stSOE,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stSNE,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stROE,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stRNE,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stRo,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stRoot,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stUpd,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.stMk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.buSpkId,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.buSpkSig,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.buPqspkId,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.buPqspkB,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.buPqspkSig,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.kyberCheckE,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.kyberEq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.hdIkAPk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.hdEkAPk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.hdSpkId,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.hdPqspkId,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.hdOpkId,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.hdKemCt,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.hdMk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.pmHdr,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.pmEphAPk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.pmPqMsg,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.pmAeadCt,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.pmMk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.seMk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.eFind,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.eAny,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.eMap,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.eLet,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.eLet2,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.peMk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.peIkAPk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.peSecIKA0,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.peSecIKAsign,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sbMk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sbSpkSk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sbSpkPk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sbPqspkSk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sbPqspkPk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.oeUpd,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.oeMk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.aInitPrin,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.aBundle,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.aPk,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.aSendFresh,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.aSendUnfresh,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.aRecvHonest,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.aRecvUnfresh,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.aDrKey,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.aRootKdf,
+    eCaseOpt, eCaseSum, natEq, isSomeE,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.nat2Eq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.nat3Eq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sidEq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.optU32Eq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.optFst,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.optSnd,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.encEC,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.encKEM,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.zero32,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.bytesEmpty,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.aNone,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.slice32,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.firstMsgADE,
+    Expr.bytesBeq, Expr.bytesLen, Expr.bytesTakeK, Expr.bytesDrop,
+    Expr.bytesAppend, Expr.bytesCons, Expr.bytesWiden, Expr.bytesVarint,
+    Expr.boolAnd, Expr.boolOr, Expr.boolNot,
+    Expr.litUnit, Expr.litBool, Expr.litNat, Expr.litBytes, Expr.u32OfNat, Expr.u32Beq,
+    Expr.noneE, Expr.someE, Expr.listNil,
+    Expr.listCons, Expr.findBounded, Expr.anyBounded, Expr.mapBounded, v, Var.vz, Var.vs]
+  try simp only [exprRename, ext_step_wk, ext_refl_wk, Bool.false_eq_true, ↓reduceIte]
+  repeat first | rw [liftRen_zero] | rw [liftRen_succ]
+  try simp only [$hs,*]))
+
+section
+set_option linter.unusedSimpArgs false
+
+private theorem mkSecretPosC_ren {Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {e₁ : Expr pqxdhOps Δ₁ _} {e₂ : Expr pqxdhOps Δ₂ _} (he : exprRename ξ e₁ = e₂) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.mkSecretPosC e₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.mkSecretPosC e₂ := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.mkSecretPosC]
+  exact compRename_letV ξ he (compRename_bindV _ (compRename_queryPrimC _ rfl) rfl)
+
+private theorem mkPairPosC_ren {Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {a₁ : Expr pqxdhOps Δ₁ _} {a₂ : Expr pqxdhOps Δ₂ _}
+    {b₁ : Expr pqxdhOps Δ₁ _} {b₂ : Expr pqxdhOps Δ₂ _}
+    (ha : exprRename ξ a₁ = a₂) (hb : exprRename ξ b₁ = b₂) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.mkPairPosC a₁ b₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.mkPairPosC a₂ b₂ := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.mkPairPosC]
+  exact compRename_letV ξ (by simp only [exprRename, ha, hb])
+    (compRename_bindV _ (compRename_queryPrimC _ rfl)
+      (compRename_bindV _ (compRename_queryPrimC _ rfl) rfl))
+
+private theorem twoSideC_ren {Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {e₁ : Expr pqxdhOps Δ₁ _} {e₂ : Expr pqxdhOps Δ₂ _} (he : exprRename ξ e₁ = e₂) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.twoSideC e₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.twoSideC e₂ := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.twoSideC]
+  exact compRename_letV ξ he (compRename_iteC _ rfl
+    (compRename_bindV _ (compRename_queryPrimC _ rfl) (mkSecretPosC_ren _ rfl))
+    (compRename_iteC _ rfl
+      (compRename_bindV _ (compRename_queryPrimC _ rfl) (mkSecretPosC_ren _ rfl))
+      (mkPairPosC_ren _ rfl rfl)))
+
+private theorem twoSideOptC_ren {Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {e₁ : Expr pqxdhOps Δ₁ _} {e₂ : Expr pqxdhOps Δ₂ _} (he : exprRename ξ e₁ = e₂) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.twoSideOptC e₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.twoSideOptC e₂ := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.twoSideOptC]
+  exact compRename_caseOptV ξ he rfl (compRename_bindV _ (twoSideC_ren _ rfl) rfl)
+
+private theorem ddhEqC_ren {Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {a₁ : Expr pqxdhOps Δ₁ _} {a₂ : Expr pqxdhOps Δ₂ _}
+    {b₁ : Expr pqxdhOps Δ₁ _} {b₂ : Expr pqxdhOps Δ₂ _}
+    (ha : exprRename ξ a₁ = a₂) (hb : exprRename ξ b₁ = b₂) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.ddhEqC a₁ b₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.ddhEqC a₂ b₂ := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.ddhEqC]
+  exact compRename_letV ξ (by simp only [exprRename, ha, hb])
+    (compRename_caseSumV _ rfl
+      (compRename_caseSumV _ rfl rfl (compRename_iteC _ rfl (compRename_queryDdh _ rfl) rfl))
+      (compRename_caseSumV _ rfl (compRename_iteC _ rfl (compRename_queryDdh _ rfl) rfl) rfl))
+
+private theorem ddhEqOptC_ren {Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {a₁ : Expr pqxdhOps Δ₁ _} {a₂ : Expr pqxdhOps Δ₂ _}
+    {b₁ : Expr pqxdhOps Δ₁ _} {b₂ : Expr pqxdhOps Δ₂ _}
+    (ha : exprRename ξ a₁ = a₂) (hb : exprRename ξ b₁ = b₂) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.ddhEqOptC a₁ b₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.ddhEqOptC a₂ b₂ := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.ddhEqOptC]
+  exact compRename_letV ξ (by simp only [exprRename, ha, hb])
+    (compRename_caseOptV _ rfl rfl
+      (compRename_caseOptV _ rfl rfl (ddhEqC_ren _ rfl rfl)))
+
+private theorem patchC_ren (K : ℕ) {Γ₁ Γ₂ Δ₁ Δ₂ : List (Ty pqSig)}
+    (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {pk₁ : Var Γ₁ _} {pk₂ : Var Γ₂ _} [h₁ : Ext Γ₁ Δ₁] [h₂ : Ext Γ₂ Δ₂]
+    {l₁ : Expr pqxdhOps Δ₁ _} {l₂ : Expr pqxdhOps Δ₂ _}
+    (hpk : ξ (h₁.wk pk₁) = h₂.wk pk₂) (hl : exprRename ξ l₁ = l₂) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.patchC K pk₁ l₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.patchC K pk₂ l₂ := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.patchC]
+  refine compRename_letV ξ hl
+    (compRename_bindV _ (compRename_findMV _ rfl ?_)
+      (compRename_caseOptV _ rfl
+        (compRename_bindV _ rfl (compRename_ret _ (by ren_expr [hpk]))) rfl))
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.entryMatchesC]
+  exact compRename_iteC _ (by ren_expr [hpk]) rfl
+    (compRename_bindV _ (ddhEqC_ren _ (by ren_expr [hpk]) rfl)
+      (compRename_bindV _ (ddhEqC_ren _ (by ren_expr [hpk]) rfl)
+        (compRename_bindV _ (ddhEqC_ren _ (by ren_expr [hpk]) rfl)
+          (compRename_bindV _ (ddhEqOptC_ren _ (by ren_expr [hpk]) rfl) rfl))))
+
+private theorem rootPatchC_ren (K : ℕ) {Δ₁ Δ₂ : List (Ty pqSig)}
+    (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {rk₁ : Expr pqxdhOps Δ₁ _} {rk₂ : Expr pqxdhOps Δ₂ _}
+    {pos₁ : Expr pqxdhOps Δ₁ _} {pos₂ : Expr pqxdhOps Δ₂ _}
+    {l₁ : Expr pqxdhOps Δ₁ _} {l₂ : Expr pqxdhOps Δ₂ _}
+    (hrk : exprRename ξ rk₁ = rk₂)
+    (hpos : exprRename ξ pos₁ = pos₂) (hl : exprRename ξ l₁ = l₂) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.rootPatchC K rk₁ pos₁ l₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.rootPatchC K rk₂ pos₂ l₂ := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.rootPatchC]
+  exact compRename_letV ξ (by simp only [exprRename, hrk, hpos, hl])
+    (compRename_bindV _ (compRename_findMV _ rfl
+        (compRename_iteC _ rfl rfl (ddhEqC_ren _ rfl rfl)))
+      (compRename_caseOptV _ rfl
+        (compRename_bindV _ rfl (compRename_bindV _ rfl rfl)) rfl))
+
+private theorem findHonestC_ren (S : Setup) (K : ℕ)
+    {Γ₁ Γ₁' Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {st₁ : Var Γ₁ authStateTy} [h₁ : Ext Γ₁ Δ₁]
+    {st₂ : Var Γ₁' authStateTy} [h₁' : Ext Γ₁' Δ₂]
+    {pk₁ : Expr pqxdhOps Δ₁ _} {pk₂ : Expr pqxdhOps Δ₂ _}
+    (hst : ξ (h₁.wk st₁) = h₁'.wk st₂) (hpk : exprRename ξ pk₁ = pk₂) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.findHonestC S K st₁ pk₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.findHonestC S K st₂ pk₂ := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.findHonestC]
+  exact compRename_letV ξ hpk
+    (compRename_findMV _ (by ren_expr [hst])
+      (compRename_bindV _ (compRename_queryPrim _ rfl)
+        (compRename_bindV _ (compRename_queryPrim _ rfl) rfl)))
+
+private theorem isAdvPowsC_ren (K : ℕ)
+    {Γ₂ Γ₂' Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {pows₁ : Var Γ₂ _} [h₂ : Ext Γ₂ Δ₁]
+    {pows₂ : Var Γ₂' _} [h₂' : Ext Γ₂' Δ₂]
+    {pk₁ : Expr pqxdhOps Δ₁ _} {pk₂ : Expr pqxdhOps Δ₂ _}
+    (hpows : ξ (h₂.wk pows₁) = h₂'.wk pows₂) (hpk : exprRename ξ pk₁ = pk₂) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.isAdvPowsC K pows₁ pk₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.isAdvPowsC K pows₂ pk₂ := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.isAdvPowsC]
+  exact compRename_bindV ξ (compRename_queryPrim ξ hpk) (compRename_ret _ (by ren_expr [hpows]))
+
+private theorem isGameSpkC_ren (S : Setup) (K : ℕ)
+    {Γ₁ Γ₁' Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {st₁ : Var Γ₁ authStateTy} [h₁ : Ext Γ₁ Δ₁]
+    {st₂ : Var Γ₁' authStateTy} [h₁' : Ext Γ₁' Δ₂]
+    {pk₁ : Expr pqxdhOps Δ₁ _} {pk₂ : Expr pqxdhOps Δ₂ _}
+    (hst : ξ (h₁.wk st₁) = h₁'.wk st₂) (hpk : exprRename ξ pk₁ = pk₂) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.isGameSpkC S K st₁ pk₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.isGameSpkC S K st₂ pk₂ := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.isGameSpkC]
+  exact compRename_letV ξ hpk
+    (compRename_anyMV _ (by ren_expr [hst])
+      (compRename_bindV _ (compRename_queryPrim _ rfl)
+        (compRename_bindV _ (compRename_queryPrim _ rfl) rfl)))
+
+private theorem isGameOpkC_ren (S : Setup) (K : ℕ)
+    {Γ₁ Γ₁' Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {st₁ : Var Γ₁ authStateTy} [h₁ : Ext Γ₁ Δ₁]
+    {st₂ : Var Γ₁' authStateTy} [h₁' : Ext Γ₁' Δ₂]
+    {pk₁ : Expr pqxdhOps Δ₁ _} {pk₂ : Expr pqxdhOps Δ₂ _}
+    (hst : ξ (h₁.wk st₁) = h₁'.wk st₂) (hpk : exprRename ξ pk₁ = pk₂) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.isGameOpkC S K st₁ pk₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.isGameOpkC S K st₂ pk₂ := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.isGameOpkC]
+  exact compRename_letV ξ hpk
+    (compRename_anyMV _ (by ren_expr [hst])
+      (compRename_bindV _ (compRename_queryPrim _ rfl)
+        (compRename_bindV _ (compRename_queryPrim _ rfl) rfl)))
+
+private theorem koskBundleOkPowsC_ren (S : Setup) (K : ℕ)
+    {Γ₁ Γ₂ Γ₃ Γ₁' Γ₂' Γ₃' Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {st₁ : Var Γ₁ authStateTy} {pows₁ : Var Γ₂ _} {bu₁ : Var Γ₃ _}
+    [h₁ : Ext Γ₁ Δ₁] [h₂ : Ext Γ₂ Δ₁] [h₃ : Ext Γ₃ Δ₁]
+    {st₂ : Var Γ₁' authStateTy} {pows₂ : Var Γ₂' _} {bu₂ : Var Γ₃' _}
+    [h₁' : Ext Γ₁' Δ₂] [h₂' : Ext Γ₂' Δ₂] [h₃' : Ext Γ₃' Δ₂]
+    (hst : ξ (h₁.wk st₁) = h₁'.wk st₂)
+    (hpows : ξ (h₂.wk pows₁) = h₂'.wk pows₂)
+    (hbu : ξ (h₃.wk bu₁) = h₃'.wk bu₂) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.koskBundleOkPowsC S K st₁ pows₁ bu₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.koskBundleOkPowsC S K st₂ pows₂ bu₂ := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.koskBundleOkPowsC]
+  exact compRename_bindV ξ (findHonestC_ren S K ξ hst (by ren_expr [hbu]))
+    (compRename_bindV _ (isAdvPowsC_ren K _ (by simp only [liftRen_succ, ext_step_wk, hpows]) (by ren_expr [hbu]))
+      (compRename_bindV _ (isGameSpkC_ren S K _ (by simp only [liftRen_succ, ext_step_wk, hst]) (by ren_expr [hbu]))
+        (compRename_bindV _ (isAdvPowsC_ren K _ (by simp only [liftRen_succ, ext_step_wk, hpows]) (by ren_expr [hbu]))
+          (compRename_caseOptV _ (by ren_expr [hbu]) rfl
+            (compRename_bindV _ (isGameOpkC_ren S K _ (by simp only [liftRen_succ, ext_step_wk, hst]) rfl)
+              (compRename_bindV _ (isAdvPowsC_ren K _ (by simp only [liftRen_succ, ext_step_wk, hpows]) rfl) rfl))))))
+
+private theorem koskSenderOkPowsC_ren (S : Setup) (K : ℕ)
+    {Γ₁ Γ₂ Γ₁' Γ₂' Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {st₁ : Var Γ₁ authStateTy} {pows₁ : Var Γ₂ _} [h₁ : Ext Γ₁ Δ₁] [h₂ : Ext Γ₂ Δ₁]
+    {st₂ : Var Γ₁' authStateTy} {pows₂ : Var Γ₂' _} [h₁' : Ext Γ₁' Δ₂] [h₂' : Ext Γ₂' Δ₂]
+    {ik₁ : Expr pqxdhOps Δ₁ _} {ik₂ : Expr pqxdhOps Δ₂ _}
+    (hst : ξ (h₁.wk st₁) = h₁'.wk st₂)
+    (hpows : ξ (h₂.wk pows₁) = h₂'.wk pows₂)
+    (hik : exprRename ξ ik₁ = ik₂) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.koskSenderOkPowsC S K st₁ pows₁ ik₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.koskSenderOkPowsC S K st₂ pows₂ ik₂ := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.koskSenderOkPowsC]
+  exact compRename_letV ξ hik
+    (compRename_bindV _ (findHonestC_ren S K _ (by simp only [liftRen_succ, ext_step_wk, hst]) rfl)
+      (compRename_bindV _ (isAdvPowsC_ren K _ (by simp only [liftRen_succ, ext_step_wk, hpows]) rfl) rfl))
+
+private theorem resolveSigPkC_ren (S : Setup) (K : ℕ)
+    {Γ₁ Γ₁' Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {st₁ : Var Γ₁ authStateTy} [h₁ : Ext Γ₁ Δ₁]
+    {st₂ : Var Γ₁' authStateTy} [h₁' : Ext Γ₁' Δ₂]
+    {ik₁ : Expr pqxdhOps Δ₁ _} {ik₂ : Expr pqxdhOps Δ₂ _}
+    (hst : ξ (h₁.wk st₁) = h₁'.wk st₂) (hik : exprRename ξ ik₁ = ik₂) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.resolveSigPkC S K st₁ ik₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.resolveSigPkC S K st₂ ik₂ := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.resolveSigPkC]
+  exact compRename_letV ξ hik
+    (compRename_bindV _ (findHonestC_ren S K _ (by simp only [liftRen_succ, ext_step_wk, hst]) rfl) rfl)
+
+private theorem lookupSpkSkC_ren (S : Setup) (K : ℕ)
+    {Γ₁ Γ₂ Γ₁' Γ₂' Δ₁ Δ₂ : List (Ty pqSig)} (ξ : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {st₁ : Var Γ₁ authStateTy} {pows₁ : Var Γ₂ _} [h₁ : Ext Γ₁ Δ₁] [h₂ : Ext Γ₂ Δ₁]
+    {st₂ : Var Γ₁' authStateTy} {pows₂ : Var Γ₂' _} [h₁' : Ext Γ₁' Δ₂] [h₂' : Ext Γ₂' Δ₂]
+    {pk₁ : Expr pqxdhOps Δ₁ _} {pk₂ : Expr pqxdhOps Δ₂ _}
+    (hst : ξ (h₁.wk st₁) = h₁'.wk st₂)
+    (hpows : ξ (h₂.wk pows₁) = h₂'.wk pows₂)
+    (hpk : exprRename ξ pk₁ = pk₂) :
+    compRename ξ (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.lookupSpkSkC S K st₁ pows₁ pk₁) =
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.lookupSpkSkC S K st₂ pows₂ pk₂ := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.lookupSpkSkC]
+  exact compRename_bindV ξ (compRename_queryPrim ξ hpk)
+    (compRename_bindV _ (compRename_findMV _ (by ren_expr [hst])
+        (compRename_bindV _ (compRename_queryPrim _ rfl) rfl))
+      (compRename_ret _ (by ren_expr [hpows])))
+
 private theorem a1gPre2C_ren (K : ℕ) {Γq Δ : List (Ty pqSig)} [hq : Ext Γq Δ]
     (q : Var Γq authQueryTy) :
     let pa₀   : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] a1gParams2Ty := .zero
@@ -250,20 +725,429 @@ private def gdhStepRen2 {Γq Δ : List (Ty pqSig)} [hq : Ext Γq Δ] (q : Var Γ
     | .zero => .succ .zero
     | .succ x => .succ (.succ (gdhStepRen q x))
 
-set_option maxHeartbeats 800000 in
-set_option maxRecDepth 100000 in
-private theorem fgStep2C_ren (S : Setup) (K : ℕ) {Γq Δ : List (Ty pqSig)} [hq : Ext Γq Δ]
-    (q : Var Γq authQueryTy) :
-    let pa₀  : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] a1gParams2Ty := .zero
-    let sim₀ : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] fgSimTy := .succ .zero
-    let q₀   : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] authQueryTy := .succ (.succ (.succ .zero))
-    compRename (gdhStepRen2 q)
-      (fgStep2C S K (Δ := .unit :: a1gPreOutTy :: [a1gParams2Ty, fgSimTy, .nat, authQueryTy])
-        pa₀ sim₀ q₀) =
-    fgStep2C S K (Δ := .unit :: a1gPreOutTy :: .nat :: fgSimTy :: a1gParams2Ty :: Δ)
-      (.zero : Var (a1gParams2Ty :: Δ) _)
-      (.zero : Var (fgSimTy :: a1gParams2Ty :: Δ) _)
-      q := rfl
+local macro "prove_fgSend2C_ren" : tactic => `(tactic| (
+  dsimp only [fgSend2C]
+  refine compRename_iteC _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_iteC _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_iteC _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_caseOptV _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_bindV _ (by rw [compRename_liftChal]; exact congrArg Comp.liftChal (findHonestC_ren _ _ _ rfl rfl)) ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_iteC _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_bindV _ (by rw [compRename_liftChal]; exact congrArg Comp.liftChal (koskBundleOkPowsC_ren _ _ _ rfl rfl rfl)) ?_
+  refine compRename_iteC _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_bindV _ rfl ?_
+  refine compRename_bindV _ rfl ?_
+  refine compRename_bindV _ rfl ?_
+  refine compRename_bindV _ rfl ?_
+  refine compRename_bindV _ (by rw [compRename_liftChal]; exact congrArg Comp.liftChal (resolveSigPkC_ren _ _ _ rfl rfl)) ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_iteC _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_caseOptV _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_bindV _ (by rw [compRename_liftChal]; exact congrArg Comp.liftChal (lookupSpkSkC_ren _ _ _ rfl rfl rfl)) ?_
+  refine compRename_bindV _ (twoSideC_ren _ rfl) ?_
+  refine compRename_bindV _ (twoSideC_ren _ rfl) ?_
+  refine compRename_bindV _ (twoSideC_ren _ rfl) ?_
+  refine compRename_bindV _ (twoSideOptC_ren _ rfl) ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_bindV _ (patchC_ren _ _ rfl rfl) ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_bindV _ (mkSecretPosC_ren _ rfl) ?_
+  refine compRename_bindV _ (rootPatchC_ren _ _ rfl rfl rfl) ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_caseOptV _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_letV _ rfl ?_
+  exact compRename_ret _ rfl))
+
+local macro "prove_fgRecvB_ren" : tactic => `(tactic| (
+  dsimp only [fgRecvB]
+  refine compRename_iteC _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_letV _ rfl ?_
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fgRecvC]
+  refine compRename_letV _ rfl ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_iteC _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_iteC _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_bindV _ (by rw [compRename_liftChal]; exact congrArg Comp.liftChal (koskSenderOkPowsC_ren _ _ _ rfl rfl rfl)) ?_
+  refine compRename_iteC _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_caseOptV _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_caseOptV _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_bindV _ rfl ?_
+  refine compRename_caseOptV _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_iteC _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_caseOptV _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_bindV _ (twoSideOptC_ren _ rfl) ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_bindV _ (twoSideC_ren _ rfl) ?_
+  refine compRename_bindV _ (twoSideC_ren _ rfl) ?_
+  refine compRename_bindV _ (twoSideC_ren _ rfl) ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_bindV _ (patchC_ren _ _ rfl rfl) ?_
+  refine compRename_bindV _ (twoSideC_ren _ rfl) ?_
+  refine compRename_bindV _ (rootPatchC_ren _ _ rfl rfl rfl) ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_caseOptV _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_bindV _ (compRename_queryPrimC _ rfl) ?_
+  refine compRename_caseOptV _ rfl (compRename_ret _ rfl) ?_
+  refine compRename_bindV _ (by rw [compRename_liftChal]; exact congrArg Comp.liftChal (findHonestC_ren _ _ _ rfl rfl)) ?_
+  refine compRename_letV _ rfl ?_
+  exact compRename_ret _ rfl))
+
+private def send3Ren {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)}
+    [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ] [h₃ : Ext Γ₃ Δ]
+    (pa : Var Γ₁ a1gParams2Ty) (sim : Var Γ₂ fgSimTy) (x : Var Γ₃ sendQTy)
+    {a : Ty pqSig} (w : Var [sendQTy, a1gParams2Ty, fgSimTy] a) : Var Δ a :=
+  match w with
+  | .zero => h₃.wk x
+  | .succ w => match w with
+    | .zero => h₁.wk pa
+    | .succ w => match w with
+      | .zero => h₂.wk sim
+
+private def recv2Ren {Γ₁ Γ₂ Δ : List (Ty pqSig)} [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ]
+    (sim : Var Γ₁ fgSimTy) (x : Var Γ₂ recvQTy)
+    {a : Ty pqSig} (w : Var [recvQTy, fgSimTy] a) : Var Δ a :=
+  match w with
+  | .zero => h₂.wk x
+  | .succ w => match w with
+    | .zero => h₁.wk sim
+
+attribute [local irreducible]
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.findHonestC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.koskBundleOkPowsC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.koskSenderOkPowsC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.resolveSigPkC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.lookupSpkSkC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.twoSideC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.twoSideOptC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.mkSecretPosC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.patchC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.rootPatchC in
+private theorem fgSend2C_ren3 (S : Setup) (K : ℕ) (opk : Bool)
+    {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ]
+    (pa : Var Γ₁ a1gParams2Ty) (sim : Var Γ₂ fgSimTy) (x : Var Γ₃ sendQTy) :
+    compRename (send3Ren pa sim x)
+      (fgSend2C S K opk (Δ := [sendQTy, a1gParams2Ty, fgSimTy])
+        (.succ .zero : Var [sendQTy, a1gParams2Ty, fgSimTy] _)
+        (.succ (.succ .zero) : Var [sendQTy, a1gParams2Ty, fgSimTy] _)
+        (.zero : Var [sendQTy, a1gParams2Ty, fgSimTy] _)) =
+    fgSend2C S K opk (Δ := Δ) pa sim x := by
+  cases opk <;> prove_fgSend2C_ren
+
+attribute [local irreducible]
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.findHonestC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.koskBundleOkPowsC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.koskSenderOkPowsC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.resolveSigPkC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.lookupSpkSkC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.twoSideC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.twoSideOptC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.mkSecretPosC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.patchC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.rootPatchC in
+private theorem fgRecvB_ren2 (S : Setup) (K : ℕ) (opk : Bool)
+    {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
+    (sim : Var Γ₁ fgSimTy) (x : Var Γ₂ recvQTy) :
+    compRename (recv2Ren sim x)
+      (fgRecvB S K opk (Δ := [recvQTy, fgSimTy])
+        (.succ .zero : Var [recvQTy, fgSimTy] _)
+        (.zero : Var [recvQTy, fgSimTy] _)) =
+    fgRecvB S K opk (Δ := Δ) sim x := by
+  cases opk <;> prove_fgRecvB_ren
+
+private theorem eval_caseSumV_congr_gdh {Δ₁ Δ₂ : List (Ty pqSig)} {A B R : Ty pqSig}
+    {e₁ : Expr pqxdhOps Δ₁ (.sum A B)} {e₂ : Expr pqxdhOps Δ₂ (.sum A B)}
+    {l₁ : Var (A :: Δ₁) A → Comp pqxdhOps pqGapDhIface (A :: Δ₁) R}
+    {l₂ : Var (A :: Δ₂) A → Comp pqxdhOps pqGapDhIface (A :: Δ₂) R}
+    {r₁ : Var (B :: Δ₁) B → Comp pqxdhOps pqGapDhIface (B :: Δ₁) R}
+    {r₂ : Var (B :: Δ₂) B → Comp pqxdhOps pqGapDhIface (B :: Δ₂) R}
+    {ρ₁ : Env Δ₁} {ρ₂ : Env Δ₂}
+    (he : e₁.eval ρ₁ = e₂.eval ρ₂)
+    (hl : ∀ a, (l₁ .zero).eval (.cons a ρ₁) = (l₂ .zero).eval (.cons a ρ₂))
+    (hr : ∀ b, (r₁ .zero).eval (.cons b ρ₁) = (r₂ .zero).eval (.cons b ρ₂)) :
+    (caseSumV e₁ l₁ r₁).eval ρ₁ = (caseSumV e₂ l₂ r₂).eval ρ₂ := by
+  simp only [caseSumV, Comp.caseSumC, Comp.eval, he]
+  cases e₂.eval ρ₂ with
+  | inl a => exact hl a
+  | inr b => exact hr b
+
+private def twoVarRenT {A B : Ty pqSig} {Δ : List (Ty pqSig)}
+    (a : Var Δ A) (b : Var Δ B) : ∀ {t}, Var [A, B] t → Var Δ t
+  | _, .zero => a
+  | _, .succ .zero => b
+
+attribute [local irreducible]
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.mkSecretPosC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.patchC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.rootPatchC in
+private theorem fgRoC_ren2 (K : ℕ) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
+    (sim : Var Γ₁ fgSimTy) (x : Var Γ₂ (_root_.SignalPqxdh.LegacyCosted.B 192)) :
+    compRename (twoVarRenT (Ext.wk x) (Ext.wk sim))
+      (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fgRoC K
+        (Δ := [_root_.SignalPqxdh.LegacyCosted.B 192, fgSimTy])
+        (.succ .zero : Var [_root_.SignalPqxdh.LegacyCosted.B 192, fgSimTy] _)
+        (.zero : Var [_root_.SignalPqxdh.LegacyCosted.B 192, fgSimTy] _)) =
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fgRoC K (Δ := Δ) sim x := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fgRoC]
+  refine compRename_letV _ rfl ?_
+  refine compRename_iteC _ rfl ?_ rfl
+  refine compRename_bindV _ (mkSecretPosC_ren _ rfl) ?_
+  refine compRename_bindV _ (mkSecretPosC_ren _ rfl) ?_
+  refine compRename_bindV _ (mkSecretPosC_ren _ rfl) ?_
+  refine compRename_bindV _ (compRename_iteC _ rfl (compRename_bindV _ (mkSecretPosC_ren _ rfl) rfl) rfl) ?_
+  refine compRename_letV _ rfl ?_
+  refine compRename_bindV _ (patchC_ren _ _ rfl rfl) ?_
+  rfl
+
+attribute [local irreducible]
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.mkSecretPosC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.rootPatchC in
+private theorem fgRoRootC_ren2 (K : ℕ) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
+    (sim : Var Γ₁ fgSimTy) (x : Var Γ₂ (.prod (_root_.SignalPqxdh.LegacyCosted.B 32) (_root_.SignalPqxdh.LegacyCosted.B 32))) :
+    compRename (twoVarRenT (Ext.wk x) (Ext.wk sim))
+      (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fgRoRootC K
+        (Δ := [.prod (_root_.SignalPqxdh.LegacyCosted.B 32) (_root_.SignalPqxdh.LegacyCosted.B 32), fgSimTy])
+        (.succ .zero : Var [.prod (_root_.SignalPqxdh.LegacyCosted.B 32) (_root_.SignalPqxdh.LegacyCosted.B 32), fgSimTy] _)
+        (.zero : Var [.prod (_root_.SignalPqxdh.LegacyCosted.B 32) (_root_.SignalPqxdh.LegacyCosted.B 32), fgSimTy] _)) =
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fgRoRootC K (Δ := Δ) sim x := by
+  dsimp only [_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fgRoRootC]
+  refine compRename_bindV _ (mkSecretPosC_ren _ rfl) ?_
+  refine compRename_bindV _ (rootPatchC_ren _ _ rfl rfl rfl) ?_
+  rfl
+
+private def arm3RenT {X : Ty pqSig} {Δ' : List (Ty pqSig)}
+    (x : Var Δ' X) (p : Var Δ' a1gParams2Ty) (s : Var Δ' fgSimTy)
+    {t : Ty pqSig} (w : Var [X, a1gParams2Ty, fgSimTy] t) : Var Δ' t :=
+  match w with
+  | .zero => x
+  | .succ w => match w with
+    | .zero => p
+    | .succ w => match w with
+      | .zero => s
+
+private theorem caseSumV_inl_gdh {Δ : List (Ty pqSig)} {A B R : Ty pqSig}
+    {e : Expr pqxdhOps Δ (.sum A B)} {a : A.denote}
+    (l : Var (A :: Δ) A → Comp pqxdhOps pqGapDhIface (A :: Δ) R)
+    (r : Var (B :: Δ) B → Comp pqxdhOps pqGapDhIface (B :: Δ) R)
+    (ρ : Env Δ) (he : e.eval ρ = .inl a) :
+    (caseSumV e l r).eval ρ = (l .zero).eval (.cons a ρ) := by
+  simp only [caseSumV, Comp.caseSumC, Comp.eval, he]
+
+private theorem caseSumV_inr_gdh {Δ : List (Ty pqSig)} {A B R : Ty pqSig}
+    {e : Expr pqxdhOps Δ (.sum A B)} {b : B.denote}
+    (l : Var (A :: Δ) A → Comp pqxdhOps pqGapDhIface (A :: Δ) R)
+    (r : Var (B :: Δ) B → Comp pqxdhOps pqGapDhIface (B :: Δ) R)
+    (ρ : Env Δ) (he : e.eval ρ = .inr b) :
+    (caseSumV e l r).eval ρ = (r .zero).eval (.cons b ρ) := by
+  simp only [caseSumV, Comp.caseSumC, Comp.eval, he]
+
+attribute [local irreducible]
+  fgSend2C fgRecvB
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fgRoC
+  _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fgRoRootC in
+private theorem fgStep2C_eval_congr_step (S : Setup) (K : ℕ)
+    {Γq Δ : List (Ty pqSig)} [Ext Γq Δ]
+    (q : Var Γq authQueryTy)
+    (ρ₁ : Env (.unit :: a1gPreOutTy :: .nat :: fgSimTy :: a1gParams2Ty :: Δ))
+    (ρ₂ : Env (.unit :: a1gPreOutTy :: [a1gParams2Ty, fgSimTy, .nat, authQueryTy]))
+    (hEnv : ∀ {t} (w : Var (.unit :: a1gPreOutTy :: [a1gParams2Ty, fgSimTy, .nat, authQueryTy]) t),
+      ρ₁.get (liftRen (liftRen (gdhStepRen (Δ := Δ) q)) w) = ρ₂.get w) :
+    (fgStep2C S K (Δ := .unit :: a1gPreOutTy :: .nat :: fgSimTy :: a1gParams2Ty :: Δ)
+      (.zero : Var (a1gParams2Ty :: Δ) _) (.zero : Var (fgSimTy :: a1gParams2Ty :: Δ) _) q).eval ρ₁ =
+    (fgStep2C S K (Δ := .unit :: a1gPreOutTy :: [a1gParams2Ty, fgSimTy, .nat, authQueryTy])
+      (.zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _)
+      (.succ .zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _)
+      (.succ (.succ (.succ .zero)) : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _)).eval ρ₂ := by
+  let r0 : ∀ {t}, Var (.unit :: a1gPreOutTy :: [a1gParams2Ty, fgSimTy, .nat, authQueryTy]) t →
+      Var (.unit :: a1gPreOutTy :: .nat :: fgSimTy :: a1gParams2Ty :: Δ) t :=
+    liftRen (liftRen (gdhStepRen (Δ := Δ) q))
+  have hLift : ∀ {A : Ty pqSig} {Γ₁ Γ₂ : List (Ty pqSig)}
+      (r : ∀ {t}, Var Γ₂ t → Var Γ₁ t) (e₁ : Env Γ₁) (e₂ : Env Γ₂),
+      (∀ {t} (w : Var Γ₂ t), e₁.get (r w) = e₂.get w) →
+      ∀ (a : A.denote) {t} (w : Var (A :: Γ₂) t),
+        (Env.cons a e₁).get (liftRen r w) = (Env.cons a e₂).get w := by
+    intro A Γ₁ Γ₂ r e₁ e₂ h a t w
+    cases w with | zero => rfl | succ w => exact h w
+  have hArm : ∀ {Γ₁ Γ₂ : List (Ty pqSig)} (r : ∀ {t}, Var Γ₂ t → Var Γ₁ t)
+      {c₁ : Comp pqxdhOps pqGapDhIface Γ₁ _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.RSF}
+      {c₂ : Comp pqxdhOps pqGapDhIface Γ₂ _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.RSF}
+      (e₁ : Env Γ₁) (e₂ : Env Γ₂),
+      compRename r c₂ = c₁ →
+      (∀ {t} (w : Var Γ₂ t), e₁.get (r w) = e₂.get w) →
+      c₁.eval e₁ = c₂.eval e₂ := by
+    intro Γ₁ Γ₂ r c₁ c₂ e₁ e₂ hc he
+    rw [← hc]
+    exact compRename_eval c₂ r e₂ e₁ he
+  have hSend : ∀ (opk : Bool) {Δ₁' Δ₂' : List (Ty pqSig)}
+      [Ext (a1gParams2Ty :: Δ) Δ₁'] [Ext (fgSimTy :: a1gParams2Ty :: Δ) Δ₁']
+      [Ext [a1gParams2Ty, fgSimTy, .nat, authQueryTy] Δ₂']
+      (x : sendQTy.denote) (e₁ : Env Δ₁') (e₂ : Env Δ₂'),
+      (v (.zero : Var (a1gParams2Ty :: Δ) _)).eval e₁ =
+        (v (.zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _)).eval e₂ →
+      (v (.zero : Var (fgSimTy :: a1gParams2Ty :: Δ) _)).eval e₁ =
+        (v (.succ .zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _)).eval e₂ →
+      (fgSend2C S K opk (Γ₃ := sendQTy :: Δ₁') (Δ := sendQTy :: Δ₁')
+        (.zero : Var (a1gParams2Ty :: Δ) _) (.zero : Var (fgSimTy :: a1gParams2Ty :: Δ) _) .zero).eval (.cons x e₁) =
+      (fgSend2C S K opk (Γ₃ := sendQTy :: Δ₂') (Δ := sendQTy :: Δ₂')
+        (.zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _)
+        (.succ .zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _) .zero).eval (.cons x e₂) := by
+    intro opk Δ₁' Δ₂' _ _ _ x e₁ e₂ hp hs
+    rw [← fgSend2C_ren3 S K opk (Γ₃ := sendQTy :: Δ₁') _ _ .zero,
+        ← fgSend2C_ren3 S K opk (Γ₃ := sendQTy :: Δ₂') _ _ .zero]
+    rw [compRename_eval _ _ (.cons x (.cons ((v (.zero : Var (a1gParams2Ty :: Δ) _)).eval e₁) (.cons ((v (.zero : Var (fgSimTy :: a1gParams2Ty :: Δ) _)).eval e₁) .nil))) (.cons x e₁)
+          (fun w => by cases w with | zero => rfl | succ w => cases w with | zero => rfl | succ w => cases w with | zero => rfl | succ z => nomatch z),
+        compRename_eval _ _ (.cons x (.cons ((v (.zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _)).eval e₂) (.cons ((v (.succ .zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _)).eval e₂) .nil))) (.cons x e₂)
+          (fun w => by cases w with | zero => rfl | succ w => cases w with | zero => rfl | succ w => cases w with | zero => rfl | succ z => nomatch z),
+        hp, hs]
+  have hRecv : ∀ (opk : Bool) {Δ₁' Δ₂' : List (Ty pqSig)}
+      [Ext (fgSimTy :: a1gParams2Ty :: Δ) Δ₁'] [Ext [a1gParams2Ty, fgSimTy, .nat, authQueryTy] Δ₂']
+      (x : recvQTy.denote) (e₁ : Env Δ₁') (e₂ : Env Δ₂'),
+      (v (.zero : Var (fgSimTy :: a1gParams2Ty :: Δ) _)).eval e₁ =
+        (v (.succ .zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _)).eval e₂ →
+      (fgRecvB S K opk (Γ₂ := recvQTy :: Δ₁') (Δ := recvQTy :: Δ₁')
+        (.zero : Var (fgSimTy :: a1gParams2Ty :: Δ) _) .zero).eval (.cons x e₁) =
+      (fgRecvB S K opk (Γ₂ := recvQTy :: Δ₂') (Δ := recvQTy :: Δ₂')
+        (.succ .zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _) .zero).eval (.cons x e₂) := by
+    intro opk Δ₁' Δ₂' _ _ x e₁ e₂ hs
+    rw [← fgRecvB_ren2 S K opk (Γ₂ := recvQTy :: Δ₁') _ .zero,
+        ← fgRecvB_ren2 S K opk (Γ₂ := recvQTy :: Δ₂') _ .zero]
+    rw [compRename_eval _ _ (.cons x (.cons ((v (.zero : Var (fgSimTy :: a1gParams2Ty :: Δ) _)).eval e₁) .nil)) (.cons x e₁)
+          (fun w => by cases w with | zero => rfl | succ w => cases w with | zero => rfl | succ z => nomatch z),
+        compRename_eval _ _ (.cons x (.cons ((v (.succ .zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _)).eval e₂) .nil)) (.cons x e₂)
+          (fun w => by cases w with | zero => rfl | succ w => cases w with | zero => rfl | succ z => nomatch z),
+        hs]
+  have hRo : ∀ {Δ₁' Δ₂' : List (Ty pqSig)}
+      [Ext (fgSimTy :: a1gParams2Ty :: Δ) Δ₁'] [Ext [a1gParams2Ty, fgSimTy, .nat, authQueryTy] Δ₂']
+      (x : (_root_.SignalPqxdh.LegacyCosted.B 192).denote) (e₁ : Env Δ₁') (e₂ : Env Δ₂'),
+      (v (.zero : Var (fgSimTy :: a1gParams2Ty :: Δ) _)).eval e₁ =
+        (v (.succ .zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _)).eval e₂ →
+      (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fgRoC K
+        (Γ₂ := _root_.SignalPqxdh.LegacyCosted.B 192 :: Δ₁')
+        (Δ := _root_.SignalPqxdh.LegacyCosted.B 192 :: Δ₁')
+        (.zero : Var (fgSimTy :: a1gParams2Ty :: Δ) _) .zero).eval (.cons x e₁) =
+      (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fgRoC K
+        (Γ₂ := _root_.SignalPqxdh.LegacyCosted.B 192 :: Δ₂')
+        (Δ := _root_.SignalPqxdh.LegacyCosted.B 192 :: Δ₂')
+        (.succ .zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _) .zero).eval (.cons x e₂) := by
+    intro Δ₁' Δ₂' _ _ x e₁ e₂ hs
+    rw [← fgRoC_ren2 K (Γ₂ := _root_.SignalPqxdh.LegacyCosted.B 192 :: Δ₁') _ .zero,
+        ← fgRoC_ren2 K (Γ₂ := _root_.SignalPqxdh.LegacyCosted.B 192 :: Δ₂') _ .zero]
+    rw [compRename_eval _ _ (.cons x (.cons ((v (.zero : Var (fgSimTy :: a1gParams2Ty :: Δ) _)).eval e₁) .nil)) (.cons x e₁)
+          (fun w => by cases w with | zero => rfl | succ w => cases w with | zero => rfl | succ z => nomatch z),
+        compRename_eval _ _ (.cons x (.cons ((v (.succ .zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _)).eval e₂) .nil)) (.cons x e₂)
+          (fun w => by cases w with | zero => rfl | succ w => cases w with | zero => rfl | succ z => nomatch z),
+        hs]
+  have hRoRoot : ∀ {Δ₁' Δ₂' : List (Ty pqSig)}
+      [Ext (fgSimTy :: a1gParams2Ty :: Δ) Δ₁'] [Ext [a1gParams2Ty, fgSimTy, .nat, authQueryTy] Δ₂']
+      (x : (Ty.prod (_root_.SignalPqxdh.LegacyCosted.B 32) (_root_.SignalPqxdh.LegacyCosted.B 32)).denote)
+      (e₁ : Env Δ₁') (e₂ : Env Δ₂'),
+      (v (.zero : Var (fgSimTy :: a1gParams2Ty :: Δ) _)).eval e₁ =
+        (v (.succ .zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _)).eval e₂ →
+      (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fgRoRootC K
+        (Γ₂ := .prod (_root_.SignalPqxdh.LegacyCosted.B 32) (_root_.SignalPqxdh.LegacyCosted.B 32) :: Δ₁')
+        (Δ := .prod (_root_.SignalPqxdh.LegacyCosted.B 32) (_root_.SignalPqxdh.LegacyCosted.B 32) :: Δ₁')
+        (.zero : Var (fgSimTy :: a1gParams2Ty :: Δ) _) .zero).eval (.cons x e₁) =
+      (_root_.SignalPqxdh.Security.ReductionDsl.AuthHs.fgRoRootC K
+        (Γ₂ := .prod (_root_.SignalPqxdh.LegacyCosted.B 32) (_root_.SignalPqxdh.LegacyCosted.B 32) :: Δ₂')
+        (Δ := .prod (_root_.SignalPqxdh.LegacyCosted.B 32) (_root_.SignalPqxdh.LegacyCosted.B 32) :: Δ₂')
+        (.succ .zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _) .zero).eval (.cons x e₂) := by
+    intro Δ₁' Δ₂' _ _ x e₁ e₂ hs
+    rw [← fgRoRootC_ren2 K (Γ₂ := .prod (_root_.SignalPqxdh.LegacyCosted.B 32) (_root_.SignalPqxdh.LegacyCosted.B 32) :: Δ₁') _ .zero,
+        ← fgRoRootC_ren2 K (Γ₂ := .prod (_root_.SignalPqxdh.LegacyCosted.B 32) (_root_.SignalPqxdh.LegacyCosted.B 32) :: Δ₂') _ .zero]
+    rw [compRename_eval _ _ (.cons x (.cons ((v (.zero : Var (fgSimTy :: a1gParams2Ty :: Δ) _)).eval e₁) .nil)) (.cons x e₁)
+          (fun w => by cases w with | zero => rfl | succ w => cases w with | zero => rfl | succ z => nomatch z),
+        compRename_eval _ _ (.cons x (.cons ((v (.succ .zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _)).eval e₂) .nil)) (.cons x e₂)
+          (fun w => by cases w with | zero => rfl | succ w => cases w with | zero => rfl | succ z => nomatch z),
+        hs]
+  have hpa : (v (.zero : Var (a1gParams2Ty :: Δ) _)).eval ρ₁ =
+      (v (.zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _)).eval ρ₂ :=
+    hEnv (.succ (.succ .zero))
+  have hsim : (v (.zero : Var (fgSimTy :: a1gParams2Ty :: Δ) _)).eval ρ₁ =
+      (v (.succ .zero : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _)).eval ρ₂ :=
+    hEnv (.succ (.succ (.succ .zero)))
+  have hq : (v q).eval ρ₁ =
+      (v (.succ (.succ (.succ .zero)) : Var [a1gParams2Ty, fgSimTy, .nat, authQueryTy] _)).eval ρ₂ :=
+    hEnv (.succ (.succ (.succ (.succ (.succ .zero)))))
+  have hCase : ∀ {A B C : Ty pqSig} {Γ₁ Γ₂ : List (Ty pqSig)}
+      {s₁ : Expr pqxdhOps Γ₁ (A.sum B)} {s₂ : Expr pqxdhOps Γ₂ (A.sum B)}
+      {f₁ : Var (A :: Γ₁) A → Comp pqxdhOps pqGapDhIface (A :: Γ₁) C}
+      {f₂ : Var (A :: Γ₂) A → Comp pqxdhOps pqGapDhIface (A :: Γ₂) C}
+      {g₁ : Var (B :: Γ₁) B → Comp pqxdhOps pqGapDhIface (B :: Γ₁) C}
+      {g₂ : Var (B :: Γ₂) B → Comp pqxdhOps pqGapDhIface (B :: Γ₂) C}
+      {e₁ : Env Γ₁} {e₂ : Env Γ₂},
+      s₁.eval e₁ = s₂.eval e₂ →
+      (∀ a, (f₁ .zero).eval (.cons a e₁) = (f₂ .zero).eval (.cons a e₂)) →
+      (∀ b, (g₁ .zero).eval (.cons b e₁) = (g₂ .zero).eval (.cons b e₂)) →
+      (caseSumV s₁ f₁ g₁).eval e₁ = (caseSumV s₂ f₂ g₂).eval e₂ := by
+    intro A B C Γ₁ Γ₂ s₁ s₂ f₁ f₂ g₁ g₂ e₁ e₂ hs hf hg
+    rcases h : s₁.eval e₁ with a | b
+    · rw [caseSumV_inl_gdh _ _ _ h, caseSumV_inl_gdh _ _ _ (hs.symm.trans h)]; exact hf a
+    · rw [caseSumV_inr_gdh _ _ _ h, caseSumV_inr_gdh _ _ _ (hs.symm.trans h)]; exact hg b
+  dsimp only [fgStep2C]
+  refine hCase hq
+    (fun u => hArm (liftRen r0) _ _ rfl (fun {t} w => hLift r0 _ _ hEnv u (t := t) w))
+    (fun q1 => ?_)
+  have h1 := fun {t} w => hLift r0 _ _ hEnv q1 (t := t) w
+  refine hCase rfl
+    (fun u => hArm (liftRen (liftRen r0)) _ _ rfl (fun {t} w => hLift _ _ _ h1 u (t := t) w))
+    (fun q2 => ?_)
+  have h2 := fun {t} w => hLift _ _ _ h1 q2 (t := t) w
+  refine hCase rfl
+    (fun x => hArm (liftRen (liftRen (liftRen r0))) _ _ rfl (fun {t} w => hLift _ _ _ h2 x (t := t) w))
+    (fun q3 => ?_)
+  have h3 := fun {t} w => hLift _ _ _ h2 q3 (t := t) w
+  refine hCase rfl
+    (fun x => hArm (liftRen (liftRen (liftRen (liftRen r0)))) _ _ rfl (fun {t} w => hLift _ _ _ h3 x (t := t) w))
+    (fun q4 => ?_)
+  have h4 := fun {t} w => hLift _ _ _ h3 q4 (t := t) w
+  refine hCase rfl (fun x => hSend true x _ _ hpa hsim) (fun q5 => ?_)
+  have h5 := fun {t} w => hLift _ _ _ h4 q5 (t := t) w
+  refine hCase rfl (fun x => hSend false x _ _ hpa hsim) (fun q6 => ?_)
+  have h6 := fun {t} w => hLift _ _ _ h5 q6 (t := t) w
+  refine hCase rfl (fun x => hRecv true x _ _ hsim) (fun q7 => ?_)
+  have h7 := fun {t} w => hLift _ _ _ h6 q7 (t := t) w
+  refine hCase rfl (fun x => hRecv false x _ _ hsim) (fun q8 => ?_)
+  have h8 := fun {t} w => hLift _ _ _ h7 q8 (t := t) w
+  refine hCase rfl (fun x => hRo x _ _ hsim) (fun q9 => ?_)
+  have h9 := fun {t} w => hLift _ _ _ h8 q9 (t := t) w
+  refine hCase rfl (fun x => hRoRoot x _ _ hsim) (fun q10 => ?_)
+  have h10 := fun {t} w => hLift _ _ _ h9 q10 (t := t) w
+  refine hCase rfl
+    (fun x => hArm (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen r0))))))))))) _ _ rfl (fun {t} w => hLift _ _ _ h10 x (t := t) w))
+    (fun x => hArm (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen (liftRen r0))))))))))) _ _ rfl (fun {t} w => hLift _ _ _ h10 x (t := t) w))
+
+end
 
 private theorem a1gStep2C_eval_split (S : Setup) (b : QueryBudget)
     {Γs Γq Δ : List (Ty pqSig)} [hst : Ext Γs Δ] [hq : Ext Γq Δ]
@@ -344,10 +1228,12 @@ private theorem a1gStep2C_eval_split (S : Setup) (b : QueryBudget)
           (liftGdhComp (fgStep2C S b.q_total
             (Δ := .unit :: a1gPreOutTy :: [a1gParams2Ty, fgSimTy, .nat, authQueryTy])
             pa₀ sim₀ q₀)).eval (.cons u (.cons (Sum.inr u) ρ₀)) := by
-        rw [← fgStep2C_ren S b.q_total q, ← compRename_liftGdhComp]
-        exact compRename_eval _ (gdhStepRen2 q)
-          (.cons u (.cons (Sum.inr u) ρ₀)) (.cons u (.cons (Sum.inr u) env'))
-          (fun w => by
+        rw [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.liftGdhComp_eval,
+            _root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.liftGdhComp_eval]
+        exact congrArg _
+          (fgStep2C_eval_congr_step S b.q_total q
+          (.cons u (.cons (Sum.inr u : a1gPreOutTy.denote) env'))
+          (.cons u (.cons (Sum.inr u : a1gPreOutTy.denote) ρ₀)) (fun w => by
             cases w with
             | zero => rfl
             | succ w => cases w with
@@ -358,7 +1244,9 @@ private theorem a1gStep2C_eval_split (S : Setup) (b : QueryBudget)
                   | zero => rfl
                   | succ w => cases w with
                     | zero => rfl
-                    | succ w => cases w with | zero => rfl | succ z => nomatch z)
+                    | succ w => cases w with
+                      | zero => rfl
+                      | succ z => nomatch z))
       rw [hStep]
       refine bind_congr fun r => ?_
       simp only [map_pure]; rfl
@@ -433,6 +1321,115 @@ private theorem avlSearchPair32C_eval_nil {ι : Type} {T : OracleSpec ι} {I : I
   simp only [avlSearchPair32C, Comp.eval, Expr.eval, pure_bind, Env.get,
     Expr.v0, Expr.v1, Expr.v2, avlRootE, avlShapeE, avlKvE, aop, orBoolE]
 
+private theorem avlSearchB192C_eval_congr {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    (cap : ℕ) {Γ₁ Γ₂ : List (Ty pqAtomicSig)} {V : Ty pqAtomicSig}
+    {tbl₁ : Expr pqAtomicOps Γ₁ (avlTy (_root_.ReductionDsl.B 192) V)}
+    {key₁ : Expr pqAtomicOps Γ₁ (_root_.ReductionDsl.B 192)} {ρ₁ : Env Γ₁}
+    {tbl₂ : Expr pqAtomicOps Γ₂ (avlTy (_root_.ReductionDsl.B 192) V)}
+    {key₂ : Expr pqAtomicOps Γ₂ (_root_.ReductionDsl.B 192)} {ρ₂ : Env Γ₂}
+    (ht : tbl₁.eval ρ₁ = tbl₂.eval ρ₂) (hk : key₁.eval ρ₁ = key₂.eval ρ₂) :
+    (avlSearchB192C (I := I) cap tbl₁ key₁).eval ρ₁ =
+      (avlSearchB192C (I := I) cap tbl₂ key₂).eval ρ₂ := by
+  rw [avlSearchB192C_eval_nil cap tbl₁ key₁ ρ₁, avlSearchB192C_eval_nil cap tbl₂ key₂ ρ₂, ht, hk]
+
+private theorem avlSearchPair32C_eval_congr {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    (cap : ℕ) {Γ₁ Γ₂ : List (Ty pqAtomicSig)} {V : Ty pqAtomicSig}
+    {tbl₁ : Expr pqAtomicOps Γ₁ (avlTy (.prod (_root_.ReductionDsl.B 32) (_root_.ReductionDsl.B 32)) V)}
+    {key₁ : Expr pqAtomicOps Γ₁ (.prod (_root_.ReductionDsl.B 32) (_root_.ReductionDsl.B 32))} {ρ₁ : Env Γ₁}
+    {tbl₂ : Expr pqAtomicOps Γ₂ (avlTy (.prod (_root_.ReductionDsl.B 32) (_root_.ReductionDsl.B 32)) V)}
+    {key₂ : Expr pqAtomicOps Γ₂ (.prod (_root_.ReductionDsl.B 32) (_root_.ReductionDsl.B 32))} {ρ₂ : Env Γ₂}
+    (ht : tbl₁.eval ρ₁ = tbl₂.eval ρ₂) (hk : key₁.eval ρ₁ = key₂.eval ρ₂) :
+    (avlSearchPair32C (I := I) cap tbl₁ key₁).eval ρ₁ =
+      (avlSearchPair32C (I := I) cap tbl₂ key₂).eval ρ₂ := by
+  rw [avlSearchPair32C_eval_nil cap tbl₁ key₁ ρ₁, avlSearchPair32C_eval_nil cap tbl₂ key₂ ρ₂, ht, hk]
+
+private theorem avlInsertAtPathC_eval_congr2 {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
+    (cap : ℕ) {Γ₁ Γ₂ : List (Ty pqAtomicSig)} {K V : Ty pqAtomicSig}
+    {tbl₁ : Expr pqAtomicOps Γ₁ (avlTy K V)} {path₁ : Expr pqAtomicOps Γ₁ _}
+    {key₁ : Expr pqAtomicOps Γ₁ K} {val₁ : Expr pqAtomicOps Γ₁ V} {ρ₁ : Env Γ₁}
+    {tbl₂ : Expr pqAtomicOps Γ₂ (avlTy K V)} {path₂ : Expr pqAtomicOps Γ₂ _}
+    {key₂ : Expr pqAtomicOps Γ₂ K} {val₂ : Expr pqAtomicOps Γ₂ V} {ρ₂ : Env Γ₂}
+    (ht : tbl₁.eval ρ₁ = tbl₂.eval ρ₂) (hp : path₁.eval ρ₁ = path₂.eval ρ₂)
+    (hk : key₁.eval ρ₁ = key₂.eval ρ₂) (hv : val₁.eval ρ₁ = val₂.eval ρ₂) :
+    (avlInsertAtPathC (I := I) cap tbl₁ path₁ key₁ val₁).eval ρ₁ =
+      (avlInsertAtPathC (I := I) cap tbl₂ path₂ key₂ val₂).eval ρ₂ := by
+  rw [avlInsertAtPathC_eval_congr cap tbl₁ path₁ key₁ val₁ ρ₁,
+    avlInsertAtPathC_eval_congr cap tbl₂ path₂ key₂ val₂ ρ₂, ht, hp, hk, hv]
+
+private theorem liftGdh1_eval_congr {a b : Ty pqSig} {Γ₁ Γ₂ : List (Ty pqAtomicSig)}
+    (c : Comp pqxdhOps pqGapDhIface [a] b)
+    {e₁ : Expr pqAtomicOps Γ₁ (embedTy a)} {ρ₁ : Env Γ₁}
+    {e₂ : Expr pqAtomicOps Γ₂ (embedTy a)} {ρ₂ : Env Γ₂}
+    (he : e₁.eval ρ₁ = e₂.eval ρ₂) :
+    (liftGdh1 c e₁).eval ρ₁ = (liftGdh1 c e₂).eval ρ₂ := by
+  rw [liftGdh1_eval, liftGdh1_eval, he]
+
+private theorem liftGdh0_eval_congr {b : Ty pqSig} {Γ₁ Γ₂ : List (Ty pqAtomicSig)}
+    (c : Comp pqxdhOps pqGapDhIface [] b) (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂) :
+    (liftGdh0 c).eval ρ₁ = (liftGdh0 c).eval ρ₂ := by
+  rw [liftGdh0_eval, liftGdh0_eval]
+
+private theorem simPrependLogE_eval_congr {Γ₁ Γ₂ : List (Ty pqAtomicSig)}
+    {s₁ : Expr pqAtomicOps Γ₁ (embedTy fgSimTy)} {e₁ : Expr pqAtomicOps Γ₁ (PB 192)} {ρ₁ : Env Γ₁}
+    {s₂ : Expr pqAtomicOps Γ₂ (embedTy fgSimTy)} {e₂ : Expr pqAtomicOps Γ₂ (PB 192)} {ρ₂ : Env Γ₂}
+    (hs : s₁.eval ρ₁ = s₂.eval ρ₂) (he : e₁.eval ρ₁ = e₂.eval ρ₂) :
+    (simPrependLogE s₁ e₁).eval ρ₁ = (simPrependLogE s₂ e₂).eval ρ₂ := by
+  dsimp only [simPrependLogE]; rw [liftExpr2_eval, liftExpr2_eval, hs, he]
+
+private theorem simPrependRawAndLogE_eval_congr {Γ₁ Γ₂ : List (Ty pqAtomicSig)}
+    {s₁ : Expr pqAtomicOps Γ₁ (embedTy fgSimTy)} {e₁ : Expr pqAtomicOps Γ₁ _} {ρ₁ : Env Γ₁}
+    {s₂ : Expr pqAtomicOps Γ₂ (embedTy fgSimTy)} {e₂ : Expr pqAtomicOps Γ₂ _} {ρ₂ : Env Γ₂}
+    (hs : s₁.eval ρ₁ = s₂.eval ρ₂) (he : e₁.eval ρ₁ = e₂.eval ρ₂) :
+    (simPrependRawAndLogE s₁ e₁).eval ρ₁ = (simPrependRawAndLogE s₂ e₂).eval ρ₂ := by
+  dsimp only [simPrependRawAndLogE]; rw [liftExpr2_eval, liftExpr2_eval, hs, he]
+
+private theorem simPrependFgAndLogE_eval_congr {Γ₁ Γ₂ : List (Ty pqAtomicSig)}
+    {s₁ : Expr pqAtomicOps Γ₁ (embedTy fgSimTy)} {e₁ : Expr pqAtomicOps Γ₁ _} {ρ₁ : Env Γ₁}
+    {s₂ : Expr pqAtomicOps Γ₂ (embedTy fgSimTy)} {e₂ : Expr pqAtomicOps Γ₂ _} {ρ₂ : Env Γ₂}
+    (hs : s₁.eval ρ₁ = s₂.eval ρ₂) (he : e₁.eval ρ₁ = e₂.eval ρ₂) :
+    (simPrependFgAndLogE s₁ e₁).eval ρ₁ = (simPrependFgAndLogE s₂ e₂).eval ρ₂ := by
+  dsimp only [simPrependFgAndLogE]; rw [liftExpr2_eval, liftExpr2_eval, hs, he]
+
+private theorem simPrependRootE_eval_congr {Γ₁ Γ₂ : List (Ty pqAtomicSig)}
+    {s₁ : Expr pqAtomicOps Γ₁ (embedTy fgSimTy)} {e₁ : Expr pqAtomicOps Γ₁ _} {ρ₁ : Env Γ₁}
+    {s₂ : Expr pqAtomicOps Γ₂ (embedTy fgSimTy)} {e₂ : Expr pqAtomicOps Γ₂ _} {ρ₂ : Env Γ₂}
+    (hs : s₁.eval ρ₁ = s₂.eval ρ₂) (he : e₁.eval ρ₁ = e₂.eval ρ₂) :
+    (simPrependRootE s₁ e₁).eval ρ₁ = (simPrependRootE s₂ e₂).eval ρ₂ := by
+  dsimp only [simPrependRootE]; rw [liftExpr2_eval, liftExpr2_eval, hs, he]
+
+private theorem eval_bind_congr_at {Γ₁ Γ₂ : List (Ty pqAtomicSig)} {A B : Ty pqAtomicSig}
+    {c₁ : Comp pqAtomicOps pqAuthSigAndDdhIface Γ₁ A} {c₂ : Comp pqAtomicOps pqAuthSigAndDdhIface Γ₂ A}
+    {k₁ : Comp pqAtomicOps pqAuthSigAndDdhIface (A :: Γ₁) B} {k₂ : Comp pqAtomicOps pqAuthSigAndDdhIface (A :: Γ₂) B}
+    {ρ₁ : Env Γ₁} {ρ₂ : Env Γ₂}
+    (hc : c₁.eval ρ₁ = c₂.eval ρ₂)
+    (hk : ∀ a, k₁.eval (.cons a ρ₁) = k₂.eval (.cons a ρ₂)) :
+    (Comp.bind c₁ k₁).eval ρ₁ = (Comp.bind c₂ k₂).eval ρ₂ := by
+  simp only [Comp.eval, hc]; exact congrArg (_ >>= ·) (funext hk)
+
+private theorem eval_bind_ret_congr_at {Γ₁ Γ₂ : List (Ty pqAtomicSig)} {A B : Ty pqAtomicSig}
+    {e₁ : Expr pqAtomicOps Γ₁ A} {e₂ : Expr pqAtomicOps Γ₂ A}
+    {k₁ : Comp pqAtomicOps pqAuthSigAndDdhIface (A :: Γ₁) B} {k₂ : Comp pqAtomicOps pqAuthSigAndDdhIface (A :: Γ₂) B}
+    {ρ₁ : Env Γ₁} {ρ₂ : Env Γ₂}
+    (he : e₁.eval ρ₁ = e₂.eval ρ₂)
+    (hk : ∀ a, k₁.eval (.cons a ρ₁) = k₂.eval (.cons a ρ₂)) :
+    (Comp.bind (.ret e₁) k₁).eval ρ₁ = (Comp.bind (.ret e₂) k₂).eval ρ₂ := by
+  simp only [Comp.eval, pure_bind, he]; exact hk _
+
+private theorem eval_caseOpt_congr_at {Γ₁ Γ₂ : List (Ty pqAtomicSig)} {A B : Ty pqAtomicSig}
+    {e₁ : Expr pqAtomicOps Γ₁ (.opt A)} {e₂ : Expr pqAtomicOps Γ₂ (.opt A)}
+    {n₁ : Comp pqAtomicOps pqAuthSigAndDdhIface Γ₁ B} {n₂ : Comp pqAtomicOps pqAuthSigAndDdhIface Γ₂ B}
+    {s₁ : Comp pqAtomicOps pqAuthSigAndDdhIface (A :: Γ₁) B} {s₂ : Comp pqAtomicOps pqAuthSigAndDdhIface (A :: Γ₂) B}
+    {ρ₁ : Env Γ₁} {ρ₂ : Env Γ₂}
+    (he : e₁.eval ρ₁ = e₂.eval ρ₂)
+    (hn : n₁.eval ρ₁ = n₂.eval ρ₂)
+    (hs : ∀ a, s₁.eval (.cons a ρ₁) = s₂.eval (.cons a ρ₂)) :
+    (Comp.caseOpt e₁ n₁ s₁).eval ρ₁ = (Comp.caseOpt e₂ n₂ s₂).eval ρ₂ := by
+  simp only [Comp.eval, he]; cases e₂.eval ρ₂ with
+  | none => exact hn
+  | some a => exact hs a
+
+attribute [local irreducible] avlSearchB192C avlSearchPair32C avlInsertAtPathC liftGdh1 liftGdh0
+  simPrependLogE simPrependRawAndLogE simPrependFgAndLogE simPrependRootE in
 private theorem fgCoreArm_roQuery_eval_congr (F : AuthKindFuels)
     {Γ₁ Γ₂ : List (Ty pqAtomicSig)}
     (simE₁ : Expr pqAtomicOps Γ₁ (embedTy fgSimTy)) (sigBE₁ : Expr pqAtomicOps Γ₁ .nat)
@@ -445,14 +1442,35 @@ private theorem fgCoreArm_roQuery_eval_congr (F : AuthKindFuels)
     (hAux : auxE₁.eval ρ₁ = auxE₂.eval ρ₂) (hSec : secE₁.eval ρ₁ = secE₂.eval ρ₂) :
     (fgCoreArm_roQuery F simE₁ sigBE₁ auxE₁ secE₁).eval ρ₁ =
       (fgCoreArm_roQuery F simE₂ sigBE₂ auxE₂ secE₂).eval ρ₂ := by
-  simp only [fgCoreArm_roQuery, Comp.eval, Expr.eval, pure_bind, Env.get,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, aop,
-    liftGdh1_eval, liftGdh0_eval, avlSearchB192C_eval_nil, avlInsertAtPathC_eval_congr,
-    aDrKeyAtomicE, simPrependLogE, simPrependRawAndLogE, simPrependFgAndLogE,
-    liftExpr1_eval, liftExpr2_eval,
-    fgAuxMkE, auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE,
-    auxFgRootRoAvlE, auxRawAvlE, hSim, hSigB, hAux, hSec]
+  dsimp only [fgCoreArm_roQuery]
+  refine eval_bind_ret_congr_at (by simp only [Expr.eval, hSim, hSigB, hAux, hSec]) fun tup => ?_
+  refine eval_bind_congr_at (liftGdh1_eval_congr _ rfl) fun pos? => ?_
+  refine eval_caseOpt_congr_at rfl ?_ fun pos => ?_
+  · refine eval_bind_congr_at (avlSearchB192C_eval_congr F.K_cap rfl rfl) fun sr => ?_
+    refine eval_caseOpt_congr_at rfl ?_ fun dk => ?_
+    · refine eval_bind_congr_at (liftGdh0_eval_congr _ _ _) fun dk => ?_
+      refine eval_bind_congr_at (avlInsertAtPathC_eval_congr2 F.K_cap rfl rfl rfl rfl) fun tbl' => ?_
+      dsimp only [Comp.eval, Expr.eval, aDrKeyAtomicE, fgAuxMkE, auxFgSessE, auxFgCtrE, auxFgRoAvlE,
+        auxFgRootSessE, auxFgRootCtrE, auxFgRootRoAvlE, auxRawAvlE, Expr.v1, Expr.v4, Expr.v0, Env.get]
+      exact congrArg pure (Prod.ext rfl (Prod.ext (Prod.ext (simPrependRawAndLogE_eval_congr rfl rfl) rfl) rfl))
+    · dsimp only [Comp.eval, Expr.eval, aDrKeyAtomicE, Expr.v0, Expr.v3, Env.get]
+      exact congrArg pure (Prod.ext rfl (Prod.ext (Prod.ext (simPrependLogE_eval_congr rfl rfl) rfl) rfl))
+  · refine eval_bind_congr_at (avlSearchB192C_eval_congr F.K_cap rfl rfl) fun sr => ?_
+    refine eval_bind_congr_at (liftGdh1_eval_congr _ rfl) fun hit? => ?_
+    refine eval_caseOpt_congr_at rfl ?_ fun hit => ?_
+    · refine eval_caseOpt_congr_at rfl ?_ fun hit => ?_
+      · refine eval_bind_congr_at (liftGdh0_eval_congr _ _ _) fun dk => ?_
+        refine eval_bind_congr_at (avlInsertAtPathC_eval_congr2 F.K_cap rfl rfl rfl rfl) fun tbl' => ?_
+        dsimp only [Comp.eval, Expr.eval, aDrKeyAtomicE, fgAuxMkE, auxFgSessE, auxFgCtrE, auxFgRoAvlE,
+          auxFgRootSessE, auxFgRootCtrE, auxFgRootRoAvlE, auxRawAvlE, Expr.v1, Expr.v4, Expr.v0, Env.get]
+        exact congrArg pure (Prod.ext rfl (Prod.ext (Prod.ext (simPrependFgAndLogE_eval_congr rfl rfl) rfl) rfl))
+      · dsimp only [Comp.eval, Expr.eval, aDrKeyAtomicE, Expr.v0, Expr.v5, Env.get]
+        exact congrArg pure (Prod.ext rfl (Prod.ext (Prod.ext (simPrependLogE_eval_congr rfl rfl) rfl) rfl))
+    · dsimp only [Comp.eval, Expr.eval, aDrKeyAtomicE, Expr.v0, Expr.v5, Env.get]
+      exact congrArg pure (Prod.ext rfl (Prod.ext (Prod.ext (simPrependLogE_eval_congr rfl rfl) rfl) rfl))
 
+attribute [local irreducible] avlSearchB192C avlSearchPair32C avlInsertAtPathC liftGdh1 liftGdh0
+  simPrependLogE simPrependRawAndLogE simPrependFgAndLogE simPrependRootE in
 private theorem fgCoreArm_roRootQuery_eval_congr (F : AuthKindFuels)
     {Γ₁ Γ₂ : List (Ty pqAtomicSig)}
     (simE₁ : Expr pqAtomicOps Γ₁ (embedTy fgSimTy)) (sigBE₁ : Expr pqAtomicOps Γ₁ .nat)
@@ -465,13 +1483,20 @@ private theorem fgCoreArm_roRootQuery_eval_congr (F : AuthKindFuels)
     (hAux : auxE₁.eval ρ₁ = auxE₂.eval ρ₂) (hInp : inpE₁.eval ρ₁ = inpE₂.eval ρ₂) :
     (fgCoreArm_roRootQuery F simE₁ sigBE₁ auxE₁ inpE₁).eval ρ₁ =
       (fgCoreArm_roRootQuery F simE₂ sigBE₂ auxE₂ inpE₂).eval ρ₂ := by
-  simp only [fgCoreArm_roRootQuery, Comp.eval, Expr.eval, pure_bind, Env.get,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v4, Expr.v5, aop,
-    liftGdh1_eval, liftGdh0_eval, avlSearchPair32C_eval_nil, avlInsertAtPathC_eval_congr,
-    aRootKdfAtomicE, simPrependRootE, liftExpr1_eval, liftExpr2_eval,
-    fgAuxMkE, auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE,
-    auxFgRootRoAvlE, auxRawAvlE, hSim, hSigB, hAux, hInp]
+  dsimp only [fgCoreArm_roRootQuery]
+  refine eval_bind_ret_congr_at (by simp only [Expr.eval, Expr.v0, Env.get, hSim, hSigB, hAux, hInp]) fun tup => ?_
+  refine eval_bind_congr_at (liftGdh1_eval_congr _ rfl) fun pos => ?_
+  refine eval_bind_congr_at (avlSearchPair32C_eval_congr F.K_cap rfl rfl) fun sr => ?_
+  refine eval_bind_congr_at (liftGdh1_eval_congr _ rfl) fun hit? => ?_
+  refine eval_caseOpt_congr_at rfl ?_ (fun _ => rfl)
+  refine eval_caseOpt_congr_at rfl ?_ (fun _ => rfl)
+  refine eval_bind_congr_at (liftGdh0_eval_congr _ _ _) fun pair64 => ?_
+  refine eval_bind_congr_at (avlInsertAtPathC_eval_congr2 F.K_cap rfl rfl rfl rfl) fun tbl' => ?_
+  dsimp only [Comp.eval, Expr.eval, aRootKdfAtomicE, fgAuxMkE, auxFgSessE, auxFgCtrE, auxFgRoAvlE,
+    auxFgRootSessE, auxFgRootCtrE, auxFgRootRoAvlE, auxRawAvlE, Expr.v1, Expr.v4, Expr.v5, Expr.v0, Env.get]
+  exact congrArg pure (Prod.ext rfl (Prod.ext (Prod.ext (simPrependRootE_eval_congr rfl rfl) rfl) rfl))
 
+attribute [local irreducible] liftGdh1 in
 private theorem fgCoreArm_send_eval_congr (S : Setup) (F : AuthKindFuels) (opk : Bool)
     {Γ₁ Γ₂ : List (Ty pqAtomicSig)}
     (paE₁ : Expr pqAtomicOps Γ₁ (embedTy a1gParams2Ty))
@@ -488,11 +1513,17 @@ private theorem fgCoreArm_send_eval_congr (S : Setup) (F : AuthKindFuels) (opk :
     (fgCoreArm_send S F opk paE₁ simE₁ sigBE₁ auxE₁ xE₁).eval ρ₁ =
       (fgCoreArm_send S F opk paE₂ simE₂ sigBE₂ auxE₂ xE₂).eval ρ₂ := by
   dsimp only [fgCoreArm_send]
-  simp only [Comp.eval, Expr.eval, pure_bind, Env.get, Expr.v0, Expr.v1,
-    exprRename_succ_eval, liftGdh1_eval, auxSessSliceE, auxPutSessSliceE,
-    fgAuxMkE, auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE,
-    auxFgRootRoAvlE, auxRawAvlE, hPa, hSim, hSigB, hAux, hX]
+  rw [Comp.eval, Comp.eval, Comp.eval, Comp.eval, pure_bind, pure_bind]
+  have h1 : (Expr.pair sigBE₁ auxE₁).eval ρ₁ = (Expr.pair sigBE₂ auxE₂).eval ρ₂ := by
+    simp only [Expr.eval, hSigB, hAux]
+  rw [h1]
+  rw [Comp.eval, Comp.eval]
+  refine congrArg₂ Bind.bind (liftGdh1_eval_congr _ (by
+    simp only [Expr.eval, exprRename_succ_eval, auxSessSliceE,
+      auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE,
+      Expr.v0, Env.get, hPa, hSim, hX])) (funext fun _ => rfl)
 
+attribute [local irreducible] liftGdh1 in
 private theorem fgCoreArm_recv_eval_congr (S : Setup) (F : AuthKindFuels) (opk : Bool)
     {Γ₁ Γ₂ : List (Ty pqAtomicSig)}
     (simE₁ : Expr pqAtomicOps Γ₁ (embedTy fgSimTy)) (sigBE₁ : Expr pqAtomicOps Γ₁ .nat)
@@ -506,10 +1537,15 @@ private theorem fgCoreArm_recv_eval_congr (S : Setup) (F : AuthKindFuels) (opk :
     (fgCoreArm_recv S F opk simE₁ sigBE₁ auxE₁ xE₁).eval ρ₁ =
       (fgCoreArm_recv S F opk simE₂ sigBE₂ auxE₂ xE₂).eval ρ₂ := by
   dsimp only [fgCoreArm_recv]
-  simp only [Comp.eval, Expr.eval, pure_bind, Env.get, Expr.v0, Expr.v1,
-    exprRename_succ_eval, liftGdh1_eval, auxSessSliceE, auxPutSessSliceE,
-    fgAuxMkE, auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE,
-    auxFgRootRoAvlE, auxRawAvlE, hSim, hSigB, hAux, hX]
+  rw [Comp.eval, Comp.eval, Comp.eval, Comp.eval, pure_bind, pure_bind]
+  have h1 : (Expr.pair sigBE₁ auxE₁).eval ρ₁ = (Expr.pair sigBE₂ auxE₂).eval ρ₂ := by
+    simp only [Expr.eval, hSigB, hAux]
+  rw [h1]
+  rw [Comp.eval, Comp.eval]
+  refine congrArg₂ Bind.bind (liftGdh1_eval_congr _ (by
+    simp only [Expr.eval, exprRename_succ_eval, auxSessSliceE,
+      auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE,
+      Expr.v0, Env.get, hSim, hX])) (funext fun _ => rfl)
 
 private theorem a1gWrapCoreArm_sim (S : Setup) (b : QueryBudget)
     {Payload : Type} {X : Ty pqAtomicSig}
@@ -652,6 +1688,43 @@ private theorem dispatchAuthQ_eval_match {ι : Type} {T : OracleSpec ι} {I : If
   rw [dispatchAuthQ_eval_qenc qE ρ t hQ]
   cases t <;> rfl
 
+attribute [local irreducible] a1gArm_initPrin a1gArm_corrupt a1gArm_genSPK a1gArm_genOPK
+  a1gArm_send a1gArm_recv a1gArm_roQuery a1gArm_roRootQuery a1gArm_revealDh a1gArm_registerKey in
+private theorem a1g2KindProg_handle_eval_match (S : Setup) (b : QueryBudget)
+    (s' : a1g2ShadowStTy.denote) (t : AuthQuery S) :
+    let F := AuthKindFuels.ofBudget S b
+    let ρ : Env [a1g2ShadowStTy, authQueryAtomicTy] := .cons s' (.cons ((authCodec S).qenc t) .nil)
+    (a1g2KindProg S b).handle.eval (.cons (t := (a1g2KindProg S b).σ) s' (.cons ((authCodec S).qenc t) .nil)) =
+      match t with
+      | .initPrin u => (a1gArm_initPrin F).eval (.cons u.val ρ)
+      | .corruptIK u => (a1gArm_corrupt F).eval (.cons u.val ρ)
+      | .genSPK u j => (a1gArm_genSPK F).eval (.cons (u.val, j.val) ρ)
+      | .genOPK u j o => (a1gArm_genOPK F).eval (.cons (u.val, (j.val, o.val)) ρ)
+      | .sendOPK u i bu m0 m1 =>
+          (a1gArm_send S F true).eval (.cons (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) ρ)
+      | .sendNoOPK u i bu m0 m1 =>
+          (a1gArm_send S F false).eval (.cons (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) ρ)
+      | .recvOPK k j o msg => (a1gArm_recv S F true).eval (.cons (k.val, (j.val, (o.val, preKeyMsgV msg))) ρ)
+      | .recvNoOPK k j n msg => (a1gArm_recv S F false).eval (.cons (k.val, (j.val, (n.val, preKeyMsgV msg))) ρ)
+      | .roQuery sec => (a1gArm_roQuery F).eval (.cons sec ρ)
+      | .roRootQuery rk dh => (a1gArm_roRootQuery F).eval (.cons (rk, dh) ρ)
+      | .revealDhSecrets => (a1gArm_revealDh F).eval (.cons () ρ)
+      | .registerKey sk => (a1gArm_registerKey F).eval (.cons sk ρ) := by
+  dsimp only [a1g2KindProg, a1g2KindHandle]
+  exact (dispatchAuthQ_eval_match .v1 (.cons s' (.cons ((authCodec S).qenc t) .nil)) t rfl
+    (a1gArm_initPrin (AuthKindFuels.ofBudget S b))
+    (a1gArm_corrupt (AuthKindFuels.ofBudget S b))
+    (a1gArm_genSPK (AuthKindFuels.ofBudget S b))
+    (a1gArm_genOPK (AuthKindFuels.ofBudget S b))
+    (a1gArm_send S (AuthKindFuels.ofBudget S b) true)
+    (a1gArm_send S (AuthKindFuels.ofBudget S b) false)
+    (a1gArm_recv S (AuthKindFuels.ofBudget S b) true)
+    (a1gArm_recv S (AuthKindFuels.ofBudget S b) false)
+    (a1gArm_roQuery (AuthKindFuels.ofBudget S b))
+    (a1gArm_roRootQuery (AuthKindFuels.ofBudget S b))
+    (a1gArm_revealDh (AuthKindFuels.ofBudget S b))
+    (a1gArm_registerKey (AuthKindFuels.ofBudget S b))).trans (by cases t <;> rfl)
+
 private theorem a1g2KindHandle_step_of_arms (S : Setup) (b : QueryBudget)
     (hArms : AllFgArmsSim S b)
     (c : Fin 4 → ℕ) (s' : a1g2ShadowStTy.denote) (t : AuthQuery S)
@@ -664,21 +1737,7 @@ private theorem a1g2KindHandle_step_of_arms (S : Setup) (b : QueryBudget)
         (.cons (forgetGdh s') (.cons ((authCodec S).qenc t) .nil)) ∧
     ∀ p ∈ support ((a1g2KindProg S b).handle.eval (.cons s' (.cons ((authCodec S).qenc t) .nil))),
       GdhAuthInv S b (bumpPred (authSimPred S) c t) p.2 := by
-  have hDisp :=
-    dispatchAuthQ_eval_match .v1 (.cons s' (.cons ((authCodec S).qenc t) .nil)) t rfl
-      (a1gArm_initPrin (AuthKindFuels.ofBudget S b))
-      (a1gArm_corrupt (AuthKindFuels.ofBudget S b))
-      (a1gArm_genSPK (AuthKindFuels.ofBudget S b))
-      (a1gArm_genOPK (AuthKindFuels.ofBudget S b))
-      (a1gArm_send S (AuthKindFuels.ofBudget S b) true)
-      (a1gArm_send S (AuthKindFuels.ofBudget S b) false)
-      (a1gArm_recv S (AuthKindFuels.ofBudget S b) true)
-      (a1gArm_recv S (AuthKindFuels.ofBudget S b) false)
-      (a1gArm_roQuery (AuthKindFuels.ofBudget S b))
-      (a1gArm_roRootQuery (AuthKindFuels.ofBudget S b))
-      (a1gArm_revealDh (AuthKindFuels.ofBudget S b))
-      (a1gArm_registerKey (AuthKindFuels.ofBudget S b))
-  erw [hDisp]
+  rw [a1g2KindProg_handle_eval_match S b s' t]
   cases t with
   | initPrin u =>
     dsimp only [a1gArm_initPrin]
@@ -975,6 +2034,43 @@ private theorem a1sPreC_eval_nonSend (S : Setup) (K : ℕ)
   cases q <;> cases hNS
   all_goals rfl
 
+attribute [local irreducible] a1sPreC a1sDelegate2C in
+private theorem a1sStep2C_eval_ite (S : Setup) (K : ℕ)
+    (s₀ : Var [a1sStTy, authQueryTy] a1sStTy) (q₀ : Var [a1sStTy, authQueryTy] authQueryTy)
+    (ρLeg : Env [a1sStTy, authQueryTy]) :
+    (a1sStep2C S K (Δ := [a1sStTy, authQueryTy]) s₀ q₀).eval ρLeg =
+      if (isSomeE (a1sFg (v s₀))).eval ρLeg = true then
+        (Comp.ret (I := pqSigAndDdhIface) (.pair aNone (v s₀))).eval ρLeg
+      else
+        (bindV (a1sPreC S K s₀ q₀) fun pre =>
+          caseSumV (v pre) (fun r => .ret (v r)) fun _ =>
+            a1sDelegate2C S K s₀ q₀).eval ρLeg := by
+  unfold a1sStep2C; rfl
+
+attribute [local irreducible] a1sDelegateCoreArm in
+private theorem a1sWrapNonSendArm_eval_ite {X : Ty pqAtomicSig} (F : AuthKindFuels)
+    (core : Comp pqAtomicOps pqAuthSigAndDdhIface [X, a1s2ShadowStTy, authQueryAtomicTy] fgCoreOutTy)
+    (ρ : Env [X, a1s2ShadowStTy, authQueryAtomicTy]) :
+    (a1sWrapNonSendArm F .v1 core).eval ρ =
+      if (a1sIsFrozenE (.fst .v1)).eval ρ = true then
+        (Comp.ret (I := pqAuthSigAndDdhIface) (.pair aNoneAtomicE .v1)).eval ρ
+      else
+        (a1sDelegateCoreArm F .v1 core).eval ρ := by
+  unfold a1sWrapNonSendArm; rfl
+
+private theorem eval_bindV_caseSumV {Δ : List (Ty pqSig)} {α β : Ty pqSig}
+    (c1 : Comp pqxdhOps pqSigAndDdhIface Δ (.sum α β))
+    (cInr : Comp pqxdhOps pqSigAndDdhIface (β :: .sum α β :: Δ) α)
+    (ρ : Env Δ) :
+    (bindV c1 fun pre => caseSumV (v pre) (fun r => .ret (v r)) fun _ => cInr).eval ρ =
+      c1.eval ρ >>= fun pre => match pre with
+        | .inl a => pure a
+        | .inr b => cInr.eval (.cons b (.cons (.inr b) ρ)) := by
+  change (c1.eval ρ >>= fun pre => _) = _
+  refine bind_congr fun pre => ?_
+  cases pre <;> rfl
+
+attribute [local irreducible] a1sPreC a1sDelegate2C a1sDelegateCoreArm in
 private theorem a1sWrapNonSendArm_sim (S : Setup) (b : QueryBudget)
     {Payload : Type} {X : Ty pqAtomicSig}
     {mkQ : Payload → AuthQuery S}
@@ -1009,23 +2105,11 @@ private theorem a1sWrapNonSendArm_sim (S : Setup) (b : QueryBudget)
       (isSomeE (a1sFg (v s₀))).eval ρLeg := by
     rw [a1sIsFrozenE_eval_eq]
     rfl
-  have hIteL : (a1sWrapNonSendArm (AuthKindFuels.ofBudget S b) .v1 core).eval ρ =
-      if (a1sIsFrozenE (.fst .v1)).eval ρ = true then
-        (Comp.ret (.pair aNoneAtomicE .v1)).eval ρ
-      else
-        (a1sDelegateCoreArm (AuthKindFuels.ofBudget S b) .v1 core).eval ρ := rfl
-  have hIteR : (a1sStep2C S b.q_total (Δ := [a1sStTy, authQueryTy]) s₀ q₀).eval ρLeg =
-      if (isSomeE (a1sFg (v s₀))).eval ρLeg = true then
-        (Comp.ret (.pair aNone (v s₀))).eval ρLeg
-      else
-        (bindV (a1sPreC S b.q_total s₀ q₀) fun pre =>
-          caseSumV (v pre) (fun r => .ret (v r)) fun _ =>
-            a1sDelegate2C S b.q_total s₀ q₀).eval ρLeg := rfl
   change Prod.map id forgetSig <$> (a1sWrapNonSendArm (AuthKindFuels.ofBudget S b) .v1 core).eval ρ =
       embedVal a1sRS <$> (a1sStep2C S b.q_total (Δ := [a1sStTy, authQueryTy]) s₀ q₀).eval ρLeg ∧
     ∀ p ∈ support ((a1sWrapNonSendArm (AuthKindFuels.ofBudget S b) .v1 core).eval ρ),
       SigAuthInv S b (bumpPred (authSimPred S) c q) p.2
-  rw [hIteL, hIteR, hFrzEq]
+  rw [a1sWrapNonSendArm_eval_ite, a1sStep2C_eval_ite, hFrzEq]
   split
   · refine ⟨?_, ?_⟩
     · dsimp only [Comp.eval, Expr.eval, Expr.v1, v, Ext.wk, s₀, Var.vz, Env.get,
@@ -1047,9 +2131,7 @@ private theorem a1sWrapNonSendArm_sim (S : Setup) (b : QueryBudget)
             a1sDelegate2C S b.q_total s₀ q₀).eval ρLeg =
         (a1sDelegate2C S b.q_total
           (Δ := .unit :: .sum a1sRS .unit :: [a1sStTy, authQueryTy]) s₀ q₀).eval ρLeg₂ := by
-      dsimp only [bindV, caseSumV, Comp.caseSumC, Comp.eval, ρLeg, ρLeg₂]
-      erw [hPre, pure_bind]
-      rfl
+      rw [eval_bindV_caseSumV, hPre, pure_bind]
     rw [hStepRhs]
     exact a1sDelegateCoreArm_sim S b hArm .v1 core ρ ρLeg₂ s₀ q₀
       c s' x q hq rfl rfl rfl hc hroom hInv hCore
@@ -1122,20 +2204,25 @@ private theorem eval_bind_caseSum {Γ : List (Ty pqAtomicSig)} {α β γ : Ty pq
   refine bind_congr fun pre => ?_
   cases pre <;> rfl
 
-private theorem eval_bindV_caseSumV {Δ : List (Ty pqSig)} {α β : Ty pqSig}
-    (c1 : Comp pqxdhOps pqSigAndDdhIface Δ (.sum α β))
-    (cInr : Comp pqxdhOps pqSigAndDdhIface (β :: .sum α β :: Δ) α)
-    (ρ : Env Δ) :
-    (bindV c1 fun pre => caseSumV (v pre) (fun r => .ret (v r)) fun _ => cInr).eval ρ =
-      c1.eval ρ >>= fun pre => match pre with
-        | .inl a => pure a
-        | .inr b => cInr.eval (.cons b (.cons (.inr b) ρ)) := by
-  change (c1.eval ρ >>= fun pre => _) = _
-  refine bind_congr fun pre => ?_
-  cases pre <;> rfl
+private theorem comp_eval_ite_eq {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
+    (b : Expr pqAtomicOps Γ .bool)
+    (c d : Comp pqAtomicOps pqAuthSigAndDdhIface Γ t) (ρ : Env Γ) :
+    (Comp.ite b c d).eval ρ = if b.eval ρ = true then c.eval ρ else d.eval ρ := rfl
 
 section
-attribute [local irreducible] liftCs1 a1sSendCheckLegC
+attribute [local irreducible] liftCs1 a1sSendCheckLegC a1sPreC a1sDelegate2C a1sDelegateCoreArm fgCoreArm_send
+
+private theorem a1sArm_send_eval_ite (S : Setup) (F : AuthKindFuels) (opk : Bool)
+    (ρ : Env [authSendQAtomicTy, a1s2ShadowStTy, authQueryAtomicTy]) :
+    (a1sArm_send S F opk).eval ρ =
+      if (a1sIsFrozenE (.fst .v1)).eval ρ = true then
+        (Comp.ret (I := pqAuthSigAndDdhIface) (.pair aNoneAtomicE .v1)).eval ρ
+      else (Comp.bind (liftCs1 (a1sSendCheckLegC S F) (.pair (.fst .v1) .v0))
+        (.caseSum .v0 (.ret (.pair (.fst .v0) (.pair (.snd .v0) (.snd .v3))))
+          (a1sDelegateCoreArm F .v3
+            (fgCoreArm_send S F opk (a1sCaseAPa2AtomicE (.fst .v3))
+              (a1sSimAtomicE (.fst .v3)) (a1sSigBAtomicE (.fst .v3)) (.snd .v3) .v2)))).eval ρ := by
+  exact comp_eval_ite_eq _ _ _ ρ
 
 private theorem a1sArm_send_sim (S : Setup) (b : QueryBudget) (opk : Bool)
     (hArms : AllFgArmsSim S b) (hSendChk : SigSendCheckSim S b)
@@ -1169,21 +2256,6 @@ private theorem a1sArm_send_sim (S : Setup) (b : QueryBudget) (opk : Bool)
     let s₀ : Var [a1sStTy, authQueryTy] a1sStTy := .vz
     let q₀ : Var [a1sStTy, authQueryTy] authQueryTy := .vs .vz
     rw [sigOldAtomicProg_handle_eval S b s' q]
-    have hIteL : ∀ (opk' : Bool),
-        (a1sArm_send S (AuthKindFuels.ofBudget S b) opk').eval ρ =
-        if (a1sIsFrozenE (.fst .v1)).eval ρ = true then (Comp.ret (.pair aNoneAtomicE .v1)).eval ρ
-        else (Comp.bind (liftCs1 (a1sSendCheckLegC S (AuthKindFuels.ofBudget S b)) (.pair (.fst .v1) .v0))
-          (.caseSum .v0 (.ret (.pair (.fst .v0) (.pair (.snd .v0) (.snd .v3))))
-            (a1sDelegateCoreArm (AuthKindFuels.ofBudget S b) .v3
-              (fgCoreArm_send S (AuthKindFuels.ofBudget S b) opk' (a1sCaseAPa2AtomicE (.fst .v3))
-                (a1sSimAtomicE (.fst .v3)) (a1sSigBAtomicE (.fst .v3)) (.snd .v3) .v2)))).eval ρ :=
-      fun _ => rfl
-    have hIteR :
-        (a1sStep2C S b.q_total (Δ := [a1sStTy, authQueryTy]) s₀ q₀).eval ρLeg =
-        if (isSomeE (a1sFg (v s₀))).eval ρLeg = true then (Comp.ret (.pair aNone (v s₀))).eval ρLeg
-        else (bindV (a1sPreC S b.q_total s₀ q₀) fun pre =>
-          caseSumV (v pre) (fun r => .ret (v r)) fun _ =>
-            a1sDelegate2C S b.q_total s₀ q₀).eval ρLeg := rfl
     have hFrzEq :
         (a1sIsFrozenE (.fst (.v1 : Expr pqAtomicOps [authSendQAtomicTy, a1s2ShadowStTy, authQueryAtomicTy] a1s2ShadowStTy))).eval ρ =
         (isSomeE (a1sFg (v s₀))).eval ρLeg := by
@@ -1192,7 +2264,7 @@ private theorem a1sArm_send_sim (S : Setup) (b : QueryBudget) (opk : Bool)
         embedVal a1sRS <$> (a1sStep2C S b.q_total (Δ := [a1sStTy, authQueryTy]) s₀ q₀).eval ρLeg) ∧
       ∀ p ∈ support ((a1sArm_send S (AuthKindFuels.ofBudget S b) _).eval ρ),
         SigAuthInv S b (bumpPred (authSimPred S) c q) p.2
-    rw [hIteL, hIteR, hFrzEq]
+    rw [a1sArm_send_eval_ite, a1sStep2C_eval_ite, hFrzEq]
     split
     · refine ⟨?_, ?_⟩
       · simp only [Comp.eval, Expr.eval, Expr.v1, v, Ext.wk, s₀, Var.vz, Env.get,
@@ -1284,6 +2356,43 @@ private theorem a1sArm_send_sim (S : Setup) (b : QueryBudget) (opk : Bool)
 
 end
 
+attribute [local irreducible] a1sArm_initPrin a1sArm_corrupt a1sArm_genSPK a1sArm_genOPK
+  a1sArm_send a1sArm_recv a1sArm_roQuery a1sArm_roRootQuery a1sArm_revealDh a1sArm_registerKey in
+private theorem a1s2KindProg_handle_eval_match (S : Setup) (b : QueryBudget)
+    (s' : a1s2ShadowStTy.denote) (t : AuthQuery S) :
+    let F := AuthKindFuels.ofBudget S b
+    let ρ : Env [a1s2ShadowStTy, authQueryAtomicTy] := .cons s' (.cons ((authCodec S).qenc t) .nil)
+    (a1s2KindProg S b).handle.eval (.cons (t := (a1s2KindProg S b).σ) s' (.cons ((authCodec S).qenc t) .nil)) =
+      match t with
+      | .initPrin u => (a1sArm_initPrin F).eval (.cons u.val ρ)
+      | .corruptIK u => (a1sArm_corrupt F).eval (.cons u.val ρ)
+      | .genSPK u j => (a1sArm_genSPK F).eval (.cons (u.val, j.val) ρ)
+      | .genOPK u j o => (a1sArm_genOPK F).eval (.cons (u.val, (j.val, o.val)) ρ)
+      | .sendOPK u i bu m0 m1 =>
+          (a1sArm_send S F true).eval (.cons (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) ρ)
+      | .sendNoOPK u i bu m0 m1 =>
+          (a1sArm_send S F false).eval (.cons (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) ρ)
+      | .recvOPK k j o msg => (a1sArm_recv S F true).eval (.cons (k.val, (j.val, (o.val, preKeyMsgV msg))) ρ)
+      | .recvNoOPK k j n msg => (a1sArm_recv S F false).eval (.cons (k.val, (j.val, (n.val, preKeyMsgV msg))) ρ)
+      | .roQuery sec => (a1sArm_roQuery F).eval (.cons sec ρ)
+      | .roRootQuery rk dh => (a1sArm_roRootQuery F).eval (.cons (rk, dh) ρ)
+      | .revealDhSecrets => (a1sArm_revealDh F).eval (.cons () ρ)
+      | .registerKey sk => (a1sArm_registerKey F).eval (.cons sk ρ) := by
+  dsimp only [a1s2KindProg, a1s2KindHandle]
+  exact (dispatchAuthQ_eval_match .v1 (.cons s' (.cons ((authCodec S).qenc t) .nil)) t rfl
+    (a1sArm_initPrin (AuthKindFuels.ofBudget S b))
+    (a1sArm_corrupt (AuthKindFuels.ofBudget S b))
+    (a1sArm_genSPK (AuthKindFuels.ofBudget S b))
+    (a1sArm_genOPK (AuthKindFuels.ofBudget S b))
+    (a1sArm_send S (AuthKindFuels.ofBudget S b) true)
+    (a1sArm_send S (AuthKindFuels.ofBudget S b) false)
+    (a1sArm_recv S (AuthKindFuels.ofBudget S b) true)
+    (a1sArm_recv S (AuthKindFuels.ofBudget S b) false)
+    (a1sArm_roQuery (AuthKindFuels.ofBudget S b))
+    (a1sArm_roRootQuery (AuthKindFuels.ofBudget S b))
+    (a1sArm_revealDh (AuthKindFuels.ofBudget S b))
+    (a1sArm_registerKey (AuthKindFuels.ofBudget S b))).trans (by cases t <;> rfl)
+
 private theorem a1s2KindHandle_step_of_arms (S : Setup) (b : QueryBudget)
     (hArms : AllFgArmsSim S b) (hSendChk : SigSendCheckSim S b)
     (c : Fin 4 → ℕ) (s' : a1s2ShadowStTy.denote) (t : AuthQuery S)
@@ -1296,21 +2405,7 @@ private theorem a1s2KindHandle_step_of_arms (S : Setup) (b : QueryBudget)
         (.cons (forgetSig s') (.cons ((authCodec S).qenc t) .nil)) ∧
     ∀ p ∈ support ((a1s2KindProg S b).handle.eval (.cons s' (.cons ((authCodec S).qenc t) .nil))),
       SigAuthInv S b (bumpPred (authSimPred S) c t) p.2 := by
-  have hDisp :=
-    dispatchAuthQ_eval_match .v1 (.cons s' (.cons ((authCodec S).qenc t) .nil)) t rfl
-      (a1sArm_initPrin (AuthKindFuels.ofBudget S b))
-      (a1sArm_corrupt (AuthKindFuels.ofBudget S b))
-      (a1sArm_genSPK (AuthKindFuels.ofBudget S b))
-      (a1sArm_genOPK (AuthKindFuels.ofBudget S b))
-      (a1sArm_send S (AuthKindFuels.ofBudget S b) true)
-      (a1sArm_send S (AuthKindFuels.ofBudget S b) false)
-      (a1sArm_recv S (AuthKindFuels.ofBudget S b) true)
-      (a1sArm_recv S (AuthKindFuels.ofBudget S b) false)
-      (a1sArm_roQuery (AuthKindFuels.ofBudget S b))
-      (a1sArm_roRootQuery (AuthKindFuels.ofBudget S b))
-      (a1sArm_revealDh (AuthKindFuels.ofBudget S b))
-      (a1sArm_registerKey (AuthKindFuels.ofBudget S b))
-  erw [hDisp]
+  rw [a1s2KindProg_handle_eval_match S b s' t]
   cases t with
   | initPrin u =>
     dsimp only [a1sArm_initPrin]

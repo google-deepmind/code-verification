@@ -1800,6 +1800,46 @@ private theorem cLeakE_fsAuth_inv {qep' sIdxCap vpU used maxAccCap : ℕ}
     hs.trans_len, hs.trans_ok, hs.chall_len, hs.maxAcc_le,
     Nat.succ_le_succ hs.leaks_len, hs.corrs_len.trans (Nat.le_succ _)⟩, rfl, rfl⟩
 
+private theorem exprFitsW_letE_aux {w : ℕ} {a b : Ty (FsSig ℓ Pt)}
+    (ea : Expr O₁ Γ a) (eb : Expr O₁ (a :: Γ) b) (ρ : Env (MCtx(Γ)))
+    (ha : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 ea) ρ)
+    (hb : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 eb)
+      (Env.cons (t := MT(a)) ((compilePureAuxExpr M0 ea).eval ρ) ρ)) :
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (.letE ea eb)) ρ := ⟨ha, hb⟩
+
+private theorem exprFitsW_ite_aux {w : ℕ} {a : Ty (FsSig ℓ Pt)}
+    (ec : Expr O₁ Γ .bool) (et ef : Expr O₁ Γ a) (ρ : Env (MCtx(Γ)))
+    (hc : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 ec) ρ)
+    (ht : (compilePureAuxExpr M0 ec).eval ρ = true → exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 et) ρ)
+    (hf : (compilePureAuxExpr M0 ec).eval ρ = false → exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 ef) ρ) :
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (.ite ec et ef)) ρ := by
+  refine ⟨hc, ?_⟩; split_ifs with h
+  · exact ht h
+  · exact hf (Bool.eq_false_iff.mpr h)
+
+private theorem exprFitsW_cons_aux {w : ℕ} {a : Ty (FsSig ℓ Pt)}
+    (eh : Expr O₁ Γ a) (et : Expr O₁ Γ (.list a)) (ρ : Env (MCtx(Γ)))
+    (hh : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 eh) ρ)
+    (ht : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 et) ρ)
+    (hlen : Fits w (((compilePureAuxExpr M0 et).eval ρ).length + 1)) :
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (.cons eh et)) ρ := ⟨hh, ht, hlen⟩
+
+private theorem exprFitsW_cGsProj {w : ℕ} (e : Expr O₁ Γ GsT) (ρ : Env (MCtx(Γ)))
+    (h : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 e) ρ) :
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (cGsSt e)) ρ ∧
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (cGsB e)) ρ ∧
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (cGsWin e)) ρ ∧
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (cGsEpoch e)) ρ ∧
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (cGsIdx e)) ρ ∧
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (cGsTL e)) ρ ∧
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (cGsTrans e)) ρ ∧
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (cGsChall e)) ρ ∧
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (cGsComp e)) ρ ∧
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (cGsMaxAcc e)) ρ ∧
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (cGsLeaks e)) ρ ∧
+    exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (cGsCorrs e)) ρ :=
+  ⟨h, h, h, h, h, h, h, h, h, h, h, h⟩
+
 private theorem cEpMgmtE_fsAuth_fits {w qep' sIdxCap used maxAccCap : ℕ}
     (h2 : Fits w 2) (hQep : Fits w qep') (hEp1 : Fits w (qep' + 3))
     (hEpDelta : Fits w (qep' + 5)) (hU1 : Fits w (used + 1))
@@ -1811,40 +1851,44 @@ private theorem cEpMgmtE_fsAuth_fits {w qep' sIdxCap used maxAccCap : ℕ}
     exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (cEpMgmtE 3 qep' sE pE badE)) ρ₀ := by
   have h1 : Fits w 1 := fits_mono (by omega) h2; have h0 : Fits w 0 := fits_mono (by omega) h2
   have h3 : Fits w 3 := fits_mono (by omega) hEpDelta
-  let s0 := (compilePureAuxExpr M0 sE).eval ρ₀; let p0 := (compilePureAuxExpr M0 pE).eval ρ₀
-  let bad0 := (compilePureAuxExpr M0 badE).eval ρ₀
+  unfold cEpMgmtE
+  refine exprFitsW_letE_aux _ _ ρ₀ ⟨hsF, hpF, hbF⟩ ?_
+  rw [eval_pair_aux M0, eval_pair_aux M0]
+  generalize (compilePureAuxExpr M0 sE).eval ρ₀ = s0 at hs
+  generalize (compilePureAuxExpr M0 pE).eval ρ₀ = p0
+  generalize (compilePureAuxExpr M0 badE).eval ρ₀ = bad0
+  let ρe : Env (MCtx(.prod GsT (.prod .bool .bool) :: Γ)) :=
+    Env.cons (t := MT(.prod GsT (.prod .bool .bool))) (s0, p0, bad0) ρ₀
   have hEpFit : Fits w ((if p0 then s0.2.2.2.1.2 else s0.2.2.2.1.1) + 1) :=
     fits_mono (Nat.succ_le_succ (by cases p0; exact hs.ep_le.1; exact hs.ep_le.2)) hEp1
-  refine ⟨⟨hsF, hpF, hbF⟩, exprFitsW_sendsInE h2 trivial ⟨exprFitsW_pGet trivial trivial, h1, hEpFit⟩, ?_⟩
-  split_ifs with hsend
-  · refine ⟨⟨hQep, exprFitsW_pGet trivial trivial, h1, hEpFit⟩, ?_⟩
-    split_ifs
-    · exact trivial
-    · let ρe : Env (MCtx(.prod GsT (.prod .bool .bool) :: Γ)) :=
-        Env.cons (t := MT(.prod GsT (.prod .bool .bool))) (s0, p0, bad0) ρ₀
-      let iteLeakE : Expr O₁ (.prod GsT (.prod .bool .bool) :: Γ) GsT :=
-        .ite (.and (.snd (.snd .v0)) (.not (cSafeChE 3 (.fst .v0) (.fst (.snd .v0)))))
-          (cLeakE (.fst .v0) (.add (pGet (cGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1))) (.fst .v0)
-      have hIteF : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 iteLeakE) ρe := by
-        refine ⟨⟨trivial, ⟨⟨trivial, trivial⟩, exprFitsW_healedByE trivial (exprFitsW_pGet trivial trivial)
-          fun x hx => ⟨h3, fits_mono (Nat.add_le_add_right (hs.tL_le x hx) 3) hEpDelta⟩⟩⟩, ?_⟩
-        split_ifs
-        · exact exprFitsW_cLeakE M0 (.fst .v0) (.add (pGet (cGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1))
-            ρe trivial ⟨exprFitsW_pGet trivial trivial, h1, hEpFit⟩ (fits_mono (Nat.succ_le_succ hs.leaks_len) hU1)
-        · exact trivial
-      have heqEp : ((compilePureAuxExpr M0 iteLeakE).eval ρe).2.2.2.1 = s0.2.2.2.1 := by
-        change (if (compilePureAuxExpr M0 (.and (.snd (.snd .v0))
-            (.not (cSafeChE 3 (.fst .v0) (.fst (.snd .v0)))) : Expr O₁ _ .bool)).eval ρe = true then
-          (compilePureAuxExpr M0 (cLeakE (.fst .v0) (.add (pGet (cGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1)))).eval ρe
-          else s0).2.2.2.1 = s0.2.2.2.1
-        split_ifs <;> rfl
-      exact ⟨hIteF, exprFitsW_cGsMk M0 _ _ _ _ _ _ _ _ _ _ _ _ _ trivial trivial trivial
-        (exprFitsW_pSet trivial trivial ⟨exprFitsW_pGet trivial trivial, h1, by
-          change Fits w ((if p0 then ((compilePureAuxExpr M0 iteLeakE).eval ρe).2.2.2.1.2
-            else ((compilePureAuxExpr M0 iteLeakE).eval ρe).2.2.2.1.1) + 1)
-          rw [heqEp]; exact hEpFit⟩)
-        (exprFitsW_pSet trivial trivial h0) trivial trivial trivial trivial trivial trivial trivial⟩
-  · refine ⟨⟨hQep, exprFitsW_pGet trivial trivial⟩, ?_⟩; split_ifs <;> exact trivial
+  refine exprFitsW_ite_aux _ _ _ ρe
+    (exprFitsW_sendsInE h2 trivial ⟨exprFitsW_pGet trivial trivial, h1, hEpFit⟩)
+    (fun _ => exprFitsW_ite_aux _ _ _ ρe
+      ⟨hQep, exprFitsW_pGet trivial trivial, h1, hEpFit⟩ (fun _ => trivial) fun _ => ?_)
+    (fun _ => exprFitsW_ite_aux _ _ _ ρe ⟨hQep, exprFitsW_pGet trivial trivial⟩
+      (fun _ => trivial) (fun _ => trivial))
+  let iteLeakE : Expr O₁ (.prod GsT (.prod .bool .bool) :: Γ) GsT :=
+    .ite (.and (.snd (.snd .v0)) (.not (cSafeChE 3 (.fst .v0) (.fst (.snd .v0)))))
+      (cLeakE (.fst .v0) (.add (pGet (cGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1))) (.fst .v0)
+  have hIteF : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 iteLeakE) ρe :=
+    exprFitsW_ite_aux _ _ _ ρe
+      ⟨trivial, ⟨⟨trivial, trivial⟩, exprFitsW_healedByE trivial (exprFitsW_pGet trivial trivial)
+        fun x hx => ⟨h3, fits_mono (Nat.add_le_add_right (hs.tL_le x hx) 3) hEpDelta⟩⟩⟩
+      (fun _ => exprFitsW_cLeakE M0 (.fst .v0) (.add (pGet (cGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1))
+        ρe trivial ⟨exprFitsW_pGet trivial trivial, h1, hEpFit⟩ (fits_mono (Nat.succ_le_succ hs.leaks_len) hU1))
+      (fun _ => trivial)
+  have heqEp : ((compilePureAuxExpr M0 iteLeakE).eval ρe).2.2.2.1 = s0.2.2.2.1 := by
+    dsimp only [iteLeakE]; rw [eval_ite_aux M0]; split_ifs
+    · rw [eval_cLeakE_tuple]; rfl
+    · rfl
+  refine exprFitsW_letE_aux iteLeakE _ ρe hIteF ?_
+  generalize hS1 : (compilePureAuxExpr M0 iteLeakE).eval ρe = s1
+  rw [hS1] at heqEp
+  exact exprFitsW_cGsMk M0 _ _ _ _ _ _ _ _ _ _ _ _ _ trivial trivial trivial
+    (exprFitsW_pSet trivial trivial ⟨exprFitsW_pGet trivial trivial, h1, by
+      change Fits w ((if p0 then s1.2.2.2.1.2 else s1.2.2.2.1.1) + 1)
+      rw [heqEp]; exact hEpFit⟩)
+    (exprFitsW_pSet trivial trivial h0) trivial trivial trivial trivial trivial trivial trivial
 
 private theorem cEpMgmtE_fsAuth_inv {qep' sIdxCap used maxAccCap : ℕ}
     (sE : Expr O₁ Γ GsT) (pE badE : Expr O₁ Γ .bool) (ρ₀ : Env (MCtx(Γ)))
@@ -1903,16 +1947,22 @@ private theorem cRecordE_fsAuth_fits {w q qep' sIdxCap used maxAccCap : ℕ}
     (hrF : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 rE) ρ₀)
     (hs : FsAuthGsInv sIdxCap qep' used (used + 1) maxAccCap ((compilePureAuxExpr M0 sE).eval ρ₀)) :
     exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (cRecordE (q + 1) 3 sE pE stE rE (.bool false))) ρ₀ := by
-  refine ⟨⟨hsF, hpF, hstF, hrF, trivial⟩, exprFitsW_cGsMk M0 _ _ _ _ _ _ _ _ _ _ _ _ _
+  unfold cRecordE
+  refine exprFitsW_letE_aux _ _ ρ₀ ⟨hsF, hpF, hstF, hrF, trivial⟩ ?_
+  rw [eval_pair_aux M0, eval_pair_aux M0, eval_pair_aux M0, eval_pair_aux M0]
+  generalize (compilePureAuxExpr M0 sE).eval ρ₀ = s0 at hs
+  generalize (compilePureAuxExpr M0 pE).eval ρ₀ = p0
+  generalize (compilePureAuxExpr M0 stE).eval ρ₀ = st0
+  generalize (compilePureAuxExpr M0 rE).eval ρ₀ = r0
+  refine exprFitsW_cGsMk M0 _ _ _ _ _ _ _ _ _ _ _ _ _
     (exprFitsW_pSet trivial trivial trivial) trivial trivial trivial
     (exprFitsW_pSet trivial trivial trivial) trivial
     ⟨trivial, trivial, fits_mono (Nat.succ_le_succ hs.trans_len) hU1⟩ ⟨trivial, trivial⟩
-    ⟨⟨⟨trivial, trivial⟩, exprFitsW_healedByE trivial (exprFitsW_pGet trivial trivial)
-      fun x hx => ⟨fits_mono (by omega) hEpDelta, fits_mono (Nat.add_le_add_right (hs.tL_le x hx) 3) hEpDelta⟩⟩, ?_⟩
-    trivial trivial trivial⟩
-  split_ifs
-  · exact trivial
-  · exact exprFitsW_cCompSetE M0 _ _ _ _ trivial trivial trivial
+    (exprFitsW_ite_aux _ _ _ _
+      ⟨⟨trivial, trivial⟩, exprFitsW_healedByE trivial (exprFitsW_pGet trivial trivial)
+        fun x hx => ⟨fits_mono (by omega) hEpDelta, fits_mono (Nat.add_le_add_right (hs.tL_le x hx) 3) hEpDelta⟩⟩
+      (fun _ => trivial) (fun _ => exprFitsW_cCompSetE M0 _ _ _ _ trivial trivial trivial))
+    trivial trivial trivial
 
 private theorem cRecordE_fsAuth_inv {q qep' sIdxCap used maxAccCap : ℕ}
     (sE : Expr O₁ Γ GsT) (pE : Expr O₁ Γ .bool) (stE : Expr O₁ Γ VpT) (rE : Expr O₁ Γ RecT)
@@ -1953,26 +2003,45 @@ private theorem cAfterCorrE_fsAuth_fits {w q qep' sIdxCap used maxAccCap : ℕ}
     (hpF : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 pE) ρ₀)
     (hs : FsAuthGsInv sIdxCap qep' used used maxAccCap ((compilePureAuxExpr M0 sE).eval ρ₀)) :
     exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (cAfterCorrE (q + 1) sE pE)) ρ₀ := by
-  let s0 := (compilePureAuxExpr M0 sE).eval ρ₀; let p0 := (compilePureAuxExpr M0 pE).eval ρ₀
+  unfold cAfterCorrE
+  refine exprFitsW_letE_aux _ _ ρ₀ ⟨hsF, hpF⟩ ?_
+  rw [eval_pair_aux M0]
+  generalize (compilePureAuxExpr M0 sE).eval ρ₀ = s0 at hs
+  generalize (compilePureAuxExpr M0 pE).eval ρ₀ = p0
   let ρe : Env (MCtx(.prod GsT .bool :: Γ)) := Env.cons (t := MT(.prod GsT .bool)) (s0, p0) ρ₀
   let compE : Expr O₁ (.prod GsT .bool :: Γ) (.prod (.tbl (.tbl .bool)) (.tbl (.tbl .bool))) :=
     .foldrB (q + 1) (cGsTrans (.fst .v0)) (cGsComp (.fst .v0))
       (.ite (boolEq (posSender (cRecPos .v0)) (otherE (.snd .v2))) (cCompInsertE .v1 (cRecPos .v0)) .v1)
-  have hcompF : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 compE) ρe := by
-    refine ⟨hL, trivial, trivial, fun _ _ _ => ⟨exprFitsW_boolEq trivial trivial, ?_⟩⟩
-    split_ifs
-    · exact exprFitsW_cCompSetE M0 _ _ _ _ trivial trivial trivial
-    · exact trivial
-  have hs1F : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 (cGsMk (cGsSt (.fst .v0)) (cGsB (.fst .v0))
-      (cGsWin (.fst .v0)) (cGsEpoch (.fst .v0)) (cGsIdx (.fst .v0)) (cGsTL (.fst .v0)) (cGsTrans (.fst .v0))
-      (cGsChall (.fst .v0)) compE (cGsMaxAcc (.fst .v0)) (cGsLeaks (.fst .v0)) (cGsCorrs (.fst .v0)))) ρe :=
+  have hcompF : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 compE) ρe :=
+    ⟨hL, trivial, trivial, fun _ _ _ => exprFitsW_ite_aux _ _ _ _
+      (exprFitsW_boolEq trivial trivial)
+      (fun _ => exprFitsW_cCompSetE M0 _ _ _ _ trivial trivial trivial) (fun _ => trivial)⟩
+  let s1E : Expr O₁ (.prod GsT .bool :: Γ) GsT :=
+    cGsMk (cGsSt (.fst .v0)) (cGsB (.fst .v0)) (cGsWin (.fst .v0)) (cGsEpoch (.fst .v0))
+      (cGsIdx (.fst .v0)) (cGsTL (.fst .v0)) (cGsTrans (.fst .v0)) (cGsChall (.fst .v0))
+      compE (cGsMaxAcc (.fst .v0)) (cGsLeaks (.fst .v0)) (cGsCorrs (.fst .v0))
+  have hs1F : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 s1E) ρe :=
     exprFitsW_cGsMk M0 _ _ _ _ _ _ _ _ _ _ _ _ ρe
       trivial trivial trivial trivial trivial trivial trivial trivial hcompF trivial trivial trivial
-  have hLeakF := exprFitsW_cLeakE M0 _ (maxN (.fst (cGsEpoch (.fst .v0))) (.snd (cGsEpoch (.fst .v0)))) ρe hs1F
-    (exprFitsW_maxN trivial trivial) (fits_mono (Nat.succ_le_succ hs.leaks_len) hU1)
-  exact ⟨⟨hsF, hpF⟩, exprFitsW_cGsMk M0 _ _ _ _ _ _ _ _ _ _ _ _ ρe
-    hLeakF hLeakF hLeakF hLeakF hLeakF hLeakF hLeakF hLeakF hLeakF hLeakF hLeakF
-    ⟨⟨trivial, exprFitsW_pGet trivial trivial⟩, hLeakF, fits_mono (Nat.succ_le_succ hs.corrs_len) hU1⟩⟩
+  let s2E : Expr O₁ (.prod GsT .bool :: Γ) GsT :=
+    cLeakE s1E (maxN (.fst (cGsEpoch (.fst .v0))) (.snd (cGsEpoch (.fst .v0))))
+  have hLeakF : exprFitsW w (aEnc ℓ Pt) (compilePureAuxExpr M0 s2E) ρe :=
+    exprFitsW_cLeakE M0 s1E (maxN (.fst (cGsEpoch (.fst .v0))) (.snd (cGsEpoch (.fst .v0)))) ρe hs1F
+      (exprFitsW_maxN trivial trivial)
+      (by
+        have hEq : ((compilePureAuxExpr M0 s1E).eval ρe).2.2.2.2.2.2.2.2.2.2.1 =
+            s0.2.2.2.2.2.2.2.2.2.2.1 := by dsimp only [s1E]; rw [eval_cGsMk M0]; rfl
+        rw [hEq]; exact fits_mono (Nat.succ_le_succ hs.leaks_len) hU1)
+  have hCorrsEq : ((compilePureAuxExpr M0 (cGsCorrs s2E)).eval ρe) = s0.2.2.2.2.2.2.2.2.2.2.2 := by
+    rw [eval_cGsCorrs M0]; dsimp only [s2E]; rw [eval_cLeakE_tuple]; dsimp only [s1E]
+    rw [eval_cGsMk M0]; rfl
+  have hp2 := exprFitsW_cGsProj s2E ρe hLeakF
+  exact exprFitsW_cGsMk M0 _ _ _ _ _ _ _ _ _ _ _ _ ρe
+    hp2.1 hp2.2.1 hp2.2.2.1 hp2.2.2.2.1 hp2.2.2.2.2.1 hp2.2.2.2.2.2.1
+    hp2.2.2.2.2.2.2.1 hp2.2.2.2.2.2.2.2.1 hp2.2.2.2.2.2.2.2.2.1 hp2.2.2.2.2.2.2.2.2.2.1
+    hp2.2.2.2.2.2.2.2.2.2.2.1
+    (exprFitsW_cons_aux _ _ ρe ⟨trivial, exprFitsW_pGet trivial trivial⟩ hp2.2.2.2.2.2.2.2.2.2.2.2
+      (by rw [hCorrsEq]; exact fits_mono (Nat.succ_le_succ hs.corrs_len) hU1))
 
 private theorem cAfterCorrE_fsAuth_inv {q qep' sIdxCap used maxAccCap : ℕ}
     (sE : Expr O₁ Γ GsT) (pE : Expr O₁ Γ .bool) (ρ₀ : Env (MCtx(Γ)))

@@ -204,46 +204,265 @@ private theorem initParams1KeyActiveC_queries_zero (S : Setup) (b : QueryBudget)
         (fun {_} [_] => by by_cases hD : activeSendOpkCount S b.q_on * activeOpkCount S b.q_on = 0 <;>
           simp [hD, gPrim, liftBase, sIndex, Comp.queries]))
 
-local macro "unsup_simp" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
-  `(tactic| simp (config := { maxSteps := 400000 }) [-sup_of_le_left, -sup_of_le_right, $ls,*,
-    findHonestC, isAdvRegC, isGameSpkC, isGameOpkC, resolveSigPkC, honestPeerC, checkProvC,
-    partnerC, ddhQ, qSigDdhSign, sigChalQ_dsl, sBool, sBytes32, sRandom64, sDrKey96, sIndex,
-    qX25519, qX25519Base, qPow8, qIsCanonical, qSigPkGen, qSigSign, qSigVerify, qKemKeyGen,
-    qKemEncaps, qKemDecaps, qHkdfDerive96, keyIndUnsupportedPrimW, zPrimWS, zGapDhWS, zSigDdhWS,
-    letV, bindV, caseOptV, caseSumV, Comp.queries])
+private def bAndNoQ (a b : Bool) : Bool := match a with | false => false | true => b
 
-set_option linter.unusedSimpArgs false in
-@[local simp] private theorem fgPatchC_unsup (K : Nat)
-    {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ]
-    (p1 : Var Γ₁ fgPosTy) (p2 : Var Γ₂ fgPosTy) (p3 : Var Γ₃ fgPosTy)
-    (p4? : Var Γ₄ (.opt fgPosTy)) (ss : Var Γ₅ (B 32))
-    (fgL : Expr pqxdhOps Δ (.list fgPatchEntryTy)) :
-    (fgPatchC K p1 p2 p3 p4? ss fgL).queries zGapDhW zGapDhWS = 0 := by
-  unsup_simp [fgPatchC, entryMatchesC, ddhEqC, ddhEqOptC]
+private noncomputable def compNoQ {ι : Type} {T : OracleSpec ι}
+    {I : ReductionDsl.Iface SignalPqxdh.LegacyCosted.pqSig T}
+    (p : I.Tag → Bool) {Γ : List PT} {t : PT} (c : Comp pqxdhOps I Γ t) : Bool :=
+  @Comp.rec SignalPqxdh.LegacyCosted.pqSig _ _ pqxdhOps I (fun _ _ _ => Bool)
+    (fun _ => true)
+    (fun _ _ a b => bAndNoQ a b)
+    (fun _ _ _ a b => bAndNoQ a b)
+    (fun _ _ _ a b => bAndNoQ a b)
+    (fun _ _ _ a b => bAndNoQ a b)
+    (fun _ _ => true)
+    (fun g _ => p g)
+    (fun _ _ _ a => a)
+    (fun _ _ _ a => a)
+    (fun _ _ _ a => a)
+    (fun _ _ _ a => a)
+    (fun _ _ _ _ a => a)
+    (fun _ _ _ _ a => a)
+    Γ t c
 
-set_option linter.unusedSimpArgs false in
-@[local simp] private theorem gdhHandle2_unsupported (S : Setup) (K : Nat) :
-    (gdhHandle2 S K).queries zGapDhW zGapDhWS = 0 := by
-  unsup_simp [gdhHandle2, wrapSim2, wrapBase2, initPrinGdh2B, corruptB, genSpkGdh2B, genOpkGdh2B,
-    initiateGdh2B, acceptOpkGdh2B, acceptNoOpkGdhB, finishAcceptGdhC, testB, roParsedC,
-    roRawFallbackC, revealB, registerGdhB, revealSpkB, koskBundleOkPowsC, koskSenderOkPowsC,
-    lookupSpkSkC, computePosC, computeOptPosInitC, mkSecretPosC, mkPairPosC, chooseInitRandC,
-    chooseRespRandC]
+private theorem compNoQ_sound {ι : Type} {T : OracleSpec ι}
+    {I : ReductionDsl.Iface SignalPqxdh.LegacyCosted.pqSig T}
+    (p : I.Tag → Bool) (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ)
+    (hp : ∀ g, p g = true → w g = 0) (hws : ∀ s, ws s = 0)
+    {Γ : List PT} {t : PT} (c : Comp pqxdhOps I Γ t) (h : compNoQ p c = true) :
+    c.queries w ws = 0 := by
+  induction c with
+  | ret _ => rfl
+  | sample s _ => exact hws s
+  | query g _ => exact hp g h
+  | bind c k ih1 ih2 =>
+    change bAndNoQ (compNoQ p c) (compNoQ p k) = true at h
+    cases hc : compNoQ p c <;> simp only [hc, bAndNoQ] at h
+    · cases h
+    · simp only [Comp.queries, ih1 hc, ih2 h]
+  | ite _ t e ih1 ih2 =>
+    change bAndNoQ (compNoQ p t) (compNoQ p e) = true at h
+    cases ht : compNoQ p t <;> simp only [ht, bAndNoQ] at h
+    · cases h
+    · simp only [Comp.queries, ih1 ht, ih2 h, Nat.max_self]
+  | caseOpt _ n s ih1 ih2 =>
+    change bAndNoQ (compNoQ p n) (compNoQ p s) = true at h
+    cases hn : compNoQ p n <;> simp only [hn, bAndNoQ] at h
+    · cases h
+    · simp only [Comp.queries, ih1 hn, ih2 h, Nat.max_self]
+  | caseSum _ l r ih1 ih2 =>
+    change bAndNoQ (compNoQ p l) (compNoQ p r) = true at h
+    cases hl : compNoQ p l <;> simp only [hl, bAndNoQ] at h
+    · cases h
+    · simp only [Comp.queries, ih1 hl, ih2 h, Nat.max_self]
+  | iter _ _ _ ih => simp only [Comp.queries, ih h, Nat.mul_zero]
+  | findM _ _ _ ih => simp only [Comp.queries, ih h, Nat.mul_zero]
+  | anyM _ _ _ ih => simp only [Comp.queries, ih h, Nat.mul_zero]
+  | mapM _ _ _ ih => simp only [Comp.queries, ih h, Nat.mul_zero]
+  | consumeFirstM _ _ _ _ ih => simp only [Comp.queries, ih h, Nat.mul_zero]
+  | foldM _ _ _ _ ih => simp only [Comp.queries, ih h, Nat.mul_zero]
 
-set_option linter.unusedSimpArgs false in
+private def primSupB (t : SignalPqxdh.LegacyCosted.PTag) : Bool :=
+  Nat.beq (keyIndUnsupportedPrimW t) 0
+
+private def gapDhSupB : pqGapDhIface.Tag → Bool
+  | .inl t => primSupB t
+  | .inr () => true
+
+private def sigDdhSupB : pqSigAndDdhIface.Tag → Bool
+  | .inl t => primSupB t
+  | .inr _ => true
+
+private def noDdhSigDdhB : pqSigAndDdhIface.Tag → Bool
+  | .inl _ => true
+  | .inr (.inl _) => true
+  | .inr (.inr ()) => false
+
+private theorem primSupB_sound (t : SignalPqxdh.LegacyCosted.PTag) (h : primSupB t = true) :
+    keyIndUnsupportedPrimW t = 0 := Nat.beq_eq.mp h
+
+private theorem gapDhSupB_sound (g : pqGapDhIface.Tag) (h : gapDhSupB g = true) :
+    zGapDhW g = 0 := by
+  rcases g with t | ⟨⟩
+  · exact primSupB_sound t h
+  · rfl
+
+private theorem sigDdhSupB_sound (g : pqSigAndDdhIface.Tag) (h : sigDdhSupB g = true) :
+    zSigDdhW g = 0 := by
+  rcases g with t | ⟨_ | ⟨⟩⟩
+  · exact primSupB_sound t h
+  · rfl
+  · rfl
+
+private theorem noDdhSigDdhB_sound (g : pqSigAndDdhIface.Tag) (h : noDdhSigDdhB g = true) :
+    lcDdhW g = 0 := by
+  rcases g with _ | ⟨_ | ⟨⟩⟩
+  · rfl
+  · rfl
+  · cases h
+
+private theorem compNoQ_liftGdhComp_sup {Γ : List PT} {t : PT} (c : Comp pqxdhOps pqGapDhIface Γ t) :
+    compNoQ sigDdhSupB (liftGdhComp c) = compNoQ gapDhSupB c := by
+  induction c with
+  | ret _ | sample _ _ => rfl
+  | query g _ => rcases g with t | ⟨⟩ <;> rfl
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+      exact congrArg₂ bAndNoQ ih1 ih2
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih
+
+private theorem compNoQ_sup_bind {ι : Type} {T : OracleSpec ι}
+    {I : ReductionDsl.Iface SignalPqxdh.LegacyCosted.pqSig T} (p : I.Tag → Bool)
+    {Γ : List PT} {a b : PT} (c : Comp pqxdhOps I Γ a) (k : Comp pqxdhOps I (a :: Γ) b) :
+    compNoQ p (.bind c k) = bAndNoQ (compNoQ p c) (compNoQ p k) := rfl
+private theorem compNoQ_sup_ite {ι : Type} {T : OracleSpec ι}
+    {I : ReductionDsl.Iface SignalPqxdh.LegacyCosted.pqSig T} (p : I.Tag → Bool)
+    {Γ : List PT} {a : PT} (e : Expr pqxdhOps Γ .bool) (t f : Comp pqxdhOps I Γ a) :
+    compNoQ p (.ite e t f) = bAndNoQ (compNoQ p t) (compNoQ p f) := rfl
+private theorem compNoQ_sup_caseOpt {ι : Type} {T : OracleSpec ι}
+    {I : ReductionDsl.Iface SignalPqxdh.LegacyCosted.pqSig T} (p : I.Tag → Bool)
+    {Γ : List PT} {a b : PT} (e : Expr pqxdhOps Γ (.opt a)) (n : Comp pqxdhOps I Γ b) (s : Comp pqxdhOps I (a :: Γ) b) :
+    compNoQ p (.caseOpt e n s) = bAndNoQ (compNoQ p n) (compNoQ p s) := rfl
+private theorem compNoQ_sup_caseSum {ι : Type} {T : OracleSpec ι}
+    {I : ReductionDsl.Iface SignalPqxdh.LegacyCosted.pqSig T} (p : I.Tag → Bool)
+    {Γ : List PT} {a b r : PT} (e : Expr pqxdhOps Γ (.sum a b))
+    (l : Comp pqxdhOps I (a :: Γ) r) (r' : Comp pqxdhOps I (b :: Γ) r) :
+    compNoQ p (.caseSum e l r') = bAndNoQ (compNoQ p l) (compNoQ p r') := rfl
+private theorem compNoQ_sup_ret {ι : Type} {T : OracleSpec ι}
+    {I : ReductionDsl.Iface SignalPqxdh.LegacyCosted.pqSig T} (p : I.Tag → Bool)
+    {Γ : List PT} {a : PT} (e : Expr pqxdhOps Γ a) : compNoQ p (.ret e) = true := rfl
+
+private theorem compNoQ_liftGdhToSigDdh_sup {Γ : List PT} {t : PT} (c : Comp pqxdhOps pqGapDhIface Γ t) :
+    compNoQ sigDdhSupB (liftGdhToSigDdh c) = compNoQ gapDhSupB c := by
+  induction c with
+  | ret _ | sample _ _ => rfl
+  | query g _ => rcases g with t | ⟨⟩ <;> rfl
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+      exact congrArg₂ bAndNoQ ih1 ih2
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih
+
+private theorem compNoQ_rename {ι : Type} {T : OracleSpec ι}
+    {I : ReductionDsl.Iface SignalPqxdh.LegacyCosted.pqSig T} (p : I.Tag → Bool)
+    {Γ Δ : List PT} (r : ∀ {t}, Var Γ t → Var Δ t) {t : PT} (c : Comp pqxdhOps I Γ t) :
+    compNoQ p (c.rename r) = compNoQ p c := by
+  induction c generalizing Δ with
+  | ret _ | sample _ _ | query _ _ => rfl
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+      exact congrArg₂ bAndNoQ (ih1 _) (ih2 _)
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih _
+
+private theorem compNoQ_renameComp {ι : Type} {T : OracleSpec ι}
+    {I : ReductionDsl.Iface SignalPqxdh.LegacyCosted.pqSig T} (p : I.Tag → Bool)
+    {Γ Δ : List PT} (r : _root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.Ren Γ Δ)
+    {t : PT} (c : Comp pqxdhOps I Γ t) :
+    compNoQ p (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh.renameComp r c) = compNoQ p c := by
+  induction c generalizing Δ with
+  | ret _ | sample _ _ | query _ _ => rfl
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+      exact congrArg₂ bAndNoQ (ih1 _) (ih2 _)
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih _
+
+private theorem compNoQ_s1Prim_sup {Γ : List PT} {t : PT} (c : Comp pqxdhOps pqPrimIface Γ t) :
+    compNoQ sigDdhSupB (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.s1Prim c) = compNoQ primSupB c := by
+  induction c with
+  | ret _ | sample _ _ | query _ _ => rfl
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+      exact congrArg₂ bAndNoQ ih1 ih2
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => exact ih
+
+private theorem compNoQ_gdhHandle2_sup (S : Setup) (K : Nat) :
+    compNoQ gapDhSupB (gdhHandle2 S K) = true := rfl
+
+private theorem gdhHandle2_unsupported (S : Setup) (K : Nat) :
+    (gdhHandle2 S K).queries zGapDhW zGapDhWS = 0 :=
+  compNoQ_sound gapDhSupB zGapDhW zGapDhWS gapDhSupB_sound (fun _ => rfl) _ (compNoQ_gdhHandle2_sup S K)
+
+private theorem compNoQ_callGdhActiveHandle_sup (S : Setup) (K : Nat) {Δ : List PT}
+    (stA : Var Δ gdh1KeyActiveStateTy) (q : Var Δ keyIndQueryTy) :
+    compNoQ sigDdhSupB (callGdhActiveHandle S K stA q) = true := by
+  unfold callGdhActiveHandle
+  dsimp only [letV, bindV]
+  rw [compNoQ_sup_bind, compNoQ_sup_ret, compNoQ_sup_bind, compNoQ_sup_ret,
+      compNoQ_sup_bind, compNoQ_sup_ret, compNoQ_sup_bind, compNoQ_renameComp,
+      compNoQ_liftGdhComp_sup, compNoQ_gdhHandle2_sup, compNoQ_sup_ret]
+  rfl
+
+private theorem compNoQ_initPrin1KeyActiveGdhB_sup (K : Nat) {Γ₁ Γ₂ Δ : List PT}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] (stA : Var Γ₁ gdh1KeyActiveStateTy) (u : Var Γ₂ .nat) :
+    compNoQ sigDdhSupB (initPrin1KeyActiveGdhB K (Δ := Δ) stA u) = true := by
+  unfold initPrin1KeyActiveGdhB; dsimp only
+  simp only [letV, bindV, compNoQ_sup_bind, compNoQ_sup_ite, compNoQ_sup_ret, compNoQ_liftGdhComp_sup, bAndNoQ]
+  rfl
+
+private theorem compNoQ_genSpk1KeyActiveGdhB_sup (K : Nat) {Γ₁ Γ₂ Δ : List PT}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] (stA : Var Γ₁ gdh1KeyActiveStateTy) (x : Var Γ₂ (.prod .nat .nat)) :
+    compNoQ sigDdhSupB (genSpk1KeyActiveGdhB K (Δ := Δ) stA x) = true := by
+  unfold genSpk1KeyActiveGdhB; dsimp only
+  simp only [letV, bindV, caseOptV, compNoQ_sup_bind, compNoQ_sup_ite, compNoQ_sup_caseOpt,
+    compNoQ_sup_ret, compNoQ_liftGdhComp_sup, bAndNoQ]
+  rfl
+
+private theorem compNoQ_genOpkActiveGdhB_sup (K : Nat) {Γ₁ Γ₂ Δ : List PT}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] (stA : Var Γ₁ gdh1KeyActiveStateTy) (x : Var Γ₂ (.prod .nat (.prod .nat .nat))) :
+    compNoQ sigDdhSupB (genOpkActiveGdhB K (Δ := Δ) stA x) = true := by
+  unfold genOpkActiveGdhB; dsimp only
+  simp only [letV, bindV, compNoQ_sup_bind, compNoQ_sup_ite, compNoQ_sup_ret, compNoQ_liftGdhComp_sup, bAndNoQ]
+  rfl
+
+private theorem compNoQ_initiateActiveGdhB_sup (S : Setup) (K : Nat) (hasOpk : Bool) {Γ₁ Γ₂ Δ : List PT}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] (stA : Var Γ₁ gdh1KeyActiveStateTy) (x : Var Γ₂ initQTy) :
+    compNoQ sigDdhSupB (initiateActiveGdhB S K hasOpk (Δ := Δ) stA x) = true := by
+  unfold initiateActiveGdhB; dsimp only [letV, bindV]
+  rw [compNoQ_sup_bind, compNoQ_sup_ret, compNoQ_sup_bind, compNoQ_sup_ret,
+      compNoQ_sup_bind, compNoQ_sup_ret, compNoQ_sup_bind, compNoQ_sup_ret,
+      compNoQ_sup_bind, compNoQ_sup_ret, compNoQ_sup_bind, compNoQ_liftGdhComp_sup, compNoQ_sup_ret]
+  cases hasOpk <;> rfl
+
+private theorem compNoQ_gdh1KeyActiveHandle_sup (S : Setup) (K : Nat) :
+    compNoQ sigDdhSupB (gdh1KeyActiveHandle S K) = true := by
+  unfold gdh1KeyActiveHandle; dsimp only [caseSumV]
+  rw [compNoQ_sup_caseSum, compNoQ_initPrin1KeyActiveGdhB_sup,
+      compNoQ_sup_caseSum, compNoQ_callGdhActiveHandle_sup,
+      compNoQ_sup_caseSum, compNoQ_genSpk1KeyActiveGdhB_sup,
+      compNoQ_sup_caseSum, compNoQ_genOpkActiveGdhB_sup,
+      compNoQ_sup_caseSum, compNoQ_initiateActiveGdhB_sup,
+      compNoQ_sup_caseSum, compNoQ_initiateActiveGdhB_sup,
+      compNoQ_callGdhActiveHandle_sup]
+  rfl
+
+private theorem compNoQ_sig1KeyActivePreDispatchC_sup (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List PT}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] (st : Var Γ₁ sig1KeyActiveStTy) (q : Var Γ₂ keyIndQueryTy) :
+    compNoQ sigDdhSupB (sig1KeyActivePreDispatchC S K (Δ := Δ) st q) = true := by
+  unfold sig1KeyActivePreDispatchC sig1KeyActiveInitPrinB sig1KeyActiveInitiateCheckC extract1KeyActiveC
+  dsimp only
+  simp only [letV, bindV, caseSumV, compNoQ_sup_bind, compNoQ_sup_ite, compNoQ_sup_caseSum,
+    compNoQ_sup_ret, compNoQ_s1Prim_sup, bAndNoQ]
+  rfl
+
+private theorem compNoQ_sig1KeyActiveHandleC_sup (S : Setup) (K : Nat) :
+    compNoQ sigDdhSupB (sig1KeyActiveHandleC S K) = true := by
+  unfold sig1KeyActiveHandleC; dsimp only [letV, bindV, caseSumV]
+  rw [compNoQ_sup_bind, compNoQ_sig1KeyActivePreDispatchC_sup,
+      compNoQ_sup_caseSum, compNoQ_sup_ret,
+      compNoQ_sup_bind, compNoQ_sup_ret,
+      compNoQ_sup_bind, compNoQ_sup_ret,
+      compNoQ_sup_bind, compNoQ_liftGdhToSigDdh_sup, compNoQ_rename, compNoQ_gdhHandle2_sup,
+      compNoQ_sup_ret]
+  rfl
+
 theorem sigActive_unsupported (S : Setup) (b : QueryBudget) :
     (sigKeyInd1KeyActiveDslProg S b).init.queries tlSigDdhKeyInd.unsupportedW (fun _ => 0) = 0 ∧
     (sigKeyInd1KeyActiveDslProg S b).handle.queries tlSigDdhKeyInd.unsupportedW (fun _ => 0) = 0 ∧
     (sigKeyInd1KeyActiveDslProg S b).finish.queries tlSigDdhKeyInd.unsupportedW (fun _ => 0) = 0 := by
-  refine ⟨?_, ?_, rfl⟩
-  · change (sigKeyInd1KeyActiveDslProg S b).init.queries zSigDdhW zSigDdhWS = 0
-    unsup_simp [sigKeyInd1KeyActiveDslProg]
-  · change (sig1KeyActiveHandleC S b.q_total).queries zSigDdhW zSigDdhWS = 0
-    unsup_simp [sig1KeyActiveHandleC, sig1KeyActivePreDispatchC, sig1KeyActiveInitPrinB,
-      sig1KeyTargetGenSpkB, sig1KeyActiveInitiateCheckC, extract1KeyActiveC,
-      ReductionDsl.Comp.rename_queries]
+  refine ⟨compNoQ_sound sigDdhSupB zSigDdhW zSigDdhWS sigDdhSupB_sound (fun _ => rfl) _ rfl,
+   compNoQ_sound sigDdhSupB zSigDdhW zSigDdhWS sigDdhSupB_sound (fun _ => rfl) _
+     (compNoQ_sig1KeyActiveHandleC_sup S b.q_total),
+   rfl⟩
 
-set_option linter.unusedSimpArgs false in
 theorem shcrActive_unsupported (S : Setup) (b : QueryBudget) :
     (shcrKeyInd1KeyActiveDslProg S b).init.queries tlPrimKeyInd.unsupportedW (fun _ => 0) = 0 ∧
     (shcrKeyInd1KeyActiveDslProg S b).handlePre.queries tlPrimKeyInd.unsupportedW (fun _ => 0) = 0 ∧
@@ -251,50 +470,32 @@ theorem shcrActive_unsupported (S : Setup) (b : QueryBudget) :
     (shcrKeyInd1KeyActiveDslProg S b).resume.queries tlPrimKeyInd.unsupportedW (fun _ => 0) = 0 ∧
     (shcrKeyInd1KeyActiveDslProg S b).handlePost.queries tlPrimKeyInd.unsupportedW (fun _ => 0) = 0 ∧
     (shcrKeyInd1KeyActiveDslProg S b).finish.queries tlPrimKeyInd.unsupportedW (fun _ => 0) = 0 := by
-  have hPost : ∀ {Γ₁ Γ₂ Δ : List PT} (s : Var Γ₁ shcrStTy) (q : Var Γ₂ keyIndQueryTy)
-      [Ext Γ₁ Δ] [Ext Γ₂ Δ],
-      (shcr1KeyActivePostC (Δ := Δ) S (keyIndLoopBound b) s q).queries
-        keyIndUnsupportedPrimW zPrimWS = 0 := fun _ _ _ _ => by
-    unsup_simp [shcr1KeyActivePostC, shcrActivePostTailC, shcrActiveGenSpkB, shcrInitiateC,
-      shcrAcceptB, initPrin1KeyB, corruptB, genSpkB, genOpkB, acceptOpkB, acceptNoOpkB, testB,
-      revealB, roB, revealDhB, registerB, revealSpkB, onBase, koskBundleOkC, koskSenderOkC,
-      recordRespC, hkdfOrRoC, acceptKeysC, initFinishC, preCheckC, checkSigsC]
-  refine ⟨?_, ?_, rfl, ?_,
-    hPost (Γ₁ := [shcrStTy, keyIndQueryTy]) (Γ₂ := [keyIndQueryTy])
-      (Δ := [shcrStTy, keyIndQueryTy]) .zero .zero, ?_⟩
-  · change (shcrKeyInd1KeyActiveDslProg S b).init.queries keyIndUnsupportedPrimW zPrimWS = 0
-    dsimp only [shcrKeyInd1KeyActiveDslProg]; split_ifs <;> unsup_simp [sBool]
-  · change (shcr1KeyActivePreC S (keyIndLoopBound b) (Γ₁ := [shcrStTy, keyIndQueryTy])
-      (Γ₂ := [keyIndQueryTy]) (Δ := [shcrStTy, keyIndQueryTy]) .zero .zero).queries
-      keyIndUnsupportedPrimW zPrimWS = 0
-    unsup_simp [shcr1KeyActivePreC, pauseCheckC, tryPauseC, hPost, preCheckC, checkSigsC,
-      koskBundleOkC, koskSenderOkC]
-  · change (shcrKeyInd1KeyActiveDslProg S b).resume.queries keyIndUnsupportedPrimW zPrimWS = 0
-    unsup_simp [shcrKeyInd1KeyActiveDslProg, shcrKeyIndProg, shcrResumeC, initFinishC,
-      hkdfOrRoC, koskBundleOkC, koskSenderOkC, recordRespC]
-  · change (shcrKeyInd1KeyActiveDslProg S b).finish.queries keyIndUnsupportedPrimW zPrimWS = 0
-    unsup_simp [shcrKeyInd1KeyActiveDslProg, shcrKeyIndProg, shcrExtractC]
+  refine ⟨?_,
+    compNoQ_sound (I := pqPrimIface) primSupB keyIndUnsupportedPrimW zPrimWS primSupB_sound (fun _ => rfl) _ rfl,
+    rfl,
+    compNoQ_sound (I := pqPrimIface) primSupB keyIndUnsupportedPrimW zPrimWS primSupB_sound (fun _ => rfl) _ rfl,
+    compNoQ_sound (I := pqPrimIface) primSupB keyIndUnsupportedPrimW zPrimWS primSupB_sound (fun _ => rfl) _ rfl,
+    compNoQ_sound (I := pqPrimIface) primSupB keyIndUnsupportedPrimW zPrimWS primSupB_sound (fun _ => rfl) _ rfl⟩
+  change (shcrKeyInd1KeyActiveDslProg S b).init.queries keyIndUnsupportedPrimW zPrimWS = 0
+  dsimp only [shcrKeyInd1KeyActiveDslProg]
+  split_ifs <;> exact compNoQ_sound (I := pqPrimIface) primSupB keyIndUnsupportedPrimW zPrimWS primSupB_sound (fun _ => rfl) _ rfl
 
-set_option linter.unusedSimpArgs false in
 theorem gdhActive_unsupported (S : Setup) (b : QueryBudget) :
     (fgKeyInd1KeyGapDhActiveDslProg S b).init.queries tlSigDdhKeyInd.unsupportedW (fun _ => 0) = 0 ∧
     (fgKeyInd1KeyGapDhActiveDslProg S b).handle.queries tlSigDdhKeyInd.unsupportedW (fun _ => 0) = 0 ∧
     (fgKeyInd1KeyGapDhActiveDslProg S b).finish.queries tlSigDdhKeyInd.unsupportedW (fun _ => 0) = 0 := by
-  refine ⟨?_, ?_, ?_⟩
-  · change (fgKeyInd1KeyGapDhActiveDslProg S b).init.queries zSigDdhW zSigDdhWS = 0
-    have hP : (initParams1KeyActiveC S b
-        (Γ₁ := .prod (B 32) (B 32) :: [.prod (B 32) (B 32)])
-        (Δ := .prod (B 32) (B 32) :: [.prod (B 32) (B 32)]) .zero).queries
-        zGapDhW zGapDhWS = 0 := initParams1KeyActiveC_queries_zero S b .zero _
-    unsup_simp [fgKeyInd1KeyGapDhActiveDslProg, hP]
-  · change (gdh1KeyActiveHandle S b.q_total).queries zSigDdhW zSigDdhWS = 0
-    unsup_simp [gdh1KeyActiveHandle, initPrin1KeyActiveGdhB, callGdhActiveHandle,
-      renameComp_queries, genSpk1KeyActiveGdhB, genSpkGdhActiveB, genOpkActiveGdhB,
-      initiateActiveGdhB, initiateGdhActiveInnerB, koskBundleOkPowsC, lookupSpkSkC,
-      computePosC, computeOptPosInitC, mkSecretPosC, mkPairPosC, chooseInitRandC]
-  · change (gdh1KeyActiveFinish S b.q_total).queries zSigDdhW zSigDdhWS = 0
-    unsup_simp [gdh1KeyActiveFinish, gdhFinish, renameComp_queries, extractMode0C, logFindC,
-      spkPowsC, findMapStepC, initDh1CandC, respDh1CandC]
+  refine ⟨?_,
+    compNoQ_sound sigDdhSupB zSigDdhW zSigDdhWS sigDdhSupB_sound (fun _ => rfl) _
+      (compNoQ_gdh1KeyActiveHandle_sup S b.q_total),
+    compNoQ_sound sigDdhSupB zSigDdhW zSigDdhWS sigDdhSupB_sound (fun _ => rfl) _ rfl⟩
+  change (fgKeyInd1KeyGapDhActiveDslProg S b).init.queries zSigDdhW zSigDdhWS = 0
+  have hP : (initParams1KeyActiveC S b
+      (Γ₁ := .prod (B 32) (B 32) :: [.prod (B 32) (B 32)])
+      (Δ := .prod (B 32) (B 32) :: [.prod (B 32) (B 32)]) .zero).queries
+      zGapDhW zGapDhWS = 0 := initParams1KeyActiveC_queries_zero S b .zero _
+  dsimp only [fgKeyInd1KeyGapDhActiveDslProg]
+  simp only [letV_queries, bindV_queries, liftGdhComp_unsup, gPrim_unsup, hP, Comp.queries,
+    sBool, Nat.add_zero, Nat.zero_add]; rfl
 
 end Unsupported
 
@@ -307,13 +508,13 @@ private theorem sigKeyInd1KeyActiveDslProg_ddhQueries_quad_eq (S : Setup) (b : Q
     (sigKeyInd1KeyActiveDslProg S b).totalQueries lcDdhW lcZeroWS b.q_total = 4 * b.q_total ^ 2 := by
   have hPre : ∀ {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
       (st : Var Γ₁ sig1KeyActiveStTy) (q : Var Γ₂ keyIndQueryTy),
-      (sig1KeyActivePreDispatchC S b.q_total (Δ := Δ) st q).queries lcDdhW lcZeroWS = 0 := fun _ _ => by
-    simp [sig1KeyActivePreDispatchC, sig1KeyActiveInitPrinB, sig1KeyTargetGenSpkB,
-      sig1KeyActiveInitiateCheckC, extract1KeyActiveC, letV, Comp.queries]
+      (sig1KeyActivePreDispatchC S b.q_total (Δ := Δ) st q).queries lcDdhW lcZeroWS = 0 :=
+    fun _ _ => compNoQ_sound noDdhSigDdhB lcDdhW lcZeroWS noDdhSigDdhB_sound (fun _ => rfl) _ rfl
   have hH : (sig1KeyActiveHandleC S b.q_total).queries lcDdhW lcZeroWS = 4 * b.q_total := by
-    simp [sig1KeyActiveHandleC, hPre,
+    simp only [sig1KeyActiveHandleC, letV_queries, bindV_queries, caseSumV_queries, hPre,
       SignalPqxdh.Security.ReductionDsl.KeyInd.liftGdhToSigDdh_ddhQueries,
-      ReductionDsl.Comp.rename_queries, gdhHandle2_chalQueries, letV, Comp.queries]
+      ReductionDsl.Comp.rename_queries, gdhHandle2_chalQueries, Comp.queries,
+      Nat.zero_add, Nat.add_zero, Nat.zero_max]
   dsimp only [CostedReduction.totalQueries, sigKeyInd1KeyActiveDslProg, keyIndCodec]
   rw [hH]; simp only [bindV_queries, s1Prim_ddhQueries, Comp.queries]; ring
 
@@ -947,9 +1148,10 @@ private theorem sig1KeyActivePreDispatchC_sigDdhStep (S : Setup) (K : ℕ) {Γ�
       unfold sig1KeyActiveInitiateCheckC at hpre; rw [letV_eval] at hpre
       simp only [bindV, Comp.eval, mem_support_bind_iff] at hpre
       obtain ⟨_, _, hpre⟩ := hpre; subst hEq
-      split at hpre <;>
-        (simp only [support_pure, Set.mem_singleton_iff] at hpre; cases hpre;
-         try simp [v, Expr.eval, Env.get_succ', Ext.step_wk'])
+      split at hpre
+      · simp only [support_pure, Set.mem_singleton_iff] at hpre; cases hpre
+        simp [v, Expr.eval, Env.get_succ', Ext.step_wk']
+      · simp only [support_pure, Set.mem_singleton_iff] at hpre; cases hpre
   refine ⟨by
     have hq := Comp.queryBound_eval (fun q => isDdhChalQuery q = true) lcDdhW lcZeroWS act_hwDdh
       act_hUDdh (sig1KeyActivePreDispatchC S K st q) env
@@ -1144,6 +1346,64 @@ private theorem gdh1KeyActiveHandle_ddhStep_sess (S : Setup) (K : Nat)
         (gdhHandle_ddhStep_sess S K (params2ToFlat S pa2, stA.1.1.2) _ hS)
   | _ => simp [isSessQ] at hS
 
+private theorem compNoQ_liftGdhComp_noDdh : ∀ {Γ : List PT} {t : PT} (c : Comp pqxdhOps pqGapDhIface Γ t),
+    compNoQ noDdhSigDdhB (liftGdhComp c) =
+      compNoQ (fun g : pqGapDhIface.Tag => match g with | .inl _ => true | .inr () => false) c
+  | _, _, .ret _ | _, _, .sample _ _ => rfl
+  | _, _, .query g _ => by cases g <;> rfl
+  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
+    change bAndNoQ (compNoQ noDdhSigDdhB (liftGdhComp c)) (compNoQ noDdhSigDdhB (liftGdhComp k)) =
+      bAndNoQ (compNoQ _ c) (compNoQ _ k)
+    rw [compNoQ_liftGdhComp_noDdh c, compNoQ_liftGdhComp_noDdh k]
+  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
+  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => compNoQ_liftGdhComp_noDdh b
+
+private theorem compNoQ_gPrim_noDdh : ∀ {Γ : List PT} {t : PT} (c : Comp pqxdhOps pqPrimIface Γ t),
+    compNoQ (fun g : pqGapDhIface.Tag => match g with | .inl _ => true | .inr () => false) (gPrim c) = true
+  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => rfl
+  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
+    change bAndNoQ (compNoQ _ (gPrim c)) (compNoQ _ (gPrim k)) = true
+    rw [compNoQ_gPrim_noDdh c, compNoQ_gPrim_noDdh k]; rfl
+  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
+  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => compNoQ_gPrim_noDdh b
+
+private theorem compNoQ_bind {ι : Type} {T : OracleSpec ι}
+    {I : ReductionDsl.Iface SignalPqxdh.LegacyCosted.pqSig T} (p : I.Tag → Bool)
+    {Γ : List PT} {a b : PT} (c : Comp pqxdhOps I Γ a) (k : Comp pqxdhOps I (a :: Γ) b) :
+    compNoQ p (.bind c k) = bAndNoQ (compNoQ p c) (compNoQ p k) := rfl
+private theorem compNoQ_ite {ι : Type} {T : OracleSpec ι}
+    {I : ReductionDsl.Iface SignalPqxdh.LegacyCosted.pqSig T} (p : I.Tag → Bool)
+    {Γ : List PT} {a : PT} (e : Expr pqxdhOps Γ .bool) (t f : Comp pqxdhOps I Γ a) :
+    compNoQ p (.ite e t f) = bAndNoQ (compNoQ p t) (compNoQ p f) := rfl
+private theorem compNoQ_caseOpt {ι : Type} {T : OracleSpec ι}
+    {I : ReductionDsl.Iface SignalPqxdh.LegacyCosted.pqSig T} (p : I.Tag → Bool)
+    {Γ : List PT} {a b : PT} (e : Expr pqxdhOps Γ (.opt a)) (n : Comp pqxdhOps I Γ b) (s : Comp pqxdhOps I (a :: Γ) b) :
+    compNoQ p (.caseOpt e n s) = bAndNoQ (compNoQ p n) (compNoQ p s) := rfl
+private theorem compNoQ_ret {ι : Type} {T : OracleSpec ι}
+    {I : ReductionDsl.Iface SignalPqxdh.LegacyCosted.pqSig T} (p : I.Tag → Bool)
+    {Γ : List PT} {a : PT} (e : Expr pqxdhOps Γ a) : compNoQ p (.ret e) = true := rfl
+private theorem compNoQ_query {ι : Type} {T : OracleSpec ι}
+    {I : ReductionDsl.Iface SignalPqxdh.LegacyCosted.pqSig T} (p : I.Tag → Bool)
+    {Γ : List PT} (g : I.Tag) (e : Expr pqxdhOps Γ (I.dom g)) : compNoQ p (.query g e) = p g := rfl
+
+private theorem initPrin1KeyActiveGdhB_ddh_zero (K : Nat)
+    {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
+    (stA : Var Γ₁ gdh1KeyActiveStateTy) (x : Var Γ₂ .nat) :
+    (initPrin1KeyActiveGdhB K (Δ := Δ) stA x).queries lcDdhW lcZeroWS = 0 := by
+  refine compNoQ_sound noDdhSigDdhB lcDdhW lcZeroWS noDdhSigDdhB_sound (fun _ => rfl) _ ?_
+  unfold initPrin1KeyActiveGdhB
+  simp only [letV, bindV, liftBase, sBytes32, qX25519Base, compNoQ_bind, compNoQ_ite,
+    compNoQ_ret, compNoQ_liftGdhComp_noDdh, bAndNoQ]; rfl
+
+private theorem genSpk1KeyActiveGdhB_ddh_zero (K : Nat)
+    {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
+    (stA : Var Γ₁ gdh1KeyActiveStateTy) (x : Var Γ₂ (.prod .nat .nat)) :
+    (genSpk1KeyActiveGdhB K (Δ := Δ) stA x).queries lcDdhW lcZeroWS = 0 := by
+  refine compNoQ_sound noDdhSigDdhB lcDdhW lcZeroWS noDdhSigDdhB_sound (fun _ => rfl) _ ?_
+  unfold genSpk1KeyActiveGdhB genSpkGdhActiveB
+  simp only [letV, bindV, caseOptV, sigChalQ_dsl, compNoQ_bind, compNoQ_ite, compNoQ_caseOpt,
+    compNoQ_ret, compNoQ_query, compNoQ_liftGdhComp_noDdh, compNoQ_gPrim_noDdh, bAndNoQ, noDdhSigDdhB]
+
 private theorem gdh1KeyActiveHandle_ddhStep_other (S : Setup) (K : Nat)
     (stA : gdh1KeyActiveStateTy.denote) (gq : KeyIndQuery S)
     (hR : isRoQ gq = false) (hS : isSessQ gq = false) :
@@ -1159,9 +1419,8 @@ private theorem gdh1KeyActiveHandle_ddhStep_other (S : Setup) (K : Nat)
   | initPrin u =>
     unfold gdh1KeyActiveHandle
     simp only [keyIndCodec, keyIndQenc, caseSumV, Comp.eval, v, Expr.eval, Ext.refl_wk', Env.get_zero', Env.get_succ']
-    refine ⟨(Comp.queryBound_eval _ lcDdhW lcZeroWS act_hwDdh act_hUDdh (initPrin1KeyActiveGdhB K .zero .zero) _).mono
-      (by simp [initPrin1KeyActiveGdhB, liftGdhComp, gPrim, liftBase, sBytes32, qX25519Base,
-        letV, bindV, Comp.queries, lcDdhW, SignalPqxdh.LegacyCosted.chalIfaceDdhQueryWeight, lcZeroWS]), fun p hp => ?_⟩
+    refine ⟨(Comp.queryBound_eval _ lcDdhW lcZeroWS act_hwDdh act_hUDdh _ _).mono
+      (Nat.le_of_eq (by exact initPrin1KeyActiveGdhB_ddh_zero K _ _)), fun p hp => ?_⟩
     unfold initPrin1KeyActiveGdhB at hp; simp only [letV_eval, bindV, Comp.eval] at hp
     split at hp
     · simp only [support_pure, Set.mem_singleton_iff] at hp; subst hp
@@ -1178,10 +1437,8 @@ private theorem gdh1KeyActiveHandle_ddhStep_other (S : Setup) (K : Nat)
   | genSPK u j =>
     unfold gdh1KeyActiveHandle
     simp only [keyIndCodec, keyIndQenc, caseSumV, Comp.eval, v, Expr.eval, Ext.refl_wk', Env.get_zero', Env.get_succ']
-    refine ⟨(Comp.queryBound_eval _ lcDdhW lcZeroWS act_hwDdh act_hUDdh (genSpk1KeyActiveGdhB K .zero .zero) _).mono
-      (by simp [genSpk1KeyActiveGdhB, genSpkGdhActiveB, sigChalQ_dsl, liftGdhComp, gPrim,
-        liftBase, sBytes32, sRandom64, qX25519Base, qKemKeyGen, qSigSign, letV, bindV, caseOptV,
-        Comp.queries, lcDdhW, SignalPqxdh.LegacyCosted.chalIfaceDdhQueryWeight, lcZeroWS]), fun p hp => ?_⟩
+    refine ⟨(Comp.queryBound_eval _ lcDdhW lcZeroWS act_hwDdh act_hUDdh _ _).mono
+      (Nat.le_of_eq (by exact genSpk1KeyActiveGdhB_ddh_zero K _ _)), fun p hp => ?_⟩
     unfold genSpk1KeyActiveGdhB at hp; simp only [letV_eval, Comp.eval] at hp
     split at hp
     · split at hp

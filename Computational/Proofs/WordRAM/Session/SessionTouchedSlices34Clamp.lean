@@ -35,6 +35,7 @@ import Computational.Proofs.WordRAM.Native.DesList
 import Computational.Proofs.WordRAM.Native.DesSlope
 import Computational.Proofs.WordRAM.Native.LeafSpec
 import Computational.Proofs.WordRAM.Native.SerI
+meta import Lean
 
 /-!
 # SessionTouchedSlices34Clamp — Clamped/Tight Deserializers & Shared Query Combinators
@@ -47,6 +48,130 @@ public section
 set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Session.SessionTouchedSlices34Clamp
+
+private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
+
+private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
+  let ty := ty.cleanupAnnotations
+  let h := ty.getAppFn
+  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
+     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
+    let args := ty.getAppArgs
+    args.size >= 1 && isNatLikeType args[0]!
+  else if h.isConstOf ``Not then
+    let args := ty.getAppArgs
+    args.size == 1 && isArithProp args[0]!
+  else if h.isConstOf ``And || h.isConstOf ``Or then
+    let args := ty.getAppArgs
+    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
+  else false
+
+private meta def hasRamAccess (e : Lean.Expr) : Bool :=
+  (e.find? fun t => match t with
+    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
+    | _ => false).isSome
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  if (← Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.refl; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
+  let g ← if isFalseGoal then pure g else do
+    let some g' ← g.falseOrByContra | return
+    pure g'
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    let mut negFVar? : Option Lean.FVarId := none
+    if !isFalseGoal then
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        negFVar? := some decl.fvarId
+    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if some decl.fvarId == negFVar? then continue
+      let ty := decl.type
+      let ty ← if ty.hasExprMVar then Lean.instantiateMVars ty else pure ty
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      let isRam := hasRamAccess ty
+      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
+    if let some negFVar := negFVar? then
+      let negExpr := Lean.mkFVar negFVar
+      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+      if (← tryFacts [negExpr]) then return
+      let goalRam := hasRamAccess negTy
+      let seed0 := (Lean.collectFVars {} negTy).fvarSet
+      let mut t1a : Array Lean.Expr := #[negExpr]
+      let mut t1b : Array Lean.Expr := #[negExpr]
+      let mut fvs1 := seed0
+      for (e, fvs, nonAnd, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
+          t1b := t1b.push e
+          if nonAnd then t1a := t1a.push e
+          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
+      if t1a.size > 1 && (← tryFacts t1a.toList) then return
+      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+      let mut t2 : Array Lean.Expr := #[negExpr]
+      for (e, fvs, _, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
+          t2 := t2.push e
+      if t2.size > t1b.size && (← tryFacts t2.toList) then return
+      let mut t3 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > t2.size && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if (← tryFacts t4.toList) then return
+    else
+      let mut t3 : Array Lean.Expr := #[]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > 0 && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if t4.size > 0 && (← tryFacts t4.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    let prf ← Lean.instantiateMVars g'
+    g.assign prf
+
+local syntax (name := pmOmegaTac) "pm_omega" : tactic
+
+@[local tactic pmOmegaTac]
+private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
+  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
 
 open OracleComp OracleSpec
 open CryptoGames.CKA (DHFun)
@@ -199,7 +324,7 @@ theorem nw_desFOKNT_bs {S : Sig} {w : ℕ} {enc : (b : S.Base) → S.den b → L
     intro pre bs v hv
     obtain ⟨hbP, hrest⟩ := blockAt_app hc (nwP_length w inp off)
     obtain ⟨hbD, hbL⟩ := blockAt_app hrest (hLen (o + 8))
-    rw [show o + 8 + len = o + (8 + len) by omega] at hbL
+    rw [show o + 8 + len = o + (8 + len) by pm_omega] at hbL
     obtain ⟨v₀, hbd, ⟨gD, hD⟩, hDT⟩ := hOk bs v hv hbD
     have hDd := DetBT.of_detB_blockTouched hD hDT
     have hplen : ∀ xs : List Bool, (packBits w xs).length = wordsFor w xs.length :=
@@ -214,8 +339,8 @@ theorem nw_desFOKNT_bs {S : Sig} {w : ℕ} {enc : (b : S.Base) → S.den b → L
           rw [hplen, List.length_append] at hin
           have := div_le_wordsFor (w := w) (pre.length + bs.length)
           have := Nat.div_le_div_right (c := w) (Nat.le_add_right pre.length bs.length)
-          exact nwP_safe hw hr c (fits_mono hfit (by rw [hoff]; omega))
-            (fits_mono hfit (by omega)))
+          exact nwP_safe hw hr c (fits_mono hfit (by rw [hoff]; pm_omega))
+            (fits_mono hfit (by pm_omega)))
         (fun _ _ => by simp [nwP, InstrsTouchedBelow, InstrTouchedBelow])) (nwP_length w inp off)
     have h1 := detBT_seq hP hDd
       (fun c _ hpre _ => by
@@ -229,25 +354,25 @@ theorem nw_desFOKNT_bs {S : Sig} {w : ℕ} {enc : (b : S.Base) → S.den b → L
         rw [hoff] at rC1 rSB1
         exact ⟨hw, rONE1, rZ1, rWR1,
           by rw [m1, rC1, rSB1]; exact bitsAt_norm hw (bitsAt_of_packBits_append hw hW),
-          by rw [rC1, rSB1, rR1]; omega, by rw [rR1, rHp1]; omega,
-          by rw [rC1, rSB1]; exact fits_mono hfit (by omega),
-          by rw [rHp1]; exact fits_mono hfit (by omega)⟩)
+          by rw [rC1, rSB1, rR1]; pm_omega, by rw [rR1, rHp1]; pm_omega,
+          by rw [rC1, rSB1]; exact fits_mono hfit (by pm_omega),
+          by rw [rHp1]; exact fits_mono hfit (by pm_omega)⟩)
       (fun _ _ _ => le_rfl)
-      (fun c _ _ _ => by rw [(nwP_facts (w := w) hr c).2.2.2.2.2.2.2.1]; omega)
+      (fun c _ _ _ => by rw [(nwP_facts (w := w) hr c).2.2.2.2.2.2.2.1]; pm_omega)
     have hL := DetBT.len_eq (detBT_straight (spec := spec) (w := w) (M := M) (p := p)
       [.load dstR rR] _ (Pre := fun d => d.data.regs rR < d.data.regs regHp)
       (B := fun d => d.data.regs regHp) hbL
       (fun _ _ => by simp [SafeAll, Safe])
-      (fun _ hR' => by simp [InstrsTouchedBelow, InstrTouchedBelow]; omega)) (rfl : _ = 1)
+      (fun _ hR' => by simp [InstrsTouchedBelow, InstrTouchedBelow]; pm_omega)) (rfl : _ = 1)
     have h2 := detBT_seq h1 hL
       (fun c _ _ ⟨_, hHp, _, _, _, regsD⟩ => by
         obtain ⟨_, _, _, _, _, _, rR1, rHp1, _⟩ := nwP_facts (w := w) hr c
-        rw [regsD rR (by decide) (by decide), rR1, hHp, rHp1]; omega)
+        rw [regsD rR (by decide) (by decide), rR1, hHp, rHp1]; pm_omega)
       (fun _ _ _ => le_rfl)
       (fun c _ _ ⟨_, hHp, _, _, _, _⟩ => by
-        rw [hHp, (nwP_facts (w := w) hr c).2.2.2.2.2.2.2.1]; omega)
+        rw [hHp, (nwP_facts (w := w) hr c).2.2.2.2.2.2.2.1]; pm_omega)
     refine ⟨_, h2.mono (fun _ h => h) ?_ (fun _ _ _ => le_rfl)
-      (by simp only [List.length_cons, List.length_nil]; omega)⟩
+      (by simp only [List.length_cons, List.length_nil]; pm_omega)⟩
     rintro c _ hpre ⟨⟨-, hHp, -, hRep, hMem, hRegs⟩, -⟩
     have hHB := hpre.2.2.2.2.2.1
     obtain ⟨m1, -, -, -, -, -, rR1, rHp1, r1o⟩ := nwP_facts (w := w) hr c
@@ -256,9 +381,9 @@ theorem nw_desFOKNT_bs {S : Sig} {w : ℕ} {enc : (b : S.Base) → S.den b → L
       rw [hRegs rR (by decide) (by decide), rR1]
     have hHp' : (execs [.load dstR rR] (gD (execs (nwP w inp off) c))).data.regs regHp =
         c.data.regs regHp + 2 + alloc v₀ := by rw [rLo regHp (Ne.symm hdH), hHp, rHp1]
-    refine ⟨_, rfl, ?_, by rw [hHp']; omega, by rw [hHp']; omega, fun a ha => ?_, fun i hi => ?_⟩
-    · rw [hHp', mL, rLd, hRR]; have := hRep hb (by rw [rHp1]; omega); rwa [rHp1, rR1] at this
-    · rw [mL, hMem a (by rw [rR1]; omega) (Or.inl (by rw [rHp1]; omega)), m1]
+    refine ⟨_, rfl, ?_, by rw [hHp']; pm_omega, by rw [hHp']; pm_omega, fun a ha => ?_, fun i hi => ?_⟩
+    · rw [hHp', mL, rLd, hRR]; have := hRep hb (by rw [rHp1]; pm_omega); rwa [rHp1, rR1] at this
+    · rw [mL, hMem a (by rw [rR1]; pm_omega) (Or.inl (by rw [rHp1]; pm_omega)), m1]
     · obtain ⟨hs, hh, h1', hz, hwr, hcc, hrr, hd⟩ := hKeep i hi
       obtain ⟨-, ht, -, -, -, hsb⟩ := nscr_ne hs
       rw [rLo i hd, hRegs i hs hh, r1o i hwr ht hcc hsb h1' hz hrr hh]
@@ -266,7 +391,7 @@ theorem nw_desFOKNT_bs {S : Sig} {w : ℕ} {enc : (b : S.Base) → S.den b → L
     (qfree_nwP w inp off).append ((hQf (o + 8)).append (qfree_lit rfl))
   have hNQ := noQ_of_block hc hQF
   have hBlkLen : (nwP w inp off ++ (code (o + 8) ++ [RAMInstr.load dstR rR])).length =
-      8 + len + 1 := by simp [nwP, hLen]; omega
+      8 + len + 1 := by simp [nwP, hLen]; pm_omega
   rw [hBlkLen] at hNQ
   refine ⟨fun pre bs v hv => ?_, fun pre bs v hv => (hMain pre bs v hv).elim fun _ h => h.toBlockTouched⟩
   obtain ⟨g, hBT⟩ := hMain pre bs v hv
@@ -330,8 +455,8 @@ private theorem nlInvRaw_step {S : Sig} {w : ℕ} {enc : (b : S.Base) → S.den 
   obtain ⟨-, -, rRc, hpc, sbc, regc, mD, mH, mS, mP, memc⟩ := hinv
   have cONE : c.data.regs rONE = 1 := (regc rONE (by decide) (by decide) (by decide)).trans h1
   have hsucc := nhp_succ A l H j hj; have hge := nhp_ge A l H j
-  have hpb := nprev_bounds A l H j (by omega)
-  have hP : c.data.mem (c.data.regs rR + 1 + 1 + 1) ≠ c.data.regs rR := by rw [rRc, mP]; omega
+  have hpb := nprev_bounds A l H j (by pm_omega)
+  have hP : c.data.mem (c.data.regs rR + 1 + 1 + 1) ≠ c.data.regs rR := by rw [rRc, mP]; pm_omega
   obtain ⟨m1, r1R, r1Hp, r1o⟩ := nlB1_facts c cONE hP
   obtain ⟨c1, hc1⟩ : ∃ c1, execs nlB1 c = c1 := ⟨_, rfl⟩
   rw [hc1] at m1 r1R r1Hp r1o hpostA; rw [rRc, mP, mH, hpc] at m1; rw [hpc] at r1R r1Hp
@@ -343,29 +468,217 @@ private theorem nlInvRaw_step {S : Sig} {w : ℕ} {enc : (b : S.Base) → S.den 
   obtain ⟨m3, r3R, r3o⟩ := nlB2_facts c2 c2ONE
   obtain ⟨c3, hc3⟩ : ∃ c3, execs nlB2 c2 = c3 := ⟨_, rfl⟩
   rw [hc3] at m3 r3R r3o h4SB h4M h4o
-  rw [r2R, memA (nhp A l H j + 1 + 1) (by omega) (Or.inl (by omega)), m1, Function.update_self] at r3R
+  rw [r2R, memA (nhp A l H j + 1 + 1) (by pm_omega) (Or.inl (by pm_omega)), m1, Function.update_self] at r3R
   have m4 : ∀ a, a ≠ nhp A l H j → a < nhp A l H j + 1 + 1 + 1 → c4.data.mem a =
       Function.update (Function.update (Function.update (Function.update c.data.mem
         (nprev A l H j) (nhp A l H j)) (H + 1 + 1 + 1) (nhp A l H j + 1)) H (j + 1))
         (nhp A l H j + 1 + 1) H a := fun a ha hlt => by
     rw [h4M, m3, memA a ha (Or.inl hlt), m1]
-  refine ⟨by omega, h4N, by rw [h4o rR (by decide), r3R],
+  refine ⟨by pm_omega, h4N, by rw [h4o rR (by decide), r3R],
     by rw [h4o regHp (by decide), r3o regHp (by decide) (by decide), hpA, hsucc], ?_,
     fun i hi hh hR => by obtain ⟨_, hT, _, _, _, _⟩ := nscr_ne hi; rw [h4o i hi, r3o i hR hT, r2o i hi hh hR],
-    by rw [m4 D (by omega) (by omega), Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-      Function.update_of_ne (by omega), Function.update_of_ne (by omega), mD],
-    by rw [m4 H (by omega) (by omega), Function.update_of_ne (by omega), Function.update_self],
-    by rw [m4 (H + 1 + 1) (by omega) (by omega), Function.update_of_ne (by omega),
-      Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-      Function.update_of_ne (by omega), mS],
-    by rw [m4 (H + 1 + 1 + 1) (by omega) (by omega), Function.update_of_ne (by omega),
-      Function.update_of_ne (by omega), Function.update_self]; rfl,
-    fun a ha hout => by rw [h4M, m3, memA a (by omega) (by omega), m1,
-      Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-      Function.update_of_ne (by omega), Function.update_of_ne (by omega), memc a ha (by omega)]⟩
+    by rw [m4 D (by pm_omega) (by pm_omega), Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega),
+      Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega), mD],
+    by rw [m4 H (by pm_omega) (by pm_omega), Function.update_of_ne (by pm_omega), Function.update_self],
+    by rw [m4 (H + 1 + 1) (by pm_omega) (by pm_omega), Function.update_of_ne (by pm_omega),
+      Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega),
+      Function.update_of_ne (by pm_omega), mS],
+    by rw [m4 (H + 1 + 1 + 1) (by pm_omega) (by pm_omega), Function.update_of_ne (by pm_omega),
+      Function.update_of_ne (by pm_omega), Function.update_self]; rfl,
+    fun a ha hout => by rw [h4M, m3, memA a (by pm_omega) (by pm_omega), m1,
+      Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega),
+      Function.update_of_ne (by pm_omega), Function.update_of_ne (by pm_omega), memc a ha (by pm_omega)]⟩
   rw [h4SB, r3o rSB (by decide) (by decide), sbA,
     r1o rSB (by decide) (by decide) (by decide) (by decide), sbc, encPre_take_succ l j hj]
-  simp only [List.length_append, List.length_cons]; omega
+  simp only [List.length_append, List.length_cons]; pm_omega
+
+private theorem ne_add2_of_lt {a b : ℕ} (h : a < b) : a ≠ b + 1 + 1 :=
+  Nat.ne_of_lt (lt_of_lt_of_le h (Nat.le_trans (Nat.le_add_right _ 1) (Nat.le_add_right _ 1)))
+private theorem ne_add3_of_lt {a b : ℕ} (h : a < b) : a ≠ b + 1 + 1 + 1 :=
+  Nat.ne_of_lt (lt_of_lt_of_le h (Nat.le_trans (Nat.le_add_right _ 1) (Nat.le_trans (Nat.le_add_right _ 1) (Nat.le_add_right _ 1))))
+private theorem ne_self_adds (b : ℕ) : b ≠ b + 1 + 1 + 1 ∧ b ≠ b + 1 + 1 ∧ b + 1 + 1 ≠ b + 1 + 1 + 1 := by omega
+private theorem ne_of_out4 {a b : ℕ} (h : a < b ∨ b + 4 ≤ a) :
+    a ≠ b + 1 + 1 + 1 ∧ a ≠ b + 1 + 1 ∧ a ≠ b := by omega
+
+private theorem ndesList_map_bodyBT {S : Sig} {w : ℕ}
+    {enc : (b : S.Base) → S.den b → List Bool} {t : Ty S} {L : Lay t}
+    (M : RAMMacros) (p : RAMProgram numRegs)
+    (A : NDesI w enc L) (A_cap : NDesCap w t) (hAlloc : A_cap.alloc = A.alloc)
+    (f : t.denote → t.denote) (o : ℕ) (l : List t.denote)
+    (hElem : ∀ (j : ℕ) (hj : j < l.length),
+      BlockAt p (o + 9 + 16 + 1 + 15) (A_cap.code (o + 9 + 16 + 1 + 15)) →
+      (∃ gA, DetB (spec := spec) w M p (o + 9 + 16 + 1 + 15) A_cap.len
+        (NDesPre w (layEnc enc L l[j]) (A_cap.alloc l[j])) gA
+        (NDesPost w enc t (f l[j]) (layEnc enc L l[j]) (A_cap.alloc l[j])) (A_cap.time l[j])) ∧
+      BlockTouched (spec := spec) w M p (o + 9 + 16 + 1 + 15) A_cap.len
+        (NDesPre w (layEnc enc L l[j]) (A_cap.alloc l[j]))
+        (fun c => c.data.regs regHp + A_cap.alloc l[j]))
+    (hB1 : BlockAt p (o + 9 + 16 + 1) nlB1)
+    (hAc : BlockAt p (o + 9 + 16 + 1 + 15) (A_cap.code (o + 9 + 16 + 1 + 15)))
+    (hB2 : BlockAt p (o + 9 + 16 + 1 + 15 + A_cap.len) nlB2)
+    (hRd : BlockAt p (o + 9 + 16 + 1 + 15 + A_cap.len + 3)
+      (Native.Code.rdFix 1 (o + 9 + 16 + 1 + 15 + A_cap.len + 3)))
+    (c0 : RAMCfg numRegs) (hpre : NDesPre w (layEncList enc L l) (nlAlloc A l) c0) :
+    ∀ k, ∃ g, DetBT (spec := spec) w M p (o + 9 + 16 + 1)
+      (15 + (A_cap.len + (3 + 16)))
+      (nlInvRaw A l (c0.data.regs regHp) (c0.data.regs rR) (c0.data.regs rSB) c0.data.regs
+        c0.data.mem (k + 1)) g
+      (fun _ c' => nlInvRaw A l (c0.data.regs regHp) (c0.data.regs rR) (c0.data.regs rSB)
+        c0.data.regs c0.data.mem k c')
+      (tBL A_cap.time l k) (fun _ => c0.data.regs regHp + nlAlloc A l) := by
+  obtain ⟨hw, h1, hz, hwr, hbits, hsR, hDH, hfitS, hfitH⟩ := hpre
+  set B₀ := c0.data.regs regHp + nlAlloc A l with hB₀
+  intro k
+  by_cases hk : k + 1 ≤ l.length
+  swap
+  · exact ⟨id, (detBT_vac (spec := spec) (w := w) (M := M) (p := p) (o + 9 + 16 + 1) _ _ id
+      (fun _ c' => nlInvRaw A l (c0.data.regs regHp) (c0.data.regs rR) (c0.data.regs rSB)
+        c0.data.regs c0.data.mem k c') (fun _ => B₀)).mono
+      (fun _ h => hk h.1) (fun _ _ _ h => h) (fun _ _ _ => le_rfl) le_rfl⟩
+  refine detBT_point _ _ _ (fun c hpc_b hinv => ?_)
+  obtain ⟨j, hjdef⟩ : ∃ j, l.length - (k + 1) = j := ⟨_, rfl⟩
+  have hj_lt : j < l.length := by pm_omega
+  have hinvJ : nlInvJRaw A l (c0.data.regs regHp) (c0.data.regs rR) (c0.data.regs rSB)
+      c0.data.regs c0.data.mem j c := by have := hinv.2; rwa [hjdef] at this
+  have hinvJ' := hinvJ; obtain ⟨-, -, rRc, hpc_, sbc, regc, -, mH, -, mP, memc⟩ := hinvJ'
+  have cONE : c.data.regs rONE = 1 := (regc rONE (by decide) (by decide) (by decide)).trans h1
+  have hsucc := nhp_succ A l (c0.data.regs regHp) j hj_lt
+  have hge := nhp_ge A l (c0.data.regs regHp) j
+  have hgei := nhp_ge_idx A l (c0.data.regs regHp) j (by pm_omega)
+  have hle1 := nhp_le A l (c0.data.regs regHp) (j + 1)
+  have hpb := nprev_bounds A l (c0.data.regs regHp) j (by pm_omega)
+  have hsplit : layEncList enc L l = encPre enc L (l.take j) ++ ([true] ++ (layEnc enc L l[j] ++
+      ([!(l.drop (j + 1)).isEmpty] ++ (layEncList enc L (l.drop (j + 1))).tail))) := by
+    rw [layEncList_split (enc := enc) (L := L) l j, List.drop_eq_getElem_cons hj_lt,
+      Native.DesList.layEncList_cons]
+    conv_lhs => rw [layEncList_head (enc := enc) (L := L) (l.drop (j + 1))]
+    rfl
+  have hlen := congrArg List.length hsplit
+  simp only [List.length_append, List.length_cons, List.length_nil] at hlen
+  have hb := hbits; rw [hsplit] at hb
+  obtain ⟨-, hb⟩ := bitsAt_append.mp hb; obtain ⟨-, hb⟩ := bitsAt_append.mp hb
+  obtain ⟨hbA, hb⟩ := bitsAt_append.mp hb; obtain ⟨hbF, -⟩ := bitsAt_append.mp hb
+  simp only [List.length_singleton] at hbA hbF
+  have hP_ne : c.data.mem (c.data.regs rR + 1 + 1 + 1) ≠ c.data.regs rR := by rw [rRc, mP]; pm_omega
+  obtain ⟨m1, r1R, r1Hp, r1o⟩ := nlB1_facts c cONE hP_ne
+  have hD1 := detBT_straight (spec := spec) (w := w) (M := M) (p := p) nlB1 (o + 9 + 16 + 1)
+    (Pre := fun c' => c' = c) (B := fun _ => B₀) hB1
+    (fun c' ec => ec ▸ nlB1_safe c cONE hP_ne
+      (by rw [hpc_]; exact fits_mono hfitH (by pm_omega)) (by rw [rRc, hpc_]; pm_omega)
+      (by rw [rRc, mH, hpc_]; pm_omega))
+    (fun c' ec => by subst c'; simp +decide [nlB1, InstrsTouchedBelow, InstrTouchedBelow, exec,
+      set_regs, RAMBinOp.eval, rRc, hpc_, mP, cONE]; simp only [hB₀]; pm_omega)
+  set c1 := execs nlB1 c with hc1
+  have hpc1 : c1.pc = o + 9 + 16 + 1 + 15 := by rw [hc1, execs_pc, hpc_b]; rfl
+  rw [rRc, mP, mH, hpc_] at m1; rw [hpc_] at r1R r1Hp
+  have r1x : ∀ i, ¬ NScratch i → i ≠ regHp → i ≠ rR → c1.data.regs i = c0.data.regs i :=
+    fun i hi hh hR' => by obtain ⟨_, hT, _, _, hN, _⟩ := nscr_ne hi; rw [hc1, r1o i hR' hT hN hh, regc i hi hh hR']
+  have r1C := r1x rC (by decide) (by decide) (by decide)
+  have r1SB : c1.data.regs rSB = c0.data.regs rSB + (encPre enc L (l.take j)).length + 1 := by
+    rw [hc1, r1o rSB (by decide) (by decide) (by decide) (by decide), sbc]
+  have m1low : ∀ x, x < c0.data.regs rR → c1.data.mem x = c0.data.mem x := fun x hx => by
+    have hxH : x < nhp A l (c0.data.regs regHp) j :=
+      lt_of_lt_of_le (lt_of_lt_of_le (hx.trans hDH) (Nat.le_add_right _ 4)) hge
+    rw [hc1, m1,
+      Function.update_of_ne (ne_add2_of_lt hxH),
+      Function.update_of_ne (Nat.ne_of_lt (hx.trans hDH)),
+      Function.update_of_ne (ne_add3_of_lt (hx.trans hDH)),
+      Function.update_of_ne (by omega),
+      memc x (Nat.ne_of_lt hx) (Or.inl (hx.trans hDH))]
+  have hdivA : (c0.data.regs rSB + (encPre enc L (l.take j)).length + 1 +
+      (layEnc enc L l[j]).length) / w ≤ (c0.data.regs rSB + (layEncList enc L l).length) / w :=
+    Nat.div_le_div_right (by pm_omega)
+  have hpreA : NDesPre w (layEnc enc L l[j]) (A.alloc l[j]) c1 :=
+    ⟨hw, (r1x rONE (by decide) (by decide) (by decide)).trans h1,
+      (r1x rZ (by decide) (by decide) (by decide)).trans hz,
+      (r1x rWR (by decide) (by decide) (by decide)).trans hwr,
+      by rw [r1C, r1SB]; exact bitsAt_frame hw (fun x hx => m1low x (by pm_omega)) hbA,
+      by rw [r1C, r1SB, hc1, r1R]; pm_omega, by rw [hc1, r1R, r1Hp]; pm_omega,
+      by rw [r1C, r1SB]; exact fits_mono hfitS (by pm_omega),
+      by rw [hc1, r1Hp]; exact fits_mono hfitH (by pm_omega)⟩
+  obtain ⟨⟨gA, hAdet0⟩, hAtch0⟩ := hElem j hj_lt hAc
+  have hAdet : DetB (spec := spec) w M p (o + 9 + 16 + 1 + 15) A_cap.len
+      (NDesPre w (layEnc enc L l[j]) (A.alloc l[j])) gA
+      (NDesPost w enc t (f l[j]) (layEnc enc L l[j]) (A.alloc l[j])) (A_cap.time l[j]) := by
+    simpa only [hAlloc] using hAdet0
+  have hAd := DetBT.of_detB_blockTouched hAdet (by simpa only [hAlloc] using hAtch0)
+  have hA1 := hAd.mono (Pre' := fun c' => c' = c1) (B' := fun _ => B₀)
+    (fun c' ec => ec ▸ hpreA) (fun _ _ _ hq => hq)
+    (fun c' _ ec => by subst c'; rw [hc1, r1Hp]; simp only [hB₀]; pm_omega) le_rfl
+  set c2 := gA c1 with hc2
+  obtain ⟨hpc2, hpostA0, -⟩ := hAdet.facts hpc1 hpreA
+  have hpostA0' := hpostA0; obtain ⟨hpA, sbA, _, memA, regsA⟩ := hpostA0'
+  rw [r1Hp] at hpA memA; rw [r1R] at memA
+  have r2x : ∀ i, ¬ NScratch i → i ≠ regHp → i ≠ rR → c2.data.regs i = c0.data.regs i :=
+    fun i hi hh hR' => by rw [hc2, regsA i hi hh, r1x i hi hh hR']
+  have r2R : c2.data.regs rR = nhp A l (c0.data.regs regHp) j :=
+    (regsA rR (by decide) (by decide)).trans r1R
+  have c2ONE : c2.data.regs rONE = 1 := (r2x rONE (by decide) (by decide) (by decide)).trans h1
+  have m2low : ∀ x, x < c0.data.regs rR → c2.data.mem x = c0.data.mem x := fun x hx => by
+    rw [hc2, memA x (by pm_omega) (Or.inl (by pm_omega)), m1low x hx]
+  obtain ⟨m3, _, r3o⟩ := nlB2_facts c2 c2ONE
+  have hD2 := detBT_straight (spec := spec) (w := w) (M := M) (p := p) nlB2 _
+    (Pre := fun c' => c' = c2) (B := fun _ => B₀) hB2
+    (fun c' ec => ec ▸ nlB2_safe c2 c2ONE (by rw [r2R]; exact fits_mono hfitH (by pm_omega)))
+    (fun c' ec => by subst c'; simp +decide [nlB2, InstrsTouchedBelow, InstrTouchedBelow, exec,
+      set_regs, RAMBinOp.eval, r2R, c2ONE]; simp only [hB₀]; pm_omega)
+  set c3 := execs nlB2 c2 with hc3
+  have hpc3 : c3.pc = o + 9 + 16 + 1 + 15 + A_cap.len + 3 := by rw [hc3, execs_pc, hc2, hpc2]; rfl
+  have hrd : RdPre w [!(l.drop (j + 1)).isEmpty] c3 :=
+    ⟨hw, by rw [r3o rONE (by decide) (by decide)]; exact c2ONE,
+      by rw [r3o rZ (by decide) (by decide), r2x rZ (by decide) (by decide) (by decide)]; exact hz,
+      by rw [r3o rWR (by decide) (by decide), r2x rWR (by decide) (by decide) (by decide)]; exact hwr,
+      by rw [r3o rC (by decide) (by decide), r2x rC (by decide) (by decide) (by decide),
+          r3o rSB (by decide) (by decide), hc2, sbA, r1SB, m3]
+         refine bitsAt_frame hw (fun x hx => m2low x ?_) hbF
+         simp only [List.length_singleton] at hx
+         have : (c0.data.regs rSB + (encPre enc L (l.take j)).length + 1 +
+             (layEnc enc L l[j]).length + 1) / w ≤
+             (c0.data.regs rSB + (layEncList enc L l).length) / w := Nat.div_le_div_right (by pm_omega)
+         pm_omega,
+      by rw [r3o rC (by decide) (by decide), r2x rC (by decide) (by decide) (by decide),
+          r3o rSB (by decide) (by decide), hc2, sbA, r1SB]
+         exact fits_mono hfitS (by simp only [List.length_singleton]; pm_omega)⟩
+  obtain ⟨gF, hDF0, -, r4N, r4SB, m4, r4o⟩ :=
+    flag_read (spec := spec) (M := M) (p := p) (rdAll w) _ _ c3 hpc3 hrd hRd
+  have h4N : (gF c3).data.regs rN = (if j + 1 = l.length then 0 else 1) := by
+    rw [r4N]
+    by_cases hjn : j + 1 = l.length
+    · rw [ite_eq_left_of_eq_true _ _ (eq_true hjn), hjn, List.drop_length]; rfl
+    · have hne : l.drop (j + 1) ≠ [] := fun h => by have := congrArg List.length h; simp at this; pm_omega
+      rw [ite_eq_right_of_eq_false _ _ (eq_false hjn)]
+      cases hd : l.drop (j + 1) with | nil => exact absurd hd hne | cons _ _ => rfl
+  have hInvK := nlInvRaw_step A f l (c0.data.regs regHp) (c0.data.regs rR) (c0.data.regs rSB)
+    c0.data.regs c0.data.mem j hj_lt c c2 (gF c3) h1 hDH hinvJ (by rw [← hc1]; exact hpostA0)
+    h4N (by rw [r4SB, hc3]) (by rw [m4, hc3]) (fun i hi => by rw [r4o i hi, hc3])
+  have hTBF := rdFix_blockTouched (spec := spec) (w := w) (M := M) (p := p) 1
+    (if !(l.drop (j + 1)).isEmpty then 1 else 0) _ hw
+    (by cases (l.drop (j + 1)).isEmpty <;> decide) hRd
+  rw [fixBits_one_bool, rdFix_length] at hTBF
+  have hDF := DetBT.of_detB_blockTouched
+    (hDF0.mono' (fun _ e => e)
+      (fun c' _ e _ => (show c' = c3 → nlInvRaw A l (c0.data.regs regHp) (c0.data.regs rR)
+          (c0.data.regs rSB) c0.data.regs c0.data.mem k (gF c') from fun ec => by
+        subst c'; exact ⟨by pm_omega, by rw [show l.length - k = j + 1 by pm_omega]; exact hInvK⟩) e) le_rfl)
+    (hTBF.mono (Pre' := fun c' => c' = c3) (B' := fun _ => B₀) (fun c' _ ec => ec ▸ hrd)
+      (fun c' _ ec => by
+        subst c'
+        have hC3 : c3.data.regs rC = c0.data.regs rC :=
+          (r3o rC (by decide) (by decide)).trans (r2x rC (by decide) (by decide) (by decide))
+        have hSB3 : c3.data.regs rSB = c0.data.regs rSB +
+            (encPre enc L (l.take j)).length + 1 + (layEnc enc L l[j]).length := by
+          rw [r3o rSB (by decide) (by decide), hc2, sbA, r1SB]
+        have hdiv3 : (c3.data.regs rSB + 1) / w ≤
+            (c0.data.regs rSB + (layEncList enc L l).length) / w := by
+          rw [hSB3]; exact Nat.div_le_div_right (by pm_omega)
+        rw [hC3, List.length_singleton]; simp only [hB₀]; pm_omega))
+  have h14 := detBT_seq hD1 (detBT_seq hA1 (detBT_seq hD2 hDF
+    (fun _ _ ec _ => by rw [ec]) (fun _ _ _ => le_rfl) (fun _ _ _ _ => le_rfl))
+    (fun _ _ ec _ => by rw [ec]) (fun _ _ _ => le_rfl) (fun _ _ _ _ => le_rfl))
+    (fun _ _ ec _ => by rw [ec]) (fun _ _ _ => le_rfl) (fun _ _ _ _ => le_rfl)
+  refine ⟨_, h14.mono (fun _ e => e) (fun _ _ _ ⟨_, _, _, hfin⟩ _ => hfin) (fun _ _ _ => le_rfl) ?_⟩
+  unfold tBL; rw [List.getElem?_reverse (by pm_omega), show l.length - 1 - k = j by pm_omega,
+    List.getElem?_eq_getElem hj_lt]; simp [nlB1, nlB2]
 
 private theorem ndesList_map_blockTouched {S : Sig} {w : ℕ}
     {enc : (b : S.Base) → S.den b → List Bool} {t : Ty S} {L : Lay t}
@@ -396,9 +709,9 @@ private theorem ndesList_map_blockTouched {S : Sig} {w : ℕ}
   obtain ⟨hJB, hE⟩ := blockAt_app (b₁ := [_]) hR7 rfl; rw [List.length_singleton] at hE
   have hbr := hbrB.singleton; have hj := hJB.singleton
   rw [show o + 9 + 16 + 1 + 15 + A_cap.len + 3 + 16 =
-    o + 9 + 16 + 1 + (15 + (A_cap.len + (3 + 16))) by omega] at hj
+    o + 9 + 16 + 1 + (15 + (A_cap.len + (3 + 16))) by pm_omega] at hj
   rw [show o + 9 + 16 + 1 + 15 + A_cap.len + 3 + 16 + 1 =
-    o + 9 + 16 + (15 + (A_cap.len + (3 + 16)) + 2) by omega] at hE
+    o + 9 + 16 + (15 + (A_cap.len + (3 + 16)) + 2) by pm_omega] at hE
   suffices hP_all : ∃ g, DetBT (spec := spec) w M p o
       (9 + (16 + ((15 + (A_cap.len + (3 + 16)) + 2) + 3)))
       (NDesPre w (layEncList enc L l) (nlAlloc A l)) g (fun _ _ => True)
@@ -407,171 +720,23 @@ private theorem ndesList_map_blockTouched {S : Sig} {w : ℕ}
   refine detBT_point _ _ _ (fun c0 hpc hpre => ?_)
   obtain ⟨hw, h1, hz, hwr, hbits, hsR, hDH, hfitS, hfitH⟩ := hpre
   set B₀ := c0.data.regs regHp + nlAlloc A l with hB₀
-  have hBodyBT : ∀ k, ∃ g, DetBT (spec := spec) w M p (o + 9 + 16 + 1)
-      (15 + (A_cap.len + (3 + 16)))
-      (nlInvRaw A l (c0.data.regs regHp) (c0.data.regs rR) (c0.data.regs rSB) c0.data.regs
-        c0.data.mem (k + 1)) g
-      (fun _ c' => nlInvRaw A l (c0.data.regs regHp) (c0.data.regs rR) (c0.data.regs rSB)
-        c0.data.regs c0.data.mem k c')
-      (tBL A_cap.time l k) (fun _ => B₀) := by
-    intro k
-    by_cases hk : k + 1 ≤ l.length
-    swap
-    · exact ⟨id, (detBT_vac (spec := spec) (w := w) (M := M) (p := p) (o + 9 + 16 + 1) _ _ id
-        (fun _ c' => nlInvRaw A l (c0.data.regs regHp) (c0.data.regs rR) (c0.data.regs rSB)
-          c0.data.regs c0.data.mem k c') (fun _ => B₀)).mono
-        (fun _ h => hk h.1) (fun _ _ _ h => h) (fun _ _ _ => le_rfl) le_rfl⟩
-    refine detBT_point _ _ _ (fun c hpc_b hinv => ?_)
-    obtain ⟨j, hjdef⟩ : ∃ j, l.length - (k + 1) = j := ⟨_, rfl⟩
-    have hj_lt : j < l.length := by omega
-    have hinvJ : nlInvJRaw A l (c0.data.regs regHp) (c0.data.regs rR) (c0.data.regs rSB)
-        c0.data.regs c0.data.mem j c := by have := hinv.2; rwa [hjdef] at this
-    have hinvJ' := hinvJ; obtain ⟨-, -, rRc, hpc_, sbc, regc, -, mH, -, mP, memc⟩ := hinvJ'
-    have cONE : c.data.regs rONE = 1 := (regc rONE (by decide) (by decide) (by decide)).trans h1
-    have hsucc := nhp_succ A l (c0.data.regs regHp) j hj_lt
-    have hge := nhp_ge A l (c0.data.regs regHp) j
-    have hgei := nhp_ge_idx A l (c0.data.regs regHp) j (by omega)
-    have hle1 := nhp_le A l (c0.data.regs regHp) (j + 1)
-    have hpb := nprev_bounds A l (c0.data.regs regHp) j (by omega)
-    have hsplit : layEncList enc L l = encPre enc L (l.take j) ++ ([true] ++ (layEnc enc L l[j] ++
-        ([!(l.drop (j + 1)).isEmpty] ++ (layEncList enc L (l.drop (j + 1))).tail))) := by
-      rw [layEncList_split (enc := enc) (L := L) l j, List.drop_eq_getElem_cons hj_lt,
-        Native.DesList.layEncList_cons]
-      conv_lhs => rw [layEncList_head (enc := enc) (L := L) (l.drop (j + 1))]
-      rfl
-    have hlen := congrArg List.length hsplit
-    simp only [List.length_append, List.length_cons, List.length_nil] at hlen
-    have hb := hbits; rw [hsplit] at hb
-    obtain ⟨-, hb⟩ := bitsAt_append.mp hb; obtain ⟨-, hb⟩ := bitsAt_append.mp hb
-    obtain ⟨hbA, hb⟩ := bitsAt_append.mp hb; obtain ⟨hbF, -⟩ := bitsAt_append.mp hb
-    simp only [List.length_singleton] at hbA hbF
-    have hP_ne : c.data.mem (c.data.regs rR + 1 + 1 + 1) ≠ c.data.regs rR := by rw [rRc, mP]; omega
-    obtain ⟨m1, r1R, r1Hp, r1o⟩ := nlB1_facts c cONE hP_ne
-    have hD1 := detBT_straight (spec := spec) (w := w) (M := M) (p := p) nlB1 (o + 9 + 16 + 1)
-      (Pre := fun c' => c' = c) (B := fun _ => B₀) hB1
-      (fun c' ec => ec ▸ nlB1_safe c cONE hP_ne
-        (by rw [hpc_]; exact fits_mono hfitH (by omega)) (by rw [rRc, hpc_]; omega)
-        (by rw [rRc, mH, hpc_]; omega))
-      (fun c' ec => by subst c'; simp +decide [nlB1, InstrsTouchedBelow, InstrTouchedBelow, exec,
-        set_regs, RAMBinOp.eval, rRc, hpc_, mP, cONE]; simp only [hB₀]; omega)
-    set c1 := execs nlB1 c with hc1
-    have hpc1 : c1.pc = o + 9 + 16 + 1 + 15 := by rw [hc1, execs_pc, hpc_b]; rfl
-    rw [rRc, mP, mH, hpc_] at m1; rw [hpc_] at r1R r1Hp
-    have r1x : ∀ i, ¬ NScratch i → i ≠ regHp → i ≠ rR → c1.data.regs i = c0.data.regs i :=
-      fun i hi hh hR' => by obtain ⟨_, hT, _, _, hN, _⟩ := nscr_ne hi; rw [hc1, r1o i hR' hT hN hh, regc i hi hh hR']
-    have r1C := r1x rC (by decide) (by decide) (by decide)
-    have r1SB : c1.data.regs rSB = c0.data.regs rSB + (encPre enc L (l.take j)).length + 1 := by
-      rw [hc1, r1o rSB (by decide) (by decide) (by decide) (by decide), sbc]
-    have m1low : ∀ x, x < c0.data.regs rR → c1.data.mem x = c0.data.mem x := fun x hx => by
-      rw [hc1, m1, Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-        Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-        memc x (by omega) (Or.inl (by omega))]
-    have hdivA : (c0.data.regs rSB + (encPre enc L (l.take j)).length + 1 +
-        (layEnc enc L l[j]).length) / w ≤ (c0.data.regs rSB + (layEncList enc L l).length) / w :=
-      Nat.div_le_div_right (by omega)
-    have hpreA : NDesPre w (layEnc enc L l[j]) (A.alloc l[j]) c1 :=
-      ⟨hw, (r1x rONE (by decide) (by decide) (by decide)).trans h1,
-        (r1x rZ (by decide) (by decide) (by decide)).trans hz,
-        (r1x rWR (by decide) (by decide) (by decide)).trans hwr,
-        by rw [r1C, r1SB]; exact bitsAt_frame hw (fun x hx => m1low x (by omega)) hbA,
-        by rw [r1C, r1SB, hc1, r1R]; omega, by rw [hc1, r1R, r1Hp]; omega,
-        by rw [r1C, r1SB]; exact fits_mono hfitS (by omega),
-        by rw [hc1, r1Hp]; exact fits_mono hfitH (by omega)⟩
-    obtain ⟨⟨gA, hAdet0⟩, hAtch0⟩ := hElem j hj_lt hAc
-    have hAdet : DetB (spec := spec) w M p (o + 9 + 16 + 1 + 15) A_cap.len
-        (NDesPre w (layEnc enc L l[j]) (A.alloc l[j])) gA
-        (NDesPost w enc t (f l[j]) (layEnc enc L l[j]) (A.alloc l[j])) (A_cap.time l[j]) := by
-      simpa only [hAlloc] using hAdet0
-    have hAd := DetBT.of_detB_blockTouched hAdet (by simpa only [hAlloc] using hAtch0)
-    have hA1 := hAd.mono (Pre' := fun c' => c' = c1) (B' := fun _ => B₀)
-      (fun c' ec => ec ▸ hpreA) (fun _ _ _ hq => hq)
-      (fun c' _ ec => by subst c'; rw [hc1, r1Hp]; simp only [hB₀]; omega) le_rfl
-    set c2 := gA c1 with hc2
-    obtain ⟨hpc2, hpostA0, -⟩ := hAdet.facts hpc1 hpreA
-    have hpostA0' := hpostA0; obtain ⟨hpA, sbA, _, memA, regsA⟩ := hpostA0'
-    rw [r1Hp] at hpA memA; rw [r1R] at memA
-    have r2x : ∀ i, ¬ NScratch i → i ≠ regHp → i ≠ rR → c2.data.regs i = c0.data.regs i :=
-      fun i hi hh hR' => by rw [hc2, regsA i hi hh, r1x i hi hh hR']
-    have r2R : c2.data.regs rR = nhp A l (c0.data.regs regHp) j :=
-      (regsA rR (by decide) (by decide)).trans r1R
-    have c2ONE : c2.data.regs rONE = 1 := (r2x rONE (by decide) (by decide) (by decide)).trans h1
-    have m2low : ∀ x, x < c0.data.regs rR → c2.data.mem x = c0.data.mem x := fun x hx => by
-      rw [hc2, memA x (by omega) (Or.inl (by omega)), m1low x hx]
-    obtain ⟨m3, _, r3o⟩ := nlB2_facts c2 c2ONE
-    have hD2 := detBT_straight (spec := spec) (w := w) (M := M) (p := p) nlB2 _
-      (Pre := fun c' => c' = c2) (B := fun _ => B₀) hB2
-      (fun c' ec => ec ▸ nlB2_safe c2 c2ONE (by rw [r2R]; exact fits_mono hfitH (by omega)))
-      (fun c' ec => by subst c'; simp +decide [nlB2, InstrsTouchedBelow, InstrTouchedBelow, exec,
-        set_regs, RAMBinOp.eval, r2R, c2ONE]; simp only [hB₀]; omega)
-    set c3 := execs nlB2 c2 with hc3
-    have hpc3 : c3.pc = o + 9 + 16 + 1 + 15 + A_cap.len + 3 := by rw [hc3, execs_pc, hc2, hpc2]; rfl
-    have hrd : RdPre w [!(l.drop (j + 1)).isEmpty] c3 :=
-      ⟨hw, by rw [r3o rONE (by decide) (by decide)]; exact c2ONE,
-        by rw [r3o rZ (by decide) (by decide), r2x rZ (by decide) (by decide) (by decide)]; exact hz,
-        by rw [r3o rWR (by decide) (by decide), r2x rWR (by decide) (by decide) (by decide)]; exact hwr,
-        by rw [r3o rC (by decide) (by decide), r2x rC (by decide) (by decide) (by decide),
-            r3o rSB (by decide) (by decide), hc2, sbA, r1SB, m3]
-           refine bitsAt_frame hw (fun x hx => m2low x ?_) hbF
-           simp only [List.length_singleton] at hx
-           have : (c0.data.regs rSB + (encPre enc L (l.take j)).length + 1 +
-               (layEnc enc L l[j]).length + 1) / w ≤
-               (c0.data.regs rSB + (layEncList enc L l).length) / w := Nat.div_le_div_right (by omega)
-           omega,
-        by rw [r3o rC (by decide) (by decide), r2x rC (by decide) (by decide) (by decide),
-            r3o rSB (by decide) (by decide), hc2, sbA, r1SB]
-           exact fits_mono hfitS (by simp only [List.length_singleton]; omega)⟩
-    obtain ⟨gF, hDF0, -, r4N, r4SB, m4, r4o⟩ :=
-      flag_read (spec := spec) (M := M) (p := p) (rdAll w) _ _ c3 hpc3 hrd hRd
-    have h4N : (gF c3).data.regs rN = (if j + 1 = l.length then 0 else 1) := by
-      rw [r4N]
-      by_cases hjn : j + 1 = l.length
-      · rw [ite_eq_left_of_eq_true _ _ (eq_true hjn), hjn, List.drop_length]; rfl
-      · have hne : l.drop (j + 1) ≠ [] := fun h => by have := congrArg List.length h; simp at this; omega
-        rw [ite_eq_right_of_eq_false _ _ (eq_false hjn)]
-        cases hd : l.drop (j + 1) with | nil => exact absurd hd hne | cons _ _ => rfl
-    have hInvK := nlInvRaw_step A f l (c0.data.regs regHp) (c0.data.regs rR) (c0.data.regs rSB)
-      c0.data.regs c0.data.mem j hj_lt c c2 (gF c3) h1 hDH hinvJ (by rw [← hc1]; exact hpostA0)
-      h4N (by rw [r4SB, hc3]) (by rw [m4, hc3]) (fun i hi => by rw [r4o i hi, hc3])
-    have hTBF := rdFix_blockTouched (spec := spec) (w := w) (M := M) (p := p) 1
-      (if !(l.drop (j + 1)).isEmpty then 1 else 0) _ hw
-      (by cases (l.drop (j + 1)).isEmpty <;> decide) hRd
-    rw [fixBits_one_bool, rdFix_length] at hTBF
-    have hDF := DetBT.of_detB_blockTouched
-      (hDF0.mono' (fun _ e => e)
-        (fun c' _ e _ => (show c' = c3 → nlInvRaw A l (c0.data.regs regHp) (c0.data.regs rR)
-            (c0.data.regs rSB) c0.data.regs c0.data.mem k (gF c') from fun ec => by
-          subst c'; exact ⟨by omega, by rw [show l.length - k = j + 1 by omega]; exact hInvK⟩) e) le_rfl)
-      (hTBF.mono (Pre' := fun c' => c' = c3) (B' := fun _ => B₀) (fun c' _ ec => ec ▸ hrd)
-        (fun c' _ ec => by
-          subst c'
-          have hC3 : c3.data.regs rC = c0.data.regs rC :=
-            (r3o rC (by decide) (by decide)).trans (r2x rC (by decide) (by decide) (by decide))
-          have hSB3 : c3.data.regs rSB = c0.data.regs rSB +
-              (encPre enc L (l.take j)).length + 1 + (layEnc enc L l[j]).length := by
-            rw [r3o rSB (by decide) (by decide), hc2, sbA, r1SB]
-          have hdiv3 : (c3.data.regs rSB + 1) / w ≤
-              (c0.data.regs rSB + (layEncList enc L l).length) / w := by
-            rw [hSB3]; exact Nat.div_le_div_right (by omega)
-          rw [hC3, List.length_singleton]; simp only [hB₀]; omega))
-    have h14 := detBT_seq hD1 (detBT_seq hA1 (detBT_seq hD2 hDF
-      (fun _ _ ec _ => by rw [ec]) (fun _ _ _ => le_rfl) (fun _ _ _ _ => le_rfl))
-      (fun _ _ ec _ => by rw [ec]) (fun _ _ _ => le_rfl) (fun _ _ _ _ => le_rfl))
-      (fun _ _ ec _ => by rw [ec]) (fun _ _ _ => le_rfl) (fun _ _ _ _ => le_rfl)
-    refine ⟨_, h14.mono (fun _ e => e) (fun _ _ _ ⟨_, _, _, hfin⟩ _ => hfin) (fun _ _ _ => le_rfl) ?_⟩
-    unfold tBL; rw [List.getElem?_reverse (by omega), show l.length - 1 - k = j by omega,
-      List.getElem?_eq_getElem hj_lt]; simp [nlB1, nlB2]
+  have hBodyBT := ndesList_map_bodyBT (spec := spec) M p A A_cap hAlloc f o l hElem hB1 hAc hB2 hRd c0 ⟨hw, h1, hz, hwr, hbits, hsR, hDH, hfitS, hfitH⟩
   have hbs1 : 1 ≤ (layEncList enc L l).length := by rw [layEncList_head (enc := enc) (L := L) l]; simp
   obtain ⟨mP, rPR, rPHp, rPo⟩ := nlPre_facts c0 h1 hz
   have hD0 := detBT_straight (spec := spec) (w := w) (M := M) (p := p) nlPre o
     (Pre := fun c => c = c0) (B := fun _ => B₀) hP
-    (fun c ec => ec ▸ nlPre_safe c0 h1 (fits_mono hfitH (by simp only [hB₀, nlAlloc]; omega)))
+    (fun c ec => ec ▸ nlPre_safe c0 h1 (fits_mono hfitH (by simp only [hB₀, nlAlloc]; pm_omega)))
     (fun c ec => by subst c; simp +decide [nlPre, InstrsTouchedBelow, InstrTouchedBelow, exec,
-      set_regs, RAMBinOp.eval, h1]; simp only [hB₀, nlAlloc]; omega)
+      set_regs, RAMBinOp.eval, h1]; simp only [hB₀, nlAlloc]; pm_omega)
   set cP := execs nlPre c0 with hcP
   have hpcP : cP.pc = o + 9 := by rw [hcP, execs_pc, hpc]; rfl
   have mPlow : ∀ x, x < c0.data.regs rR → cP.data.mem x = c0.data.mem x := fun x hx => by
-    rw [mP, Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-      Function.update_of_ne (by omega), Function.update_of_ne (by omega)]
+    have hxH : x < c0.data.regs regHp := hx.trans hDH
+    rw [mP,
+      Function.update_of_ne (ne_add3_of_lt hxH),
+      Function.update_of_ne (ne_add2_of_lt hxH),
+      Function.update_of_ne (Nat.ne_of_lt hxH),
+      Function.update_of_ne (Nat.ne_of_lt hx)]
   have rPx : ∀ i, ¬ NScratch i → i ≠ regHp → i ≠ rR → cP.data.regs i = c0.data.regs i :=
     fun i hi hh hR' => by obtain ⟨hX, hT, _, _, hN, _⟩ := nscr_ne hi; exact rPo i hR' hX hT hN hh
   have hb0 := hbits; rw [layEncList_head (enc := enc) (L := L) l] at hb0
@@ -585,11 +750,11 @@ private theorem ndesList_map_blockTouched {S : Sig} {w : ℕ}
          refine bitsAt_frame hw (fun x hx => mPlow x ?_) hbF0
          simp only [List.length_singleton] at hx
          have : (c0.data.regs rSB + 1) / w ≤ (c0.data.regs rSB + (layEncList enc L l).length) / w :=
-           Nat.div_le_div_right (by omega)
-         omega,
+           Nat.div_le_div_right (by pm_omega)
+         pm_omega,
       by rw [rPx rC (by decide) (by decide) (by decide),
           rPo rSB (by decide) (by decide) (by decide) (by decide) (by decide)]
-         exact fits_mono hfitS (by simp only [List.length_singleton]; omega)⟩
+         exact fits_mono hfitS (by simp only [List.length_singleton]; pm_omega)⟩
   obtain ⟨gF0, hDF0_det, _, rFN, rFSB, mF, rFo⟩ :=
     flag_read (spec := spec) (M := M) (p := p) (rdAll w) _ _ cP hpcP hrd0 hRd0
   have hTBF0 := rdFix_blockTouched (spec := spec) (w := w) (M := M) (p := p) 1
@@ -603,8 +768,8 @@ private theorem ndesList_map_blockTouched {S : Sig} {w : ℕ}
         have hSBP : cP.data.regs rSB = c0.data.regs rSB :=
           rPo rSB (by decide) (by decide) (by decide) (by decide) (by decide)
         have hdiv0 : (c0.data.regs rSB + 1) / w ≤
-            (c0.data.regs rSB + (layEncList enc L l).length) / w := Nat.div_le_div_right (by omega)
-        rw [hCP, hSBP, List.length_singleton]; simp only [hB₀]; omega))
+            (c0.data.regs rSB + (layEncList enc L l).length) / w := Nat.div_le_div_right (by pm_omega)
+        rw [hCP, hSBP, List.length_singleton]; simp only [hB₀]; pm_omega))
   set c1 := gF0 cP with hc1
   have hInv0 : nlInvRaw A l (c0.data.regs regHp) (c0.data.regs rR) (c0.data.regs rSB)
       c0.data.regs c0.data.mem l.length c1 := by
@@ -613,14 +778,20 @@ private theorem ndesList_map_blockTouched {S : Sig} {w : ℕ}
       by rw [rFo regHp (by decide), rPHp, nhp_zero],
       by rw [rFSB, rPo rSB (by decide) (by decide) (by decide) (by decide) (by decide)]; simp [encPre],
       fun i hi hh hR' => by rw [rFo i hi, rPx i hi hh hR'],
-      by rw [mF, mP, Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-        Function.update_of_ne (by omega), Function.update_self],
-      by rw [mF, mP, Function.update_of_ne (by omega), Function.update_of_ne (by omega),
+      by rw [mF, mP,
+        Function.update_of_ne (ne_add3_of_lt hDH),
+        Function.update_of_ne (ne_add2_of_lt hDH),
+        Function.update_of_ne (Nat.ne_of_lt hDH),
         Function.update_self],
-      by rw [mF, mP, Function.update_of_ne (by omega), Function.update_self],
+      by rw [mF, mP,
+        Function.update_of_ne (ne_self_adds _).1,
+        Function.update_of_ne (ne_self_adds _).2.1,
+        Function.update_self],
+      by rw [mF, mP, Function.update_of_ne (ne_self_adds _).2.2, Function.update_self],
       by rw [mF, mP, Function.update_self]; rfl,
-      fun a ha hout => by rw [nhp_zero] at hout; rw [mF, mP, Function.update_of_ne (by omega),
-        Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_of_ne ha]⟩
+      fun a ha hout => by rw [nhp_zero] at hout; have hne := ne_of_out4 hout; rw [mF, mP,
+        Function.update_of_ne hne.1, Function.update_of_ne hne.2.1,
+        Function.update_of_ne hne.2.2, Function.update_of_ne ha]⟩
   obtain ⟨_, hL⟩ := detBT_loopK (spec := spec) (w := w) (M := M) (p := p) (o := o + 9 + 16)
     (lb := 15 + (A_cap.len + (3 + 16))) (tBL A_cap.time l) (.eq rN rZ)
     (nlInvRaw A l (c0.data.regs regHp) (c0.data.regs rR) (c0.data.regs rSB) c0.data.regs c0.data.mem)
@@ -628,26 +799,26 @@ private theorem ndesList_map_blockTouched {S : Sig} {w : ℕ}
     (fun _ _ ⟨_, _, hN, _, _, _, hregs, _⟩ => by
       simp [condHolds, hN, (hregs rZ (by decide) (by decide) (by decide)).trans hz])
     (fun k _ _ ⟨hk, _, hN, _, _, _, hregs, _⟩ => by
-      have hne : l.length - (k + 1) ≠ l.length := by omega
+      have hne : l.length - (k + 1) ≠ l.length := by pm_omega
       simp [condHolds, hN, hne, (hregs rZ (by decide) (by decide) (by decide)).trans hz])
-    (fun _ _ ⟨hk, _, _, _, _, _, _, _, hH, _⟩ => by simp only [hH]; omega) hBodyBT l.length
+    (fun _ _ ⟨hk, _, _, _, _, _, _, _, hH, _⟩ => by rw [hH]; exact Nat.sub_sub_self hk) hBodyBT l.length
   have hEp := detBT_straight (spec := spec) (w := w) (M := M) (p := p) nlB2 _
     (Pre := nlInvRaw A l (c0.data.regs regHp) (c0.data.regs rR) (c0.data.regs rSB) c0.data.regs
       c0.data.mem 0) (B := fun _ => B₀) hE
     (fun c ⟨_, _, _, hRr, _, _, hregs, _⟩ =>
       nlB2_safe c ((hregs rONE (by decide) (by decide) (by decide)).trans h1)
-        (by rw [hRr]; exact fits_mono hfitH (by omega)))
+        (by rw [hRr]; exact fits_mono hfitH (by pm_omega)))
     (fun c ⟨_, _, _, hRr, _, _, hregs, _⟩ => by
       have cONE : c.data.regs rONE = 1 := (hregs rONE (by decide) (by decide) (by decide)).trans h1
       simp +decide [nlB2, InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs, RAMBinOp.eval,
-        hRr, cONE]; simp only [hB₀, nlAlloc]; omega)
+        hRr, cONE]; simp only [hB₀, nlAlloc]; pm_omega)
   have hAll := detBT_seq hD0 (detBT_seq hDF0 (detBT_seq hL hEp (fun _ _ _ h => h)
     (fun _ _ _ => le_rfl) (fun _ _ _ _ => le_rfl))
     (fun _ _ ec _ => by rw [ec, ← hc1]; exact hInv0) (fun _ _ _ => le_rfl) (fun _ _ _ _ => le_rfl))
     (fun _ _ ec _ => by rw [ec]) (fun _ _ _ => le_rfl) (fun _ _ _ _ => le_rfl)
   exact ⟨_, hAll.mono (fun _ e => e) (fun _ _ _ _ _ => trivial) (fun _ _ _ => le_rfl)
     (by rw [loopT_tBL]; dsimp only [ndesListCap]
-        simp only [nlPre, nlB2, List.length_cons, List.length_nil]; omega)⟩
+        simp only [nlPre, nlB2, List.length_cons, List.length_nil]; pm_omega)⟩
 
 /-- Shared touched-bound helper for `.opt some`, `.sum inl`, `.sum inr` arms of `sLayPtCap`. -/
 private theorem tag_arm_blockTouched {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
@@ -706,15 +877,15 @@ private theorem tag_arm_blockTouched {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
         (fun _ => c0.data.regs regHp + (k + 2 + nA)) := fun htI hI2 =>
     ⟨_, (detBT_seq hD0 hI2 (fun _ _ ec _ => by rw [ec]) (fun _ _ _ => le_rfl)
       (fun _ _ _ _ => le_rfl)).mono (fun _ e => e) (fun _ _ _ _ _ => trivial)
-      (fun _ _ _ => le_rfl) (by omega)⟩
+      (fun _ _ _ => le_rfl) (by pm_omega)⟩
   cases b
   · simp only [Bool.false_eq_true, ↓reduceIte] at hoArm hArmLen; subst hoArm hArmLen
-    exact hFinish (by omega) (detBT_ite_true (.eq rN rZ) (Pre := fun c => c = c1)
+    exact hFinish (by pm_omega) (detBT_ite_true (.eq rN rZ) (Pre := fun c => c = c1)
       (B := fun _ => c0.data.regs regHp + (k + 2 + nA)) hbr hj hE2
       (fun c _ ec => by subst c; simp [condHolds, r1N, h1Z])
       (fun _ _ ec => by rw [ec]) (fun _ _ _ => le_rfl))
   · simp only [↓reduceIte] at hoArm hArmLen; subst hoArm hArmLen
-    exact hFinish (by omega) (detBT_ite_false (.eq rN rZ) (Pre := fun c => c = c1)
+    exact hFinish (by pm_omega) (detBT_ite_false (.eq rN rZ) (Pre := fun c => c = c1)
       (B := fun _ => c0.data.regs regHp + (k + 2 + nA)) hbr hj hE2
       (fun c _ ec => by subst c; simp [condHolds, r1N, h1Z])
       (fun _ _ ec => by rw [ec]) (fun _ _ _ => le_rfl))
@@ -740,14 +911,14 @@ private theorem desSumArmP_preSpec {w oArm nA : ℕ} {b : Bool} {bs : List Bool}
   simp only [goto_data, m1, r1R, r1Hp] at mP rPR rPHp rPo
   refine ⟨by rcases htag with rfl | rfl <;>
         (simp +decide [desSumArmP, goto, SafeAll, Safe, exec, set_regs, RAMBinOp.eval, h1ONE, r1Hp]
-         exact ⟨fits_mono hfitH (by omega), fits_mono hfitH (by omega), fits_mono hfitH (by omega)⟩),
+         exact ⟨fits_mono hfitH (by pm_omega), fits_mono hfitH (by pm_omega), fits_mono hfitH (by pm_omega)⟩),
     by rcases htag with rfl | rfl <;>
         (simp +decide [desSumArmP, goto, InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs,
-          RAMBinOp.eval, h1ONE, r1R, r1Hp]; omega),
-    by omega, by omega, by rw [rPo rSB (by decide) (by decide) (by decide) (by decide)]; exact r1SB,
+          RAMBinOp.eval, h1ONE, r1R, r1Hp]; pm_omega),
+    by pm_omega, by pm_omega, by rw [rPo rSB (by decide) (by decide) (by decide) (by decide)]; exact r1SB,
     fun i hi hR' hh => by rw [rPo i hR' (nscr_ne hi).2.1 (nscr_ne hi).2.2.2.2.1 hh]; exact r1o i hi,
-    fun x hx hout => by rw [mP, Function.update_of_ne (by rcases hout with h' | h' <;> omega),
-      Function.update_of_ne (by rcases hout with h' | h' <;> omega), Function.update_of_ne hx]⟩
+    fun x hx hout => by rw [mP, Function.update_of_ne (by rcases hout with h' | h' <;> pm_omega),
+      Function.update_of_ne (by rcases hout with h' | h' <;> pm_omega), Function.update_of_ne hx]⟩
 
 /-- **Saturating `sLayPtCap` touched bound:** every execution of `sLayPtCap` touches strictly
 `< c.data.regs regHp + alloc v`. -/
@@ -794,7 +965,7 @@ private theorem sLayPtCap_blockTouched {ℓ w capNat : ℕ} {Pt : Type} [BitCode
       have hsR := hpre.sR; have hRhp := hpre.Rhp
       have hR1 := hR_bt.mono (Pre' := fun c => c = c0) (B' := fun _ => B₀)
         (fun c ec => ec ▸ rdPre_of hpre) (fun _ _ _ hq => hq)
-        (fun c _ ec => by subst c; simp only [hB₀]; omega) le_rfl
+        (fun c _ ec => by subst c; simp only [hB₀]; pm_omega) le_rfl
       have hC := detBT_straight (spec := spec) (w := w) (M := M) (p := p) (clampRegCode capNat)
         (o + 48) (Pre := fun _ => True) (B := fun _ => B₀) hbC
         (fun d _ => by
@@ -805,7 +976,7 @@ private theorem sLayPtCap_blockTouched {ℓ w capNat : ℕ} {Pt : Type} [BitCode
       have hSt := detBT_straight (spec := spec) (w := w) (M := M) (p := p) [.store rR rN]
         (o + (48 + 3)) (Pre := fun d => d.data.regs rR = c0.data.regs rR) (B := fun _ => B₀) hbSt
         (fun _ _ => by simp [SafeAll, Safe])
-        (fun d hd => by have := hpre.Rhp; simp [InstrsTouchedBelow, InstrTouchedBelow, hd, hB₀]; omega)
+        (fun d hd => by have := hpre.Rhp; simp [InstrsTouchedBelow, InstrTouchedBelow, hd, hB₀]; pm_omega)
       have hAll := detBT_seq (detBT_seq hR1 hC (fun _ _ _ _ => trivial) (fun _ _ _ => le_rfl)
         (fun _ _ _ _ => le_rfl)) hSt
         (fun c _ ec ⟨⟨_, _, _, hRg⟩, _⟩ => by
@@ -853,9 +1024,9 @@ private theorem sLayPtCap_blockTouched {ℓ w capNat : ℕ} {Pt : Type} [BitCode
       obtain ⟨m1, r1R, r1Hp, r1o⟩ := desProdP1_facts c0 h1
       have hD1 := detBT_straight (spec := spec) (w := w) (M := M) (p := p) desProdP1 o
         (Pre := fun c => c = c0) (B := fun _ => B₀) hP1
-        (fun c ec => ec ▸ desProdP1_safe c0 h1 (fits_mono hfitH (by omega)))
+        (fun c ec => ec ▸ desProdP1_safe c0 h1 (fits_mono hfitH (by pm_omega)))
         (fun c ec => by subst c; simp +decide [desProdP1, InstrsTouchedBelow, InstrTouchedBelow,
-          exec, set_regs, RAMBinOp.eval, h1]; simp only [hB₀]; omega)
+          exec, set_regs, RAMBinOp.eval, h1]; simp only [hB₀]; pm_omega)
       set c1 := execs desProdP1 c0 with hc1
       have hpc1 : c1.pc = o + 6 := by rw [hc1, execs_pc, hpc]; rfl
       have r1o' : ∀ i, ¬ NScratch i → i ≠ rR → i ≠ regHp → c1.data.regs i = c0.data.regs i :=
@@ -866,18 +1037,18 @@ private theorem sLayPtCap_blockTouched {ℓ w capNat : ℕ} {Pt : Type} [BitCode
           c1.data.mem x = c0.data.mem x := fun x hx1 hx2 => by
         rw [hc1, m1, Function.update_of_ne hx2, Function.update_of_ne hx1]
       have hdiv1 : (c0.data.regs rSB + bs1.length) / w ≤
-          (c0.data.regs rSB + (bs1.length + bs2.length)) / w := Nat.div_le_div_right (by omega)
+          (c0.data.regs rSB + (bs1.length + bs2.length)) / w := Nat.div_le_div_right (by pm_omega)
       have hpreA : NDesPre w bs1 n1 c1 :=
         ⟨hw', (r1o' rONE (by decide) (by decide) (by decide)).trans h1,
           (r1o' rZ (by decide) (by decide) (by decide)).trans h0,
           (r1o' rWR (by decide) (by decide) (by decide)).trans hwr,
-          by rw [r1C, r1SB]; exact bitsAt_frame hw' (fun x hx => hm1 x (by omega) (by omega)) hb1,
-          by rw [r1C, r1SB, hc1, r1R]; omega, by rw [hc1, r1R, r1Hp]; omega,
-          by rw [r1C, r1SB]; exact fits_mono hfitS (by omega),
-          by rw [hc1, r1Hp]; exact fits_mono hfitH (by omega)⟩
+          by rw [r1C, r1SB]; exact bitsAt_frame hw' (fun x hx => hm1 x (by pm_omega) (by pm_omega)) hb1,
+          by rw [r1C, r1SB, hc1, r1R]; pm_omega, by rw [hc1, r1R, r1Hp]; pm_omega,
+          by rw [r1C, r1SB]; exact fits_mono hfitS (by pm_omega),
+          by rw [hc1, r1Hp]; exact fits_mono hfitH (by pm_omega)⟩
       have hA1 := hAd.mono (Pre' := fun c => c = c1) (B' := fun _ => B₀)
         (fun c ec => ec ▸ hpreA) (fun _ _ _ hq => hq)
-        (fun c _ ec => by subst c; rw [hc1, r1Hp]; simp only [hB₀]; omega) le_rfl
+        (fun c _ ec => by subst c; rw [hc1, r1Hp]; simp only [hB₀]; pm_omega) le_rfl
       set c2 := gA c1 with hc2
       obtain ⟨hpc2, ⟨⟨hpA, sbA, _, memA, regsA⟩, _⟩, -⟩ := hAd.facts hpc1 hpreA
       rw [r1Hp] at hpA memA; rw [r1R] at memA; rw [r1SB] at sbA
@@ -889,7 +1060,7 @@ private theorem sLayPtCap_blockTouched {ℓ w capNat : ℕ} {Pt : Type} [BitCode
       obtain ⟨m3, r3R, r3o⟩ := desProdP2_facts c2; rw [r2R, c2ONE] at r3R
       have hD2 := detBT_straight (spec := spec) (w := w) (M := M) (p := p) desProdP2 (o + 6 + A.len)
         (Pre := fun c => c = c2) (B := fun _ => B₀) hP2
-        (fun c ec => ec ▸ desProdP2_safe c2 c2ONE (by rw [r2R]; exact fits_mono hfitH (by omega)))
+        (fun c ec => ec ▸ desProdP2_safe c2 c2ONE (by rw [r2R]; exact fits_mono hfitH (by pm_omega)))
         (fun _ _ => by simp [desProdP2, InstrsTouchedBelow, InstrTouchedBelow])
       have hpc3 : c3.pc = o + 6 + A.len + 1 := by rw [hc3, execs_pc, hc2, hpc2]; rfl
       have r3o' : ∀ i, ¬ NScratch i → i ≠ rR → i ≠ regHp → c3.data.regs i = c0.data.regs i :=
@@ -900,20 +1071,20 @@ private theorem sLayPtCap_blockTouched {ℓ w capNat : ℕ} {Pt : Type} [BitCode
         rw [r3o rSB (by decide), hc2, sbA]
       have r3C := r3o' rC (by decide) (by decide) (by decide)
       have hm3 : ∀ x, x < c0.data.regs regHp → x ≠ c0.data.regs rR → c3.data.mem x = c0.data.mem x :=
-        fun x hx1 hx2 => by rw [m3, hc2, memA x (by omega) (Or.inl (by omega)), hm1 x hx2 (by omega)]
+        fun x hx1 hx2 => by rw [m3, hc2, memA x (by pm_omega) (Or.inl (by pm_omega)), hm1 x hx2 (by pm_omega)]
       have hdiv2 : (c0.data.regs rSB + bs1.length + bs2.length) / w =
           (c0.data.regs rSB + (bs1.length + bs2.length)) / w := by rw [Nat.add_assoc]
       have hpreB : NDesPre w bs2 n2 c3 :=
         ⟨hw', (r3o' rONE (by decide) (by decide) (by decide)).trans h1,
           (r3o' rZ (by decide) (by decide) (by decide)).trans h0,
           (r3o' rWR (by decide) (by decide) (by decide)).trans hwr,
-          by rw [r3C, r3SB]; exact bitsAt_frame hw' (fun x hx => hm3 x (by omega) (by omega)) hb2,
-          by rw [r3C, r3SB, r3R]; omega, by rw [r3R, r3Hp]; omega,
-          by rw [r3C, r3SB]; exact fits_mono hfitS (by omega),
-          by rw [r3Hp]; exact fits_mono hfitH (by omega)⟩
+          by rw [r3C, r3SB]; exact bitsAt_frame hw' (fun x hx => hm3 x (by pm_omega) (by pm_omega)) hb2,
+          by rw [r3C, r3SB, r3R]; pm_omega, by rw [r3R, r3Hp]; pm_omega,
+          by rw [r3C, r3SB]; exact fits_mono hfitS (by pm_omega),
+          by rw [r3Hp]; exact fits_mono hfitH (by pm_omega)⟩
       have hB3 := hBd.mono (Pre' := fun c => c = c3) (B' := fun _ => B₀)
         (fun c ec => ec ▸ hpreB) (fun _ _ _ hq => hq)
-        (fun c _ ec => by subst c; rw [r3Hp]; simp only [hB₀]; omega) le_rfl
+        (fun c _ ec => by subst c; rw [r3Hp]; simp only [hB₀]; pm_omega) le_rfl
       set c4 := gB c3 with hc4
       obtain ⟨_, ⟨⟨_, _, _, _, regsB⟩, _⟩, -⟩ := hBd.facts hpc3 hpreB
       have r4R : c4.data.regs rR = c0.data.regs regHp + 1 := by
@@ -922,9 +1093,9 @@ private theorem sLayPtCap_blockTouched {ℓ w capNat : ℕ} {Pt : Type} [BitCode
         rw [hc4, regsB rONE (by decide) (by decide), r3o' rONE (by decide) (by decide) (by decide), h1]
       have hD3 := detBT_straight (spec := spec) (w := w) (M := M) (p := p) desRestoreR _
         (Pre := fun c => c = c4) (B := fun _ => B₀) hP3
-        (fun c ec => ec ▸ desRestoreR_safe c4 c4ONE (by rw [r4R]; exact fits_mono hfitH (by omega)))
+        (fun c ec => ec ▸ desRestoreR_safe c4 c4ONE (by rw [r4R]; exact fits_mono hfitH (by pm_omega)))
         (fun c ec => by subst c; simp +decide [desRestoreR, InstrsTouchedBelow, InstrTouchedBelow,
-          exec, set_regs, RAMBinOp.eval, r4R, c4ONE]; simp only [hB₀]; omega)
+          exec, set_regs, RAMBinOp.eval, r4R, c4ONE]; simp only [hB₀]; pm_omega)
       have h04 := detBT_seq hD1 (detBT_seq hA1 (detBT_seq hD2 (detBT_seq hB3 hD3
         (fun _ _ ec _ => by rw [ec]) (fun _ _ _ => le_rfl) (fun _ _ _ _ => le_rfl))
         (fun _ _ ec _ => by rw [ec]) (fun _ _ _ => le_rfl) (fun _ _ _ _ => le_rfl))
@@ -932,7 +1103,7 @@ private theorem sLayPtCap_blockTouched {ℓ w capNat : ℕ} {Pt : Type} [BitCode
         (fun _ _ ec _ => by rw [ec]) (fun _ _ _ => le_rfl) (fun _ _ _ _ => le_rfl)
       exact ⟨_, h04.mono (fun _ e => e) (fun _ _ _ _ _ => trivial) (fun _ _ _ => le_rfl)
         (by simp only [desProdP1, desProdP2, desRestoreR, List.length_cons, List.length_nil]
-            dsimp only [A, B]; omega)⟩
+            dsimp only [A, B]; pm_omega)⟩
   | .opt t, h, _, o, none, _, hc => by
       let A := sLayPtCap (ℓ := ℓ) (Pt := Pt) w hw capNat t h
       change BlockAt p o ((ndesOptCap A).code o) at hc
@@ -940,7 +1111,7 @@ private theorem sLayPtCap_blockTouched {ℓ w capNat : ℕ} {Pt : Type} [BitCode
       obtain ⟨hRd, hI⟩ := blockAt_app hc (rdFix_length 1 o)
       obtain ⟨hbr, hj, _, hT⟩ := iteC_parts (p := p) hI
       have hEl : (desOptArmP ++ (A.code (o + 16 + 1 + 5) ++ desRestoreR)).length =
-          5 + (A.len + 2) := by simp [desOptArmP, desRestoreR, A.code_length]; omega
+          5 + (A.len + 2) := by simp [desOptArmP, desRestoreR, A.code_length]; pm_omega
       simp only [hEl, List.length_singleton] at hbr hj hT
       suffices hP : ∃ g, DetBT (spec := spec) w M p o (16 + ((5 + (A.len + 2)) + 2 + 1))
           (NDesPre w [false] 0) g (fun _ _ => True) 27 (fun c => c.data.regs regHp + 0) from
@@ -955,7 +1126,7 @@ private theorem sLayPtCap_blockTouched {ℓ w capNat : ℕ} {Pt : Type} [BitCode
         (Pre := fun c => c = goto c1 (o + 16 + (5 + (A.len + 2)) + 2))
         (B := fun _ => c0.data.regs regHp + 0) hT (fun _ _ => by simp [SafeAll, Safe])
         (fun c ec => by subst c; have := hpre.Rhp
-                        simp [InstrsTouchedBelow, InstrTouchedBelow, goto_data, r1R]; omega)
+                        simp [InstrsTouchedBelow, InstrTouchedBelow, goto_data, r1R]; pm_omega)
       have hI2 := detBT_ite_true (.eq rN rZ) (Pre := fun c => c = c1)
         (B := fun _ => c0.data.regs regHp + 0) hbr hj hTN
         (fun c _ ec => by subst c; simp [condHolds, r1N, h1Z])
@@ -972,7 +1143,7 @@ private theorem sLayPtCap_blockTouched {ℓ w capNat : ℕ} {Pt : Type} [BitCode
       obtain ⟨hRd, hI⟩ := blockAt_app hc (rdFix_length 1 o)
       obtain ⟨hbr, hj, hE, _⟩ := iteC_parts (p := p) hI
       have hEl : (desOptArmP ++ (A.code (o + 16 + 1 + 5) ++ desRestoreR)).length =
-          5 + (A.len + 2) := by simp [desOptArmP, desRestoreR, A.code_length]; omega
+          5 + (A.len + 2) := by simp [desOptArmP, desRestoreR, A.code_length]; pm_omega
       simp only [hEl, List.length_singleton] at hbr hj
       obtain ⟨hPb, hrest⟩ := blockAt_app hE (by rfl : desOptArmP.length = 5)
       obtain ⟨hAc, hRb⟩ := blockAt_app hrest (A.code_length _)
@@ -987,12 +1158,12 @@ private theorem sLayPtCap_blockTouched {ℓ w capNat : ℕ} {Pt : Type} [BitCode
           obtain ⟨mP, rPR, rPHp, rPo⟩ := desOptArmP_facts (goto c1 (o + 16 + 1)) h1ONE
           simp only [goto_data, m1, r1R, r1Hp] at mP rPR rPHp rPo
           refine ⟨by simp +decide [desOptArmP, goto, SafeAll, Safe, exec, set_regs, RAMBinOp.eval,
-              h1ONE, r1Hp]; exact ⟨fits_mono hfitH (by omega), fits_mono hfitH (by omega)⟩,
+              h1ONE, r1Hp]; exact ⟨fits_mono hfitH (by pm_omega), fits_mono hfitH (by pm_omega)⟩,
             by simp +decide [desOptArmP, goto, InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs,
-              RAMBinOp.eval, h1ONE, r1R, r1Hp]; omega,
-            by omega, by omega, by rw [rPo rSB (by decide) (by decide) (by decide)]; exact r1SB,
+              RAMBinOp.eval, h1ONE, r1R, r1Hp]; pm_omega,
+            by pm_omega, by pm_omega, by rw [rPo rSB (by decide) (by decide) (by decide)]; exact r1SB,
             fun i hi hR' hh => by rw [rPo i hR' (nscr_ne hi).2.1 hh]; exact r1o i hi,
-            fun x hx hout => by rw [mP, Function.update_of_ne (by rcases hout with h' | h' <;> omega),
+            fun x hx hout => by rw [mP, Function.update_of_ne (by rcases hout with h' | h' <;> pm_omega),
               Function.update_of_ne hx]⟩
   | .sum t u, h, ha, o, .inl a, hfit, hc => by
       obtain ⟨ha1, _⟩ := Bool.and_eq_true_iff.1 ha
@@ -1005,9 +1176,9 @@ private theorem sLayPtCap_blockTouched {ℓ w capNat : ℕ} {Pt : Type} [BitCode
       obtain ⟨hRd, hI⟩ := blockAt_app hc (rdFix_length 1 o)
       obtain ⟨hbr, hj, _, hT⟩ := iteC_parts (p := p) hI
       have hEl : (desSumArmP rONE ++ (B.code (o + 16 + 1 + 7) ++ desRestoreR)).length =
-          7 + (B.len + 2) := by simp [desSumArmP, desRestoreR, B.code_length]; omega
+          7 + (B.len + 2) := by simp [desSumArmP, desRestoreR, B.code_length]; pm_omega
       have hTl : (desSumArmP rZ ++ (A.code (o + 16 + (7 + (B.len + 2)) + 2 + 7) ++ desRestoreR)).length =
-          7 + (A.len + 2) := by simp [desSumArmP, desRestoreR, A.code_length]; omega
+          7 + (A.len + 2) := by simp [desSumArmP, desRestoreR, A.code_length]; pm_omega
       simp only [hEl] at hbr hj hT; simp only [hTl] at hj
       obtain ⟨hPb, hrest⟩ := blockAt_app hT (by rfl : (desSumArmP rZ).length = 7)
       obtain ⟨hAc, hRb⟩ := blockAt_app hrest (A.code_length _)
@@ -1029,9 +1200,9 @@ private theorem sLayPtCap_blockTouched {ℓ w capNat : ℕ} {Pt : Type} [BitCode
       obtain ⟨hRd, hI⟩ := blockAt_app hc (rdFix_length 1 o)
       obtain ⟨hbr, hj, hE, _⟩ := iteC_parts (p := p) hI
       have hEl : (desSumArmP rONE ++ (B.code (o + 16 + 1 + 7) ++ desRestoreR)).length =
-          7 + (B.len + 2) := by simp [desSumArmP, desRestoreR, B.code_length]; omega
+          7 + (B.len + 2) := by simp [desSumArmP, desRestoreR, B.code_length]; pm_omega
       have hTl : (desSumArmP rZ ++ (A.code (o + 16 + (7 + (B.len + 2)) + 2 + 7) ++ desRestoreR)).length =
-          7 + (A.len + 2) := by simp [desSumArmP, desRestoreR, A.code_length]; omega
+          7 + (A.len + 2) := by simp [desSumArmP, desRestoreR, A.code_length]; pm_omega
       simp only [hEl] at hbr hj; simp only [hTl] at hj
       obtain ⟨hPb, hrest⟩ := blockAt_app hE (by rfl : (desSumArmP rONE).length = 7)
       obtain ⟨hAc, hRb⟩ := blockAt_app hrest (B.code_length _)
@@ -1061,7 +1232,7 @@ private theorem list_cost_cap_local {S : Sig} {w : ℕ} {enc : (b : S.Base) → 
     ∀ l : List t.denote,
       (ndesListCap A).alloc l + (ndesListCap A).time l ≤
         (K + 47) * ((layEncList enc L l).length + 1)
-  | [] => by simp [ndesListCap, layEncList]; omega
+  | [] => by simp [ndesListCap, layEncList]; pm_omega
   | a :: l => by
       have ih := list_cost_cap_local L A K hA l; have ha := hA a
       simp only [ndesListCap, List.map_cons, List.sum_cons, layEncList, List.length_cons,
@@ -1077,14 +1248,14 @@ private theorem sLayPtCap_cost_local {ℓ w capNat : ℕ} {Pt : Type} [BitCodec 
   | .bool, h, v => ndes_cost hw (sLayPt ℓ Pt .bool h) (sLayPt_layW w .bool h) v
   | .base b, h, v => ndes_cost hw (sLayPt ℓ Pt (.base b) h) (sLayPt_layW w (.base b) h) v
   | .nat, _, v => by
-      have hge : 2 ≤ (BitCodec.encode v).length := by rw [encode_nat_length_eq]; omega
-      simp only [sLayPtCap, ndesNatCap, sLayPt, layK, layEnc, Native.LeafSpec.rdNatT]; omega
+      have hge : 2 ≤ (BitCodec.encode v).length := by rw [encode_nat_length_eq]; pm_omega
+      simp only [sLayPtCap, ndesNatCap, sLayPt, layK, layEnc, Native.LeafSpec.rdNatT]; pm_omega
   | .prod t u, h, v => by
       have ih1 := sLayPtCap_cost_local (capNat := capNat) hw t h.1 v.1
       have ih2 := sLayPtCap_cost_local (capNat := capNat) hw u h.2 v.2
       simp only [sLayPtCap, ndesProdCap, sLayPt, layK, layEnc, List.length_append] at ih1 ih2 ⊢
       nlinarith [ih1, ih2]
-  | .opt _, _, none => by simp [sLayPtCap, ndesOptCap, sLayPt, layK, layEnc]; omega
+  | .opt _, _, none => by simp [sLayPtCap, ndesOptCap, sLayPt, layK, layEnc]; pm_omega
   | .opt t, h, some a => by
       have ih := sLayPtCap_cost_local (capNat := capNat) hw t h a
       simp only [sLayPtCap, ndesOptCap, sLayPt, layK, layEnc, List.length_cons] at ih ⊢; nlinarith [ih]
@@ -1154,7 +1325,7 @@ private theorem sLayPt_desFOKNT_clamp65 {ℓ w capNat : ℕ} {Pt : Type} [BitCod
         Fits w bs.length ∧ v = clampNat capNat t (adm_noTbl t ha) y) :=
   sLayPt_desFOKNT_clamp_gen hw hcapNat hPt t ha _ (fun y => by
     have hcst := Fig8TightCodecs.sLayPtCap_cost_65 (capNat := capNat) hw t (adm_noTbl t ha) hnl y
-    dsimp only [ndesTD65]; omega) M p o hb hc
+    dsimp only [ndesTD65]; pm_omega) M p o hb hc
 
 /-- **Tight `67`-slope (`ndesTD65`) `DesFOKNT` for `sLayPtDesCode`** preserving `{regFp, regSt}`
 on any list-free `adm` type (`tyNoList t = true`). -/
@@ -1180,7 +1351,7 @@ theorem sLayPt_desFOKNT_fpSt65 {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
         (Fig8TightCodecs.noListLay_sLayPt_eq t hnt).trans hnl
       have hcst := Fig8TightCodecs.ndes_cost_65 (enc := aEnc ℓ Pt) hw (sLayPt ℓ Pt t hnt)
         (sLayPt_layW w t hnt) hno v
-      refine ⟨hbs, sLayPt_layOK hPt t hnt ha v, hvf, ?_⟩; rw [hbs]; dsimp only [ndesTD65]; omega) hc
+      refine ⟨hbs, sLayPt_layOK hPt t hnt ha v, hvf, ?_⟩; rw [hbs]; dsimp only [ndesTD65]; pm_omega) hc
 
 end ClampCore
 
@@ -1236,7 +1407,7 @@ private theorem queryTailN_clamp_both {P : ∀ q : (wireSpec I).Domain, (wireSpe
     (fun _ _ _ => by simp [qSeg3N, InstrsTouchedBelow, InstrTouchedBelow])
   have h12_spec := Compile.Templates.Common.det_seq hGS hS3_spec (fun _ _ _ _ h => by
     obtain ⟨⟨-, _, _, hhp, hC, hT, _⟩, ⟨hTl, _, _⟩, _, hC0, _, _, _, hFit⟩ := h
-    exact qSeg3N_safe _ (by omega) (Compile.Phase.fits_mono (by omega) hFit))
+    exact qSeg3N_safe _ (by pm_omega) (Compile.Phase.fits_mono (by pm_omega) hFit))
   have h12_tch := blockExitsHaltTouchedWhere_seq hGS hGT hS3_tch
     (fun _ _ h => h) (fun _ _ _ => le_rfl) (fun _ _ _ _ _ _ _ => ⟨trivial, le_rfl⟩)
   obtain ⟨gD, hDB⟩ := hD.1 qE bs v hIn
@@ -1244,31 +1415,31 @@ private theorem queryTailN_clamp_both {P : ∀ q : (wireSpec I).Domain, (wireSpe
   have h123_spec := Compile.Templates.Common.det_seq h12_spec hDB (fun c _ _ _ h => by
     obtain ⟨⟨⟨-, hm, _, hhp, hC, hT, hQ⟩, ⟨hTl, hW, _⟩, hQ0, _, hb0, _, _, hFit⟩, -, -⟩ := h
     obtain ⟨hHp3, hC3, hT3, hQ3, -, hM3⟩ := qSeg3N_exec (gG c)
-    exact ⟨by rw [hQ3, hQ, hQ0], by rw [hT3, hT, hQ, hQ0, hTl]; omega,
+    exact ⟨by rw [hQ3, hQ, hQ0], by rw [hT3, hT, hQ, hQ0, hTl]; pm_omega,
       by rw [hM3, hC3, hm, hC, ← hsplit]; exact hW,
       by rw [hC3, hHp3, hC, hT, hTl, ← hsplit]
-         dsimp only [aE, qE, Compile.QueryG.aEnc, Compile.QueryG.qEnc] at hPk hlen ⊢; omega, hb0,
-      by rw [hHp3, hC, hT]; omega, by rw [hHp3, hC, hT, hTl]; exact hFit⟩)
+         dsimp only [aE, qE, Compile.QueryG.aEnc, Compile.QueryG.qEnc] at hPk hlen ⊢; pm_omega, hb0,
+      by rw [hHp3, hC, hT]; pm_omega, by rw [hHp3, hC, hT, hTl]; exact hFit⟩)
   have h123_tch := blockExitsHaltTouchedWhere_seq h12_spec h12_tch.toBlockHaltTouchedWhere hDT
     (fun _ _ h => h) (fun _ _ _ => Nat.zero_le _) (fun c c₂ _ _ _ _ h => by
       obtain ⟨⟨⟨-, hm, _, hhp, hC, hT, hQ⟩, ⟨hTl, hW, _⟩, hQ0, _, hb0, _, _, hFit⟩, rfl, -⟩ := h
       obtain ⟨hHp3, hC3, hT3, hQ3, -, hM3⟩ := qSeg3N_exec (gG c)
-      exact ⟨⟨by rw [hQ3, hQ, hQ0], by rw [hT3, hT, hQ, hQ0, hTl]; omega,
+      exact ⟨⟨by rw [hQ3, hQ, hQ0], by rw [hT3, hT, hQ, hQ0, hTl]; pm_omega,
         by rw [hM3, hC3, hm, hC, ← hsplit]; exact hW,
         by rw [hC3, hHp3, hC, hT, hTl, ← hsplit]
-           dsimp only [aE, qE, Compile.QueryG.aEnc, Compile.QueryG.qEnc] at hPk hlen ⊢; omega, hb0,
-        by rw [hHp3, hC, hT]; omega, by rw [hHp3, hC, hT, hTl]; exact hFit⟩,
+           dsimp only [aE, qE, Compile.QueryG.aEnc, Compile.QueryG.qEnc] at hPk hlen ⊢; pm_omega, hb0,
+        by rw [hHp3, hC, hT]; pm_omega, by rw [hHp3, hC, hT, hTl]; exact hFit⟩,
         by rw [hHp3, hC, hT, hTl]⟩)
   have h4 := straight_spec (spec := wireSpec I) w M p (storeSlot regX regD dst) _ hS4
   have h1234_spec := Compile.Templates.Common.det_seq h123_spec h4 (fun c _ _ _ h => by
     obtain ⟨⟨⟨⟨-, _, hfp, _, _, _, _⟩, _, _, _, _, _, _, hFit⟩, -, -⟩, -, _, _, _, _, _, hK⟩ := h
     obtain ⟨-, -, -, -, hFp3, -⟩ := qSeg3N_exec (gG c)
-    exact qSeg4_safe dst _ (by rw [hK _ hKfp, hFp3, hfp]; exact Compile.Phase.fits_mono (by omega) hFit))
+    exact qSeg4_safe dst _ (by rw [hK _ hKfp, hFp3, hfp]; exact Compile.Phase.fits_mono (by pm_omega) hFit))
   have hS4_tch := simple_blockExitsHaltTouchedWhere (spec := wireSpec I) (P := P) (w := w) (M := M)
     (p := p) (storeSlot regX regD dst) (Pre := fun c₃ => c₃.data.regs regFp + dst < c₃.data.regs regHp)
     (B := fun c₃ => c₃.data.regs regHp) hS4 rfl (fun _ _ hlt => by
       simp [storeSlot, InstrsTouchedBelow, InstrTouchedBelow, exec, RAMData.set, RAMBinOp.eval,
-        Function.update, regD, regFp, regHp] at hlt ⊢; omega)
+        Function.update, regD, regFp, regHp] at hlt ⊢; pm_omega)
   have h1234_tch := blockExitsHaltTouchedWhere_seq h123_spec h123_tch.toBlockHaltTouchedWhere hS4_tch
     (fun _ _ h => h) (fun _ _ _ => le_rfl) (fun c c₃ _ _ _ _ h => by
       obtain ⟨⟨⟨⟨-, _, hfp, _, hC, hT, _⟩, ⟨hTl, _, _⟩, _, _, _, hbhp, hfd, _⟩, _, -⟩,
@@ -1276,7 +1447,7 @@ private theorem queryTailN_clamp_both {P : ∀ q : (wireSpec I).Domain, (wireSpe
       obtain ⟨hHp3, -, -, -, hFp3, -⟩ := qSeg3N_exec (gG c)
       have hfp3 : (gD (execs qSeg3N (gG c))).data.regs regFp = c.data.regs regFp := by
         rw [hK _ hKfp, hFp3, hfp]
-      exact ⟨by rw [hfp3]; rw [hHp3, hC, hT] at hle; omega,
+      exact ⟨by rw [hfp3]; rw [hHp3, hC, hT] at hle; pm_omega,
         by rw [hHp3, hC, hT, hTl] at hle'; exact hle'⟩)
   refine ⟨⟨_, block_mono h1234_spec (fun _ _ h => h) ?_
     (by dsimp only [aE, Compile.QueryG.aEnc]; simp [qSeg3N, storeSlot])⟩,
@@ -1287,11 +1458,11 @@ private theorem queryTailN_clamp_both {P : ∀ q : (wireSpec I).Domain, (wireSpe
   obtain ⟨hFp4, hHp4, hM4⟩ := qSeg4_exec dst (gD (execs qSeg3N (gG c)))
   have hfp3 : (gD (execs qSeg3N (gG c))).data.regs regFp = c.data.regs regFp := by
     rw [hK _ hKfp, hFp3, hfp]
-  refine ⟨rfl, by rw [hFp4, hfp3], by rw [hHp4]; rw [hHp3, hC, hT] at hle; omega,
-    by rw [hHp4]; rw [hHp3, hC, hT, hTl] at hle'; omega,
-    by rw [hHp4, hM4, hfp3, Function.update_self]; exact Repr_update w enc (Or.inl (by omega)) _ _ _ hR,
+  refine ⟨rfl, by rw [hFp4, hfp3], by rw [hHp4]; rw [hHp3, hC, hT] at hle; pm_omega,
+    by rw [hHp4]; rw [hHp3, hC, hT, hTl] at hle'; pm_omega,
+    by rw [hHp4, hM4, hfp3, Function.update_self]; exact Repr_update w enc (Or.inl (by pm_omega)) _ _ _ hR,
     fun i hi hne => by
-      rw [hM4, hfp3, Function.update_of_ne hne, hbelow i (by rw [hHp3, hC, hT]; omega), hM3, hm]⟩
+      rw [hM4, hfp3, Function.update_of_ne hne, hbelow i (by rw [hHp3, hC, hT]; pm_omega), hM3, hm]⟩
 
 /-- Shared head+query+tail sequencing helper for `codeQueryN_clamp_haltTouched_cap` and
 `queryPrimOKN_post_bPost_HT`. -/
@@ -1344,7 +1515,7 @@ private theorem codeQueryN_head_and_after_HT {O : Ops S}
     (fun c _ hc => by
       obtain ⟨-, _⟩ := framePre_head hc
       obtain ⟨-, -, -, _, _, hfit, -⟩ := hc
-      exact qSeg1_safe _ c (Compile.Phase.fits_mono (by omega) hfit))
+      exact qSeg1_safe _ c (Compile.Phase.fits_mono (by pm_omega) hfit))
     (fun _ _ _ hc _ h => ⟨h, hc⟩) le_rfl
   have hSerPre : ∀ c, FramePre w enc (.cons x ρ') offs hb dst room Y c →
       Compile.Codec.SerFPre w enc hb regX regC (tS x) (I.dom g) x
@@ -1352,7 +1523,7 @@ private theorem codeQueryN_head_and_after_HT {O : Ops S}
     obtain ⟨hR, -⟩ := framePre_head hc; obtain ⟨-, -, -, -, -, hfit, -⟩ := hc
     obtain ⟨hX, hC, hHp, -, hM⟩ := qSeg1_exec (offs.headD 0) c
     exact ⟨by rw [hX, hHp, hM]; exact hR, by rw [hC, hHp],
-      by rw [hC]; exact Compile.Phase.fits_mono (by omega) hfit⟩
+      by rw [hC]; exact Compile.Phase.fits_mono (by pm_omega) hfit⟩
   have hH_spec := Compile.Templates.Common.det_seq hH1m hSB (fun c _ hc _ _ => hSerPre c hc)
   have hB1_tch := simple_blockExitsHaltTouchedWhere (spec := wireSpec I) (P := P) (w := w) (M := M)
     (p := p) (qSeg1 (offs.headD 0)) (Pre := FramePre w enc (.cons x ρ') offs hb dst room Y)
@@ -1360,13 +1531,13 @@ private theorem codeQueryN_head_and_after_HT {O : Ops S}
       obtain ⟨-, hk⟩ := framePre_head hc; obtain ⟨-, -, _, hwin, hbhp, _, -⟩ := hc
       dsimp only [List.headD] at hk ⊢
       simp [qSeg1, loadSlot, InstrsTouchedBelow, InstrTouchedBelow, exec, RAMData.set,
-        RAMBinOp.eval, Function.update, regD, regFp, regHp] at hk hwin hbhp ⊢; omega)
+        RAMBinOp.eval, Function.update, regD, regFp, regHp] at hk hwin hbhp ⊢; pm_omega)
   have hH_tch := blockExitsHaltTouchedWhere_seq hH1m hB1_tch.toBlockHaltTouchedWhere
     (blockExitsHaltTouchedWhere_of_det (P := P) hSB (hSer.2 x) (fun _ _ h => h))
     (fun _ _ h => h) (fun _ _ _ => le_rfl)
     (fun c c₁ _ hc _ _ ⟨e1, _⟩ => by
       subst c₁; refine ⟨hSerPre c hc, ?_⟩
-      rw [(qSeg1_exec (offs.headD 0) c).2.1]; omega)
+      rw [(qSeg1_exec (offs.headD 0) c).2.1]; pm_omega)
   let PreQ : RAMCfg numRegs → Prop := fun c =>
     (∃ mem0 ws, OutS (c.data.regs regQ) ws x ∧ c.data.mem = writeWords mem0 (c.data.regs regHp) ws) ∧
     c.data.regs regQ = qE.length ∧
@@ -1376,7 +1547,7 @@ private theorem codeQueryN_head_and_after_HT {O : Ops S}
   have hQH := queryAfterHead_exitsHT (A := A₀) (PreQ := PreQ) (B := fun c => c.data.regs regHp + Y)
     x hlG_le hIQ
     (fun c ⟨_, hQ, _, hle, _, _, _, hF⟩ => by
-      rw [hQ, ← packBits_length hw]; exact Compile.Phase.fits_mono (by omega) hF)
+      rw [hQ, ← packBits_length hw]; exact Compile.Phase.fits_mono (by pm_omega) hF)
     (fun c ⟨⟨_, ws, hO, hm⟩, hQ, _⟩ => by
       obtain ⟨hwsl, _, rest, hdec⟩ := hOutX _ _ hO
       have hwf : wordsFor w (c.data.regs regQ) = ws.length := by rw [hQ, ← packBits_length hw, hwsl]
@@ -1384,7 +1555,7 @@ private theorem codeQueryN_head_and_after_HT {O : Ops S}
     (fun _ hc => hc.2.1) hG hTail
     (fun c a _ ⟨_, hQ, hC, hle, _⟩ _ ha0 => by
       have h1 := hL a ha0; have h2 := packBits_length_le hw (aE a)
-      dsimp only [aE, qE] at h1 h2 hQ hC ⊢; rw [hQ, ← packBits_length hw, hC]; omega)
+      dsimp only [aE, qE] at h1 h2 hQ hC ⊢; rw [hQ, ← packBits_length hw, hC]; pm_omega)
     (fun c a _ ⟨_, hQ, hC, hle, h0, hbhp, hwin, hF⟩ hPa ha0 =>
       hPostQ c a hQ hC hle h0 hbhp hwin hF hPa ha0)
   have hAll := blockExitsHaltTouchedWhere_seq
@@ -1427,15 +1598,15 @@ private theorem tailPre_after_queryCfg
   · rw [hne regC (by decide)]; exact wordsAt_writeWords _ _ _
   · rw [hne regC (by decide)]
     exact Compile.Phase.fits_mono (show c.data.regs regC +
-      (packBits w (Compile.QueryG.aEnc I g x a)).length ≤ _ by omega) hF
+      (packBits w (Compile.QueryG.aEnc I g x a)).length ≤ _ by pm_omega) hF
   · rw [hne regQ (by decide)]; exact hQ
   · rw [hne regC (by decide), hne regHp (by decide)]; exact hC
   · rw [hne regHp (by decide)]; exact hbhp
   · rw [hne regFp (by decide)]; exact hfd
   · rw [hne regC (by decide)]
     exact Compile.Phase.fits_mono (show c.data.regs regC +
-      (Compile.QueryG.aEnc I g x a).length + tTail ≤ _ by omega) hF
-  · rw [hne regC (by decide)]; omega
+      (Compile.QueryG.aEnc I g x a).length + tTail ≤ _ by pm_omega) hF
+  · rw [hne regC (by decide)]; pm_omega
 
 open Classical in
 /-- Clamped-answer `codeQueryN` touched bound: guards `A₀` (`sessWireAnsA`) while deserializing
@@ -1477,29 +1648,29 @@ theorem codeQueryN_clamp_haltTouched_cap {O : Ops S}
       (fun c => FramePre w enc (.cons x ρ') offs hb dst room Y c ∧
         compFitsW w enc A (Comp.query g (.var .zero) : Comp O I (_ :: _) _) (.cons x ρ'))
       (fun c => c.data.regs regHp + Y) := by
-  have hoG : o + 4 + lS + 1 = o + (4 + lS) + 1 := by omega
+  have hoG : o + 4 + lS + 1 = o + (4 + lS) + 1 := by pm_omega
   simp only [codeQueryN] at hblk; rw [hoG] at hblk
   have hB1 : BlockAt p o (qSeg1 (offs.headD 0)) := hblk.left.left.left.left.left.left
   have hBQ : BlockAt p (o + (4 + lS)) [.query regHp regQ regC regT] := blockAt_cast _
-    hblk.left.left.left.left.right (by simp [qSeg1, loadSlot, hlS]; omega)
+    hblk.left.left.left.left.right (by simp [qSeg1, loadSlot, hlS]; pm_omega)
   have hB3 : BlockAt p (o + (4 + lS) + 1 + lG) qSeg3N := blockAt_cast _
-    hblk.left.left.right (by simp [qSeg1, loadSlot, hlS, hlG]; omega)
+    hblk.left.left.right (by simp [qSeg1, loadSlot, hlS, hlG]; pm_omega)
   have hB4 : BlockAt p (o + (4 + lS) + 1 + (lG + 4 + lD)) (storeSlot regX regD dst) :=
-    blockAt_cast _ hblk.right (by simp [qSeg1, qSeg3N, loadSlot, hlS, hlG, hlD]; omega)
+    blockAt_cast _ hblk.right (by simp [qSeg1, qSeg3N, loadSlot, hlS, hlG, hlD]; pm_omega)
   have key : ∀ a : (I.cod g).denote, ∃ bs : List Bool, A₀ g x a →
       In bs (clamp x a) ∧ bs.length ≤ cap ∧
       Compile.QueryG.aEnc I g x a = Compile.QueryG.qEnc I g x ++ bs := fun a =>
     if ha : A₀ g x a then let ⟨bs, h⟩ := hsplitN a ha; ⟨bs, fun _ => h⟩ else ⟨[], fun h => absurd h ha⟩
   choose bsf hbsf using key
-  rw [show lS + lG + lD + 12 = (4 + lS) + (1 + (lG + 4 + lD + 3)) by omega]
+  rw [show lS + lG + lD + 12 = (4 + lS) + (1 + (lG + 4 + lD + 3)) by pm_omega]
   exact codeQueryN_head_and_after_HT P hw g hKS2 hB1 (by simpa using hBQ 0 (by simp)) x ρ' Y
-    hSer hOutX hG (by omega)
+    hSer hOutX hG (by pm_omega)
     (fun a hPa ha0 => (queryTailN_clamp_both hw g x a (clamp x a) hPa ha0 hG hB3 hKD hD hB4
       (bsf a) (hbsf a ha0).1 (hbsf a ha0).2.2).2)
-    hL (by omega)
+    hL (by pm_omega)
     (fun c a hQ hC hle h0 hbhp hwin hF _ ha0 =>
       have h3 := hmD (hbsf a ha0).2.1
-      tailPre_after_queryCfg hw g x a c hQ hC hle h0 hbhp (by omega) hF (hL a ha0) (by omega))
+      tailPre_after_queryCfg hw g x a c hQ hC hle h0 hbhp (by pm_omega) hF (hL a ha0) (by pm_omega))
 
 private theorem exprOps_empty {S : Sig} {Γ : List (Ty S)} {t : Ty S}
     (e : Expr (emptyOps S) Γ t) : ExprOps (fun _ => False) e := by
@@ -1563,7 +1734,7 @@ theorem queryPrimOKN_post_bPost_HT {O : Ops S}
       (bPost_ge_28 w) (bPost_w_ok w) ePost (exprOps_empty ePost)
   obtain ⟨hlP, tPost, htPost, okPostT⟩ := hGenPostT
   have htPostLe : ∀ ρ : Env [rawT], tPost ρ ≤ TPost := fun ρ => by
-    cases ρ with | cons v ρ0 => cases ρ0; have h1 := htPost (.cons v .nil); rw [heZero v] at h1; omega
+    cases ρ with | cons v ρ0 => cases ρ0; have h1 := htPost (.cons v .nil); rw [heZero v] at h1; pm_omega
   have hOut' : ∀ n ws x, OutS n ws x →
       ws.length = (packBits w (Compile.QueryG.qEnc I g x)).length ∧
       n = (Compile.QueryG.qEnc I g x).length ∧
@@ -1578,7 +1749,7 @@ theorem queryPrimOKN_post_bPost_HT {O : Ops S}
     fun _ _ => le_rfl, ?_⟩)
   intro p offs dst room o hr hblk ρ hb
   have hroom3 : 3 ≤ room := le_trans (Nat.le_max_left _ _) hr
-  have hroomP : rPost ≤ room - 2 := by have := le_trans (Nat.le_max_right _ _) hr; omega
+  have hroomP : rPost ≤ room - 2 := by have := le_trans (Nat.le_max_right _ _) hr; pm_omega
   cases ρ with
   | cons x ρ' =>
     simp only [envHead_cons]
@@ -1587,30 +1758,30 @@ theorem queryPrimOKN_post_bPost_HT {O : Ops S}
     have hBP : BlockAt p (o + l1) (compileExpr w E0 ePost [dst + 1] (dst + 2) (o + l1)) :=
       blockAt_cast _ hblk.left.right (by rw [codeQueryN_length hlS hlG hlD])
     have hBF : BlockAt p (o + l1 + lPost) (copyFin (dst + 2) dst) :=
-      blockAt_cast _ hblk.right (by simp [codeQueryN_length hlS hlG hlD, hlP]; omega)
-    have hoG : o + 4 + lS + 1 = o + (4 + lS) + 1 := by omega
+      blockAt_cast _ hblk.right (by simp [codeQueryN_length hlS hlG hlD, hlP]; pm_omega)
+    have hoG : o + 4 + lS + 1 = o + (4 + lS) + 1 := by pm_omega
     simp only [codeQueryN] at hB1q; rw [hoG] at hB1q
     have hB1 : BlockAt p o (qSeg1 (offs.headD 0)) := hB1q.left.left.left.left.left.left
     have hBS : BlockAt p (o + 4) (serC (o + 4)) := blockAt_cast _
       hB1q.left.left.left.left.left.right (by simp [qSeg1, loadSlot])
     have hBQ : BlockAt p (o + (4 + lS)) [.query regHp regQ regC regT] := blockAt_cast _
-      hB1q.left.left.left.left.right (by simp [qSeg1, loadSlot, hlS]; omega)
+      hB1q.left.left.left.left.right (by simp [qSeg1, loadSlot, hlS]; pm_omega)
     have hBG : BlockAt p (o + (4 + lS) + 1) (guardC (o + (4 + lS) + 1)) := blockAt_cast _
-      hB1q.left.left.left.right (by simp [qSeg1, loadSlot, hlS]; omega)
+      hB1q.left.left.left.right (by simp [qSeg1, loadSlot, hlS]; pm_omega)
     have hB3 : BlockAt p (o + (4 + lS) + 1 + lG) qSeg3N := blockAt_cast _
-      hB1q.left.left.right (by simp [qSeg1, loadSlot, hlS, hlG]; omega)
+      hB1q.left.left.right (by simp [qSeg1, loadSlot, hlS, hlG]; pm_omega)
     have hBD : BlockAt p (o + (4 + lS) + 1 + (lG + 4)) (desC (o + (4 + lS) + 1 + (lG + 4))) := by
       have h : BlockAt p (o + (4 + lS) + 1 + lG + 4) (desC (o + (4 + lS) + 1 + lG + 4)) :=
-        blockAt_cast _ hB1q.left.right (by simp [qSeg1, qSeg3N, loadSlot, hlS, hlG]; omega)
-      rwa [show o + (4 + lS) + 1 + lG + 4 = o + (4 + lS) + 1 + (lG + 4) by omega] at h
+        blockAt_cast _ hB1q.left.right (by simp [qSeg1, qSeg3N, loadSlot, hlS, hlG]; pm_omega)
+      rwa [show o + (4 + lS) + 1 + lG + 4 = o + (4 + lS) + 1 + (lG + 4) by pm_omega] at h
     have hB4 : BlockAt p (o + (4 + lS) + 1 + (lG + 4 + lD)) (storeSlot regX regD (dst + 1)) :=
-      blockAt_cast _ hB1q.right (by simp [qSeg1, qSeg3N, loadSlot, hlS, hlG, hlD]; omega)
+      blockAt_cast _ hB1q.right (by simp [qSeg1, qSeg3N, loadSlot, hlS, hlG, hlD]; pm_omega)
     have hPostOKT : ExprOKT w M enc p (o + (4 + lS) + 1 + (lG + 4 + lD + 3)) lPost ePost
         [dst + 1] (dst + 2) (room - 2) (fun _ => TPost) := by
-      rw [show o + (4 + lS) + 1 + (lG + 4 + lD + 3) = o + l1 by omega]
+      rw [show o + (4 + lS) + 1 + (lG + 4 + lD + 3) = o + l1 by pm_omega]
       exact (okPostT p [dst + 1] (dst + 2) (room - 2) (o + l1) hroomP hBP).mono_time htPostLe
     have hBF' : BlockAt p (o + (4 + lS) + 1 + ((lG + 4 + lD + 3) + lPost)) (copyFin (dst + 2) dst) := by
-      rw [show o + (4 + lS) + 1 + ((lG + 4 + lD + 3) + lPost) = o + l1 + lPost by omega]; exact hBF
+      rw [show o + (4 + lS) + 1 + ((lG + 4 + lD + 3) + lPost) = o + l1 + lPost by pm_omega]; exact hBF
     let Y := 2 * tS x + L x + tG (L x) + tD (L x) + 12 + TPost + 6
     let qEncG := Compile.QueryG.qEnc I g x; let aEncG := Compile.QueryG.aEnc I g x
     have key : ∀ a : (I.cod g).denote, ∃ bs : List Bool, A₀ g x a → In bs (rawClamp x a) ∧
@@ -1620,7 +1791,7 @@ theorem queryPrimOKN_post_bPost_HT {O : Ops S}
     have hbsL : ∀ a, A₀ g x a → (bsf a).length ≤ L x := fun a ha => by
       have h1 := congrArg List.length (hbsf a ha).2; have h2 := hL x a ha
       dsimp only [aEncG, qEncG, Compile.QueryG.aEnc, Compile.QueryG.qEnc] at h1
-      simp only [List.length_append] at h1; omega
+      simp only [List.length_append] at h1; pm_omega
     let TailPre3 (a : (I.cod g).denote) (c : RAMCfg numRegs) : Prop :=
       TailPre w (aEncG a) qEncG hb (dst + 1) (tD (bsf a).length + TPost + 6) c ∧
       c.data.regs regFp + dst + room ≤ hb
@@ -1638,7 +1809,7 @@ theorem queryPrimOKN_post_bPost_HT {O : Ops S}
         (Post' := fun c c' => c' = gK1 c ∧
           (TailPre3 a c ∧ TailPost w enc rawT (rawClamp x a) (aEncG a) hb (dst + 1) (tD (bsf a).length) c c'))
         (fun c _ ⟨⟨h1, h2, h3, h4, h5, h6, h7⟩, _⟩ =>
-          ⟨h1, h2, h3, h4, h5, h6, Compile.Phase.fits_mono (by dsimp only [aEncG]; omega) h7⟩)
+          ⟨h1, h2, h3, h4, h5, h6, Compile.Phase.fits_mono (by dsimp only [aEncG]; pm_omega) h7⟩)
         (fun _ _ _ hc _ ⟨hEq, hTP⟩ => ⟨hEq, hc, hTP⟩) le_rfl
       obtain ⟨gE, hEB⟩ := hPostOKT.1 (.cons (rawClamp x a) .nil) hb (spec := wireSpec I)
       have hET := blockExitsHaltTouchedWhere_of_det (P := P) hEB
@@ -1647,8 +1818,8 @@ theorem queryPrimOKN_post_bPost_HT {O : Ops S}
           TailPost w enc rawT (rawClamp x a) (aEncG a) hb (dst + 1) (tD (bsf a).length) c (gK1 c) →
           FramePre w enc (.cons (rawClamp x a) .nil) [dst + 1] hb (dst + 2) (room - 2) TPost (gK1 c) :=
         fun c ⟨⟨_, _, _, hb0, hbhp, _, hFit⟩, hwin⟩ ⟨hfp1, hle1, hle1', hR1, _⟩ =>
-          ⟨⟨by rw [hfp1]; exact hR1, trivial⟩, fun o' ho' => by simp at ho'; omega, hb0,
-            by rw [hfp1]; omega, by omega, Compile.Phase.fits_mono (by omega) hFit,
+          ⟨⟨by rw [hfp1]; exact hR1, trivial⟩, fun o' ho' => by simp at ho'; pm_omega, hb0,
+            by rw [hfp1]; pm_omega, by pm_omega, Compile.Phase.fits_mono (by pm_omega) hFit,
             ⟨hRawFit x a ha0, trivial⟩⟩
       have h12_sp := seq_det hK1_sp hEB (fun c _ hc ⟨_, hTP⟩ => ⟨hFP_c1 c hc hTP, hPostFit x a ha0⟩)
       have h12_tch := blockExitsHaltTouchedWhere_seq (PreA := TailPre3 a)
@@ -1656,11 +1827,11 @@ theorem queryPrimOKN_post_bPost_HT {O : Ops S}
         (hK1_tch.toBlockHaltTouchedWhere.mono
           (B₂ := fun qc => qc.data.regs regC + (aEncG a).length + (tD (bsf a).length + TPost + 6))
           (fun c _ ⟨⟨h1, h2, h3, h4, h5, h6, h7⟩, _⟩ =>
-            ⟨h1, h2, h3, h4, h5, h6, Compile.Phase.fits_mono (by dsimp only [aEncG]; omega) h7⟩)
-          (fun _ _ _ => by dsimp only [aEncG]; omega))
+            ⟨h1, h2, h3, h4, h5, h6, Compile.Phase.fits_mono (by dsimp only [aEncG]; pm_omega) h7⟩)
+          (fun _ _ _ => by dsimp only [aEncG]; pm_omega))
         hET (fun _ _ h => h) (fun _ _ _ => le_rfl)
         (fun c c₁ _ hc _ _ ⟨hc1, _, hTP⟩ => by subst hc1; exact ⟨⟨hFP_c1 c hc hTP, hPostFit x a ha0⟩,
-          by have := hTP.2.2.1; dsimp only; omega⟩)
+          by have := hTP.2.2.1; dsimp only; pm_omega⟩)
       have hFin_tch := simple_blockExitsHaltTouchedWhere (spec := wireSpec I) (P := P) (w := w)
         (M := M) (p := p) (copyFin (dst + 2) dst)
         (Pre := fun c₂ => c₂.data.regs regFp + dst + room ≤ c₂.data.regs regHp ∧ 3 ≤ room)
@@ -1668,21 +1839,21 @@ theorem queryPrimOKN_post_bPost_HT {O : Ops S}
           simp only [regFp, regHp] at hwin2
           simp [copyFin, loadSlot, storeSlot, Compile.Templates.Scalar.r2, Compile.Templates.Scalar.r4,
             InstrsTouchedBelow, InstrTouchedBelow, exec, RAMData.set, RAMBinOp.eval,
-            Function.update, regFp, regHp] at hwin2 ⊢; omega)
+            Function.update, regFp, regHp] at hwin2 ⊢; pm_omega)
       exact blockExitsHaltTouchedWhere_seq (PreA := TailPre3 a) h12_sp h12_tch.toBlockHaltTouchedWhere
         (by simpa only [copyFin_length] using hFin_tch) (fun _ _ h => h) (fun _ _ _ => le_rfl)
         (fun c c₂ _ hc _ _ ⟨hc2, ⟨_, hTP⟩, _, hDisc⟩ => by
           subst hc2; obtain ⟨hfp1, hle1, hle1', _, _⟩ := hTP
           obtain ⟨hfp2, hle2, hle2', _, _⟩ := hDisc; obtain ⟨⟨_, _, _, _, hbhp, _, _⟩, hwin⟩ := hc
-          exact ⟨⟨by rw [hfp2, hfp1]; omega, hroom3⟩, by dsimp only at hle2' ⊢; omega⟩)
-    rw [show (lS + lG + lD + 12) + lPost + 6 = (4 + lS) + (1 + (((lG + 4 + lD + 3) + lPost) + 6)) by omega]
+          exact ⟨⟨by rw [hfp2, hfp1]; pm_omega, hroom3⟩, by dsimp only at hle2' ⊢; pm_omega⟩)
+    rw [show (lS + lG + lD + 12) + lPost + 6 = (4 + lS) + (1 + (((lG + 4 + lD + 3) + lPost) + 6)) by pm_omega]
     exact codeQueryN_head_and_after_HT P hw g hKS2 hB1 (by simpa using hBQ 0 (by simp)) x ρ' Y
-      (hS p (o + 4) hb hBS) (fun n ws hO => hOut' n ws x hO) hGuard.2 (by omega) hTail3 (hL x)
-      (by dsimp only [Y]; omega)
+      (hS p (o + 4) hb hBS) (fun n ws hO => hOut' n ws x hO) hGuard.2 (by pm_omega) hTail3 (hL x)
+      (by dsimp only [Y]; pm_omega)
       (fun c a hQ hC hle h0 hbhp hwin hF _ ha0 => by
         have h3 := hmD (hbsL a ha0); have h4 := hmG (hL x a ha0)
         have htp := tailPre_after_queryCfg (dst' := dst + 1) (tTail := tD (bsf a).length + TPost + 6)
-          hw g x a c hQ hC hle h0 hbhp (by omega) hF (hL x a ha0) (by dsimp only [Y]; omega)
+          hw g x a c hQ hC hle h0 hbhp (by pm_omega) hF (hL x a ha0) (by dsimp only [Y]; pm_omega)
         exact ⟨⟨htp.1, by
           have hfp := queryCfg_regs_ne (spec := wireSpec I) (w := w) (c := c) (ptr := regHp)
             (len := regQ) (out := regC) (outLen := regT) (q := ⟨g, x⟩) (a := a)
@@ -1767,20 +1938,20 @@ private theorem sessTag_codeQueryN_ht {cap lD : ℕ} (hw0 : 0 < w) (hcap : Fits 
   cases ρ with
   | cons x ρ' =>
     dsimp only
-    have hoG : o + 4 + (5 + S0.len + 5) + 1 = o + (4 + (5 + S0.len + 5)) + 1 := by omega
+    have hoG : o + 4 + (5 + S0.len + 5) + 1 = o + (4 + (5 + S0.len + 5)) + 1 := by pm_omega
     have hb' := hblk; simp only [codeQueryN] at hb'; rw [hoG] at hb'
     have hBS : BlockAt p (o + 4) (nwSerCode S0 regX (o + 4)) := blockAt_cast _
       hblk.left.left.left.left.left.right (by simp [qSeg1, loadSlot])
     have hBG : BlockAt p (o + (4 + (5 + S0.len + 5)) + 1)
         (pqLenGuardBlk cap (o + (4 + (5 + S0.len + 5)) + 1)) :=
-      blockAt_cast _ hb'.left.left.left.right (by simp [qSeg1, loadSlot, nwSerCode_length]; omega)
+      blockAt_cast _ hb'.left.left.left.right (by simp [qSeg1, loadSlot, nwSerCode_length]; pm_omega)
     have hBD : BlockAt p (o + (4 + (5 + S0.len + 5)) + 1 + (5 + 4))
         (desC (o + (4 + (5 + S0.len + 5)) + 1 + (5 + 4))) := by
       have h : BlockAt p (o + (4 + (5 + S0.len + 5)) + 1 + 5 + 4)
           (desC (o + (4 + (5 + S0.len + 5)) + 1 + 5 + 4)) := blockAt_cast _ hb'.left.right
-        (by simp [qSeg1, qSeg3N, loadSlot, nwSerCode_length, pqLenGuardBlk_length]; omega)
+        (by simp [qSeg1, qSeg3N, loadSlot, nwSerCode_length, pqLenGuardBlk_length]; pm_omega)
       rwa [show o + (4 + (5 + S0.len + 5)) + 1 + 5 + 4 =
-        o + (4 + (5 + S0.len + 5)) + 1 + (5 + 4) by omega] at h
+        o + (4 + (5 + S0.len + 5)) + 1 + (5 + 4) by pm_omega] at h
     have hGuard₀ : AGuardTagHT P w M (SWA(hI) cap) (g : J_re.Tag) p
         (o + (4 + (5 + S0.len + 5)) + 1) 5 regQ regC regT (fun _ => 4) :=
       lenGuardTagOK_HT (I := J_re) P

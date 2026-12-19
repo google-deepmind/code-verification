@@ -22,6 +22,8 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdMoves
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdPerm
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdShifts
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
+meta import Lean
+meta import ProofLib
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps
 
@@ -36,9 +38,128 @@ set_option autoImplicit false
 set_option maxHeartbeats 400000
 set_option maxRecDepth 200000
 
-public section
-
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1NoiseR0Mid
+
+private meta def evalR0mNat? (e : Lean.Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  match ec with
+  | .lit (.natVal n) => some n
+  | _ =>
+    if ec.isAppOfArity ``OfNat.ofNat 3 then
+      match (ec.getArg! 1).cleanupAnnotations with
+      | .lit (.natVal n) => some n
+      | _ => none
+    else none
+
+private meta def evalR0mBv32? (e : Lean.Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  if ec.isAppOfArity ``BitVec.ofNat 2 then
+    if evalR0mNat? (ec.getArg! 0) == some 32 then evalR0mNat? (ec.getArg! 1) else none
+  else if ec.isAppOfArity ``OfNat.ofNat 3 then
+    evalR0mNat? (ec.getArg! 1)
+  else none
+
+private theorem r0m_fast_word32_eq {xs : List (BitVec 8)} {off : Nat} {w : BitVec 32}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off xs) = w) :
+    AsmCore.word32OfBytesLE xs off = w := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]; exact h
+
+private theorem r0m_fast_len_eq {xs : List (BitVec 8)} {n : Nat}
+    (h : AtomSep.Process.fastLenBytes xs = n) :
+    xs.length = n := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; exact h
+
+private meta partial def rewriteR0mStepProof (e : Lean.Expr) :
+    Lean.MonadCacheT Lean.ExprStructEq Lean.Expr Lean.MetaM Lean.Expr :=
+  Lean.checkCache (⟨e⟩ : Lean.ExprStructEq) fun _ => do
+    if e.isAppOfArity ``id 2 then
+      let ty := (e.getArg! 0).cleanupAnnotations
+      if let some (eqTy, lhs, rhs) := ty.eq? then
+        let lhsC := lhs.cleanupAnnotations
+        if lhsC.isAppOfArity ``AsmCore.word32OfBytesLE 2 then
+          let bsArg := lhsC.getArg! 0
+          let offExpr := lhsC.getArg! 1
+          if !bsArg.hasLooseBVars && !bsArg.hasFVar && !offExpr.hasLooseBVars && !rhs.hasLooseBVars &&
+             (evalR0mNat? offExpr).isSome then
+            let bv32Ty := Lean.mkApp (Lean.mkConst ``BitVec) (Lean.mkNatLit 32)
+            let hFast ← Lean.Meta.mkExpectedTypeHint
+              (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) bv32Ty rhs)
+              (← Lean.Meta.mkEq (Lean.mkApp (Lean.mkConst ``AtomSep.ObjLink.headWord4)
+                (Lean.mkApp2 (Lean.mkConst ``AtomSep.Process.fastDropBytes) offExpr bsArg)) rhs)
+            return Lean.mkAppN (Lean.mkConst ``r0m_fast_word32_eq) #[bsArg, offExpr, rhs, hFast]
+        else if lhsC.isAppOfArity ``List.length 2 then
+          let bsArg := lhsC.getArg! 1
+          if !bsArg.hasLooseBVars && !bsArg.hasFVar && !rhs.hasLooseBVars &&
+             (evalR0mNat? rhs).isSome then
+            let hFast ← Lean.Meta.mkExpectedTypeHint
+              (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Nat) rhs)
+              (← Lean.Meta.mkEq (Lean.mkApp (Lean.mkConst ``AtomSep.Process.fastLenBytes) bsArg) rhs)
+            return Lean.mkAppN (Lean.mkConst ``r0m_fast_len_eq) #[bsArg, rhs, hFast]
+        else if lhsC.isAppOfArity ``Arm64.decode 1 then
+          let wArg := lhsC.getArg! 0
+          if let some wNat := evalR0mBv32? wArg then
+            let rhsC := rhs.cleanupAnnotations
+            if rhsC.isAppOfArity ``Option.some 2 then
+              let instExpr := rhsC.getArg! 1
+              return ← AtomSep.SymExecImpl.mkFastDecodeProof
+                (some (BitVec.ofNat 32 wNat)) wArg instExpr
+        else if eqTy.cleanupAnnotations.isConstOf ``AtomSep.MachineRegs then
+          if !lhs.hasLooseBVars && !rhs.hasLooseBVars then
+            if let some prf ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.mkFastWriteRbEq? lhs rhs then
+              return prf
+    match e with
+    | .app f a =>
+      let f' ← rewriteR0mStepProof f
+      let a' ← rewriteR0mStepProof a
+      return e.updateApp! f' a'
+    | .lam _ t b _ =>
+      let b' ← rewriteR0mStepProof b
+      return e.updateLambdaE! t b'
+    | .letE _ t v b _ =>
+      let v' ← rewriteR0mStepProof v
+      let b' ← rewriteR0mStepProof b
+      return e.updateLetE! t v' b'
+    | .mdata _ b =>
+      let b' ← rewriteR0mStepProof b
+      return e.updateMData! b'
+    | _ => return e
+
+local syntax (name := fastR0mNtt768To) "fast_r0m_ntt768_to " num : tactic
+local syntax (name := fastR0mNtt768SmTo) "fast_r0m_ntt768_sm_to " num : tactic
+
+@[local tactic fastR0mNtt768To]
+private meta def elabFastR0mNtt768To : Lean.Elab.Tactic.Tactic
+  | `(tactic| fast_r0m_ntt768_to $stopTok:num) => do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let mSeg ← g.withContext do
+      Lean.Meta.mkFreshExprSyntheticOpaqueMVar (← g.getType) (← g.getTag)
+    let rem ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.ntt768ChunkStepsCore
+      mSeg.mvarId! (chunkSize := 64) (maxChunks := 256) (stopOff? := some stopTok.getNat)
+      (latchMode := .never)
+    g.withContext do
+      let prf ← Lean.instantiateMVars mSeg
+      let prfFast ← (rewriteR0mStepProof prf).run
+      g.assign prfFast
+    Lean.Elab.Tactic.setGoals [rem]
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+@[local tactic fastR0mNtt768SmTo]
+private meta def elabFastR0mNtt768SmTo : Lean.Elab.Tactic.Tactic
+  | `(tactic| fast_r0m_ntt768_sm_to $stopTok:num) => do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let mSeg ← g.withContext do
+      Lean.Meta.mkFreshExprSyntheticOpaqueMVar (← g.getType) (← g.getTag)
+    let rem ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.ntt768ChunkStepsCore
+      mSeg.mvarId! (chunkSize := 8) (maxChunks := 256) (stopOff? := some stopTok.getNat)
+      (latchMode := .never)
+    g.withContext do
+      let prf ← Lean.instantiateMVars mSeg
+      let prfFast ← (rewriteR0mStepProof prf).run
+      g.assign prfFast
+    Lean.Elab.Tactic.setGoals [rem]
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+public section
 
 open Arm64 (leBytes64 leBytes128 word32OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
@@ -592,15 +713,15 @@ private theorem step_cbd2_half {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (soaVec w2 w3 3) (soaVec w2 w3 4) (soaVec w2 w3 5) (soaVec w2 w3 6) (soaVec w2 w3 7)
   obtain ⟨hT0, hT1⟩ := trRow_soaVec_eq bs64
   dsimp only [cbd2CstSlotsVec, uninitSlots16, cbd2HalfOutUninit]
-  ntt768_chunk_steps (chunk := 64, latch := false) to 0x154
+  fast_r0m_ntt768_to 0x154
   rw [hA.1, hA.2.1, hA.2.2.1, hA.2.2.2]
-  ntt768_chunk_steps (chunk := 64, latch := false) to 0x2d4
+  fast_r0m_ntt768_to 0x2d4
   rw [hB0.1, hB0.2.1, hB0.2.2.1, hB0.2.2.2.1, hB0.2.2.2.2.1, hB0.2.2.2.2.2.1,
       hB1.1, hB1.2.1, hB1.2.2.1, hB1.2.2.2.1, hB1.2.2.2.2.1, hB1.2.2.2.2.2.1,
       hB1.2.2.2.2.2.2.2]
-  ntt768_chunk_steps (chunk := 64, latch := false) to 0x328
+  fast_r0m_ntt768_to 0x328
   rw [hB0.2.2.2.2.2.2.2, hB1.2.2.2.2.2.2.1, hB0.2.2.2.2.2.2.1]
-  ntt768_chunk_steps (chunk := 64, latch := false) to 0x5f0
+  fast_r0m_ntt768_to 0x5f0
   refine forget_slot16 (addr := sp + 0x5c0#64) ?_; refine forget_slot16 (addr := sp + 0x5d0#64) ?_
   refine forget_slot16 (addr := sp + 0x5e0#64) ?_; refine forget_slot16 (addr := sp + 0x5f0#64) ?_
   refine forget_slot16 (addr := sp + 0x600#64) ?_; refine forget_slot16 (addr := sp + 0x610#64) ?_
@@ -685,6 +806,27 @@ private theorem cbd2_halves_to_polySlots (sp : BitVec 64) {prfBs : List (BitVec 
   simp only [AtomSep.sepConj_emp, AtomSep.sepConj_assoc]
   rfl
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+set_option maxRecDepth 8000 in
+private theorem ser_len : encapsulate1SerializedAtom.bytes.length = 31732 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+
+set_option maxRecDepth 8000 in
+private theorem p2Cbd2Bytes_slice :
+    p2Cbd2Bytes = (encapsulate1SerializedAtom.bytes.drop 0x3638).take 0x5f4 :=
+  fast_slice_eq rfl rfl
+
 /-- NEON `cbd2` loop (`+0x3638 .. +0x3c2c`): zeroes `[sp + 0x10d0 .. 0x12d0]` and executes both
 64-byte halves of `cbd2` on `prfBs` (`128` B at `sp + 0x8b0 + 128 * i`), writing
 `polySlots128 (sp + 0x10d0#64) .full (PolyVec128 (neonCbd2Poly16 prfBs))` and setting `x18 = i + 1`. -/
@@ -708,7 +850,8 @@ theorem step_ser_p2_cbd2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         ptsToUninit (sp + 0x10d0#64) 0x200 ∗ ptsToUninit (sp + 0x41f8#64) 8 ∗ R) post := by
   have hcode := (ctx_ser pl).trans
     (codeAtomLoaded_subslice_noRelocs (idx := 220) (bs := p2Cbd2Bytes) (start := 0x3638)
-      (len := 0x5f4) rfl)
+      (len := 0x5f4) p2Cbd2Bytes_slice (by decide) (by decide) (by decide)
+      (by rw [ser_len]; omega) (by decide))
   refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData hcode)) ?_
   simp only [AtomSep.sepConj_assoc]
   let plC := shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x3638#64)
@@ -718,7 +861,7 @@ theorem step_ser_p2_cbd2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   rw [show ptsToUninit (sp + 0x10d0#64) 0x200 = uninitSlots16 sp 0x10d0 32 from
         ptsToUninit_eq_uninitSlots16 sp 0x10d0 32 (by decide)]
   dsimp only [p2OuterRegs, uninitSlots16]
-  ntt768_chunk_steps (chunk := 64, latch := false) to 0x90
+  fast_r0m_ntt768_to 0x90
   refine forget_zero8_sp sp 0x10d0 ?_; refine forget_zero8_sp sp 0x1150 ?_
   refine forget_zero8_sp sp 0x11d0 ?_; refine forget_zero8_sp sp 0x1250 ?_
   have hsplit128 (off : Nat) :
@@ -771,7 +914,7 @@ theorem step_ser_p2_cbd2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       hsp_align hsp_bnd (by bv_omega) (by bv_omega)
       (by rw [hr0]) (by rw [hr0]) (by rw [hr0]) (by simp [hr0]) (by rw [hr0]) (by rw [hr0])
       (by simp [hprf]) fun rb1 hr1 => ?_)
-  rw [hr1]; ntt768_chunk_steps (chunk := 8, latch := false) to 0x90
+  rw [hr1]; fast_r0m_ntt768_sm_to 0x90
   refine Reaches.mono_pre (by rw [h1_out]; sep_cancel; exact Entails.refl _)
     (step_cbd2_half _ (sp := sp) (x0Val := 0x100#64)
       (x8Save := (sp + 0x30d0#64) + BitVec.ofNat 64 (512 * i))
@@ -779,7 +922,7 @@ theorem step_ser_p2_cbd2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       hsp_align hsp_bnd (by bv_omega) (by bv_omega)
       (by rw [hr0]) (by simp) rfl rfl (by rw [hr0]) (by rw [hr0])
       (by simp [hprf]) fun rb2 hr2 => ?_)
-  rw [hr2]; ntt768_chunk_steps (chunk := 8, latch := false) to 0x5f4
+  rw [hr2]; fast_r0m_ntt768_sm_to 0x5f4
   have hpc_end : plC.atomAddr (subAtom 220 p2Cbd2Bytes).id + 0x5f4#64 =
       pl.atomAddr encapsulate1SerializedAtom.id + 0x3c2c#64 := by
     show (pl.atomAddr encapsulate1SerializedAtom.id + 0x3638#64) + 0x5f4#64 = _
@@ -793,5 +936,7 @@ theorem step_ser_p2_cbd2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   rw [hrC, hr0]; dsimp only [p2OuterRegs]
   rw [show Add.add (BitVec.ofNat 64 i) 1#64 = BitVec.ofNat 64 (i + 1) by
     change BitVec.ofNat 64 i + 1#64 = _; simp [BitVec.ofNat_add]]
+
+end
 
 end LibsignalBinary.Proofs.Crypto.MlKem.Encaps1NoiseR0Mid

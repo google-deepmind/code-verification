@@ -206,7 +206,8 @@ private theorem exprOps_liftPure_of_noOp {ℓ : ℕ} {Pt : Type} {MP : ModelPrim
     ExprOps P (liftPureAtomicExpr (Pt := Pt) e hp) := by
   induction e with
   | op _ _ _ => cases hno
-  | _ => dsimp only [noOpE, ExprOps, liftPureAtomicExpr] at hno hp ⊢; try simp_all
+  | var _ | unit | bool _ | nat _ | none | nil => trivial
+  | _ => dsimp only [noOpE, ExprOps, liftPureAtomicExpr] at hno hp ⊢; simp_all
 
 @[expose] def GsTransWF (ℓ : ℕ) {Pt : Type} (gs : (gsAtomicTy ℓ Pt).denote) : Prop :=
   ∀ r ∈ gs.2.2.2.2.2.2.1, r.2.2.1.length ≤ 2 * ℓ + 130000
@@ -1457,6 +1458,159 @@ private theorem aExpr_lift_letE_ok {ℓ w : ℕ} {Pt : Type} {MP : ModelPrimArgs
       (liftPureAtomicExpr (Pt := Pt) eb hp.2)).2
   rw [hsa]; exact ⟨ha, hb⟩
 
+private theorem aExpr_lift_ite_ok {ℓ w : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))} {a : Ty (e2eSig ℓ)}
+    {ε : AEnv (liftCtx (Pt := Pt) Γ)}
+    (ec : Expr (drOO ℓ MP) Γ .bool) (et ef : Expr (drOO ℓ MP) Γ a)
+    (hp : ExprOps IsInlE2EOp (.ite ec et ef))
+    (hc : (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) ec hp.1)).2)
+    (ht : (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) et hp.2.1)).2)
+    (hf : (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) ef hp.2.2)).2) :
+    (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) (.ite ec et ef) hp)).2 :=
+  ⟨hc, ht, hf⟩
+
+private theorem aExpr_lift_ite_fst {ℓ w : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))} {a : Ty (e2eSig ℓ)}
+    {ε : AEnv (liftCtx (Pt := Pt) Γ)}
+    (ec : Expr (drOO ℓ MP) Γ .bool) (et ef : Expr (drOO ℓ MP) Γ a)
+    (hp : ExprOps IsInlE2EOp (.ite ec et ef)) :
+    (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) (.ite ec et ef) hp)).1 =
+      Shp.max (liftTy (Pt := Pt) a)
+        (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) et hp.2.1)).1
+        (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) ef hp.2.2)).1 := rfl
+
+private theorem aExpr_lift_lt_ok {ℓ w : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))}
+    {ε : AEnv (liftCtx (Pt := Pt) Γ)}
+    (ea eb : Expr (drOO ℓ MP) Γ .nat) (hp : ExprOps IsInlE2EOp (.lt ea eb))
+    (ha : (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) ea hp.1)).2)
+    (hb : (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) eb hp.2)).2) :
+    (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) (.lt ea eb) hp)).2 := ⟨ha, hb⟩
+
+private theorem aExpr_lift_and_ok {ℓ w : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))}
+    {ε : AEnv (liftCtx (Pt := Pt) Γ)}
+    (ea eb : Expr (drOO ℓ MP) Γ .bool) (hp : ExprOps IsInlE2EOp (.and ea eb))
+    (ha : (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) ea hp.1)).2)
+    (hb : (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) eb hp.2)).2) :
+    (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) (.and ea eb) hp)).2 := ⟨ha, hb⟩
+
+private theorem aExpr_lift_not_ok {ℓ w : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))}
+    {ε : AEnv (liftCtx (Pt := Pt) Γ)}
+    (ea : Expr (drOO ℓ MP) Γ .bool) (hp : ExprOps IsInlE2EOp (.not ea))
+    (ha : (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) ea hp)).2) :
+    (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) (.not ea) hp)).2 := ha
+
+private theorem aExpr_lift_some_ok {ℓ w : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))} {a : Ty (e2eSig ℓ)}
+    {ε : AEnv (liftCtx (Pt := Pt) Γ)}
+    (ea : Expr (drOO ℓ MP) Γ a) (hp : ExprOps IsInlE2EOp (.some ea))
+    (ha : (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) ea hp)).2) :
+    (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) (.some ea) hp)).2 := ha
+
+private theorem aExpr_lift_none_ok {ℓ w : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))} {a : Ty (e2eSig ℓ)}
+    {ε : AEnv (liftCtx (Pt := Pt) Γ)} (hp : ExprOps IsInlE2EOp (.none (O := drOO ℓ MP) (Γ := Γ) (t := a))) :
+    (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) (.none (t := a)) hp)).2 := trivial
+
+private theorem aExpr_lift_nat_ok {ℓ w : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))}
+    {ε : AEnv (liftCtx (Pt := Pt) Γ)} (n : ℕ) (hp : ExprOps IsInlE2EOp (.nat (O := drOO ℓ MP) (Γ := Γ) n))
+    (hn : Fits w n) :
+    (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) (.nat n) hp)).2 := hn
+
+private theorem aExpr_lift_fst_v0_ok {ℓ w : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))} {a b : Ty (e2eSig ℓ)}
+    {ε : AEnv (liftCtx (Pt := Pt) (.prod a b :: Γ))}
+    (hp : ExprOps IsInlE2EOp (.fst (.v0 : Expr (drOO ℓ MP) (.prod a b :: Γ) (.prod a b)))) :
+    (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) (.fst .v0) hp)).2 := trivial
+
+private theorem aExpr_lift_fst_v0_fst {ℓ w : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))} {a b : Ty (e2eSig ℓ)}
+    {sa : Shp (liftTy (Pt := Pt) a)} {sb : Shp (liftTy (Pt := Pt) b)}
+    {ε : AEnv (liftCtx (Pt := Pt) Γ)}
+    (hp : ExprOps IsInlE2EOp (.fst (.v0 : Expr (drOO ℓ MP) (.prod a b :: Γ) (.prod a b)))) :
+    (aExpr w H (.cons (sa, sb) ε) (liftPureAtomicExpr (Pt := Pt) (.fst .v0) hp)).1 = sa := rfl
+
+private theorem aExpr_lift_fst_snd_v0_ok {ℓ w : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))} {a b c : Ty (e2eSig ℓ)}
+    {ε : AEnv (liftCtx (Pt := Pt) (.prod a (.prod b c) :: Γ))}
+    (hp : ExprOps IsInlE2EOp (.fst (.snd (.v0 : Expr (drOO ℓ MP) (.prod a (.prod b c) :: Γ) (.prod a (.prod b c)))))) :
+    (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) (.fst (.snd .v0)) hp)).2 := trivial
+
+private theorem aExpr_lift_snd_snd_v0_ok {ℓ w : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))} {a b c : Ty (e2eSig ℓ)}
+    {ε : AEnv (liftCtx (Pt := Pt) (.prod a (.prod b c) :: Γ))}
+    (hp : ExprOps IsInlE2EOp (.snd (.snd (.v0 : Expr (drOO ℓ MP) (.prod a (.prod b c) :: Γ) (.prod a (.prod b c)))))) :
+    (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) (.snd (.snd .v0)) hp)).2 := trivial
+
+private theorem aExpr_lift_pair_ok {ℓ w : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))} {a b : Ty (e2eSig ℓ)}
+    {ε : AEnv (liftCtx (Pt := Pt) Γ)}
+    (ea : Expr (drOO ℓ MP) Γ a) (eb : Expr (drOO ℓ MP) Γ b)
+    (hp : ExprOps IsInlE2EOp (.pair ea eb))
+    (ha : (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) ea hp.1)).2)
+    (hb : (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) eb hp.2)).2) :
+    (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) (.pair ea eb) hp)).2 := ⟨ha, hb⟩
+
+private theorem aExpr_lift_pair_fst {ℓ w : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))} {a b : Ty (e2eSig ℓ)}
+    {ε : AEnv (liftCtx (Pt := Pt) Γ)}
+    (ea : Expr (drOO ℓ MP) Γ a) (eb : Expr (drOO ℓ MP) Γ b)
+    (hp : ExprOps IsInlE2EOp (.pair ea eb)) :
+    (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) (.pair ea eb) hp)).1 =
+      ((aExpr w H ε (liftPureAtomicExpr (Pt := Pt) ea hp.1)).1,
+       (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) eb hp.2)).1) := rfl
+
+private theorem aExpr_lift_sendsInE_ok {ℓ w : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))}
+    {ε : AEnv (liftCtx (Pt := Pt) Γ)}
+    (pE : Expr (drOO ℓ MP) Γ .bool) (tE : Expr (drOO ℓ MP) Γ .nat)
+    (hp : ExprOps IsInlE2EOp (CryptoGames.SM.sendsInE pE tE))
+    (hpOk : (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) pE hp.1.1)).2)
+    (htOk : (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) tE hp.1.2)).2)
+    (hF0 : Fits w 0) (hF1 : Fits w 1) (hF2 : Fits w 2) :
+    (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) (CryptoGames.SM.sendsInE pE tE) hp)).2 := by
+  unfold CryptoGames.SM.sendsInE
+  refine ⟨⟨hpOk, htOk⟩, ?_⟩
+  dsimp only [Expr.v0, liftPureAtomicExpr, aExpr, AEnv.get, AEnv.get_zero, liftCtx, liftVar, liftTy]
+  simp only [true_and, and_true]; exact ⟨⟨hF2, hF0⟩, hF2, hF1⟩
+
+private theorem aExpr_lift_e2eSafeChE_ok {ℓ w k Δ : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))}
+    {ε : AEnv (liftCtx (Pt := Pt) Γ)} (s0 : Shp (gsAtomicTy ℓ Pt))
+    (hp : ExprOps IsInlE2EOp (e2eSafeChE (O' := drOO ℓ MP) (Γ := .prod (e2eGsTy ℓ) (.prod .bool .bool) :: Γ)
+      Δ (.fst .v0) (.fst (.snd .v0))))
+    (htl : s0.2.2.2.2.2.1 = k + 2 ^ 32)
+    (hFΔ : Fits w Δ) (hFsum : Fits w (k + 2 ^ 32 + Δ)) :
+    (aExpr w H (.cons (s0, ((), ())) ε) (liftPureAtomicExpr (Pt := Pt) _ hp)).2 := by
+  dsimp only [e2eSafeChE, healedByE, pGet, e2eGsEpoch, e2eGsTL, leN, Expr.v0, Expr.v1,
+    liftPureAtomicExpr, aExpr, AEnv.get, AEnv.get_zero, AEnv.get_succ, liftCtx, liftVar, liftTy]
+  rw [htl]; simp only [true_and, and_true]; exact ⟨hFΔ, hFsum⟩
+
+private theorem aExpr_lift_epNext_ok {ℓ w k : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))}
+    {ε : AEnv (liftCtx (Pt := Pt) Γ)} (s0 : Shp (gsAtomicTy ℓ Pt))
+    (hp : ExprOps IsInlE2EOp (.add (pGet (O' := drOO ℓ MP) (Γ := .prod (e2eGsTy ℓ) (.prod .bool .bool) :: Γ)
+      (e2eGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1)))
+    (hep : s0.2.2.2.1 = (k + 2 ^ 32, k + 2 ^ 32))
+    (hF1 : Fits w 1) (hFk : Fits w (k + 2 ^ 32 + 1)) :
+    (aExpr w H (.cons (s0, ((), ())) ε) (liftPureAtomicExpr (Pt := Pt) _ hp)).2 := by
+  dsimp only [pGet, e2eGsEpoch, Expr.v0, liftPureAtomicExpr, aExpr,
+    AEnv.get, AEnv.get_zero, liftCtx, liftVar, liftTy]
+  rw [hep]; simp only [Shp.max, Nat.max_self, true_and, and_true]; exact ⟨hF1, hFk⟩
+
+private theorem aExpr_lift_pGet_ep_ok {ℓ w : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
+    {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))}
+    {ε : AEnv (liftCtx (Pt := Pt) Γ)} (s0 : Shp (gsAtomicTy ℓ Pt))
+    (hp : ExprOps IsInlE2EOp (pGet (O' := drOO ℓ MP) (Γ := .prod (e2eGsTy ℓ) (.prod .bool .bool) :: Γ)
+      (e2eGsEpoch (.fst .v0)) (.fst (.snd .v0)))) :
+    (aExpr w H (.cons (s0, ((), ())) ε) (liftPureAtomicExpr (Pt := Pt) _ hp)).2 := by
+  dsimp only [pGet, e2eGsEpoch, Expr.v0, liftPureAtomicExpr, aExpr,
+    AEnv.get, AEnv.get_zero, liftCtx, liftVar, liftTy]
+  simp only [and_true]
+
 private theorem aExpr_epMgmt_body2_ok {ℓ w k : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
     {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))}
     {ε : AEnv (liftCtx (Pt := Pt) Γ)} (s1Shp s0Shp : Shp (gsAtomicTy ℓ Pt))
@@ -1503,6 +1657,9 @@ private theorem aExpr_leak_ep_ok {ℓ w k : ℕ} {Pt : Type} {MP : ModelPrimArgs
       simp only [true_and, and_true]
       exact hFk1
 
+section IrredEpMgmt
+attribute [local irreducible] aExpr liftPureAtomicExpr
+
 private theorem aExpr_epMgmt_ok {ℓ w k Δ qep : ℕ} {Pt : Type} {MP : ModelPrimArgs ℓ Pt}
     {H : OpHooks (atomicPureOps ℓ Pt)} {Γ : List (Ty (e2eSig ℓ))}
     {ε : AEnv (liftCtx (Pt := Pt) Γ)}
@@ -1516,45 +1673,58 @@ private theorem aExpr_epMgmt_ok {ℓ w k Δ qep : ℕ} {Pt : Type} {MP : ModelPr
     (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) (e2eEpMgmtE Δ qep sE pE badE) hp)).2 := by
   have hFle : ∀ m, m ≤ qep + Δ + k + 2 ^ 33 → Fits w m := fun m hm => by
     unfold Fits at hF ⊢; omega
-  unfold e2eEpMgmtE
-  refine aExpr_lift_letE_ok (sa := (gsShpK ℓ Pt k, ((), ()))) _ _ hp
-    (by show ((aExpr w H ε _).1, ((), ())) = _; rw [hs1]) ⟨hs2, hp2, hbad2⟩ ?_
+  unfold e2eEpMgmtE at hp ⊢
+  have hPair1 : (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) (.pair sE (.pair pE badE)) hp.1)).1 =
+      (gsShpK ℓ Pt k, ((), ())) := by
+    rw [aExpr_lift_pair_fst, aExpr_lift_pair_fst, hs1]
+  have hPair2 : (aExpr w H ε (liftPureAtomicExpr (Pt := Pt) (.pair sE (.pair pE badE)) hp.1)).2 :=
+    aExpr_lift_pair_ok sE (.pair pE badE) hp.1 hs2 (aExpr_lift_pair_ok pE badE hp.1.2 hp2 hbad2)
+  refine aExpr_lift_letE_ok (sa := (gsShpK ℓ Pt k, ((), ()))) _ _ hp hPair1 hPair2 ?_
+  dsimp only
+  let Γ₁ : List (Ty (e2eSig ℓ)) := .prod (e2eGsTy ℓ) (.prod .bool .bool) :: Γ
+  let ε₁ : AEnv (liftCtx (Pt := Pt) Γ₁) := .cons (gsShpK ℓ Pt k, ((), ())) ε
+  change (aExpr w H ε₁ (liftPureAtomicExpr (Pt := Pt) _ hp.2)).2
   have hep : (gsShpK ℓ Pt k).2.2.2.1 = (k + 2 ^ 32, k + 2 ^ 32) := rfl
   have htl : (gsShpK ℓ Pt k).2.2.2.2.2.1 = k + 2 ^ 32 := rfl
   have hlk : (gsShpK ℓ Pt k).2.2.2.2.2.2.2.2.2.2.1.1 = k := rfl
-  have hEpNext : ∀ hpN : ExprOps IsInlE2EOp
-      (.add (pGet (O' := drOO ℓ MP) (Γ := .prod (e2eGsTy ℓ) (.prod .bool .bool) :: Γ)
-        (e2eGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1)),
-      (aExpr w H (.cons (gsShpK ℓ Pt k, ((), ())) ε) (liftPureAtomicExpr (Pt := Pt) _ hpN)).2 := by
-    intro hpN
-    dsimp only [pGet, e2eGsEpoch, Expr.v0, liftPureAtomicExpr, aExpr,
-      AEnv.get, AEnv.get_zero, liftCtx, liftVar, liftTy]
-    rw [hep]; simp only [Shp.max, Nat.max_self, true_and, and_true]
-    exact ⟨hFle 1 (by omega), hFle (k + 2 ^ 32 + 1) (by omega)⟩
-  refine ⟨?_, ?_, ?_⟩
-  · refine ⟨⟨trivial, hEpNext _⟩, ?_⟩
-    dsimp only [Expr.v0, liftPureAtomicExpr, aExpr, AEnv.get, AEnv.get_zero, liftCtx, liftVar, liftTy]
-    simp only [true_and, and_true]
-    exact ⟨⟨hFle 2 (by omega), hFle 0 (by omega)⟩, hFle 2 (by omega), hFle 1 (by omega)⟩
-  · refine ⟨⟨hFle qep (by omega), hEpNext _⟩, trivial, ?_⟩
+  refine aExpr_lift_ite_ok (Γ := Γ₁) (ε := ε₁) _ _ _ _ ?_ ?_ ?_
+  · exact aExpr_lift_sendsInE_ok (Γ := Γ₁) (ε := ε₁) _ _ _ (aExpr_lift_fst_snd_v0_ok _)
+      (aExpr_lift_epNext_ok (gsShpK ℓ Pt k) _ hep (hFle 1 (by omega)) (hFle (k + 2 ^ 32 + 1) (by omega)))
+      (hFle 0 (by omega)) (hFle 1 (by omega)) (hFle 2 (by omega))
+  · refine aExpr_lift_ite_ok (Γ := Γ₁) (ε := ε₁) _ _ _ _
+      (aExpr_lift_lt_ok (Γ := Γ₁) (ε := ε₁) _ _ _ (aExpr_lift_nat_ok (Γ := Γ₁) (ε := ε₁) qep _ (hFle qep (by omega)))
+        (aExpr_lift_epNext_ok (gsShpK ℓ Pt k) _ hep (hFle 1 (by omega)) (hFle (k + 2 ^ 32 + 1) (by omega))))
+      (aExpr_lift_none_ok (Γ := Γ₁) (ε := ε₁) _) ?_
     have hLeak := aExpr_leak_ep_ok (H := H) (ε := ε) (gsShpK ℓ Pt k) _
-      hp.2.2.1.2.2.1.2.1 hep hlk (hEpNext _) (hFle (k + 1) (by omega))
-    refine ⟨?_, aExpr_epMgmt_body2_ok (k := k) _ (gsShpK ℓ Pt k) _ ?_
-      (hFle (k + 2 ^ 32 + 1) (by omega))⟩
-    · refine ⟨⟨trivial, ?_⟩, hLeak.2, trivial⟩
-      dsimp only [e2eSafeChE, healedByE, pGet, e2eGsEpoch, e2eGsTL, leN, Expr.v0, Expr.v1,
-        liftPureAtomicExpr, aExpr, AEnv.get, AEnv.get_zero, AEnv.get_succ, liftCtx, liftVar, liftTy]
-      rw [htl]; simp only [true_and, and_true]
-      exact ⟨hFle Δ (by omega), hFle (k + 2 ^ 32 + Δ) (by omega)⟩
-    · have hmax : ∀ a b : Shp (gsAtomicTy ℓ Pt),
-          (Shp.max (gsAtomicTy ℓ Pt) a b).2.2.2.1 =
-            (max a.2.2.2.1.1 b.2.2.2.1.1, max a.2.2.2.1.2 b.2.2.2.1.2) := fun _ _ => rfl
-      change (Shp.max (gsAtomicTy ℓ Pt) _ (gsShpK ℓ Pt k)).2.2.2.1 = _
-      rw [hmax, hLeak.1, hep]; simp only [Nat.max_self]
-  · refine ⟨?_, trivial, trivial⟩
-    dsimp only [pGet, e2eGsEpoch, Expr.v0, liftPureAtomicExpr, aExpr,
-      AEnv.get, AEnv.get_zero, liftCtx, liftVar, liftTy]
-    simp only [and_true]; exact hFle qep (by omega)
+      hp.2.2.1.2.2.1.2.1 hep hlk
+      (aExpr_lift_epNext_ok (gsShpK ℓ Pt k) _ hep (hFle 1 (by omega)) (hFle (k + 2 ^ 32 + 1) (by omega)))
+      (hFle (k + 1) (by omega))
+    have hIteOk := aExpr_lift_ite_ok (Γ := Γ₁) (ε := ε₁) _ _ _ hp.2.2.1.2.2.1
+      (aExpr_lift_and_ok (Γ := Γ₁) (ε := ε₁) _ _ _ (aExpr_lift_snd_snd_v0_ok _)
+        (aExpr_lift_not_ok (Γ := Γ₁) (ε := ε₁) _ _ (aExpr_lift_e2eSafeChE_ok (gsShpK ℓ Pt k) _ htl
+          (hFle Δ (by omega)) (hFle (k + 2 ^ 32 + Δ) (by omega)))))
+      hLeak.2 (aExpr_lift_fst_v0_ok _)
+    refine aExpr_lift_letE_ok (Γ := Γ₁) (ε := ε₁) (sa := _) _ _ _ rfl hIteOk ?_
+    let Γ₂ : List (Ty (e2eSig ℓ)) := e2eGsTy ℓ :: Γ₁
+    refine aExpr_lift_some_ok (Γ := Γ₂) _ _ (aExpr_epMgmt_body2_ok (k := k) _ (gsShpK ℓ Pt k) _ ?_
+      (hFle (k + 2 ^ 32 + 1) (by omega)))
+    have hmax : ∀ a b : Shp (gsAtomicTy ℓ Pt),
+        a.2.2.2.1 = (k + 2 ^ 32, k + 2 ^ 32) → b.2.2.2.1 = (k + 2 ^ 32, k + 2 ^ 32) →
+        (Shp.max (gsAtomicTy ℓ Pt) a b).2.2.2.1 = (k + 2 ^ 32, k + 2 ^ 32) := by
+      intro a b ha hb
+      change (max a.2.2.2.1.1 b.2.2.2.1.1, max a.2.2.2.1.2 b.2.2.2.1.2) = _
+      rw [ha, hb, Nat.max_self]
+    exact (congrArg (fun (x : Shp (gsAtomicTy ℓ Pt)) => x.2.2.2.1)
+        (aExpr_lift_ite_fst (Γ := Γ₁) (ε := ε₁) (a := e2eGsTy ℓ) _ _ _ _)).trans
+      (hmax _ _ hLeak.1 ((congrArg (fun (x : Shp (gsAtomicTy ℓ Pt)) => x.2.2.2.1)
+        (aExpr_lift_fst_v0_fst (w := w) (H := H) (ε := ε) (b := .prod .bool .bool)
+          (sa := gsShpK ℓ Pt k) (sb := ((), ())) _)).trans hep))
+  · exact aExpr_lift_ite_ok (Γ := Γ₁) (ε := ε₁) _ _ _ _
+      (aExpr_lift_lt_ok (Γ := Γ₁) (ε := ε₁) _ _ _ (aExpr_lift_nat_ok (Γ := Γ₁) (ε := ε₁) qep _ (hFle qep (by omega)))
+        (aExpr_lift_pGet_ep_ok (gsShpK ℓ Pt k) _))
+      (aExpr_lift_none_ok (Γ := Γ₁) (ε := ε₁) _) (aExpr_lift_some_ok (Γ := Γ₁) (ε := ε₁) _ _ (aExpr_lift_fst_v0_ok _))
+
+end IrredEpMgmt
 
 theorem epMgmt_keok (R : Ty (e2eSig ℓ)) (hR : noTbl (liftTy (Pt := Pt) R) = true)
     (k Δ qep : ℕ) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 768)

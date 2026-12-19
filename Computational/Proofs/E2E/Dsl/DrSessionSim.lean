@@ -442,7 +442,18 @@ theorem drTrArmC_cost (hooks : SpqrDslHooks ℓ P C K decT encT)
     (.fst (.snd (.snd .v3))) (.snd .v0) (.bool false)
   have hb1 : bits 1 = 1 := by decide
   simp only [drTrArmC, orE, pGet, e2eGsSt, e2eGsWin, e2eGsEpoch, e2eGsIdx, cost_smRWireE,
-    Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, hb1] at h1 h2 h3 h4 h5 ⊢; omega
+    Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, hb1] at h1 h2 h3 h4 h5 ⊢
+  generalize gsE.cost = cGs, trArg.cost = cArg
+  generalize bits Δ = bD at h3 h5 ⊢
+  generalize bits qep = bQ at h3 ⊢
+  generalize (e2eSendOKE _ _).cost = c1 at h1 ⊢
+  generalize (e2eSamIfNec512C _ _).cost = c2 at h2 ⊢
+  generalize (e2eEpMgmtE _ _ _ _ _).cost = c3 at h3 ⊢
+  generalize (drSendC _ _ _).cost = c4 at h4 ⊢
+  generalize (e2eRecordE _ _ _ _ _ _ _ _ _).cost = c5 at h5 ⊢
+  exact (show ∀ (cGs cArg bD bQ c1 c2 c3 c4 c5 : ℕ),
+    c1 ≤ _ → c2 ≤ _ → c3 ≤ _ → c4 ≤ _ → c5 ≤ _ → _ from fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ => by omega)
+    cGs cArg bD bQ c1 c2 c3 c4 c5 h1 h2 h3 h4 h5
 
 theorem drChArmC_cost (hooks : SpqrDslHooks ℓ P C K decT encT)
     {ι : Type} {T : OracleSpec ι} {I : Iface S T}
@@ -471,7 +482,20 @@ theorem drChArmC_cost (hooks : SpqrDslHooks ℓ P C K decT encT)
     (.snd .v0) (.bool true)
   have hb1 : bits 1 = 1 := by decide
   simp only [drChArmC, orE, pGet, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, cost_smRWireE,
-    Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, hb1] at h1 h2 h3 h4 h5 h6 ⊢; omega
+    Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, hb1] at h1 h2 h3 h4 h5 h6 ⊢
+  generalize gsE.cost = cGs, chArg.cost = cArg
+  generalize bits Δ = bD at h3 h4 h6 ⊢
+  generalize bits qep = bQ at h3 ⊢
+  generalize (e2eSendOKE _ _).cost = c1 at h1 ⊢
+  generalize (e2eSamIfNec512C _ _).cost = c2 at h2 ⊢
+  generalize (e2eEpMgmtE _ _ _ _ _).cost = c3 at h3 ⊢
+  generalize (e2eSafeChE _ _ _).cost = c4 at h4 ⊢
+  generalize (drSendC _ _ _).cost = c5 at h5 ⊢
+  generalize (e2eRecordE _ _ _ _ _ _ _ _ _).cost = c6 at h6 ⊢
+  exact (show ∀ (cGs cArg bD bQ c1 c2 c3 c4 c5 c6 : ℕ),
+    c1 ≤ _ → c2 ≤ _ → c3 ≤ _ → c4 ≤ _ → c5 ≤ _ → c6 ≤ _ → _ from
+      fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => by omega)
+    cGs cArg bD bQ c1 c2 c3 c4 c5 c6 h1 h2 h3 h4 h5 h6
 
 theorem drDlArmC_cost (hooks : SpqrDslHooks ℓ P C K decT encT)
     {ι : Type} {T : OracleSpec ι} {I : Iface S T}
@@ -494,7 +518,16 @@ theorem drDlArmC_cost (hooks : SpqrDslHooks ℓ P C K decT encT)
     (.fst (.snd .v4)) (.fst .v0) (e2eRecPos .v3)
   simp only [drDlArmC, otherE, pGet, e2eGsSt, e2eGsWin, e2eRecPos, cost_smRRecvE,
     cost_recvResultRejE, cost_recvResultAccE, Comp.cost, Expr.cost, Expr.v0, Expr.v2,
-    Expr.v3, Expr.v4] at h1 h2 h3 h4 h5 ⊢; omega
+    Expr.v3, Expr.v4] at h1 h2 h3 h4 h5 ⊢
+  generalize gsE.cost = cGs, dlArg.cost = cArg
+  generalize (e2eInTransitE _ _ _ _).cost = c1 at h1 ⊢
+  generalize (coins.draw256 (Γ := e2eRecTy ℓ :: t0 :: Γ)).cost = c2 at h2 ⊢
+  generalize (drReceiveC _ _ _).cost = c3 at h3 ⊢
+  generalize (e2eChallContainsE _ _ _).cost = c4 at h4 ⊢
+  generalize (e2eAcceptE _ _ _ _ _).cost = c5 at h5 ⊢
+  exact (show ∀ (ℓ q cGs cArg c1 c2 c3 c4 c5 : ℕ),
+    c1 ≤ _ → c2 ≤ _ → c3 ≤ _ → c4 ≤ _ → c5 ≤ _ → _ from fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ => by omega)
+    ℓ q cGs cArg c1 c2 c3 c4 c5 h1 h2 h3 h4 h5
 
 theorem drIjArmC_cost (hooks : SpqrDslHooks ℓ P C K decT encT)
     {ι : Type} {T : OracleSpec ι} {I : Iface S T}
@@ -522,7 +555,21 @@ theorem drIjArmC_cost (hooks : SpqrDslHooks ℓ P C K decT encT)
     (.fst .v3 : Expr OO (tQuad :: drRecvOutT ℓ :: BV256 :: t0 :: Γ) _) (.bool true)
   simp only [drIjArmC, orE, isSomeE, otherE, pGet, e2eGsSt, e2eGsWin, cost_ratchetKeyAdmissibleE,
     cost_smRRecvE, cost_recvResultRejE, cost_recvResultAccE, Comp.cost, Expr.cost, Expr.v0,
-    Expr.v1, Expr.v2, Expr.v3] at h1 h2 h3 h4 h5 h6 h7 ⊢; omega
+    Expr.v1, Expr.v2, Expr.v3] at h1 h2 h3 h4 h5 h6 h7 ⊢
+  generalize gsE.cost = cGs, ijArg.cost = cArg
+  generalize bits Δ = bD at h2 h5 ⊢
+  generalize bits (qep + 1) = bQ at h5 ⊢
+  generalize (e2eInTransitE _ _ _ _).cost = c1 at h1 ⊢
+  generalize (e2eSafeInjE _ _).cost = c2 at h2 ⊢
+  generalize (coins.draw256 (Γ := t0 :: Γ)).cost = c3 at h3 ⊢
+  generalize (drReceiveC _ _ _).cost = c4 at h4 ⊢
+  generalize (e2eTrivialE _ _ _ _).cost = c5 at h5 ⊢
+  generalize (e2eAcceptE _ _ _ _ _).cost = c6 at h6 ⊢
+  generalize (e2eGsSetWin _ _).cost = c7 at h7 ⊢
+  exact (show ∀ (cGs cArg bD bQ c1 c2 c3 c4 c5 c6 c7 : ℕ),
+    c1 ≤ _ → c2 ≤ _ → c3 ≤ _ → c4 ≤ _ → c5 ≤ _ → c6 ≤ _ → c7 ≤ _ → _ from
+      fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => by omega)
+    cGs cArg bD bQ c1 c2 c3 c4 c5 c6 c7 h1 h2 h3 h4 h5 h6 h7
 
 theorem drCrArmC_cost {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     (q : ℕ) {Γ : List (Ty S)} (gsE : Expr OO Γ (e2eGsTy ℓ)) (crArg : Expr OO Γ .bool) :
@@ -533,7 +580,15 @@ theorem drCrArmC_cost {ι : Type} {T : OracleSpec ι} {I : Iface S T}
   have h3 := cost_e2eCorrOKE_le (ℓ := ℓ) (O' := OO) (.fst .v0 : Expr OO (t0 :: Γ) _) (.snd .v0)
   have h4 := cost_e2eAfterCorrAllowedE_le (ℓ := ℓ) (O' := OO) (.fst .v0 : Expr OO (t0 :: Γ) _) (.snd .v0)
   simp only [drCrArmC, orE, pGet, e2eGsSt, e2eGsWin, cost_smRCorrE, Comp.cost, Expr.cost,
-    Expr.v0] at h1 h2 h3 h4 ⊢; omega
+    Expr.v0] at h1 h2 h3 h4 ⊢
+  generalize gsE.cost = cGs, crArg.cost = cArg
+  generalize (e2eCorrAllowedE _ _ _).cost = c1 at h1 ⊢
+  generalize (e2eInWindowE _ _).cost = c2 at h2 ⊢
+  generalize (e2eCorrOKE _ _).cost = c3 at h3 ⊢
+  generalize (e2eAfterCorrAllowedE _ _).cost = c4 at h4 ⊢
+  exact (show ∀ (q cGs cArg c1 c2 c3 c4 : ℕ),
+    c1 ≤ _ → c2 ≤ _ → c3 ≤ _ → c4 ≤ _ → _ from fun _ _ _ _ _ _ _ _ _ _ _ => by omega)
+    q cGs cArg c1 c2 c3 c4 h1 h2 h3 h4
 
 theorem drOracleStepC_cost (hooks : SpqrDslHooks ℓ P C K decT encT)
     {ι : Type} {T : OracleSpec ι} {I : Iface S T}
@@ -559,7 +614,20 @@ theorem drOracleStepC_cost (hooks : SpqrDslHooks ℓ P C K decT encT)
   have h5 := drCrArmC_cost (I := I) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) q
     (.fst .v4 : Expr OO (.bool :: r3T :: r2T :: r1T :: tTop :: Γ) _) .v0
   simp only [drOracleStepC, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-    Expr.v4] at h1 h2 h3 h4 h5 ⊢; omega
+    Expr.v4] at h1 h2 h3 h4 h5 ⊢
+  generalize gsE.cost = cGs, qryE.cost = cQ
+  generalize bits Δ = bD at h1 h2 h4 ⊢
+  generalize bits qep = bQ1 at h1 h2 ⊢
+  generalize bits (qep + 1) = bQ2 at h4 ⊢
+  generalize (drTrArmC _ _ _ _ _ _ _).cost = c1 at h1 ⊢
+  generalize (drChArmC _ _ _ _ _ _ _).cost = c2 at h2 ⊢
+  generalize (drDlArmC _ _ _ _ _).cost = c3 at h3 ⊢
+  generalize (drIjArmC _ _ _ _ _ _ _).cost = c4 at h4 ⊢
+  generalize (drCrArmC _ _ _).cost = c5 at h5 ⊢
+  exact (show ∀ (cGs cQ bD bQ1 bQ2 c1 c2 c3 c4 c5 : ℕ),
+    c1 ≤ _ → c2 ≤ _ → c3 ≤ _ → c4 ≤ _ → c5 ≤ _ → _ from
+      fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => by omega)
+    cGs cQ bD bQ1 bQ2 c1 c2 c3 c4 c5 h1 h2 h3 h4 h5
 
 /-! ## Evaluation agreement with `SM.oracleImplR` -/
 

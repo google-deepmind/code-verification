@@ -527,17 +527,45 @@ private theorem eval_translateKeyIndQDownExpr
     (he : e.eval ρ = keyIndQenc (ℓ := ℓ) kq) :
     (translateKeyIndQDownExpr e).eval ρ = keyIndQenc (ℓ := ℓ) (translateKeyIndQDown kq) := by
   unfold translateKeyIndQDownExpr
-  cases kq <;> simp only [he, keyIndQenc, translateKeyIndQDown, Expr.eval, Expr.v0, env_get_zero,
-    eval_shiftBundleDownExpr, eval_shiftHdrDownExpr, bundleOfV_bundleV, hdrOfV_hdrV]
+  rw [Expr.eval, he]
+  cases kq with
+  | initiateOPK u i bnd =>
+    change Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl (u, (i, (shiftBundleDownExpr _).eval _)))))) = _
+    rw [eval_shiftBundleDownExpr]; rfl
+  | initiateNoOPK u i bnd =>
+    change Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl (u, (i, (shiftBundleDownExpr _).eval _))))))) = _
+    rw [eval_shiftBundleDownExpr]; rfl
+  | acceptOPK k j o hdr =>
+    change Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl (k, (j, (o, (shiftHdrDownExpr _).eval _))))))))) = _
+    rw [eval_shiftHdrDownExpr]; rfl
+  | acceptNoOPK k j o hdr =>
+    change Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl (k, (j, (o, (shiftHdrDownExpr _).eval _)))))))))) = _
+    rw [eval_shiftHdrDownExpr]; rfl
+  | _ => rfl
 
 private theorem eval_translateKeyIndRUpExpr
     (e : Expr (e2eAdapterOps ℓ decT encT) Γ keyIndRT) (ρ : Env Γ) (kr : KeyIndResponse)
     (he : e.eval ρ = keyIndRenc (ℓ := ℓ) kr) :
     (translateKeyIndRUpExpr e).eval ρ = keyIndRenc (ℓ := ℓ) (translateKeyIndRUp kr) := by
   unfold translateKeyIndRUpExpr
-  cases kr <;> simp only [he, keyIndRenc, translateKeyIndRUp, Expr.eval, Expr.v0, env_get_zero,
-    eval_clampScalar25519Expr_any, eval_shiftBundleUpExpr, eval_shiftHdrUpExpr,
-    bundleOfV_bundleV, hdrOfV_hdrV]
+  rw [Expr.eval, he]
+  cases kr with
+  | corrResp sk ssk =>
+    change Sum.inr (Sum.inr (Sum.inr (Sum.inl ((clampScalar25519Expr _).eval _, (clampScalar25519Expr _).eval _)))) = _
+    rw [eval_clampScalar25519Expr_any, eval_clampScalar25519Expr_any]; rfl
+  | bundleResp bnd =>
+    change Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl ((shiftBundleUpExpr _).eval _))))) = _
+    rw [eval_shiftBundleUpExpr]; rfl
+  | hdrResp hdr =>
+    change Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl ((shiftHdrUpExpr _).eval _)))))) = _
+    rw [eval_shiftHdrUpExpr]; rfl
+  | initUnfreshResp _ hdr =>
+    change Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl (_, (shiftHdrUpExpr _).eval _))))))) = _
+    rw [eval_shiftHdrUpExpr]; rfl
+  | spkSkResp sk =>
+    change Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr ((clampScalar25519Expr _).eval _)))))))))) = _
+    rw [eval_clampScalar25519Expr_any]; rfl
+  | _ => rfl
 
 private theorem eval_sidInitPrinExpr
     (e : Expr (e2eAdapterOps ℓ decT encT) Γ (sidT S)) (ρ : Env Γ) (sid : SessionId S)
@@ -581,27 +609,47 @@ private theorem eval_stepBaseMirrorKeygenNonInitExpr (b : QueryBudget)
     (stepBaseMirrorKeygenNonInitExpr S b drv kqE krE).eval ρ =
       let w' := stepWkgMirrorNonInit w kq kr
       (w'.prins, (w'.bundles, (w'.opks, (w'.sends.map (sendEntryToV (ℓ := ℓ)), origTbl)))) := by
+  have hP : (Expr.pair drv (.pair kqE krE)).eval ρ =
+      ((w.prins, (w.bundles, (w.opks, (w.sends.map (sendEntryToV (ℓ := ℓ)), origTbl)))),
+        (keyIndQenc (ℓ := ℓ) kq, keyIndRenc (ℓ := ℓ) kr)) :=
+    Prod.ext hdrv (Prod.ext hkq hkr)
   unfold stepBaseMirrorKeygenNonInitExpr
-  simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6,
-    env_get_zero, env_get_succ]
-  rw [hdrv, hkq, hkr]
+  change (Expr.letE (Expr.pair drv (.pair kqE krE)) _).eval ρ = _
+  rw [Expr.eval, hP]
   cases kq with
   | genSPK u j =>
     cases kr with
     | bundleResp bnd =>
-      simp only [keyIndQenc, keyIndRenc, bundleV, stepWkgMirrorNonInit] at hBnd ⊢
+      dsimp only [stepWkgMirrorNonInit] at hBnd ⊢
+      change (w.prins, (List.take (M_spk_on S b) (((u, j), (bnd.spkB, bnd.pqspkB)) :: w.bundles),
+        (w.opks, (w.sends.map (sendEntryToV (ℓ := ℓ)), origTbl)))) = _
       rw [List.take_of_length_le hBnd.1]
     | _ => rfl
   | genOPK u j o =>
     cases kr with
     | pkResp pk =>
-      simp only [keyIndQenc, keyIndRenc, stepWkgMirrorNonInit] at hBnd ⊢
+      dsimp only [stepWkgMirrorNonInit] at hBnd ⊢
+      change (w.prins, (w.bundles, (List.take (M_opk_on S b) (((u, j, o), pk) :: w.opks),
+        (w.sends.map (sendEntryToV (ℓ := ℓ)), origTbl)))) = _
       rw [List.take_of_length_le hBnd.2.1]
     | _ => rfl
-  | initiateOPK u i bnd | initiateNoOPK u i bnd =>
+  | initiateOPK u i bnd =>
     cases kr with
     | hdrResp hdr =>
-      simp only [keyIndQenc, keyIndRenc, stepWkgMirrorNonInit, sendEntryToV, List.map_cons] at hBnd ⊢
+      dsimp only [stepWkgMirrorNonInit] at hBnd ⊢
+      change (w.prins, (w.bundles, (w.opks,
+        (List.take (M_send_on S b) (sendEntryToV (ℓ := ℓ) (.sendOPK u i, bnd, hdr) ::
+          w.sends.map (sendEntryToV (ℓ := ℓ))), origTbl)))) = _
+      rw [List.take_of_length_le (by simpa [List.length_cons, List.length_map] using hBnd.2.2)]
+      rfl
+    | _ => rfl
+  | initiateNoOPK u i bnd =>
+    cases kr with
+    | hdrResp hdr =>
+      dsimp only [stepWkgMirrorNonInit] at hBnd ⊢
+      change (w.prins, (w.bundles, (w.opks,
+        (List.take (M_send_on S b) (sendEntryToV (ℓ := ℓ) (.sendNoOPK u i, bnd, hdr) ::
+          w.sends.map (sendEntryToV (ℓ := ℓ))), origTbl)))) = _
       rw [List.take_of_length_le (by simpa [List.length_cons, List.length_map] using hBnd.2.2)]
       rfl
     | _ => rfl
@@ -641,41 +689,63 @@ private theorem eval_guardPromoteKeygenExpr (b : QueryBudget)
   unfold guardPromoteKeygenExpr guardPromoteWkg
   change (Expr.letE (Expr.pair drv sidE) _).eval ρ = _
   rw [Expr.eval, hPair]
-  simp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.eval, env_get_zero, env_get_succ,
-    bind, Option.bind]
-  rw [List.take_of_length_le (by rw [List.length_map]; exact hBnd.2.2.2), list_find?_map_eq]
   have hFind : ∀ {α : Type} {l : List α} {p q : α → Bool}, (∀ x, p x = q x) → l.find? p = l.find? q :=
     fun h => congrArg (fun f => List.find? f _) (funext h)
+  have hFindB : ∀ {Δ} {t : Ty (e2eSig ℓ)} (n : ℕ) (xs : Expr (e2eAdapterOps ℓ decT encT) Δ (.list t))
+      (p : Expr (e2eAdapterOps ℓ decT encT) (t :: Δ) .bool) (ρ' : Env Δ),
+      (Expr.findB n xs p).eval ρ' = ((xs.eval ρ').take n).find? (fun x => p.eval (.cons x ρ')) :=
+    fun _ _ _ _ => rfl
+  let drvV : (drvMirrorKeygenTy S ℓ).denote :=
+    (w.prins, (w.bundles, (w.opks, (w.sends.map (sendEntryToV (ℓ := ℓ)), origTbl))))
+  let ρ0 : Env (.prod (drvMirrorKeygenTy S ℓ) (sidT S) :: Γ) := .cons (drvV, sidV (ℓ := ℓ) sid) ρ
+  change (Expr.caseOpt _ .none _).eval ρ0 = _
+  rw [Expr.eval, hFindB]
+  have hS0 : (Expr.fst (.snd (.snd (.snd (.fst (.v0 (O := e2eAdapterOps ℓ decT encT)
+      (t := .prod (drvMirrorKeygenTy S ℓ) (sidT S)) (Γ := Γ))))) )).eval ρ0 =
+      w.sends.map (sendEntryToV (ℓ := ℓ)) := rfl
+  rw [hS0, List.take_of_length_le (by rw [List.length_map]; exact hBnd.2.2.2), list_find?_map_eq]
   rw [hFind (q := fun x => x.1 == sid) fun ⟨s0, bnd0, hdr0⟩ => by
-    rw [eval_sidEqExpr]; simp only [Expr.eval, env_get_zero, env_get_succ, sendEntryToV, sidOfV_sidV]]
+    rw [eval_sidEqExpr]; simp only [ρ0, drvV, Expr.eval, Expr.v0, Expr.v1, env_get_zero, env_get_succ, sendEntryToV, sidOfV_sidV]]
   cases w.sends.find? (fun x => x.1 == sid) with
   | none => rfl
   | some sbh =>
     rcases sbh with ⟨s0, bnd0, hdr0⟩
-    simp only [Option.map]
-    rw [List.take_of_length_le hBnd.2.1]
+    dsimp only [bind, Option.bind]
+    let ρ1 : Env (.prod (sidT S) (.prod bundleT hdrT) :: .prod (drvMirrorKeygenTy S ℓ) (sidT S) :: Γ) :=
+      .cons (sendEntryToV (ℓ := ℓ) (s0, bnd0, hdr0)) ρ0
+    change (Expr.caseOpt _ .none _).eval ρ1 = _
+    rw [Expr.eval, hFindB]
+    have hB0 : (Expr.fst (.snd (.fst (Expr.v1 (O := e2eAdapterOps ℓ decT encT))))).eval ρ1 =
+        w.bundles := rfl
+    rw [hB0, List.take_of_length_le hBnd.2.1]
     rw [hFind (q := fun x => x.2.1 == bnd0.spkB && x.2.2 == bnd0.pqspkB &&
         hdr0.spkId == UInt32.ofNat x.1.2.val && hdr0.pqspkId == UInt32.ofNat x.1.2.val)
       fun ⟨⟨u, j⟩, ⟨spkB, pqspkB⟩⟩ => by
-        simp only [Expr.eval, env_get_zero, env_get_succ, sendEntryToV, bundleV, hdrV,
+        simp only [ρ1, ρ0, drvV, Expr.eval, Expr.v0, Expr.v1, env_get_zero, env_get_succ, sendEntryToV, bundleV, hdrV,
           eval_adapterPureOp, E2EPureOp.eval, Bool.and_assoc]]
     cases w.bundles.find? (fun x => x.2.1 == bnd0.spkB && x.2.2 == bnd0.pqspkB &&
         hdr0.spkId == UInt32.ofNat x.1.2.val && hdr0.pqspkId == UInt32.ofNat x.1.2.val) with
     | none => rfl
     | some ujB =>
       rcases ujB with ⟨⟨u_resp, j_resp⟩, ⟨spkB0, pqspkB0⟩⟩
-      dsimp only
-      rw [List.take_of_length_le hBnd.1]
+      dsimp only [bind, Option.bind]
+      let ρ2 : Env (.prod (.prod (FinT S.N_id) (FinT S.N_recv)) (.prod (PB 32) (PB 1568)) ::
+          .prod (sidT S) (.prod bundleT hdrT) :: .prod (drvMirrorKeygenTy S ℓ) (sidT S) :: Γ) :=
+        .cons ((u_resp, j_resp), (spkB0, pqspkB0)) ρ1
+      change (Expr.caseOpt _ .none _).eval ρ2 = _
+      rw [Expr.eval, hFindB]
+      have hP0 : (Expr.fst (.fst (Expr.v2 (O := e2eAdapterOps ℓ decT encT)))).eval ρ2 =
+          w.prins := rfl
+      rw [hP0, List.take_of_length_le hBnd.1]
       rw [hFind (q := fun x => x.1 == u_resp && x.2.1 == bnd0.ikB) fun ⟨u', pk', r'⟩ => by
-        simp only [Expr.eval, env_get_zero, env_get_succ, sendEntryToV, bundleV,
+        simp only [ρ2, ρ1, ρ0, drvV, Expr.eval, Expr.v0, Expr.v1, Expr.v2, env_get_zero, env_get_succ, sendEntryToV, bundleV,
           eval_adapterPureOp, E2EPureOp.eval]]
       cases w.prins.find? (fun x => x.1 == u_resp && x.2.1 == bnd0.ikB) with
       | none => rfl
       | some prinEntry =>
         rcases prinEntry with ⟨uP, pkP, randRegIdB⟩
-        dsimp only
-        have hOpkScr : (sendEntryToV (ℓ := ℓ) (s0, bnd0, hdr0)).2.1.2.2.2.2.1 = bnd0.opkB? := rfl
-        rw [hOpkScr]
+        dsimp only [bind, Option.bind]
+        rw [Expr.eval]
         have hCond : ∀ (b1 b2 : Bool)
             (x : (adapterInstMetaT (ℓ := ℓ)).denote × BitVec 32 × (hdrT (ℓ := ℓ)).denote)
             (im : WkgInstMeta), b1 = b2 →
@@ -684,33 +754,63 @@ private theorem eval_guardPromoteKeygenExpr (b : QueryBudget)
               Option.map (fun im => (wkgMetaToR (ℓ := ℓ) im, wkgMetaToOrig (ℓ := ℓ) im))
                 (if (!b2) = true then none else some im) := by
           rintro (_ | _) (_ | _) _ _ hb hx <;> simp_all [Option.map]
+        let ρ3 : Env (.prod (FinT S.N_id) (.prod (PB 32) U32) ::
+            .prod (.prod (FinT S.N_id) (FinT S.N_recv)) (.prod (PB 32) (PB 1568)) ::
+            .prod (sidT S) (.prod bundleT hdrT) :: .prod (drvMirrorKeygenTy S ℓ) (sidT S) :: Γ) :=
+          .cons (uP, pkP, randRegIdB) ρ2
         refine hCond _ _ _ _ ?_ ?_
-        · cases bnd0.opkB? with
+        · rw [Expr.eval]
+          have hOpkE : (Expr.v2 (O := e2eAdapterOps ℓ decT encT)).snd.fst.snd.snd.snd.snd.fst.eval ρ3 =
+              bnd0.opkB? := rfl
+          rw [hOpkE]
+          cases bnd0.opkB? with
           | none => rfl
           | some op =>
             rcases op with ⟨opkId, opkPk⟩
-            dsimp only
+            change (List.take (M_opk_on S b) w.opks).any _ = _
             rw [List.take_of_length_le hBnd.2.2.1]
             congr 1
             funext ⟨⟨u', j', o⟩, pk⟩
-            simp only [Expr.eval, env_get_zero, env_get_succ, eval_adapterPureOp, E2EPureOp.eval,
-              Bool.and_assoc]
+            simp only [ρ2, ρ1, ρ0, drvV, Expr.eval, Expr.v0, Expr.v1, Expr.v3, env_get_zero, env_get_succ,
+              eval_adapterPureOp, E2EPureOp.eval, Bool.and_assoc]
             by_cases h : o.val = opkId.toNat <;> simp [h]
-        · dsimp only [Expr.eval, wkgMetaToR, wkgMetaToOrig]
-          rw [eval_initRegIdExpr, eval_shiftHdrUpExpr]
-          simp only [Expr.eval, env_get_zero, env_get_succ, sendEntryToV, sidOfV_sidV, hdrOfV_hdrV]
-          rw [eval_sidInitPrinExpr _ _ sid rfl]
-          cases bhDrvSessionInitPrin? sid with
-          | none => simp only [Option.getD]
-          | some uA =>
-            dsimp only
-            rw [hFind (q := fun x => x.1 == uA) fun ⟨u', pk', r'⟩ => by
-              simp only [eval_adapterPureOp, E2EPureOp.eval, Expr.eval, env_get_zero, env_get_succ]]
-            cases w.prins.find? (fun x => x.1 == uA) with
-            | none =>
-              simp only [Option.getD]
-              cases sid <;> rfl
-            | some _ => simp only [Option.getD]
+        · have hInit : (initRegIdExpr (decT := decT) (encT := encT) (.snd .v3)).eval ρ3 = bhInitRegId sid := by
+            rw [eval_initRegIdExpr]; exact congrArg bhInitRegId (sidOfV_sidV sid)
+          have hHdr : (shiftHdrUpExpr (decT := decT) (encT := encT) (.snd (.snd .v2))).eval ρ3 =
+              hdrV (ℓ := ℓ) (shiftHdrUp hdr0) := by
+            rw [eval_shiftHdrUpExpr]; exact congrArg (fun h => hdrV (ℓ := ℓ) (shiftHdrUp h)) (hdrOfV_hdrV hdr0)
+          have hA : (Expr.caseOpt (O := e2eAdapterOps ℓ decT encT)
+              (sidInitPrinExpr (.snd .v3)) (initRegIdExpr (.snd .v3))
+              (Expr.caseOpt (Expr.findB (M_id_on S b) (.fst (.fst .v4))
+                (adapterPureOp (E2EPureOp.finEq S.N_id) (.pair (.fst .v0) .v1)))
+                (Expr.rename (fun {τ} => Var.succ) (initRegIdExpr (.snd .v3)))
+                (.snd (.snd .v0)))).eval ρ3 =
+              ((bhDrvSessionInitPrin? sid).bind fun u =>
+                Option.map (fun x => x.2.2) (w.prins.find? fun x => x.1 == u)).getD (bhInitRegId sid) := by
+            rw [Expr.eval, eval_sidInitPrinExpr _ _ sid rfl]
+            cases bhDrvSessionInitPrin? sid with
+            | none => exact hInit
+            | some uA =>
+              dsimp only [bind, Option.bind]
+              rw [Expr.eval, hFindB]
+              have hP1 : (Expr.fst (.fst (Expr.v4 (O := e2eAdapterOps ℓ decT encT)))).eval
+                  (Env.cons (t := FinT S.N_id) uA ρ3) = w.prins := rfl
+              rw [hP1, List.take_of_length_le hBnd.1]
+              rw [hFind (q := fun x => x.1 == uA) fun ⟨u', pk', r'⟩ => by
+                simp only [Expr.eval, Expr.v0, Expr.v1, env_get_zero, env_get_succ,
+                  eval_adapterPureOp, E2EPureOp.eval]]
+              cases w.prins.find? (fun x => x.1 == uA) with
+              | none =>
+                dsimp only [Option.map, Option.getD]
+                cases sid <;> rfl
+              | some _ => rfl
+          change (((((Expr.caseOpt _ _ _).eval ρ3,
+              ((Expr.snd (.snd .v0)).eval ρ3,
+                ((Expr.caseOpt _ _ _).eval ρ3, (shiftHdrUpExpr (.snd (.snd .v2))).eval ρ3))),
+            false), ((initRegIdExpr (.snd .v3)).eval ρ3, (Expr.snd (.snd .v2)).eval ρ3))) = _
+          dsimp only [wkgMetaToR, wkgMetaToOrig]
+          rw [hA, hInit, hHdr]
+          rfl
 
 /-! ### Canonical tag-3 `PreKeySignalMessage` roundtrip and prefix uniqueness -/
 
@@ -3417,6 +3517,322 @@ private theorem hopB_step_unif {ctx : HopBCtx} {b : QueryBudget} {qStart usedOn 
   simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
   exact evalDistEq_bind_support (query (spec := unifSpec) u) fun r _ => hCont r
 
+private theorem eval_handle_kiOrCtl {S : Setup} {ℓ : ℕ} {Pt : Type}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    (b : QueryBudget) (qStart : ℕ)
+    (sR : (cliAdapterKeygenStateTy S ℓ).denote)
+    (q : (Ty.sum (keyIndQT S) (sidT S)).denote) :
+    (cliAdapterHop1KeygenHandle S ℓ b qStart decT encT).eval (.cons sR (.cons (.inl q) .nil)) =
+    (cliAdapterKiOrCtlArmHop1Keygen S ℓ b decT encT).eval
+      (.cons q (.cons sR (.cons (.inl q) .nil))) := rfl
+
+private theorem eval_handle_sm_oob {S : Setup} {ℓ : ℕ} {Pt : Type}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    (b : QueryBudget) (qStart i : ℕ) (hlt : ¬ (i < qStart))
+    (sqv : (smQT (ℓ := ℓ)).denote)
+    (sR : (cliAdapterKeygenStateTy S ℓ).denote) :
+    (cliAdapterHop1KeygenHandle S ℓ b qStart decT encT).eval
+      (.cons sR (.cons (.inr (i, sqv)) .nil)) =
+    pure (Sum.inr (none, (none, none)), sR) := by
+  change (if decide (i < qStart) then _ else pure (Sum.inr (none, (none, none)), sR)) = _
+  rw [decide_eq_false hlt]
+  rfl
+
+private theorem eval_handle_sm_lt {S : Setup} {ℓ : ℕ} {Pt : Type}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    (b : QueryBudget) (qStart i : ℕ) (hlt : i < qStart)
+    (sqv : (smQT (ℓ := ℓ)).denote)
+    (sR : (cliAdapterKeygenStateTy S ℓ).denote) :
+    (cliAdapterHop1KeygenHandle S ℓ b qStart decT encT).eval
+      (.cons sR (.cons (.inr (i, sqv)) .nil)) =
+    (cliAdapterSmDispatchKeygen S ℓ decT encT).eval
+      (.cons (i, sqv) (.cons sR (.cons (.inr (i, sqv)) .nil))) := by
+  change (if decide (i < qStart) then _ else _) = _
+  rw [decide_eq_true hlt]
+  rfl
+
+private theorem eval_sm_tr {S : Setup} {ℓ : ℕ} {Pt : Type}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    (i : ℕ) (v : (Ty.prod .bool (.prod (PlainT (ℓ := ℓ)) (.opt BV512))).denote)
+    (sR : (cliAdapterKeygenStateTy S ℓ).denote)
+    (q : (e2eBhAdapterCodec S ℓ).Q.denote) :
+    (cliAdapterSmDispatchKeygen S ℓ decT encT).eval
+      (.cons (i, .inl v) (.cons sR (.cons q .nil))) =
+    (cliAdapterTrArmKeygen S ℓ decT encT).eval
+      (.cons v (.cons (i, .inl v) (.cons sR (.cons q .nil)))) := rfl
+
+private theorem eval_sm_ch {S : Setup} {ℓ : ℕ} {Pt : Type}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    (i : ℕ) (v : (Ty.prod .bool (.prod (PlainT (ℓ := ℓ)) (.prod (PlainT (ℓ := ℓ)) (.opt BV512)))).denote)
+    (sR : (cliAdapterKeygenStateTy S ℓ).denote)
+    (q : (e2eBhAdapterCodec S ℓ).Q.denote) :
+    (cliAdapterSmDispatchKeygen S ℓ decT encT).eval
+      (.cons (i, .inr (.inl v)) (.cons sR (.cons q .nil))) =
+    (cliAdapterChArmKeygen S ℓ decT encT).eval
+      (.cons v (.cons (.inl v) (.cons (i, .inr (.inl v)) (.cons sR (.cons q .nil))))) := rfl
+
+private theorem eval_sm_dl {S : Setup} {ℓ : ℕ} {Pt : Type}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    (i : ℕ) (v : (Ty.prod .bool (B (ℓ := ℓ) 32)).denote)
+    (sR : (cliAdapterKeygenStateTy S ℓ).denote)
+    (q : (e2eBhAdapterCodec S ℓ).Q.denote) :
+    (cliAdapterSmDispatchKeygen S ℓ decT encT).eval
+      (.cons (i, .inr (.inr (.inl v))) (.cons sR (.cons q .nil))) =
+    (cliAdapterDlArmKeygen S ℓ decT encT).eval
+      (.cons v (.cons (.inl v) (.cons (.inr (.inl v))
+        (.cons (i, .inr (.inr (.inl v))) (.cons sR (.cons q .nil)))))) := rfl
+
+private theorem eval_sm_ij {S : Setup} {ℓ : ℕ} {Pt : Type}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    (i : ℕ) (v : (Ty.prod .bool (B (ℓ := ℓ) 32)).denote)
+    (sR : (cliAdapterKeygenStateTy S ℓ).denote)
+    (q : (e2eBhAdapterCodec S ℓ).Q.denote) :
+    (cliAdapterSmDispatchKeygen S ℓ decT encT).eval
+      (.cons (i, .inr (.inr (.inr (.inl v)))) (.cons sR (.cons q .nil))) =
+    (cliAdapterIjArmKeygen S ℓ decT encT).eval
+      (.cons v (.cons (.inl v) (.cons (.inr (.inl v))
+        (.cons (.inr (.inr (.inl v)))
+          (.cons (i, .inr (.inr (.inr (.inl v)))) (.cons sR (.cons q .nil))))))) := rfl
+
+private theorem eval_sm_cr {S : Setup} {ℓ : ℕ} {Pt : Type}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    (i : ℕ) (v : Bool)
+    (sR : (cliAdapterKeygenStateTy S ℓ).denote)
+    (q : (e2eBhAdapterCodec S ℓ).Q.denote) :
+    (cliAdapterSmDispatchKeygen S ℓ decT encT).eval
+      (.cons (i, .inr (.inr (.inr (.inr v)))) (.cons sR (.cons q .nil))) =
+    (adapterCrArm S ℓ BHDRCtlQuery.startDR (bhCtlUnStart (S := S)) decT encT
+      (drvMirrorKeygenTy S ℓ)).eval
+      (.cons v (.cons (.inr v) (.cons (.inr (.inr v))
+        (.cons (.inr (.inr (.inr v)))
+          (.cons (i, .inr (.inr (.inr (.inr v)))) (.cons sR (.cons q .nil))))))) := rfl
+
+private theorem eval_kiArm_ki_ro {S : Setup} {ℓ : ℕ} {Pt : Type}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    (b : QueryBudget) (secrets : SignalPqxdh.Bytes)
+    (sR : (cliAdapterKeygenStateTy S ℓ).denote)
+    (q : (e2eBhAdapterCodec S ℓ).Q.denote) :
+    (cliAdapterKiOrCtlArmHop1Keygen S ℓ b decT encT).eval
+      (.cons (Sum.inl (keyIndQenc (ℓ := ℓ) (.roQuery secrets))) (.cons sR (.cons q .nil))) =
+    ((cliQuery (S := S) (ℓ := ℓ) (decT := decT) (encT := encT)
+      (Γ := [keyIndQT S, .sum (keyIndQT S) (sidT S), cliAdapterKeygenStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q])
+      E2EAdapterTag.ki .v0).eval
+      (.cons (keyIndQenc (ℓ := ℓ) (.roQuery secrets))
+        (.cons (Sum.inl (keyIndQenc (ℓ := ℓ) (.roQuery secrets))) (.cons sR (.cons q .nil)))) >>=
+      fun r => pure (Sum.inl (Sum.inl r), sR)) := by
+  unfold cliAdapterKiOrCtlArmHop1Keygen
+  rw [comp_eval_caseSum]
+  change (Comp.ite _ _ _).eval _ = _
+  rw [comp_eval_ite]
+  have hIsRo : (isRoQueryExpr (O := e2eAdapterOps ℓ decT encT)
+      (Γ := [keyIndQT S, .sum (keyIndQT S) (sidT S),
+        cliAdapterKeygenStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q]) .v0).eval
+      (.cons (keyIndQenc (.roQuery secrets)) (.cons (Sum.inl (keyIndQenc (.roQuery secrets)))
+        (.cons sR (.cons q .nil)))) = true := rfl
+  rw [hIsRo]
+  simp only [↓reduceIte, comp_eval_bind, comp_eval_ret, Expr.eval, Expr.v0, Expr.v3, env_get_zero, env_get_succ]
+
+private theorem eval_kiArm_ki_uninit {S : Setup} {ℓ : ℕ} {Pt : Type}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    (b : QueryBudget) (kq : KeyIndQuery S)
+    (sR : (cliAdapterKeygenStateTy S ℓ).denote)
+    (hIsRoF : (isRoQueryExpr (O := e2eAdapterOps ℓ decT encT)
+      (Γ := [keyIndQT S, .sum (keyIndQT S) (sidT S),
+        cliAdapterKeygenStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q]) (.var .zero)).eval
+      (.cons (keyIndQenc kq) (.cons (.inl (keyIndQenc kq))
+        (.cons sR (.cons (.inl (.inl (keyIndQenc kq))) .nil)))) = false)
+    (hUninitT : (isUninitGenOpkExpr S b (decT := decT) (encT := encT)
+      (Γ := [keyIndQT S, .sum (keyIndQT S) (sidT S),
+        cliAdapterKeygenStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q]) (.snd (.snd .v2)) .v0).eval
+      (.cons (keyIndQenc kq) (.cons (.inl (keyIndQenc kq))
+        (.cons sR (.cons (.inl (.inl (keyIndQenc kq))) .nil)))) = true) :
+    (cliAdapterKiOrCtlArmHop1Keygen S ℓ b decT encT).eval
+      (.cons (Sum.inl (keyIndQenc (ℓ := ℓ) kq))
+        (.cons sR (.cons (Sum.inl (Sum.inl (keyIndQenc (ℓ := ℓ) kq))) .nil))) =
+    pure (Sum.inl (Sum.inl (Sum.inl ())), sR) := by
+  unfold cliAdapterKiOrCtlArmHop1Keygen
+  rw [comp_eval_caseSum]
+  change (Comp.ite _ _ _).eval _ = _
+  rw [comp_eval_ite]
+  change (if (isRoQueryExpr (.var .zero)).eval _ = true then _ else _) = _
+  rw [hIsRoF]
+  simp only [Bool.false_eq_true, ↓reduceIte, comp_eval_ite]
+  rw [hUninitT]
+  simp only [↓reduceIte, comp_eval_ret, Expr.eval, Expr.v2, env_get_zero, env_get_succ]
+
+private theorem eval_kiArm_ki_other {S : Setup} {ℓ : ℕ} {Pt : Type}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    (b : QueryBudget) (kq : KeyIndQuery S) {v}
+    (hv : keyIndQenc (ℓ := ℓ) kq = .inr v)
+    (sR : (cliAdapterKeygenStateTy S ℓ).denote)
+    (hIsRoF : (isRoQueryExpr (O := e2eAdapterOps ℓ decT encT)
+      (Γ := [keyIndQT S, .sum (keyIndQT S) (sidT S),
+        cliAdapterKeygenStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q]) (.var .zero)).eval
+      (.cons (keyIndQenc kq) (.cons (.inl (keyIndQenc kq))
+        (.cons sR (.cons (.inl (.inl (keyIndQenc kq))) .nil)))) = false)
+    (hUninitF : (isUninitGenOpkExpr S b (decT := decT) (encT := encT)
+      (Γ := [keyIndQT S, .sum (keyIndQT S) (sidT S),
+        cliAdapterKeygenStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q]) (.snd (.snd .v2)) .v0).eval
+      (.cons (keyIndQenc kq) (.cons (.inl (keyIndQenc kq))
+        (.cons sR (.cons (.inl (.inl (keyIndQenc kq))) .nil)))) = false) :
+    (cliAdapterKiOrCtlArmHop1Keygen S ℓ b decT encT).eval
+      (.cons (Sum.inl (keyIndQenc (ℓ := ℓ) kq))
+        (.cons sR (.cons (Sum.inl (Sum.inl (keyIndQenc (ℓ := ℓ) kq))) .nil))) =
+    let ρ1 : Env [_, keyIndQT S, .sum (keyIndQT S) (sidT S),
+        cliAdapterKeygenStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q] :=
+      .cons v (.cons (.inr v) (.cons (.inl (.inr v)) (.cons sR (.cons (.inl (.inl (.inr v))) .nil))))
+    ((cliQuery (S := S) (ℓ := ℓ) (decT := decT) (encT := encT) E2EAdapterTag.ki
+      (translateKeyIndQDownExpr (decT := decT) (encT := encT) (.inr .v0))).eval ρ1 >>= fun r =>
+      let ρ2 := Env.cons r ρ1
+      pure (Sum.inl (Sum.inl ((translateKeyIndRUpExpr (decT := decT) (encT := encT) .v0).eval ρ2)),
+        (sR.1, (sR.2.1, (stepBaseMirrorKeygenNonInitExpr S b (decT := decT) (encT := encT) (.snd (.snd .v4))
+          (translateKeyIndQDownExpr (decT := decT) (encT := encT) (.inr .v1)) .v0).eval ρ2)))) := by
+  unfold cliAdapterKiOrCtlArmHop1Keygen
+  rw [comp_eval_caseSum]
+  change (Comp.ite _ _ _).eval _ = _
+  rw [comp_eval_ite]
+  change (if (isRoQueryExpr (.var .zero)).eval _ = true then _ else _) = _
+  rw [hIsRoF]
+  simp only [Bool.false_eq_true, ↓reduceIte, comp_eval_ite]
+  rw [hUninitF]
+  simp only [Bool.false_eq_true, ↓reduceIte, comp_eval_caseSum, Expr.eval, Expr.v0, env_get_zero]
+  rw [hv]
+  simp only [comp_eval_bind, comp_eval_ret, Expr.eval, Expr.v4, env_get_zero, env_get_succ]
+
+private theorem eval_kiArm_ki_init {S : Setup} {ℓ : ℕ} {Pt : Type}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    (b : QueryBudget) (u : Fin S.N_id)
+    (sR : (cliAdapterKeygenStateTy S ℓ).denote) :
+    (cliAdapterKiOrCtlArmHop1Keygen S ℓ b decT encT).eval
+      (.cons (Sum.inl (keyIndQenc (ℓ := ℓ) (.initPrin u)))
+        (.cons sR (.cons (Sum.inl (Sum.inl (keyIndQenc (ℓ := ℓ) (.initPrin u)))) .nil))) =
+    let ρ1 : Env [FinT S.N_id, keyIndQT S, .sum (keyIndQT S) (sidT S),
+        cliAdapterKeygenStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q] :=
+      .cons u (.cons (keyIndQenc (ℓ := ℓ) (.initPrin u))
+        (.cons (.inl (keyIndQenc (ℓ := ℓ) (.initPrin u)))
+          (.cons sR (.cons (.inl (.inl (keyIndQenc (ℓ := ℓ) (.initPrin u)))) .nil))))
+    ((cliQuery (S := S) (ℓ := ℓ) (decT := decT) (encT := encT) E2EAdapterTag.ki
+      (.inl .v0)).eval ρ1 >>= fun r =>
+      match r with
+      | .inl a => pure (Sum.inl (Sum.inl (Sum.inl a)), sR)
+      | .inr r1 =>
+        match r1 with
+        | .inl p =>
+          (e2eBhAdapterIface S ℓ).liftP ((e2eBhAdapterIface S ℓ).smp.samp (.base E2EUnifBase.bv256) ()) >>= fun r256 =>
+            pure (Sum.inl (Sum.inl (Sum.inr (Sum.inl p))),
+              (sR.1, (sR.2.1, (List.take (M_id_on S b) ((u, (p.1, bv256LowU32 r256)) :: sR.2.2.1), sR.2.2.2))))
+        | .inr v =>
+          let ρv : Env [_, _, keyIndRT (ℓ := ℓ), FinT S.N_id, keyIndQT S, .sum (keyIndQT S) (sidT S),
+              cliAdapterKeygenStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q] :=
+            .cons v (.cons r1 (.cons (Sum.inr r1) ρ1))
+          pure (Sum.inl (Sum.inl ((translateKeyIndRUpExpr (decT := decT) (encT := encT)
+            (.var (.succ (.succ .zero)))).eval ρv)), sR)) := by
+  unfold cliAdapterKiOrCtlArmHop1Keygen
+  rw [comp_eval_caseSum]
+  change (Comp.ite _ _ _).eval _ = _
+  have hR : (isRoQueryExpr (O := e2eAdapterOps ℓ decT encT)
+      (Γ := [keyIndQT S, .sum (keyIndQT S) (sidT S),
+        cliAdapterKeygenStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q]) .v0).eval
+      (.cons (keyIndQenc (.initPrin u)) (.cons (Sum.inl (keyIndQenc (.initPrin u)))
+        (.cons sR (.cons (Sum.inl (Sum.inl (keyIndQenc (.initPrin u)))) .nil)))) = false := rfl
+  have hU : (isUninitGenOpkExpr S b (decT := decT) (encT := encT)
+      (Γ := [keyIndQT S, .sum (keyIndQT S) (sidT S),
+        cliAdapterKeygenStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q]) (.snd (.snd .v2)) .v0).eval
+      (.cons (keyIndQenc (.initPrin u)) (.cons (Sum.inl (keyIndQenc (.initPrin u)))
+        (.cons sR (.cons (Sum.inl (Sum.inl (keyIndQenc (.initPrin u)))) .nil)))) = false := rfl
+  rw [comp_eval_ite, hR]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  rw [comp_eval_ite, hU]
+  simp only [Bool.false_eq_true, ↓reduceIte, comp_eval_caseSum, Expr.eval, Expr.v0, env_get_zero]
+  dsimp only [keyIndQenc]
+  rw [comp_eval_bind]
+  congr 1
+  funext r
+  rcases r with a | p | v
+  · simp only [comp_eval_caseSum, comp_eval_ret, Expr.eval, Expr.v5, env_get_zero, env_get_succ]
+  · simp only [comp_eval_caseSum, comp_eval_bind, comp_eval_sample, comp_eval_ret]
+    congr 1
+  · simp only [comp_eval_caseSum, comp_eval_ret, Expr.eval, Expr.v2, env_get_zero, env_get_succ]
+
+private theorem eval_kiArm_ctl {S : Setup} {ℓ : ℕ} {Pt : Type}
+    {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+    (b : QueryBudget) (sid : SessionId S)
+    (sR : (cliAdapterKeygenStateTy S ℓ).denote) :
+    (cliAdapterKiOrCtlArmHop1Keygen S ℓ b decT encT).eval
+      (.cons (Sum.inr (sidV (ℓ := ℓ) sid))
+        (.cons sR (.cons (Sum.inl (Sum.inr (sidV (ℓ := ℓ) sid))) .nil))) =
+    let ρ1 : Env [sidT S, .sum (keyIndQT S) (sidT S),
+        cliAdapterKeygenStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q] :=
+      .cons (sidV (ℓ := ℓ) sid) (.cons (.inr (sidV (ℓ := ℓ) sid))
+        (.cons sR (.cons (.inl (.inr (sidV (ℓ := ℓ) sid))) .nil)))
+    ((cliQuery (S := S) (ℓ := ℓ) (decT := decT) (encT := encT) E2EAdapterTag.ctl .v0).eval ρ1 >>=
+      fun optIdx =>
+        match optIdx with
+        | none => pure (Sum.inl (Sum.inr none), sR)
+        | some idx =>
+          match (guardPromoteKeygenExpr S b (decT := decT) (encT := encT)
+            (Γ := [.nat, .opt .nat, sidT S, .sum (keyIndQT S) (sidT S),
+              cliAdapterKeygenStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q])
+            (.snd (.snd .v4)) .v2).eval (.cons idx (.cons (some idx) ρ1)) with
+          | none => pure (Sum.inl (Sum.inr (some idx)), sR)
+          | some (metaV, origV) =>
+            pure (Sum.inl (Sum.inr (some idx)),
+              ((fun k => if k = idx then some metaV else sR.1 k),
+                (sR.2.1, (sR.2.2.1, (sR.2.2.2.1, (sR.2.2.2.2.1, (sR.2.2.2.2.2.1,
+                  fun k => if k = idx then some origV else sR.2.2.2.2.2.2 k)))))))) := by
+  unfold cliAdapterKiOrCtlArmHop1Keygen
+  rw [comp_eval_caseSum]
+  change (Comp.bind _ _).eval _ = _
+  rw [comp_eval_bind]
+  congr 1
+  funext optIdx
+  rw [comp_eval_caseOpt]
+  dsimp only [Expr.eval, Expr.v0, env_get_zero]
+  cases optIdx with
+  | none =>
+    dsimp only
+    simp only [comp_eval_ret, Expr.eval, Expr.v3, env_get_zero, env_get_succ]
+  | some idx =>
+    dsimp only
+    rw [comp_eval_caseOpt]
+    cases (guardPromoteKeygenExpr S b (decT := decT) (encT := encT)
+        (Γ := [.nat, .opt .nat, sidT S, .sum (keyIndQT S) (sidT S),
+          cliAdapterKeygenStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q])
+        (.snd (.snd .v4)) .v2).eval (.cons idx (.cons (some idx)
+          (.cons (sidV (ℓ := ℓ) sid) (.cons (.inr (sidV (ℓ := ℓ) sid))
+            (.cons sR (.cons (.inl (.inr (sidV (ℓ := ℓ) sid))) .nil)))))) with
+    | none =>
+      simp only [comp_eval_ret, Expr.eval, Expr.v4, env_get_zero, env_get_succ]
+    | some p =>
+      rcases p with ⟨metaV, origV⟩
+      simp only [comp_eval_ret, Expr.eval, Expr.v1, Expr.v5, env_get_zero, env_get_succ]
+      rfl
+
+private theorem stepWkgMirrorNonInit_sync {S : Setup} {w : WkgState S} {d : ModelDriverBase S}
+    (hb : w.bundles = d.bundles) (ho : w.opks = d.opks) (hs : w.sends = d.sends)
+    (kq0 : KeyIndQuery S) (kr0 : KeyIndResponse) (hNotInit : ∀ u, kq0 ≠ .initPrin u) :
+    (stepWkgMirrorNonInit w kq0 kr0).prins = w.prins ∧
+    (stepWkgMirrorNonInit w kq0 kr0).insts = w.insts ∧
+    (stepWkgMirrorNonInit w kq0 kr0).bundles = (bhBaseMirror d kq0 kr0).bundles ∧
+    (stepWkgMirrorNonInit w kq0 kr0).opks = (bhBaseMirror d kq0 kr0).opks ∧
+    (stepWkgMirrorNonInit w kq0 kr0).sends = (bhBaseMirror d kq0 kr0).sends ∧
+    (bhBaseMirror d kq0 kr0).prins = d.prins := by
+  cases kq0 with
+  | initPrin u => exact absurd rfl (hNotInit u)
+  | genSPK u j => cases kr0 with
+    | bundleResp bnd => exact ⟨rfl, rfl, congrArg _ hb, ho, hs, rfl⟩
+    | _ => exact ⟨rfl, rfl, hb, ho, hs, rfl⟩
+  | genOPK u j o => cases kr0 with
+    | pkResp pk => exact ⟨rfl, rfl, hb, congrArg _ ho, hs, rfl⟩
+    | _ => exact ⟨rfl, rfl, hb, ho, hs, rfl⟩
+  | initiateOPK u i bnd => cases kr0 with
+    | hdrResp hdr => exact ⟨rfl, rfl, hb, ho, congrArg _ hs, rfl⟩
+    | _ => exact ⟨rfl, rfl, hb, ho, hs, rfl⟩
+  | initiateNoOPK u i bnd => cases kr0 with
+    | hdrResp hdr => exact ⟨rfl, rfl, hb, ho, congrArg _ hs, rfl⟩
+    | _ => exact ⟨rfl, rfl, hb, ho, hs, rfl⟩
+  | _ => exact ⟨rfl, rfl, hb, ho, hs, rfl⟩
+
 private theorem hopB_step_ki_ro {ctx : HopBCtx} (hKi : KiFreshKeys ctx.S ctx.ki)
     {b : QueryBudget} {qStart usedOn usedStart : ℕ} {β : Type}
     {w : WkgState ctx.S} {sL : CliAdapterState ctx.S}
@@ -3431,17 +3847,11 @@ private theorem hopB_step_ki_ro {ctx : HopBCtx} (hKi : KiFreshKeys ctx.S ctx.ki)
   simp only [StateT.run_lift, simulateQ_bind, simulateQ_pure, StateT.run_bind, StateT.run_pure,
     sim_reassoc_query, reassocImpl]
   rw [sim_bhL_game_query, sim_handlerR_game_query]
-  simp only [bhShallowAdapterGameStep, cliAdapterHop1KeygenHandle, cliAdapterKiOrCtlArmHop1Keygen,
-    e2eBhAdapterCodec, e2eAdapterCodec, comp_eval_caseSum, comp_eval_ite, comp_eval_bind,
-    comp_eval_ret, Expr.eval, Expr.v0, Expr.v3, env_get_zero, env_get_succ]
-  have hIsRo : (isRoQueryExpr (O := e2eAdapterOps ctx.ℓ ctx.decT ctx.encT)
-      (Γ := [keyIndQT ctx.S, .sum (keyIndQT ctx.S) (sidT ctx.S),
-        cliAdapterKeygenStateTy ctx.S ctx.ℓ, (e2eBhAdapterCodec ctx.S ctx.ℓ).Q]) (.var .zero)).eval
-      (.cons (keyIndQenc (.roQuery secrets)) (.cons (.inl (keyIndQenc (.roQuery secrets)))
-        (.cons sR (.cons (.inl (.inl (keyIndQenc (.roQuery secrets)))) .nil)))) = true := rfl
-  simp only [hIsRo, ↓reduceIte, cliQuery, simulateQ_bind, simulateQ_pure, StateT.run_bind,
+  dsimp only [e2eBhAdapterCodec, e2eAdapterCodec]
+  rw [eval_handle_kiOrCtl, eval_kiArm_ki_ro]
+  simp only [bhShallowAdapterGameStep, cliQuery, simulateQ_bind, simulateQ_pure, StateT.run_bind,
     StateT.run_pure, sim_logDrv_bhShallowQueryTarget]
-  rw [sim_logDrv_compQuery_ki _ _ (.roQuery secrets) (by simp only [Expr.eval, env_get_zero])]
+  rw [sim_logDrv_compQuery_ki _ _ (.roQuery secrets) (by simp only [Expr.eval, Expr.v0, env_get_zero])]
   simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind, keyIndRdec_keyIndRenc]
   refine evalDistEq_bind_support _ fun ⟨kr, σ₁, log₁⟩ hm => ?_
   obtain ⟨hBase, hMir', hReach', hWire', hInsts, hMeta, _⟩ :=
@@ -3550,29 +3960,21 @@ private theorem hopB_step_ki_nonro {ctx : HopBCtx} (hKi : KiFreshKeys ctx.S ctx.
       cases kq with | initPrin u => exact absurd rfl (hNotInit u) | _ => exact ⟨_, rfl⟩
     dsimp only [HopBStepEq, reassocImpl]
     rw [hLStep, sim_handlerR_game_query]
-    simp only [cliAdapterHop1KeygenHandle, cliAdapterKiOrCtlArmHop1Keygen,
-      e2eBhAdapterCodec, e2eAdapterCodec, comp_eval_caseSum, comp_eval_ite, comp_eval_bind,
-      comp_eval_ret, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v4, env_get_zero, env_get_succ]
-    dsimp only [Expr.v0, Expr.v2] at hIsRoF hUninitF
-    rw [hIsRoF, hUninitF]
-    simp only [Bool.false_eq_true, ↓reduceIte, hv, cliQuery, simulateQ_bind,
-      simulateQ_pure, StateT.run_bind, StateT.run_pure]
+    dsimp only [e2eBhAdapterCodec, e2eAdapterCodec]
+    rw [eval_handle_kiOrCtl, eval_kiArm_ki_other b kq hv sR hIsRoF hUninitF]
+    simp only [cliQuery, simulateQ_bind, simulateQ_pure, StateT.run_bind, StateT.run_pure]
     rw [sim_logDrv_compQuery_ki _ _ kq0 (by
-      rw [← hv]; exact eval_translateKeyIndQDownExpr (.inr (.var .zero)) _ kq (by simp [Expr.eval, hv]))]
+      rw [← hv]; exact eval_translateKeyIndQDownExpr (.inr .v0) _ kq (by simp [Expr.eval, Expr.v0, hv]))]
     simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
     refine evalDistEq_bind_support _ fun ⟨kr0, σ₁, log₁⟩ hm => ?_
     obtain ⟨hBase, hMir', hReach', hWire', hInsts, hMeta, hLens1⟩ :=
       ki_step_preserves_inv hKi hInv kq0 kr0 hm
     have hN1 := mirrorKiInv_lengths_le hMir'
-    have hPrinsEq : (bhBaseMirror σ.toModelDriverBase kq0 kr0).prins = σ.prins := by
+    have hKq0NotInit : ∀ u, kq0 ≠ .initPrin u := by
       dsimp only [kq0]
-      cases kq with | initPrin u => exact absurd rfl (hNotInit u) | _ => cases kr0 <;> rfl
-    have hBndEq : (stepWkgMirrorNonInit w kq0 kr0).bundles = (bhBaseMirror σ.toModelDriverBase kq0 kr0).bundles := by
-      cases kq0 <;> cases kr0 <;> simp [stepWkgMirrorNonInit, bhBaseMirror, hInv.w_bundles]
-    have hOpkEq : (stepWkgMirrorNonInit w kq0 kr0).opks = (bhBaseMirror σ.toModelDriverBase kq0 kr0).opks := by
-      cases kq0 <;> cases kr0 <;> simp [stepWkgMirrorNonInit, bhBaseMirror, hInv.w_opks]
-    have hSndEq : (stepWkgMirrorNonInit w kq0 kr0).sends = (bhBaseMirror σ.toModelDriverBase kq0 kr0).sends := by
-      cases kq0 <;> cases kr0 <;> simp [stepWkgMirrorNonInit, bhBaseMirror, hInv.w_sends]
+      cases kq with | initPrin u => exact absurd rfl (hNotInit u) | _ => intro _ h; cases h
+    obtain ⟨hwPrinsEq, hwInstsEq, hBndEq, hOpkEq, hSndEq, hPrinsEq⟩ :=
+      stepWkgMirrorNonInit_sync hInv.w_bundles hInv.w_opks hInv.w_sends kq0 kr0 hKq0NotInit
     have hStepBnd :
         (stepWkgMirrorNonInit w kq0 kr0).bundles.length ≤ M_spk_on ctx.S b ∧
         (stepWkgMirrorNonInit w kq0 kr0).opks.length ≤ M_opk_on ctx.S b ∧
@@ -3585,7 +3987,7 @@ private theorem hopB_step_ki_nonro {ctx : HopBCtx} (hKi : KiFreshKeys ctx.S ctx.
         cliAdapterKeygenStateTy ctx.S ctx.ℓ, (e2eBhAdapterCodec ctx.S ctx.ℓ).Q] :=
       .cons (keyIndRenc (ℓ := ctx.ℓ) kr0) (.cons v (.cons (Sum.inr v)
         (.cons (Sum.inl (Sum.inr v)) (.cons sR (.cons (Sum.inl (Sum.inl (Sum.inr v))) .nil)))))
-    have hTransR := eval_translateKeyIndRUpExpr (decT := ctx.decT) (encT := ctx.encT) (.var .zero) ρKi kr0 rfl
+    have hTransR := eval_translateKeyIndRUpExpr (decT := ctx.decT) (encT := ctx.encT) .v0 ρKi kr0 rfl
     have hMirExpr := eval_stepBaseMirrorKeygenNonInitExpr (decT := ctx.decT) (encT := ctx.encT) b
       (.snd (.snd .v4)) (translateKeyIndQDownExpr (.inr .v1)) .v0 ρKi
       w sR.2.2.2.2.2.2 kq0 kr0
@@ -3593,12 +3995,7 @@ private theorem hopB_step_ki_nonro {ctx : HopBCtx} (hKi : KiFreshKeys ctx.S ctx.
           exact Prod.ext hInv.sR_prins (Prod.ext hInv.sR_bundles (Prod.ext hInv.sR_opks (Prod.ext hInv.sR_sends rfl))))
       (eval_translateKeyIndQDownExpr (.inr .v1) ρKi kq (by simp [ρKi, Expr.eval, Expr.v1, hv])) rfl hStepBnd
     dsimp only [ρKi] at hTransR hMirExpr
-    simp only [Expr.v0, Expr.v1, Expr.v4] at hTransR hMirExpr ⊢
     rw [hTransR, hMirExpr, keyIndRdec_keyIndRenc]
-    have hwPrinsEq : (stepWkgMirrorNonInit w kq0 kr0).prins = w.prins := by
-      cases kq0 <;> cases kr0 <;> rfl
-    have hwInstsEq : (stepWkgMirrorNonInit w kq0 kr0).insts = w.insts := by
-      cases kq0 <;> cases kr0 <;> rfl
     exact hCont (translateKeyIndRUp kr0) (stepWkgMirrorNonInit w kq0 kr0)
       (sL.1, (sL.2.1, bhBaseMirror sL.2.2 kq0 kr0))
       (sR.1, (sR.2.1, ((stepWkgMirrorNonInit w kq0 kr0).prins,
@@ -3633,27 +4030,21 @@ private theorem hopB_step_ki_nonro {ctx : HopBCtx} (hKi : KiFreshKeys ctx.S ctx.
       have hUninitT := hUninitEval.trans (show _ = true by simp [hInF])
       dsimp only [HopBStepEq, wkgHandle, reassocImpl]
       rw [sim_handlerR_game_query]
-      simp only [cliAdapterHop1KeygenHandle, cliAdapterKiOrCtlArmHop1Keygen,
-        e2eBhAdapterCodec, e2eAdapterCodec, comp_eval_caseSum, comp_eval_ite, comp_eval_ret,
-        Expr.eval, Expr.v0, Expr.v2, env_get_zero, env_get_succ]
-      dsimp only [Expr.v0, Expr.v2] at hIsRoF hUninitT
-      simp only [hIsRoF, hUninitT, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
-        StateT.run_pure, pure_bind, hInF, Bool.not_false, simulateQ_pure, map_pure, keyIndRdec]
+      dsimp only [e2eBhAdapterCodec, e2eAdapterCodec]
+      rw [eval_handle_kiOrCtl, eval_kiArm_ki_uninit b (.genOPK u j o) sR hIsRoF hUninitT]
+      simp only [StateT.run_bind, StateT.run_get, StateT.run_pure, pure_bind, hInF, Bool.not_false,
+        ↓reduceIte, simulateQ_pure, map_pure, keyIndRdec]
       exact hCont .noneResp w sL sR σ log
         { hInv with lens := ⟨Nat.le_succ_of_le hInv.lens.1, Nat.le_succ_of_le hInv.lens.2.1,
             Nat.le_succ_of_le hInv.lens.2.2.1, Nat.le_succ_of_le hInv.lens.2.2.2⟩ }
   | initPrin u =>
     dsimp only [HopBStepEq, wkgHandle, reassocImpl]
     rw [sim_handlerR_game_query]
-    simp only [cliAdapterHop1KeygenHandle, cliAdapterKiOrCtlArmHop1Keygen,
-      e2eBhAdapterCodec, e2eAdapterCodec, comp_eval_caseSum, comp_eval_ite, comp_eval_bind,
-      comp_eval_ret, comp_eval_sample, Expr.eval, Expr.v0, Expr.v2, env_get_zero, env_get_succ]
-    dsimp only [Expr.v0, Expr.v2] at hIsRoF hUninitEval
-    rw [hIsRoF, hUninitEval]
-    simp only [Bool.false_eq_true, ↓reduceIte, keyIndQenc, cliQuery,
-      StateT.run_bind, StateT.run_lift, map_eq_bind_pure_comp, Function.comp_def, simulateQ_bind,
-      sim_reassoc_query, reassocImpl, bind_assoc, pure_bind]
-    rw [sim_logDrv_compQuery_ki _ _ (.initPrin u) (by simp only [Expr.eval, env_get_zero, keyIndQenc]),
+    dsimp only [e2eBhAdapterCodec, e2eAdapterCodec]
+    rw [eval_handle_kiOrCtl, eval_kiArm_ki_init]
+    simp only [cliQuery, StateT.run_bind, StateT.run_lift, map_eq_bind_pure_comp, Function.comp_def,
+      simulateQ_bind, sim_reassoc_query, reassocImpl, bind_assoc, pure_bind]
+    rw [sim_logDrv_compQuery_ki _ _ (.initPrin u) (by simp only [Expr.eval, Expr.v0, env_get_zero, keyIndQenc]),
       sim_bhL_game_query]
     simp only [bhShallowAdapterGameStep, bhShallowStepMirrorGuard, simulateQ_bind, simulateQ_pure,
       StateT.run_bind, StateT.run_pure, sim_logDrv_bhShallowQueryTarget, map_eq_bind_pure_comp,
@@ -3689,7 +4080,7 @@ private theorem hopB_step_ki_nonro {ctx : HopBCtx} (hKi : KiFreshKeys ctx.S ctx.
         inst_sync := fun j => by rw [hInsts, hMeta]; exact hInv.inst_sync j }
     by_cases hSpecial : (∃ ikPk ikSignPk, kr = .initPrinResp ikPk ikSignPk) ∨ kr = .noneResp
     · rcases hSpecial with ⟨ikPk, ikSignPk, rfl⟩ | rfl
-      · simp only [keyIndRenc, Expr.eval, Expr.v1, env_get_zero, env_get_succ, StateT.run_bind,
+      · simp only [keyIndRenc, StateT.run_bind,
           StateT.run_lift, StateT.run_pure, modify, modifyGet, MonadStateOf.modifyGet,
           simulateQ_bind, simulateQ_pure, bind_assoc, pure_bind]
         have hSampL := logDrvImpl_simulateQ_wkgLiftUnif (ctx := ctx)
@@ -3727,9 +4118,7 @@ private theorem hopB_step_ki_nonro {ctx : HopBCtx} (hKi : KiFreshKeys ctx.S ctx.
               rfl
             rw [← List.length_map (f := fun (u', pk, _) => (u', pk)), hMap]
             exact Nat.le_min.mpr ⟨le_trans hLens1.1 hOnLe, hN1.1⟩
-          refine congrArg (fun ps => (sR.1, (sR.2.1, (ps, sR.2.2.2))))
-            ((congrArg (fun x => List.take (M_id_on ctx.S b) ((u, (ikPk, x)) :: sR.2.2.1))
-              (eval_bv256LowU32Expr _ _)).trans ?_)
+          refine congrArg (fun ps => (sR.1, (sR.2.1, (ps, sR.2.2.2)))) ?_
           change List.take (M_id_on ctx.S b) ((u, (ikPk, bv256LowU32 r256)) :: sR.2.2.1) = _
           rw [hInv.sR_prins, List.take_of_length_le hpLen1]
         · clear hEqR
@@ -3788,8 +4177,8 @@ private theorem hopB_step_ki_nonro {ctx : HopBCtx} (hKi : KiFreshKeys ctx.S ctx.
       · exact absurd (Or.inl ⟨_, _, rfl⟩) hSpecial
       · rw [hbmL]
         simp only [hv, StateT.run_pure, simulateQ_pure, pure_bind]
-        rw [eval_translateKeyIndRUpExpr (.var (.succ (.succ .zero))) _ kr
-          (by simp only [Expr.eval, env_get_zero, env_get_succ, hv]), keyIndRdec_keyIndRenc]
+        rw [eval_translateKeyIndRUpExpr (.var (.succ (.succ .zero))) _ kr (by change Sum.inr (Sum.inr v) = _; exact hv.symm),
+          keyIndRdec_keyIndRenc]
         exact hCont (translateKeyIndRUp kr) w sL sR σ₁ log₁ (hSameInv hbm)
   | _ => exact hCommonNonInit (fun _ h => nomatch h) hUninitEval trivial
 
@@ -3806,12 +4195,11 @@ private theorem hopB_step_ctl {ctx : HopBCtx} (hKi : KiFreshKeys ctx.S ctx.ki)
   have hCurLens := hopBInv_w_lens_le hInv hOnLe
   dsimp only [HopBStepEq, wkgHandle, reassocImpl]
   rw [sim_handlerR_game_query]
-  simp only [cliAdapterHop1KeygenHandle, cliAdapterKiOrCtlArmHop1Keygen, cliQuery,
-    e2eBhAdapterCodec, e2eAdapterCodec, bhCtlUnStart, comp_eval_caseSum, comp_eval_bind,
-    comp_eval_caseOpt, comp_eval_ret, Expr.eval, Expr.v0, env_get_zero, env_get_succ,
-    StateT.run_bind, StateT.run_lift, map_eq_bind_pure_comp, Function.comp_def,
+  dsimp only [e2eBhAdapterCodec, e2eAdapterCodec, bhCtlUnStart]
+  rw [eval_handle_kiOrCtl, eval_kiArm_ctl]
+  simp only [cliQuery, StateT.run_bind, StateT.run_lift, map_eq_bind_pure_comp, Function.comp_def,
     simulateQ_bind, sim_reassoc_query, reassocImpl, bind_assoc, pure_bind]
-  rw [sim_logDrv_compQuery_ctl _ _ sid (by simp only [Expr.eval, env_get_zero]), sim_bhL_game_query]
+  rw [sim_logDrv_compQuery_ctl _ _ sid (by simp only [Expr.eval, Expr.v0, env_get_zero]), sim_bhL_game_query]
   simp only [bhShallowAdapterGameStep, simulateQ_bind, StateT.run_bind,
     sim_logDrv_bhShallowQueryTarget, bind_assoc]
   refine evalDistEq_bind_support _ fun ⟨optIdx, σ₁, log₁⟩ hm => ?_
@@ -3820,7 +4208,7 @@ private theorem hopB_step_ctl {ctx : HopBCtx} (hKi : KiFreshKeys ctx.S ctx.ki)
   cases optIdx with
   | none =>
     obtain ⟨hI, hM⟩ := hNoneC rfl
-    simp only [Expr.eval, Expr.v3, env_get_zero, env_get_succ, StateT.run_pure, simulateQ_pure, pure_bind]
+    simp only [StateT.run_pure, simulateQ_pure, pure_bind]
     exact hCont none w sL sR σ₁ log₁
       { mir := hMir', reach := hReach', wire := hWire', metaLen := hMetaLen'
         lens := by
@@ -3866,7 +4254,7 @@ private theorem hopB_step_ctl {ctx : HopBCtx} (hKi : KiFreshKeys ctx.S ctx.ki)
     dsimp only at hGrdR ⊢
     rw [hGrdR]
     simp only [hGrdL, StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure,
-      simulateQ_pure, pure_bind, hGrdW, Expr.eval, Expr.v1, Expr.v5, env_get_zero, env_get_succ]
+      simulateQ_pure, pure_bind, hGrdW]
     have hIdxOldNone : σ.insts[idx]? = none := List.getElem?_eq_none (by omega)
     have hSyncIdx : sL.2.1 idx = false ∧ sR.2.1 idx = false := by
       rcases hInv.inst_sync idx with hNone | ⟨_, _, _, _, _, _, _, _, hd, _⟩
@@ -4059,15 +4447,11 @@ local macro "sm_none_ij" i:ident log:ident hσNone:ident hCont:ident p:term "," 
   exact $hCont none))
 
 local macro "sm_oob_close" hLNone:ident hlt:ident hCont:ident : tactic => `(tactic| (
-  dsimp only [wkgHandle]
+  dsimp only [wkgHandle, e2eBhAdapterCodec, e2eAdapterCodec]
   have _hLN := $hLNone
   have _hlt := $hlt
-  rw [_hLN]
-  simp only [cliAdapterHop1KeygenHandle, adapterNoneSmRespExpr, e2eBhAdapterCodec,
-    e2eAdapterCodec, smQenc, smRdec, comp_eval_caseSum, comp_eval_ite, comp_eval_ret,
-    Expr.eval, Expr.v0, Expr.v1, env_get_zero, env_get_succ, _hlt, decide_false,
-    Bool.false_eq_true, ↓reduceIte, simulateQ_pure, StateT.run_pure, map_pure, pure_bind,
-    Option.map_none];
+  rw [_hLN, eval_handle_sm_oob _ _ _ _hlt]
+  simp only [smRdec, simulateQ_pure, StateT.run_pure, map_pure, pure_bind, Option.map_none]
   exact $hCont none))
 
 private theorem hopB_step_sm_none {ctx : HopBCtx} {b : QueryBudget} {qStart usedOn usedStart : ℕ} {β : Type}
@@ -4097,37 +4481,34 @@ private theorem hopB_step_sm_none {ctx : HopBCtx} {b : QueryBudget} {qStart used
       · rw [hNoneW] at hw
         cases hw
     rcases sq with (((⟨p, m, r⟩ | ⟨p, m0, m1, r⟩) | ⟨p, c⟩) | ⟨p, c⟩) | p
-    · dsimp only [wkgHandle]
-      rw [hLNone]
-      simp only [cliAdapterHop1KeygenHandle, cliAdapterSmDispatchKeygen, cliAdapterTrArmKeygen,
-        adapterNoneSmRespExpr, e2eBhAdapterCodec, e2eAdapterCodec, smQenc, smRdec,
-        comp_eval_caseSum, comp_eval_ite, comp_eval_caseOpt, comp_eval_ret, Expr.eval,
-        Expr.v0, Expr.v1, Expr.v2, env_get_zero, env_get_succ, hlt, decide_true, ↓reduceIte,
-        hsRNone, simulateQ_pure, StateT.run_pure, map_pure, pure_bind]; exact hCont none
-    · dsimp only [wkgHandle]
-      rw [hLNone]
-      simp only [cliAdapterHop1KeygenHandle, cliAdapterSmDispatchKeygen, cliAdapterChArmKeygen,
-        adapterNoneSmRespExpr, e2eBhAdapterCodec, e2eAdapterCodec, smQenc, smRdec,
-        comp_eval_caseSum, comp_eval_ite, comp_eval_caseOpt, comp_eval_ret, Expr.eval,
-        Expr.v0, Expr.v1, Expr.v2, Expr.v3, env_get_zero, env_get_succ, hlt, decide_true,
-        ↓reduceIte, hsRNone, simulateQ_pure, StateT.run_pure, map_pure, pure_bind]; exact hCont none
+    · dsimp only [wkgHandle, e2eBhAdapterCodec, e2eAdapterCodec, smQenc]
+      rw [hLNone, eval_handle_sm_lt _ _ _ hlt, eval_sm_tr]
+      simp only [cliAdapterTrArmKeygen, adapterNoneSmRespExpr, smRdec,
+        comp_eval_caseOpt, comp_eval_ret, Expr.eval, Expr.v0, Expr.v1, Expr.v2,
+        env_get_zero, env_get_succ, hsRNone, simulateQ_pure, StateT.run_pure, map_pure, pure_bind]
+      exact hCont none
+    · dsimp only [wkgHandle, e2eBhAdapterCodec, e2eAdapterCodec, smQenc]
+      rw [hLNone, eval_handle_sm_lt _ _ _ hlt, eval_sm_ch]
+      simp only [cliAdapterChArmKeygen, adapterNoneSmRespExpr, smRdec,
+        comp_eval_caseOpt, comp_eval_ret, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
+        env_get_zero, env_get_succ, hsRNone, simulateQ_pure, StateT.run_pure, map_pure, pure_bind]
+      exact hCont none
     · cases p with
       | B =>
-        dsimp only [wkgHandle]
-        rw [hLNone]
-        simp only [cliAdapterHop1KeygenHandle, cliAdapterSmDispatchKeygen, cliAdapterDlArmKeygen,
-          adapterNoneSmRespExpr, e2eBhAdapterCodec, e2eAdapterCodec, smQenc, smRdec, partyToBool,
-          comp_eval_caseSum, comp_eval_ite, comp_eval_caseOpt, comp_eval_ret, Expr.eval,
-          Expr.v0, Expr.v3, Expr.v4, env_get_zero, env_get_succ, hlt, decide_true, ↓reduceIte,
-          hsRNone, simulateQ_pure, StateT.run_pure, map_pure, pure_bind, Option.map_none]; exact hCont none
+        dsimp only [wkgHandle, e2eBhAdapterCodec, e2eAdapterCodec, smQenc, partyToBool]
+        rw [hLNone, eval_handle_sm_lt _ _ _ hlt, eval_sm_dl]
+        simp only [cliAdapterDlArmKeygen, adapterNoneSmRespExpr, smRdec,
+          comp_eval_ite, comp_eval_caseOpt, comp_eval_ret, Expr.eval,
+          Expr.v0, Expr.v3, Expr.v4, env_get_zero, env_get_succ, ↓reduceIte,
+          hsRNone, simulateQ_pure, StateT.run_pure, map_pure, pure_bind, Option.map_none]
+        exact hCont none
       | A =>
-        dsimp only [wkgHandle]
-        rw [hLNone]
-        simp only [cliAdapterHop1KeygenHandle, cliAdapterSmDispatchKeygen, cliAdapterDlArmKeygen,
-          adapterNoneSmRespExpr, e2eBhAdapterCodec, e2eAdapterCodec, smQenc, smRdec, partyToBool,
-          comp_eval_caseSum, comp_eval_ite, comp_eval_caseOpt, comp_eval_bind, comp_eval_ret,
+        dsimp only [wkgHandle, e2eBhAdapterCodec, e2eAdapterCodec, smQenc, partyToBool]
+        rw [hLNone, eval_handle_sm_lt _ _ _ hlt, eval_sm_dl]
+        simp only [cliAdapterDlArmKeygen, adapterNoneSmRespExpr, smRdec,
+          comp_eval_ite, comp_eval_caseOpt, comp_eval_bind, comp_eval_ret,
           Expr.eval, Expr.v0, Expr.v1, Expr.v3, Expr.v4, Expr.v5, env_get_zero, env_get_succ,
-          hlt, decide_true, Bool.false_eq_true, ↓reduceIte, eval_adapterPureOp,
+          Bool.false_eq_true, ↓reduceIte, eval_adapterPureOp,
           eval_isEmptyBytesExpr, simulateQ_pure, StateT.run_pure, pure_bind]
         cases E2EPureOp.eval ctx.ℓ .splitWhisperWire c with
         | none =>
@@ -4144,13 +4525,12 @@ private theorem hopB_step_sm_none {ctx : HopBCtx} {b : QueryBudget} {qStart used
               Option.map_none]; exact hCont none
     · cases p with
       | B =>
-        dsimp only [wkgHandle]
-        rw [hLNone]
-        simp only [cliAdapterHop1KeygenHandle, cliAdapterSmDispatchKeygen, cliAdapterIjArmKeygen,
-          adapterNoneSmRespExpr, e2eBhAdapterCodec, e2eAdapterCodec, smQenc, smRdec, partyToBool,
-          comp_eval_caseSum, comp_eval_ite, comp_eval_caseOpt, comp_eval_bind, comp_eval_ret,
+        dsimp only [wkgHandle, e2eBhAdapterCodec, e2eAdapterCodec, smQenc, partyToBool]
+        rw [hLNone, eval_handle_sm_lt _ _ _ hlt, eval_sm_ij]
+        simp only [cliAdapterIjArmKeygen, adapterNoneSmRespExpr, smRdec,
+          comp_eval_ite, comp_eval_caseOpt, comp_eval_bind, comp_eval_ret,
           Expr.eval, Expr.v0, Expr.v1, Expr.v4, Expr.v5, Expr.v6, env_get_zero, env_get_succ,
-          hlt, decide_true, ↓reduceIte, eval_adapterPureOp, eval_isEmptyBytesExpr,
+          ↓reduceIte, eval_adapterPureOp, eval_isEmptyBytesExpr,
           eval_capOkBytesExpr, hsRNone, simulateQ_pure, StateT.run_pure, pure_bind]
         cases E2EPureOp.eval ctx.ℓ .splitWhisperWire c with
         | none =>
@@ -4178,13 +4558,12 @@ private theorem hopB_step_sm_none {ctx : HopBCtx} {b : QueryBudget} {qStart used
           · simp only [hcap, Bool.false_eq_true, ↓reduceIte]
             sm_none_ij i log hσNone hCont .B, (E2EPureOp.eval ctx.ℓ .wrapWhisperWire c)
       | A =>
-        dsimp only [wkgHandle]
-        rw [hLNone]
-        simp only [cliAdapterHop1KeygenHandle, cliAdapterSmDispatchKeygen, cliAdapterIjArmKeygen,
-          adapterNoneSmRespExpr, e2eBhAdapterCodec, e2eAdapterCodec, smQenc, smRdec, partyToBool,
-          comp_eval_caseSum, comp_eval_ite, comp_eval_caseOpt, comp_eval_bind, comp_eval_ret,
+        dsimp only [wkgHandle, e2eBhAdapterCodec, e2eAdapterCodec, smQenc, partyToBool]
+        rw [hLNone, eval_handle_sm_lt _ _ _ hlt, eval_sm_ij]
+        simp only [cliAdapterIjArmKeygen, adapterNoneSmRespExpr, smRdec,
+          comp_eval_ite, comp_eval_caseOpt, comp_eval_bind, comp_eval_ret,
           Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v5, Expr.v6, env_get_zero, env_get_succ,
-          hlt, decide_true, Bool.false_eq_true, ↓reduceIte, eval_adapterPureOp,
+          Bool.false_eq_true, ↓reduceIte, eval_adapterPureOp,
           eval_isEmptyBytesExpr, eval_capOkBytesExpr, simulateQ_pure, StateT.run_pure, pure_bind]
         cases E2EPureOp.eval ctx.ℓ .splitWhisperWire c with
         | none => exact hCont none
@@ -4202,13 +4581,13 @@ private theorem hopB_step_sm_none {ctx : HopBCtx} {b : QueryBudget} {qStart used
             | some _ => sm_none_ij i log hσNone hCont .A, (E2EPureOp.eval ctx.ℓ .wrapWhisperWire body)
           · simp only [hcap, Bool.false_eq_true, ↓reduceIte]
             exact hCont none
-    · dsimp only [wkgHandle]
-      rw [hLNone]
-      simp only [cliAdapterHop1KeygenHandle, cliAdapterSmDispatchKeygen, adapterCrArm,
-        adapterNoneSmRespExpr, e2eBhAdapterCodec, e2eAdapterCodec, smQenc, smRdec,
-        comp_eval_caseSum, comp_eval_ite, comp_eval_caseOpt, comp_eval_ret, Expr.eval,
-        Expr.v0, Expr.v4, Expr.v5, env_get_zero, env_get_succ, hlt, decide_true, ↓reduceIte,
-        hsRNone, simulateQ_pure, StateT.run_pure, map_pure, pure_bind, Option.map_none]; exact hCont none
+    · dsimp only [wkgHandle, e2eBhAdapterCodec, e2eAdapterCodec, smQenc]
+      rw [hLNone, eval_handle_sm_lt _ _ _ hlt, eval_sm_cr]
+      simp only [adapterCrArm, adapterNoneSmRespExpr, smRdec,
+        comp_eval_caseOpt, comp_eval_ret, Expr.eval,
+        Expr.v0, Expr.v4, Expr.v5, env_get_zero, env_get_succ,
+        hsRNone, simulateQ_pure, StateT.run_pure, map_pure, pure_bind, Option.map_none]
+      exact hCont none
   · rcases sq with (((⟨_, _, _⟩ | ⟨_, _, _, _⟩) | ⟨p, _⟩) | ⟨p, _⟩) | _
     · sm_oob_close hLNone hlt hCont
     · sm_oob_close hLNone hlt hCont
@@ -4255,11 +4634,12 @@ private theorem hopB_step_sm_tr {ctx : HopBCtx} {b : QueryBudget} {qStart usedOn
     subst hEq
     dsimp only [HopBStepEq, wkgHandle, wkgWithInst, reassocImpl]
     rw [sim_handlerR_game_query]
+    dsimp only [e2eBhAdapterCodec, e2eAdapterCodec, smQenc]
+    rw [eval_handle_sm_lt _ _ _ hlt, eval_sm_tr]
     simp only [hlt, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
       StateT.run_get, StateT.run_lift, hwi, simulateQ_bind, sim_reassoc_query, reassocImpl,
-      cliAdapterHop1KeygenHandle, cliAdapterSmDispatchKeygen, cliAdapterTrArmKeygen,
-      adapterNoneSmRespExpr, e2eBhAdapterCodec, e2eAdapterCodec, smQenc, smRdec,
-      comp_eval_caseSum, comp_eval_ite, comp_eval_caseOpt, comp_eval_bind, comp_eval_ret,
+      cliAdapterTrArmKeygen, adapterNoneSmRespExpr, smRdec,
+      comp_eval_caseOpt, comp_eval_bind, comp_eval_ret,
       Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, env_get_zero, env_get_succ,
       hsR, cliQuery, bind_assoc, pure_bind]
     rw [sim_bhL_game_query, sim_logDrv_compQuery_tr _ _ i p m r
@@ -4306,11 +4686,12 @@ private theorem hopB_step_sm_ch {ctx : HopBCtx} {b : QueryBudget} {qStart usedOn
     subst hEq
     dsimp only [HopBStepEq, wkgHandle, wkgWithInst, reassocImpl]
     rw [sim_handlerR_game_query]
+    dsimp only [e2eBhAdapterCodec, e2eAdapterCodec, smQenc]
+    rw [eval_handle_sm_lt _ _ _ hlt, eval_sm_ch]
     simp only [hlt, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
       StateT.run_get, StateT.run_lift, hwi, simulateQ_bind, sim_reassoc_query, reassocImpl,
-      cliAdapterHop1KeygenHandle, cliAdapterSmDispatchKeygen, cliAdapterChArmKeygen,
-      adapterNoneSmRespExpr, e2eBhAdapterCodec, e2eAdapterCodec, smQenc, smRdec,
-      comp_eval_caseSum, comp_eval_ite, comp_eval_caseOpt, comp_eval_bind, comp_eval_ret,
+      cliAdapterChArmKeygen, adapterNoneSmRespExpr, smRdec,
+      comp_eval_caseOpt, comp_eval_bind, comp_eval_ret,
       Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v5, Expr.v6, env_get_zero, env_get_succ,
       hsR, cliQuery, bind_assoc, pure_bind]
     rw [sim_bhL_game_query, sim_logDrv_compQuery_ch _ _ i p m0 m1 r
@@ -4356,10 +4737,11 @@ private theorem hopB_step_sm_cr {ctx : HopBCtx} {b : QueryBudget} {qStart usedOn
     subst hEq
     dsimp only [HopBStepEq, wkgHandle, wkgWithInst, reassocImpl]
     rw [sim_handlerR_game_query]
+    dsimp only [e2eBhAdapterCodec, e2eAdapterCodec, smQenc]
+    rw [eval_handle_sm_lt _ _ _ hlt, eval_sm_cr]
     simp only [hlt, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
       StateT.run_get, StateT.run_lift, hwi, simulateQ_bind, sim_reassoc_query, reassocImpl,
-      cliAdapterHop1KeygenHandle, cliAdapterSmDispatchKeygen, adapterCrArm, adapterNoneSmRespExpr,
-      e2eBhAdapterCodec, e2eAdapterCodec, smQenc, smRdec, comp_eval_caseSum, comp_eval_ite,
+      adapterCrArm, adapterNoneSmRespExpr, smRdec,
       comp_eval_caseOpt, comp_eval_bind, comp_eval_ret, Expr.eval, Expr.v0, Expr.v1, Expr.v2,
       Expr.v4, Expr.v5, env_get_zero, env_get_succ, hsR, bind_assoc, pure_bind]
     rw [sim_bhL_game_query, sim_logDrv_compQuery_cr _ _ i p
@@ -4421,11 +4803,12 @@ private theorem hopB_step_sm_dl_A {ctx : HopBCtx} {b : QueryBudget} {qStart used
     HopBStepEq ctx b qStart (β := β) w sL sR σ log (.inr ⟨i, .inl (.inl (.inr (.A, c)))⟩) contL contR := by
   dsimp only [HopBStepEq, wkgHandle, wkgWithInst, reassocImpl]
   rw [sim_handlerR_game_query]
+  dsimp only [e2eBhAdapterCodec, e2eAdapterCodec, smQenc, partyToBool]
+  rw [eval_handle_sm_lt _ _ _ hlt, eval_sm_dl]
   simp only [hlt, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
     StateT.run_get, StateT.run_lift, hwi, simulateQ_bind, sim_reassoc_query, reassocImpl,
-    cliAdapterHop1KeygenHandle, cliAdapterSmDispatchKeygen, cliAdapterDlArmKeygen,
-    adapterNoneSmRespExpr, e2eBhAdapterCodec, e2eAdapterCodec, smQenc, smRdec, partyToBool,
-    comp_eval_caseSum, comp_eval_ite, comp_eval_caseOpt, comp_eval_bind, comp_eval_ret,
+    cliAdapterDlArmKeygen, adapterNoneSmRespExpr, smRdec,
+    comp_eval_ite, comp_eval_caseOpt, comp_eval_bind, comp_eval_ret,
     Expr.eval, Expr.v0, Expr.v1, Expr.v3, Expr.v4, Expr.v5, env_get_zero, env_get_succ,
     eval_adapterPureOp, eval_isEmptyBytesExpr, bind_assoc, pure_bind]
   rw [sim_bhL_game_query]
@@ -4480,11 +4863,12 @@ private theorem hopB_step_sm_ij_A {ctx : HopBCtx} {b : QueryBudget} {qStart used
     HopBStepEq ctx b qStart (β := β) w sL sR σ log (.inr ⟨i, .inl (.inr (.A, c))⟩) contL contR := by
   dsimp only [HopBStepEq, wkgHandle, wkgWithInst, reassocImpl]
   rw [sim_handlerR_game_query]
+  dsimp only [e2eBhAdapterCodec, e2eAdapterCodec, smQenc, partyToBool]
+  rw [eval_handle_sm_lt _ _ _ hlt, eval_sm_ij]
   simp only [hlt, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
     StateT.run_get, StateT.run_lift, hwi, simulateQ_bind, sim_reassoc_query, reassocImpl,
-    cliAdapterHop1KeygenHandle, cliAdapterSmDispatchKeygen, cliAdapterIjArmKeygen,
-    adapterNoneSmRespExpr, e2eBhAdapterCodec, e2eAdapterCodec, smQenc, smRdec, partyToBool,
-    comp_eval_caseSum, comp_eval_ite, comp_eval_caseOpt, comp_eval_bind, comp_eval_ret,
+    cliAdapterIjArmKeygen, adapterNoneSmRespExpr, smRdec,
+    comp_eval_ite, comp_eval_caseOpt, comp_eval_bind, comp_eval_ret,
     Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v5, Expr.v6, env_get_zero, env_get_succ,
     eval_adapterPureOp, eval_isEmptyBytesExpr, eval_capOkBytesExpr, bind_assoc, pure_bind]
   rw [sim_bhL_game_query]
@@ -4755,11 +5139,12 @@ private theorem hopB_step_sm_dl_B {ctx : HopBCtx} {b : QueryBudget} {qStart used
     subst hEq
     dsimp only [HopBStepEq, wkgHandle, wkgWithInst, reassocImpl]
     rw [sim_handlerR_game_query]
+    dsimp only [e2eBhAdapterCodec, e2eAdapterCodec, smQenc, partyToBool]
+    rw [eval_handle_sm_lt _ _ _ hlt, eval_sm_dl]
     simp only [hlt, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
-      StateT.run_get, hwi, cliAdapterHop1KeygenHandle, cliAdapterSmDispatchKeygen,
-      cliAdapterDlArmKeygen, adapterNoneSmRespExpr, e2eBhAdapterCodec, e2eAdapterCodec, smQenc,
-      smRdec, partyToBool, comp_eval_caseSum, comp_eval_ite, comp_eval_caseOpt, comp_eval_bind,
-      comp_eval_ret, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6,
+      StateT.run_get, hwi, cliAdapterDlArmKeygen, adapterNoneSmRespExpr, smRdec,
+      comp_eval_ite, comp_eval_caseOpt, comp_eval_bind, comp_eval_ret,
+      Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6,
       env_get_zero, env_get_succ, hsR, hsRo, eval_adapterPureOp, eval_parsePreKeyWire_eq,
       eval_isEmptyBytesExpr, pure_bind]
     cases hdec : bhDecodePreKeyMsgE c with
@@ -5127,11 +5512,12 @@ private theorem hopB_step_sm_ij_B {ctx : HopBCtx} {b : QueryBudget} {qStart used
     subst hEq
     dsimp only [HopBStepEq, wkgHandle, wkgWithInst, reassocImpl]
     rw [sim_handlerR_game_query]
+    dsimp only [e2eBhAdapterCodec, e2eAdapterCodec, smQenc, partyToBool]
+    rw [eval_handle_sm_lt _ _ _ hlt, eval_sm_ij]
     simp only [hlt, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
-      StateT.run_get, hwi, cliAdapterHop1KeygenHandle, cliAdapterSmDispatchKeygen,
-      cliAdapterIjArmKeygen, adapterNoneSmRespExpr, e2eBhAdapterCodec, e2eAdapterCodec, smQenc,
-      smRdec, partyToBool, comp_eval_caseSum, comp_eval_ite, comp_eval_caseOpt, comp_eval_bind,
-      comp_eval_ret, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6,
+      StateT.run_get, hwi, cliAdapterIjArmKeygen, adapterNoneSmRespExpr, smRdec,
+      comp_eval_ite, comp_eval_caseOpt, comp_eval_bind, comp_eval_ret,
+      Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6,
       env_get_zero, env_get_succ, eval_adapterPureOp, eval_isEmptyBytesExpr, eval_capOkBytesExpr,
       pure_bind]
     rw [show E2EPureOp.eval ctx.ℓ .splitWhisperWire c = bhShallowSplitWhisper c by cases c <;> rfl]
@@ -5431,7 +5817,7 @@ private theorem isQueryBoundP_nonRoKi_M_on {S : Setup} {ℓ : ℕ}
     A.run.IsQueryBoundP (fun q => isNonRoKiQuery q = true) (M_on b) := by
   have hOn : A.run.IsQueryBoundP (fun q => isNonRoKiQuery q = true) b.q_on :=
     isQueryBoundP_mono_pred (fun q hq => by
-      rcases q with ((_ | kq) | _) | _ <;> try simp [isNonRoKiQuery] at hq
+      rcases q with ((_ | kq) | _) | _ <;> simp [isNonRoKiQuery] at hq
       cases kq <;> simp at hq ⊢) hA.1.2.2.2.2.1
   have hTot : A.run.IsQueryBoundP (fun q => isNonRoKiQuery q = true) b.q_total :=
     isQueryBoundP_mono_pred (fun q hq => by

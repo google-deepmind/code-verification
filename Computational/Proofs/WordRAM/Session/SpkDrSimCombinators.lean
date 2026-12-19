@@ -1772,7 +1772,7 @@ theorem fw_spqrPrevGetExpr (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT lam
     fun _ => ⟨hc2.1, ite_bool_prop _ (fun _ => trivial) fun _ => ⟨hc3.1, ite_bool_prop _ (fun _ => trivial) fun _ => ⟨hfl.1, hinner.1⟩⟩⟩⟩, ?_, ?_⟩
   · have h1 := heq35.2; have h2 := hlit35.2; have h3 := hc2.2; have h4 := hc2_sub.2; have h5 := hc2_lit.2
     have h6 := hc3.2; have h7 := hc3_add.2; have h8 := hfl.2.1; have h9 := hinner.2.1
-    have := he.2; have := ht.2.1; have := ha.2; have := hc.2; have := hm.2
+    have hwe := he.2; have hwt := ht.2.1; have hwa := ha.2; have hwc := hc.2; have hwm := hm.2
     change ((exprWork ctx.W.f (lExprS entries) ρ + exprWork ctx.W.f (lExprS tail) ρ) +
         (exprWork ctx.W.f (lExprS atIdx) ρ + (exprWork ctx.W.f (lExprS curCtr) ρ + exprWork ctx.W.f (lExprS maxOoo) ρ))) +
         (exprWork ctx.W.f (sessPureOp (.bytesEq 35 35) _) ρ1 +
@@ -1780,15 +1780,36 @@ theorem fw_spqrPrevGetExpr (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT lam
             max 0 (exprWork ctx.W.f (sessPureOp .u32Lt _) ρ1 + max 0 (exprWork ctx.W.f findE ρ1 + exprWork ctx.W.f innerE ρ2)))) ≤ _
     have heq35' : exprWork ctx.W.f (sessPureOp (.bytesEq 35 35) (.pair (.snd (.fst (.var .zero))) (sessPureOp (.bytesLit 35 []) .unit))) ρ1 ≤ 2 ^ 33 + 2 ^ 19 := by
       change _ ≤ (0 + exprWork ctx.W.f (sessPureOp (.bytesLit 35 []) .unit) ρ1) + _ at h1
-      change _ ≤ 0 + _ at h2; omega
+      change _ ≤ 0 + _ at h2
+      generalize exprWork ctx.W.f (sessPureOp (.bytesEq 35 35) _) ρ1 = w1 at h1 ⊢
+      generalize exprWork ctx.W.f (sessPureOp (.bytesLit 35 []) .unit) ρ1 = w2 at h1 h2
+      omega
     have hc2' : exprWork ctx.W.f (sessPureOp .u32Lt (.pair (sessPureOp .u32Sub (.pair (sessPureOp (.u32Lit 0xffffffff#32) .unit) (.snd (.snd (.snd (.var .zero)))))) (.fst (.snd (.var .zero))))) ρ1 ≤ 3 * 2 ^ 19 := by
       change _ ≤ (exprWork ctx.W.f (sessPureOp .u32Sub (.pair (sessPureOp (.u32Lit 0xffffffff#32) .unit) (.snd (.snd (.snd (.var .zero)))))) ρ1 + 0) + _ at h3
       change _ ≤ (exprWork ctx.W.f (sessPureOp (.u32Lit 0xffffffff#32) .unit) ρ1 + 0) + _ at h4
-      change _ ≤ 0 + _ at h5; omega
+      change _ ≤ 0 + _ at h5
+      generalize exprWork ctx.W.f (sessPureOp .u32Lt _) ρ1 = w3 at h3 ⊢
+      generalize exprWork ctx.W.f (sessPureOp .u32Sub _) ρ1 = w4 at h3 h4
+      generalize exprWork ctx.W.f (sessPureOp (.u32Lit 0xffffffff#32) .unit) ρ1 = w5 at h4 h5
+      omega
     have hc3' : exprWork ctx.W.f (sessPureOp .u32Lt (.pair (sessPureOp .u32Add (.pair (.fst (.snd (.var .zero))) (.snd (.snd (.snd (.var .zero)))))) (.fst (.snd (.snd (.var .zero)))))) ρ1 ≤ 2 * 2 ^ 19 := by
       change _ ≤ (exprWork ctx.W.f (sessPureOp .u32Add (.pair (.fst (.snd (.var .zero))) (.snd (.snd (.snd (.var .zero)))))) ρ1 + 0) + _ at h6
-      change _ ≤ (0 + 0) + _ at h7; omega
-    dsimp only [findE] at h8 ⊢; simp only [Nat.zero_max]; omega
+      change _ ≤ (0 + 0) + _ at h7
+      generalize exprWork ctx.W.f (sessPureOp .u32Lt _) ρ1 = w6 at h6 ⊢
+      generalize exprWork ctx.W.f (sessPureOp .u32Add _) ρ1 = w7 at h6 h7
+      omega
+    simp only [Nat.zero_max]
+    generalize exprWork ctx.W.f (lExprS entries) ρ = we at hwe ⊢
+    generalize exprWork ctx.W.f (lExprS tail) ρ = wt at hwt ⊢
+    generalize exprWork ctx.W.f (lExprS atIdx) ρ = wa at hwa ⊢
+    generalize exprWork ctx.W.f (lExprS curCtr) ρ = wc at hwc ⊢
+    generalize exprWork ctx.W.f (lExprS maxOoo) ρ = wm at hwm ⊢
+    generalize exprWork ctx.W.f (sessPureOp (.bytesEq 35 35) _) ρ1 = w1 at heq35' ⊢
+    generalize exprWork ctx.W.f (sessPureOp .u32Lt (.pair (sessPureOp .u32Sub _) _)) ρ1 = w2 at hc2' ⊢
+    generalize exprWork ctx.W.f (sessPureOp .u32Lt (.pair (sessPureOp .u32Add _) _)) ρ1 = w3 at hc3' ⊢
+    generalize exprWork ctx.W.f findE ρ1 = w8 at h8 ⊢
+    generalize exprWork ctx.W.f innerE ρ2 = w9 at h9 ⊢
+    omega
   · change Sat (aEnc ℓ Pt) (.opt (.prod (.list spqrPrevEntryT) BV256)) _
       (if _ = true then none else if _ = true then none else if _ = true then none else innerE.eval ρ2)
     exact ite_bool_cases _ _ _ (P := Sat (aEnc ℓ Pt) _ _) (fun _ => trivial)
@@ -1945,16 +1966,25 @@ theorem fw_spqrPrevGcExpr (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT lam)
       fun _ => ⟨hc_sub.1, hfl1.1, hfl2.1, hfl3.1⟩⟩⟩, ?_, ?_⟩
   · have hlt := hc_lt.2; have hsub := hc_sub.2
     have h1 := hfl1.2.1; have h2 := hfl2.2.1; have h3 := hfl3.2.1
-    have := he.2; have := hc.2; have := hm.2; have := ht.2
+    have hwe := he.2; have hwc := hc.2; have hwm := hm.2; have hwt := ht.2
     change ((0 + exprWork ctx.W.f (lExprS entries) ρ) +
         (exprWork ctx.W.f (lExprS curKey) ρ + (exprWork ctx.W.f (lExprS maxOoo) ρ + exprWork ctx.W.f (lExprS trimSize) ρ))) +
         (0 + (0 + max 0 (exprWork ctx.W.f (sessPureOp .u32Lt _) ρ2 +
           max 0 (exprWork ctx.W.f (sessPureOp .u32Sub _) ρ2 +
             (exprWork ctx.W.f loop1E ρ3 + (exprWork ctx.W.f loop2E ρ4 + exprWork ctx.W.f loop3E ρ5)))))) ≤ _
-    dsimp only [loop1E, loop2E, loop3E] at h1 h2 h3 ⊢
     change exprWork ctx.W.f (sessPureOp .u32Lt _) ρ2 ≤ 0 + 2 ^ 19 at hlt
     change exprWork ctx.W.f (sessPureOp .u32Sub _) ρ2 ≤ 0 + 2 ^ 19 at hsub
-    simp only [Nat.zero_max]; omega
+    simp only [Nat.zero_max]
+    generalize exprWork ctx.W.f (lExprS entries) ρ = we at hwe ⊢
+    generalize exprWork ctx.W.f (lExprS curKey) ρ = wc at hwc ⊢
+    generalize exprWork ctx.W.f (lExprS maxOoo) ρ = wm at hwm ⊢
+    generalize exprWork ctx.W.f (lExprS trimSize) ρ = wt at hwt ⊢
+    generalize exprWork ctx.W.f (sessPureOp .u32Lt _) ρ2 = wlt at hlt ⊢
+    generalize exprWork ctx.W.f (sessPureOp .u32Sub _) ρ2 = wsub at hsub ⊢
+    generalize exprWork ctx.W.f loop1E ρ3 = w1 at h1 ⊢
+    generalize exprWork ctx.W.f loop2E ρ4 = w2 at h2 ⊢
+    generalize exprWork ctx.W.f loop3E ρ5 = w3 at h3 ⊢
+    omega
   · change Sat (aEnc ℓ Pt) (.opt (.list spqrPrevEntryT)) (4201, ((1, 32), (1, 256)))
       (if _ = true then some esTake else if _ = true then none else some (loop3E.eval ρ5).2)
     exact ite_bool_cases _ _ _ (P := Sat (aEnc ℓ Pt) _ _) (fun _ => ⟨hes_len, fun x _ => sat_spqrPrevEntry_any x⟩)
@@ -2066,6 +2096,11 @@ theorem GhostSnapTightW.mono {ℓ : ℕ} {Pt : Type} [BitCodec Pt] {ep₁ ep₂ 
   ⟨⟨hg.1.1, hg.1.2.1.trans hle, fun ep hep => (hg.1.2.2.1 ep hep).trans hle,
     hg.1.2.2.2.1, hg.1.2.2.2.2⟩, hg.2⟩
 
+private theorem sat_prod_right {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
+    {A B : Ty (atomicSig ℓ Pt)} {sa : Shp A} {sb₁ sb₂ : Shp B}
+    {x : (Ty.prod A B).denote} (h : Sat (aEnc ℓ Pt) (.prod A B) (sa, sb₁) x)
+    (hb : Sat (aEnc ℓ Pt) B sb₂ x.2) : Sat (aEnc ℓ Pt) (.prod A B) (sa, sb₂) x := ⟨h.1, hb⟩
+
 theorem ok_ghostStateSplit_tight {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
     [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
     {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
@@ -2079,11 +2114,16 @@ theorem ok_ghostStateSplit_tight {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decida
   ok_pureOp ctx .ghostStateSplit eg hg fun _ g _ ⟨hgwf, hpq⟩ _ => by
     obtain ⟨hio, hfio⟩ := ghostSnapWFW_ioW_split (ℓ := ℓ) (Pt := Pt) ctx.hw64 ctx.hw192 hep144 hgwf
     have hs0 := ghostSnapWFW_sat_parts (ℓ := ℓ) (Pt := Pt) hgwf
-    exact ⟨hfio, ghostSnapWFW_valFitsW_parts ctx.hw64 hepFit hgwf,
-      by change 1600 * 16 + 1600 * (atomicPureOps ℓ Pt).ioW .ghostStateSplit g ≤ 2 ^ 33; omega,
-      ⟨hs0.1, hs0.2.1, hs0.2.2.1, hs0.2.2.2.1, hs0.2.2.2.2.1, hs0.2.2.2.2.2.1,
-       hs0.2.2.2.2.2.2.1, hs0.2.2.2.2.2.2.2.1, hs0.2.2.2.2.2.2.2.2.1,
-       hs0.2.2.2.2.2.2.2.2.2.1, hs0.2.2.2.2.2.2.2.2.2.2.1, hpq⟩⟩
+    refine ⟨hfio, ghostSnapWFW_valFitsW_parts ctx.hw64 hepFit hgwf,
+      (show ∀ x : ℕ, x ≤ 2 ^ 22 → 1600 * 16 + 1600 * x ≤ 2 ^ 33 from fun _ _ => by omega) _ hio, ?_⟩
+    dsimp only [ghostPartsT, ghostJoinPartsShpW]
+    dsimp only [ghostPartsT, Computational.Proofs.WordRAM.Session.SpkSessOKLib.ghostSnapPartsShpW] at hs0
+    change Sat (aEnc ℓ Pt) _ _ (ghostSplitEval g)
+    exact sat_prod_right hs0 (sat_prod_right hs0.2 (sat_prod_right hs0.2.2
+      (sat_prod_right hs0.2.2.2 (sat_prod_right hs0.2.2.2.2 (sat_prod_right hs0.2.2.2.2.2
+        (sat_prod_right hs0.2.2.2.2.2.2 (sat_prod_right hs0.2.2.2.2.2.2.2
+          (sat_prod_right hs0.2.2.2.2.2.2.2.2 (sat_prod_right hs0.2.2.2.2.2.2.2.2.2
+            (sat_prod_right hs0.2.2.2.2.2.2.2.2.2.2 hpq))))))))))
 
 theorem ok_ghostStateJoin_tight {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
     [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}

@@ -85,7 +85,7 @@ open _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf (
   samplePrim_msgKeys80_eval)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK (
   AuthKindFuels roBothAvlTy emptyRoBothAvlE authQueryAtomicTy authSendQAtomicTy authRecvQAtomicTy
-  authRespAtomicTy aNoneAtomicE syncRoBothC)
+  authRespAtomicTy aNoneAtomicE syncRoBothC dispatchAuthQ)
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreKSimBase (
   authSimPred authSimBounds instDecidablePredAuthSimPred AuthCounterInv
   atomRoCache atomRootRoCache RoBothShadowRel CacheStepAtMostOne
@@ -916,6 +916,60 @@ private theorem projVal_preKeyMsgV (msg : PreKeyMsg) :
   cases msg with | mk h _ _ _ =>
     cases h with | mk _ _ _ opkId? _ _ =>
       cases opkId? <;> rfl
+
+private theorem eval_bind_eq {ι : Type} {T : OracleSpec ι} {I : _root_.ReductionDsl.Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {A B : Ty pqAtomicSig}
+    (c : Comp pqAtomicOps I Γ A) (k : Comp pqAtomicOps I (A :: Γ) B) (ρ : Env Γ) :
+    (Comp.bind c k).eval ρ = c.eval ρ >>= fun a => k.eval (.cons a ρ) := rfl
+
+private theorem eval_bind_ret_eq {ι : Type} {T : OracleSpec ι} {I : _root_.ReductionDsl.Iface pqAtomicSig T}
+    {Γ : List (Ty pqAtomicSig)} {A B : Ty pqAtomicSig}
+    (c : Comp pqAtomicOps I Γ A) (e : Expr pqAtomicOps (A :: Γ) B) (ρ : Env Γ) :
+    (Comp.bind c (.ret e)).eval ρ = c.eval ρ >>= fun a => pure (e.eval (.cons a ρ)) := rfl
+
+private theorem dispatchAuthQ_bind_eq_of_arms {ι : Type} {T : OracleSpec ι}
+    {I : _root_.ReductionDsl.Iface pqAtomicSig T} {S : Setup} {St Out : Ty pqAtomicSig} {β : Type}
+    {a1 a2 : Comp pqAtomicOps I (.nat :: [St, authQueryAtomicTy]) Out}
+    {a3 : Comp pqAtomicOps I (.prod .nat .nat :: [St, authQueryAtomicTy]) Out}
+    {a4 : Comp pqAtomicOps I (.prod .nat (.prod .nat .nat) :: [St, authQueryAtomicTy]) Out}
+    {a5 a6 : Comp pqAtomicOps I (authSendQAtomicTy :: [St, authQueryAtomicTy]) Out}
+    {a7 a8 : Comp pqAtomicOps I (authRecvQAtomicTy :: [St, authQueryAtomicTy]) Out}
+    {a9 : Comp pqAtomicOps I (PB 192 :: [St, authQueryAtomicTy]) Out}
+    {a10 : Comp pqAtomicOps I (.prod (PB 32) (PB 32) :: [St, authQueryAtomicTy]) Out}
+    {a11 : Comp pqAtomicOps I (.unit :: [St, authQueryAtomicTy]) Out}
+    {a12 : Comp pqAtomicOps I (PB 32 :: [St, authQueryAtomicTy]) Out}
+    (sA : St.denote) (t : AuthQuery S) (kA : Out.denote → OracleComp T β)
+    (rhs : AuthQuery S → OracleComp T β)
+    (h1 : ∀ u, t = .initPrin u → a1.eval (.cons u.val (.cons sA (.cons ((authCodec S).qenc (.initPrin u)) .nil))) >>= kA = rhs (.initPrin u))
+    (h2 : ∀ u, t = .corruptIK u → a2.eval (.cons u.val (.cons sA (.cons ((authCodec S).qenc (.corruptIK u)) .nil))) >>= kA = rhs (.corruptIK u))
+    (h3 : ∀ u j, t = .genSPK u j → a3.eval (.cons (u.val, j.val) (.cons sA (.cons ((authCodec S).qenc (.genSPK u j)) .nil))) >>= kA = rhs (.genSPK u j))
+    (h4 : ∀ u j o, t = .genOPK u j o → a4.eval (.cons (u.val, (j.val, o.val)) (.cons sA (.cons ((authCodec S).qenc (.genOPK u j o)) .nil))) >>= kA = rhs (.genOPK u j o))
+    (h5 : ∀ u i bu m0 m1, t = .sendOPK u i bu m0 m1 → a5.eval (.cons (u.val, (i.val, (_root_.ReductionDsl.bundleV bu, (m0, m1)))) (.cons sA (.cons ((authCodec S).qenc (.sendOPK u i bu m0 m1)) .nil))) >>= kA = rhs (.sendOPK u i bu m0 m1))
+    (h6 : ∀ u i bu m0 m1, t = .sendNoOPK u i bu m0 m1 → a6.eval (.cons (u.val, (i.val, (_root_.ReductionDsl.bundleV bu, (m0, m1)))) (.cons sA (.cons ((authCodec S).qenc (.sendNoOPK u i bu m0 m1)) .nil))) >>= kA = rhs (.sendNoOPK u i bu m0 m1))
+    (h7 : ∀ k j o msg, t = .recvOPK k j o msg → a7.eval (.cons (k.val, (j.val, (o.val, _root_.SignalPqxdh.Costed.preKeyMsgV msg))) (.cons sA (.cons ((authCodec S).qenc (.recvOPK k j o msg)) .nil))) >>= kA = rhs (.recvOPK k j o msg))
+    (h8 : ∀ k j l msg, t = .recvNoOPK k j l msg → a8.eval (.cons (k.val, (j.val, (l.val, _root_.SignalPqxdh.Costed.preKeyMsgV msg))) (.cons sA (.cons ((authCodec S).qenc (.recvNoOPK k j l msg)) .nil))) >>= kA = rhs (.recvNoOPK k j l msg))
+    (h9 : ∀ sec, t = .roQuery sec → a9.eval (.cons sec (.cons sA (.cons ((authCodec S).qenc (.roQuery sec)) .nil))) >>= kA = rhs (.roQuery sec))
+    (h10 : ∀ rk dh, t = .roRootQuery rk dh → a10.eval (.cons (rk, dh) (.cons sA (.cons ((authCodec S).qenc (.roRootQuery rk dh)) .nil))) >>= kA = rhs (.roRootQuery rk dh))
+    (h11 : t = .revealDhSecrets → a11.eval (.cons () (.cons sA (.cons ((authCodec S).qenc .revealDhSecrets) .nil))) >>= kA = rhs .revealDhSecrets)
+    (h12 : ∀ sk, t = .registerKey sk → a12.eval (.cons sk (.cons sA (.cons ((authCodec S).qenc (.registerKey sk)) .nil))) >>= kA = rhs (.registerKey sk)) :
+    (dispatchAuthQ (.var (.succ .zero)) a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12).eval
+      (.cons sA (.cons ((authCodec S).qenc t) .nil)) >>= kA = rhs t := by
+  refine (congrArg (· >>= kA) (dispatchAuthQ_eval_qenc
+    (qE := (.var (.succ .zero) : Expr pqAtomicOps [St, authQueryAtomicTy] authQueryAtomicTy))
+    (.cons sA (.cons ((authCodec S).qenc t) .nil)) t rfl a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12)).trans ?_
+  cases t with
+  | initPrin u => exact h1 u rfl
+  | corruptIK u => exact h2 u rfl
+  | genSPK u j => exact h3 u j rfl
+  | genOPK u j o => exact h4 u j o rfl
+  | sendOPK u i bu m0 m1 => exact h5 u i bu m0 m1 rfl
+  | sendNoOPK u i bu m0 m1 => exact h6 u i bu m0 m1 rfl
+  | recvOPK k j o msg => exact h7 k j o msg rfl
+  | recvNoOPK k j l msg => exact h8 k j l msg rfl
+  | roQuery sec => exact h9 sec rfl
+  | roRootQuery rk dh => exact h10 rk dh rfl
+  | revealDhSecrets => exact h11 rfl
+  | registerKey sk => exact h12 sk rfl
 
 private theorem ckSendKindHandleC_sim (S : Setup) (b : QueryBudget)
     (secb : Bool) (idx : ℕ) (chal : Bytes × Bytes)
@@ -2445,32 +2499,28 @@ private theorem mkSendKindHandleC_sim (S : Setup) (b : QueryBudget)
   have hF_ro : (AuthKindFuels.ofBudget S b).K_ro = F.K_ro := rfl
   have hF_cap : (AuthKindFuels.ofBudget S b).K_cap = F.K_cap := rfl
   unfold mkSendKindHandleC
-  refine (congrArg (· >>= kA) (dispatchAuthQ_eval_qenc
-    (qE := (.var (.succ .zero) : Expr pqAtomicOps [mkSendShadowStTy, authQueryAtomicTy] authQueryAtomicTy))
-    (.cons sA (.cons ((authCodec S).qenc t) .nil)) t rfl _ _ _ _ _ _ _ _ _ _ _ _)).trans ?_
-  cases t with
-  | initPrin u =>
+  refine dispatchAuthQ_bind_eq_of_arms (I := aiPrfMk.toIface) (Out := .prod authRespAtomicTy mkSendShadowStTy)
+    sA t kA (fun t => prfMkSendStepChal S idx t mkSt >>= kS)
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  · intro u ht; subst ht
     have hOn : authSimPred S 0 (.initPrin u) := trivial
     have hBnd := hInv.counter.online_step_bounds hOn hroom
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc]
     exact mkSendBaseArmC_sim (fun mst u => m5InitPrin1KeyB true F.K_on mst u)
       c sA mkSt (.initPrin u) u.val ((authCodec S).qenc (.initPrin u))
       hInv hOn (fun _ h => by cases h) (fun _ _ h => by cases h) hroom
       (m5InitPrin1KeyB_eval true S F.K_on _ _ _ mkSt.mst u rfl rfl
         (Nat.le_trans hInv.m5_inv.lists.principals_le (by omega))) kA kS hK
-  | corruptIK u =>
+  · intro u ht; subst ht
     have hOn : authSimPred S 0 (.corruptIK u) := trivial
     have hBnd := hInv.counter.online_step_bounds hOn hroom
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc]
     exact mkSendBaseArmC_sim (fun mst u => m5CorruptB true F.K_on mst u)
       c sA mkSt (.corruptIK u) u.val ((authCodec S).qenc (.corruptIK u))
       hInv hOn (fun _ h => by cases h) (fun _ _ h => by cases h) hroom
       (m5CorruptB_eval true S F.K_on _ _ _ mkSt.mst u rfl rfl
         (Nat.le_trans hInv.m5_inv.lists.principals_le (by omega))) kA kS hK
-  | genSPK u j =>
+  · intro u j ht; subst ht
     have hOn : authSimPred S 0 (.genSPK u j) := trivial
     have hBnd := hInv.counter.online_step_bounds hOn hroom
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc]
     exact mkSendBaseArmC_sim (fun mst x => m5GenSpkB true F.K_on mst x)
       c sA mkSt (.genSPK u j) (u.val, j.val)
       ((authCodec S).qenc (.genSPK u j))
@@ -2478,131 +2528,16 @@ private theorem mkSendKindHandleC_sim (S : Setup) (b : QueryBudget)
       (m5GenSpkB_eval true S F.K_on _ _ _ mkSt.mst u j rfl rfl
         (Nat.le_trans hInv.m5_inv.lists.principals_le (by omega))
         (Nat.le_trans hInv.m5_inv.lists.spkBundles_le (by omega))) kA kS hK
-  | genOPK u j o =>
+  · intro u j o ht; subst ht
     have hOn : authSimPred S 0 (.genOPK u j o) := trivial
     have hBnd := hInv.counter.online_step_bounds hOn hroom
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc]
     exact mkSendBaseArmC_sim (fun mst x => m5GenOpkB true F.K_on mst x)
       c sA mkSt (.genOPK u j o) (u.val, (j.val, o.val))
       ((authCodec S).qenc (.genOPK u j o))
       hInv hOn (fun _ h => by cases h) (fun _ _ h => by cases h) hroom
       (m5GenOpkB_eval true S F.K_on _ _ _ mkSt.mst u j o rfl rfl
         (Nat.le_trans hInv.m5_inv.lists.opkEntries_le (by omega))) kA kS hK
-  | registerKey sk =>
-    have hOn : authSimPred S 0 (.registerKey sk) := trivial
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc]
-    exact mkSendBaseArmC_sim (fun mst sk => m5RegisterB true mst sk)
-      c sA mkSt (.registerKey sk) sk
-      ((authCodec S).qenc (.registerKey sk))
-      hInv hOn (fun _ h => by cases h) (fun _ _ h => by cases h) hroom
-      (m5RegisterB_eval true S _ _ _ mkSt.mst sk rfl rfl) kA kS hK
-  | revealDhSecrets =>
-    have hC' := hInv.counter.bump .revealDhSecrets hroom
-    have hGe0 : c 0 ≤ bumpPred (authSimPred S) c .revealDhSecrets 0 := by
-      simp [bumpPred_apply]
-    have hGe1 : c 1 ≤ bumpPred (authSimPred S) c .revealDhSecrets 1 := by
-      simp [bumpPred_apply]
-    have hGe2 : c 2 ≤ bumpPred (authSimPred S) c .revealDhSecrets 2 := by
-      simp [bumpPred_apply]
-    have hStep : prfMkSendStepChal S idx .revealDhSecrets mkSt = pure (.noneResp, mkSt) := by
-      simp [prfMkSendStepChal, stepAuthM5OtherPrim, embedPrim]
-    rw [hStep, pure_bind]
-    simp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, Comp.eval,
-      Expr.eval]
-    exact hK _ (.noneResp, mkSt) rfl
-      ⟨hInv.val_eq, hC', Nat.le_trans hInv.slots_le hGe0,
-        hInv.m5_inv.mono hGe0 (by omega) (by omega)⟩
-  | roQuery sec =>
-    have hRo : authSimPred S 1 (.roQuery sec) := trivial
-    have hBnd := hInv.counter.ro_step_bounds hRo hroom
-    have hC' := hInv.counter.bump (.roQuery sec) hroom
-    have hBump0 : bumpPred (authSimPred S) c (.roQuery sec) 0 = c 0 := by
-      simp [bumpPred_apply, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]
-    have hBump1 : bumpPred (authSimPred S) c (.roQuery sec) 1 = c 1 + 1 := by
-      simp [bumpPred_apply, hRo]
-    have hBump2 : bumpPred (authSimPred S) c (.roQuery sec) 2 = c 2 := by
-      simp [bumpPred_apply, authSimPred, _root_.SignalPqxdh.isAuthRoRootQuery]
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, mkSendArm_roQuery, Comp.eval]
-    refine (bind_assoc _ _ _).trans ?_
-    refine (bind_congr_mk fun pA => pure_bind _ _).trans ?_
-    have hSim := roM5ShadowArmC_sim_bind (I := pqChalIface msgKeyPrfOracle) (A := aiPrfMk) rfl
-      (S := S) true F.K_cap (.pair (mkAtomMstE (.fst .v1)) (.snd .v1)) .v0
-      (.cons (t := PB 192) sec (.cons sA (.cons ((authCodec S).qenc (.roQuery sec)) .nil)))
-      mkSt.mst (sA.1.2.2.2.2, sA.2) sec rfl rfl hInv.m5_inv (by omega)
-      (fun pA => kA (pA.1, (mkAtomRebuildShadowE (.fst .v2) (.snd .v0)).eval
-        (.cons pA (.cons (t := PB 192) sec (.cons sA (.cons ((authCodec S).qenc (.roQuery sec)) .nil))))))
-      (fun pS => kS (pS.1, { mkSt with mst := pS.2 }))
-      (fun pA pS hR hInvM => by
-        refine hK _ (pS.1, { mkSt with mst := pS.2 }) hR ?_
-        have hVal' : (mkAtomRebuildShadowE (.fst .v2) (.snd .v0)).eval
-            (.cons pA (.cons (t := PB 192) sec (.cons sA (.cons ((authCodec S).qenc (.roQuery sec)) .nil)))) =
-            (embedVal mkSendStTy (mkSendStToVal secb idx { mkSt with mst := pS.2 }), pA.2.2) := by
-          simp only [Expr.v0, Expr.v2, Expr.eval, Env.get,
-            hInv.val_eq, hInvM.val_eq, embedVal_mkSendSt]
-        refine ⟨by rw [hVal'], hC', by rw [hBump0]; exact hInv.slots_le, ?_⟩
-        rw [hVal', hBump0, hBump1, hBump2]
-        exact ⟨rfl, hInvM.lists.mono (le_refl _) (by omega) (le_refl _),
-          by simpa only [embedVal_mkSendSt, hInvM.val_eq] using hInvM.ro_shadow⟩)
-    dsimp only [F, authCodec, _root_.SignalPqxdh.Costed.authQenc] at hSim
-    refine hSim.trans ?_
-    simp only [prfMkSendStepChal, stepAuthM5OtherPrim, pqChalIface_liftP_eq, fgEmbedPrim_eq,
-      bind_assoc, pure_bind]
-    cases mkSt.mst.hyb.base.hasWonAuth with
-    | true =>
-      simp only [Bool.and_self, ↓reduceIte, embedPrim]
-      exact pure_bind _ _
-    | false =>
-      simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-      refine (bind_assoc _ _ _).trans ((bind_congr_mk fun _ => pure_bind _ _).trans ?_)
-      symm
-      exact (congrArg (· >>= _) (embedPrim_bind _ _)).trans
-        ((bind_assoc _ _ _).trans (bind_congr_mk fun _ => pure_bind _ _))
-  | roRootQuery rk dh =>
-    have hRt : authSimPred S 2 (.roRootQuery rk dh) := trivial
-    have hBnd := hInv.counter.roRoot_step_bounds hRt hroom
-    have hC' := hInv.counter.bump (.roRootQuery rk dh) hroom
-    have hBump0 : bumpPred (authSimPred S) c (.roRootQuery rk dh) 0 = c 0 := by
-      simp [bumpPred_apply, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]
-    have hBump1 : bumpPred (authSimPred S) c (.roRootQuery rk dh) 1 = c 1 := by
-      simp [bumpPred_apply, authSimPred, _root_.SignalPqxdh.isAuthRoQuery]
-    have hBump2 : bumpPred (authSimPred S) c (.roRootQuery rk dh) 2 = c 2 + 1 := by
-      simp [bumpPred_apply, hRt]
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, mkSendArm_roRootQuery, Comp.eval]
-    refine (bind_assoc _ _ _).trans ?_
-    refine (bind_congr_mk fun pA => pure_bind _ _).trans ?_
-    have hSim := roRootM5ShadowArmC_sim_bind (I := pqChalIface msgKeyPrfOracle) (A := aiPrfMk) rfl
-      (S := S) true F.K_cap (.pair (mkAtomMstE (.fst .v1)) (.snd .v1)) .v0
-      (.cons (t := .prod (PB 32) (PB 32)) (rk, dh) (.cons sA (.cons ((authCodec S).qenc (.roRootQuery rk dh)) .nil)))
-      mkSt.mst (sA.1.2.2.2.2, sA.2) rk dh rfl rfl hInv.m5_inv (by omega)
-      (fun pA => kA (pA.1, (mkAtomRebuildShadowE (.fst .v2) (.snd .v0)).eval
-        (.cons pA (.cons (t := .prod (PB 32) (PB 32)) (rk, dh) (.cons sA (.cons ((authCodec S).qenc (.roRootQuery rk dh)) .nil))))))
-      (fun pS => kS (pS.1, { mkSt with mst := pS.2 }))
-      (fun pA pS hR hInvM => by
-        refine hK _ (pS.1, { mkSt with mst := pS.2 }) hR ?_
-        have hVal' : (mkAtomRebuildShadowE (.fst .v2) (.snd .v0)).eval
-            (.cons pA (.cons (t := .prod (PB 32) (PB 32)) (rk, dh) (.cons sA (.cons ((authCodec S).qenc (.roRootQuery rk dh)) .nil)))) =
-            (embedVal mkSendStTy (mkSendStToVal secb idx { mkSt with mst := pS.2 }), pA.2.2) := by
-          simp only [Expr.v0, Expr.v2, Expr.eval, Env.get,
-            hInv.val_eq, hInvM.val_eq, embedVal_mkSendSt]
-        refine ⟨by rw [hVal'], hC', by rw [hBump0]; exact hInv.slots_le, ?_⟩
-        rw [hVal', hBump0, hBump1, hBump2]
-        exact ⟨rfl, hInvM.lists.mono (le_refl _) (le_refl _) (by omega),
-          by simpa only [embedVal_mkSendSt, hInvM.val_eq] using hInvM.ro_shadow⟩)
-    dsimp only [F, authCodec, _root_.SignalPqxdh.Costed.authQenc] at hSim
-    refine hSim.trans ?_
-    simp only [prfMkSendStepChal, stepAuthM5OtherPrim, pqChalIface_liftP_eq, fgEmbedPrim_eq,
-      bind_assoc, pure_bind]
-    cases mkSt.mst.hyb.base.hasWonAuth with
-    | true =>
-      simp only [Bool.and_self, ↓reduceIte, embedPrim]
-      exact pure_bind _ _
-    | false =>
-      simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-      refine (bind_assoc _ _ _).trans ((bind_congr_mk fun _ => pure_bind _ _).trans ?_)
-      symm
-      exact (congrArg (· >>= _) (embedPrim_bind _ _)).trans
-        ((bind_assoc _ _ _).trans (bind_congr_mk fun _ => pure_bind _ _))
-  | sendOPK u i bu m0 m1 =>
+  · intro u i bu m0 m1 ht; subst ht
     have hOn : authSimPred S 0 (.sendOPK u i bu m0 m1) := trivial
     have hBnd := hInv.counter.online_step_bounds hOn hroom
     have hC' := hInv.counter.bump (.sendOPK u i bu m0 m1) hroom
@@ -2612,7 +2547,8 @@ private theorem mkSendKindHandleC_sim (S : Setup) (b : QueryBudget)
       simp [bumpPred_apply, authSimPred, _root_.SignalPqxdh.isAuthRoQuery]
     have hBump2 : bumpPred (authSimPred S) c (.sendOPK u i bu m0 m1) 2 = c 2 := by
       simp [bumpPred_apply, authSimPred, _root_.SignalPqxdh.isAuthRoRootQuery]
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, mkSendArm_send, Comp.eval]
+    dsimp only [mkSendArm_send]
+    erw [eval_bind_eq]
     refine (bind_assoc _ _ _).trans ?_
     refine (congrArg (· >>= _) (liftM5Comp1_eval_tlPrfMk _ _ _)).trans ?_
     have hProj : ∀ qAtom : authQueryAtomicTy.denote,
@@ -2627,7 +2563,8 @@ private theorem mkSendKindHandleC_sim (S : Setup) (b : QueryBudget)
         exact projVal_embedVal _ _
       · simp only [Expr.v0, Expr.eval, Env.get]
         exact Prod.ext rfl (Prod.ext rfl (Prod.ext (projVal_bundleV bu) rfl))
-    rw [hProj, mkSendLegSendC_eval_opk S F.K_on F.K_ro secb idx mkSt u i bu m0 m1
+    erw [hProj]
+    rw [mkSendLegSendC_eval_opk S F.K_on F.K_ro secb idx mkSt u i bu m0 m1
       (hInv.m5_inv.lists.mono (by omega) (by omega) (by omega))]
     refine (bind_map_left _ _ _).trans ((bind_map_left _ _ _).trans ?_)
     refine bind_congr_of_forall_mem_support_mk _ fun pS hpS => ?_
@@ -2661,13 +2598,12 @@ private theorem mkSendKindHandleC_sim (S : Setup) (b : QueryBudget)
         (.cons (t := authSendQAtomicTy) (u.val, (i.val, (_root_.ReductionDsl.bundleV bu, (m0, m1))))
           (.cons sA (.cons ((authCodec S).qenc (.sendOPK u i bu m0 m1)) .nil))))
       hRel0 rfl rfl hLists' hRoS hRtS (by omega) (by omega)
-    dsimp only [F, authCodec, _root_.SignalPqxdh.Costed.authQenc] at hSync
     refine (congrArg (· >>= kA) hSync).trans ((pure_bind _ _).trans ?_)
     refine hK _ pS (rdec_embed_authResp S (.sendOPK u i bu m0 m1) pS.1)
       ⟨rfl, hC', by rw [hBump0]; exact Nat.le_trans hSlots' (Nat.succ_le_succ hInv.slots_le), ?_⟩
     rw [hBump0, hBump1, hBump2]
     exact ⟨rfl, hM5'.lists.mono (le_refl _) (by omega) (by omega), hM5'.ro_shadow⟩
-  | sendNoOPK u i bu m0 m1 =>
+  · intro u i bu m0 m1 ht; subst ht
     have hOn : authSimPred S 0 (.sendNoOPK u i bu m0 m1) := trivial
     have hBnd := hInv.counter.online_step_bounds hOn hroom
     have hC' := hInv.counter.bump (.sendNoOPK u i bu m0 m1) hroom
@@ -2677,7 +2613,8 @@ private theorem mkSendKindHandleC_sim (S : Setup) (b : QueryBudget)
       simp [bumpPred_apply, authSimPred, _root_.SignalPqxdh.isAuthRoQuery]
     have hBump2 : bumpPred (authSimPred S) c (.sendNoOPK u i bu m0 m1) 2 = c 2 := by
       simp [bumpPred_apply, authSimPred, _root_.SignalPqxdh.isAuthRoRootQuery]
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, mkSendArm_send, Comp.eval]
+    dsimp only [mkSendArm_send]
+    erw [eval_bind_eq]
     refine (bind_assoc _ _ _).trans ?_
     refine (congrArg (· >>= _) (liftM5Comp1_eval_tlPrfMk _ _ _)).trans ?_
     have hProj : ∀ qAtom : authQueryAtomicTy.denote,
@@ -2692,7 +2629,8 @@ private theorem mkSendKindHandleC_sim (S : Setup) (b : QueryBudget)
         exact projVal_embedVal _ _
       · simp only [Expr.v0, Expr.eval, Env.get]
         exact Prod.ext rfl (Prod.ext rfl (Prod.ext (projVal_bundleV bu) rfl))
-    rw [hProj, mkSendLegSendC_eval_noOpk S F.K_on F.K_ro secb idx mkSt u i bu m0 m1
+    erw [hProj]
+    rw [mkSendLegSendC_eval_noOpk S F.K_on F.K_ro secb idx mkSt u i bu m0 m1
       (hInv.m5_inv.lists.mono (by omega) (by omega) (by omega))]
     refine (bind_map_left _ _ _).trans ((bind_map_left _ _ _).trans ?_)
     refine bind_congr_of_forall_mem_support_mk _ fun pS hpS => ?_
@@ -2726,13 +2664,12 @@ private theorem mkSendKindHandleC_sim (S : Setup) (b : QueryBudget)
         (.cons (t := authSendQAtomicTy) (u.val, (i.val, (_root_.ReductionDsl.bundleV bu, (m0, m1))))
           (.cons sA (.cons ((authCodec S).qenc (.sendNoOPK u i bu m0 m1)) .nil))))
       hRel0 rfl rfl hLists' hRoS hRtS (by omega) (by omega)
-    dsimp only [F, authCodec, _root_.SignalPqxdh.Costed.authQenc] at hSync
     refine (congrArg (· >>= kA) hSync).trans ((pure_bind _ _).trans ?_)
     refine hK _ pS (rdec_embed_authResp S (.sendNoOPK u i bu m0 m1) pS.1)
       ⟨rfl, hC', by rw [hBump0]; exact Nat.le_trans hSlots' (Nat.succ_le_succ hInv.slots_le), ?_⟩
     rw [hBump0, hBump1, hBump2]
     exact ⟨rfl, hM5'.lists.mono (le_refl _) (by omega) (by omega), hM5'.ro_shadow⟩
-  | recvOPK k j o msg =>
+  · intro k j o msg ht; subst ht
     have hOn : authSimPred S 0 (.recvOPK k j o msg) := trivial
     have hBnd := hInv.counter.online_step_bounds hOn hroom
     have hC' := hInv.counter.bump (.recvOPK k j o msg) hroom
@@ -2742,7 +2679,8 @@ private theorem mkSendKindHandleC_sim (S : Setup) (b : QueryBudget)
       simp [bumpPred_apply, authSimPred, _root_.SignalPqxdh.isAuthRoQuery]
     have hBump2 : bumpPred (authSimPred S) c (.recvOPK k j o msg) 2 = c 2 := by
       simp [bumpPred_apply, authSimPred, _root_.SignalPqxdh.isAuthRoRootQuery]
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, mkSendArm_recv, Comp.eval]
+    dsimp only [mkSendArm_recv]
+    erw [eval_bind_eq]
     refine (bind_assoc _ _ _).trans ?_
     refine (congrArg (· >>= _) (liftM5Comp1_eval_tlPrfMk _ _ _)).trans ?_
     have hProj : ∀ qAtom : authQueryAtomicTy.denote,
@@ -2757,7 +2695,8 @@ private theorem mkSendKindHandleC_sim (S : Setup) (b : QueryBudget)
         exact projVal_embedVal _ _
       · simp only [Expr.v0, Expr.eval, Env.get]
         exact Prod.ext rfl (Prod.ext rfl (Prod.ext rfl (projVal_preKeyMsgV msg)))
-    rw [hProj, mkSendLegRecvC_eval_opk S F.K_on F.K_ro secb idx mkSt k j o msg
+    erw [hProj]
+    rw [mkSendLegRecvC_eval_opk S F.K_on F.K_ro secb idx mkSt k j o msg
       (Nat.le_trans hInv.slots_le (by omega))
       (hInv.m5_inv.lists.mono (by omega) (by omega) (by omega))]
     refine (bind_map_left _ _ _).trans ((bind_map_left _ _ _).trans ?_)
@@ -2797,13 +2736,12 @@ private theorem mkSendKindHandleC_sim (S : Setup) (b : QueryBudget)
         (.cons (t := authRecvQAtomicTy) (k.val, (j.val, (o.val, _root_.SignalPqxdh.Costed.preKeyMsgV msg)))
           (.cons sA (.cons ((authCodec S).qenc (.recvOPK k j o msg)) .nil))))
       hRel0 rfl rfl hLists' hRoS hRtS (by omega) (by omega)
-    dsimp only [F, authCodec, _root_.SignalPqxdh.Costed.authQenc] at hSync
     refine (congrArg (· >>= kA) hSync).trans ((pure_bind _ _).trans ?_)
     refine hK _ pS (rdec_embed_authResp S (.recvOPK k j o msg) pS.1)
       ⟨rfl, hC', by rw [hBump0, hSlEq]; exact Nat.le_succ_of_le hInv.slots_le, ?_⟩
     rw [hBump0, hBump1, hBump2]
     exact ⟨rfl, hM5'.lists.mono (le_refl _) (by omega) (by omega), hM5'.ro_shadow⟩
-  | recvNoOPK k j l msg =>
+  · intro k j l msg ht; subst ht
     have hOn : authSimPred S 0 (.recvNoOPK k j l msg) := trivial
     have hBnd := hInv.counter.online_step_bounds hOn hroom
     have hC' := hInv.counter.bump (.recvNoOPK k j l msg) hroom
@@ -2813,7 +2751,8 @@ private theorem mkSendKindHandleC_sim (S : Setup) (b : QueryBudget)
       simp [bumpPred_apply, authSimPred, _root_.SignalPqxdh.isAuthRoQuery]
     have hBump2 : bumpPred (authSimPred S) c (.recvNoOPK k j l msg) 2 = c 2 := by
       simp [bumpPred_apply, authSimPred, _root_.SignalPqxdh.isAuthRoRootQuery]
-    dsimp only [dispatchAuthQEval, authCodec, _root_.SignalPqxdh.Costed.authQenc, mkSendArm_recv, Comp.eval]
+    dsimp only [mkSendArm_recv]
+    erw [eval_bind_eq]
     refine (bind_assoc _ _ _).trans ?_
     refine (congrArg (· >>= _) (liftM5Comp1_eval_tlPrfMk _ _ _)).trans ?_
     have hProj : ∀ qAtom : authQueryAtomicTy.denote,
@@ -2828,7 +2767,8 @@ private theorem mkSendKindHandleC_sim (S : Setup) (b : QueryBudget)
         exact projVal_embedVal _ _
       · simp only [Expr.v0, Expr.eval, Env.get]
         exact Prod.ext rfl (Prod.ext rfl (Prod.ext rfl (projVal_preKeyMsgV msg)))
-    rw [hProj, mkSendLegRecvC_eval_noOpk S F.K_on F.K_ro secb idx mkSt k j l msg
+    erw [hProj]
+    rw [mkSendLegRecvC_eval_noOpk S F.K_on F.K_ro secb idx mkSt k j l msg
       (Nat.le_trans hInv.slots_le (by omega))
       (hInv.m5_inv.lists.mono (by omega) (by omega) (by omega))]
     refine (bind_map_left _ _ _).trans ((bind_map_left _ _ _).trans ?_)
@@ -2868,12 +2808,126 @@ private theorem mkSendKindHandleC_sim (S : Setup) (b : QueryBudget)
         (.cons (t := authRecvQAtomicTy) (k.val, (j.val, (l.val, _root_.SignalPqxdh.Costed.preKeyMsgV msg)))
           (.cons sA (.cons ((authCodec S).qenc (.recvNoOPK k j l msg)) .nil))))
       hRel0 rfl rfl hLists' hRoS hRtS (by omega) (by omega)
-    dsimp only [F, authCodec, _root_.SignalPqxdh.Costed.authQenc] at hSync
     refine (congrArg (· >>= kA) hSync).trans ((pure_bind _ _).trans ?_)
     refine hK _ pS (rdec_embed_authResp S (.recvNoOPK k j l msg) pS.1)
       ⟨rfl, hC', by rw [hBump0, hSlEq]; exact Nat.le_succ_of_le hInv.slots_le, ?_⟩
     rw [hBump0, hBump1, hBump2]
     exact ⟨rfl, hM5'.lists.mono (le_refl _) (by omega) (by omega), hM5'.ro_shadow⟩
+  · intro sec ht; subst ht
+    have hRo : authSimPred S 1 (.roQuery sec) := trivial
+    have hBnd := hInv.counter.ro_step_bounds hRo hroom
+    have hC' := hInv.counter.bump (.roQuery sec) hroom
+    have hBump0 : bumpPred (authSimPred S) c (.roQuery sec) 0 = c 0 := by
+      simp [bumpPred_apply, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]
+    have hBump1 : bumpPred (authSimPred S) c (.roQuery sec) 1 = c 1 + 1 := by
+      simp [bumpPred_apply, hRo]
+    have hBump2 : bumpPred (authSimPred S) c (.roQuery sec) 2 = c 2 := by
+      simp [bumpPred_apply, authSimPred, _root_.SignalPqxdh.isAuthRoRootQuery]
+    dsimp only [mkSendArm_roQuery]
+    erw [eval_bind_ret_eq]
+    refine (bind_assoc _ _ _).trans ?_
+    refine (bind_congr_mk fun pA => pure_bind _ _).trans ?_
+    have hSim := roM5ShadowArmC_sim_bind (I := pqChalIface msgKeyPrfOracle) (A := aiPrfMk) rfl
+      (S := S) true F.K_cap (.pair (mkAtomMstE (.fst .v1)) (.snd .v1)) .v0
+      (.cons (t := PB 192) sec (.cons sA (.cons ((authCodec S).qenc (.roQuery sec)) .nil)))
+      mkSt.mst (sA.1.2.2.2.2, sA.2) sec rfl rfl hInv.m5_inv (by omega)
+      (fun pA => kA (pA.1, (mkAtomRebuildShadowE (.fst .v2) (.snd .v0)).eval
+        (.cons pA (.cons (t := PB 192) sec (.cons sA (.cons ((authCodec S).qenc (.roQuery sec)) .nil))))))
+      (fun pS => kS (pS.1, { mkSt with mst := pS.2 }))
+      (fun pA pS hR hInvM => by
+        refine hK _ (pS.1, { mkSt with mst := pS.2 }) hR ?_
+        have hVal' : (mkAtomRebuildShadowE (.fst .v2) (.snd .v0)).eval
+            (.cons pA (.cons (t := PB 192) sec (.cons sA (.cons ((authCodec S).qenc (.roQuery sec)) .nil)))) =
+            (embedVal mkSendStTy (mkSendStToVal secb idx { mkSt with mst := pS.2 }), pA.2.2) := by
+          simp only [Expr.v0, Expr.v2, Expr.eval, Env.get,
+            hInv.val_eq, hInvM.val_eq, embedVal_mkSendSt]
+        refine ⟨by rw [hVal'], hC', by rw [hBump0]; exact hInv.slots_le, ?_⟩
+        rw [hVal', hBump0, hBump1, hBump2]
+        exact ⟨rfl, hInvM.lists.mono (le_refl _) (by omega) (le_refl _),
+          by simpa only [embedVal_mkSendSt, hInvM.val_eq] using hInvM.ro_shadow⟩)
+    dsimp only [F] at hSim
+    refine hSim.trans ?_
+    simp only [prfMkSendStepChal, stepAuthM5OtherPrim, pqChalIface_liftP_eq, fgEmbedPrim_eq,
+      bind_assoc, pure_bind]
+    cases mkSt.mst.hyb.base.hasWonAuth with
+    | true =>
+      simp only [Bool.and_self, ↓reduceIte, embedPrim]
+      exact pure_bind _ _
+    | false =>
+      simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+      refine (bind_assoc _ _ _).trans ((bind_congr_mk fun _ => pure_bind _ _).trans ?_)
+      symm
+      exact (congrArg (· >>= _) (embedPrim_bind _ _)).trans
+        ((bind_assoc _ _ _).trans (bind_congr_mk fun _ => pure_bind _ _))
+  · intro rk dh ht; subst ht
+    have hRt : authSimPred S 2 (.roRootQuery rk dh) := trivial
+    have hBnd := hInv.counter.roRoot_step_bounds hRt hroom
+    have hC' := hInv.counter.bump (.roRootQuery rk dh) hroom
+    have hBump0 : bumpPred (authSimPred S) c (.roRootQuery rk dh) 0 = c 0 := by
+      simp [bumpPred_apply, authSimPred, _root_.SignalPqxdh.isAuthOnlineQuery]
+    have hBump1 : bumpPred (authSimPred S) c (.roRootQuery rk dh) 1 = c 1 := by
+      simp [bumpPred_apply, authSimPred, _root_.SignalPqxdh.isAuthRoQuery]
+    have hBump2 : bumpPred (authSimPred S) c (.roRootQuery rk dh) 2 = c 2 + 1 := by
+      simp [bumpPred_apply, hRt]
+    dsimp only [mkSendArm_roRootQuery]
+    erw [eval_bind_ret_eq]
+    refine (bind_assoc _ _ _).trans ?_
+    refine (bind_congr_mk fun pA => pure_bind _ _).trans ?_
+    have hSim := roRootM5ShadowArmC_sim_bind (I := pqChalIface msgKeyPrfOracle) (A := aiPrfMk) rfl
+      (S := S) true F.K_cap (.pair (mkAtomMstE (.fst .v1)) (.snd .v1)) .v0
+      (.cons (t := .prod (PB 32) (PB 32)) (rk, dh) (.cons sA (.cons ((authCodec S).qenc (.roRootQuery rk dh)) .nil)))
+      mkSt.mst (sA.1.2.2.2.2, sA.2) rk dh rfl rfl hInv.m5_inv (by omega)
+      (fun pA => kA (pA.1, (mkAtomRebuildShadowE (.fst .v2) (.snd .v0)).eval
+        (.cons pA (.cons (t := .prod (PB 32) (PB 32)) (rk, dh) (.cons sA (.cons ((authCodec S).qenc (.roRootQuery rk dh)) .nil))))))
+      (fun pS => kS (pS.1, { mkSt with mst := pS.2 }))
+      (fun pA pS hR hInvM => by
+        refine hK _ (pS.1, { mkSt with mst := pS.2 }) hR ?_
+        have hVal' : (mkAtomRebuildShadowE (.fst .v2) (.snd .v0)).eval
+            (.cons pA (.cons (t := .prod (PB 32) (PB 32)) (rk, dh) (.cons sA (.cons ((authCodec S).qenc (.roRootQuery rk dh)) .nil)))) =
+            (embedVal mkSendStTy (mkSendStToVal secb idx { mkSt with mst := pS.2 }), pA.2.2) := by
+          simp only [Expr.v0, Expr.v2, Expr.eval, Env.get,
+            hInv.val_eq, hInvM.val_eq, embedVal_mkSendSt]
+        refine ⟨by rw [hVal'], hC', by rw [hBump0]; exact hInv.slots_le, ?_⟩
+        rw [hVal', hBump0, hBump1, hBump2]
+        exact ⟨rfl, hInvM.lists.mono (le_refl _) (le_refl _) (by omega),
+          by simpa only [embedVal_mkSendSt, hInvM.val_eq] using hInvM.ro_shadow⟩)
+    dsimp only [F] at hSim
+    refine hSim.trans ?_
+    simp only [prfMkSendStepChal, stepAuthM5OtherPrim, pqChalIface_liftP_eq, fgEmbedPrim_eq,
+      bind_assoc, pure_bind]
+    cases mkSt.mst.hyb.base.hasWonAuth with
+    | true =>
+      simp only [Bool.and_self, ↓reduceIte, embedPrim]
+      exact pure_bind _ _
+    | false =>
+      simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+      refine (bind_assoc _ _ _).trans ((bind_congr_mk fun _ => pure_bind _ _).trans ?_)
+      symm
+      exact (congrArg (· >>= _) (embedPrim_bind _ _)).trans
+        ((bind_assoc _ _ _).trans (bind_congr_mk fun _ => pure_bind _ _))
+  · intro ht; subst ht
+    have hC' := hInv.counter.bump .revealDhSecrets hroom
+    have hGe0 : c 0 ≤ bumpPred (authSimPred S) c .revealDhSecrets 0 := by
+      simp [bumpPred_apply]
+    have hGe1 : c 1 ≤ bumpPred (authSimPred S) c .revealDhSecrets 1 := by
+      simp [bumpPred_apply]
+    have hGe2 : c 2 ≤ bumpPred (authSimPred S) c .revealDhSecrets 2 := by
+      simp [bumpPred_apply]
+    have hStep : prfMkSendStepChal S idx .revealDhSecrets mkSt = pure (.noneResp, mkSt) := by
+      simp [prfMkSendStepChal, stepAuthM5OtherPrim, embedPrim]
+    dsimp only [Comp.eval, Expr.eval, Env.get, authCodec]
+    refine (pure_bind _ _).trans ?_
+    rw [hStep, pure_bind]
+    exact hK _ (.noneResp, mkSt) rfl
+      ⟨hInv.val_eq, hC', Nat.le_trans hInv.slots_le hGe0,
+        hInv.m5_inv.mono hGe0 (by omega) (by omega)⟩
+  · intro sk ht; subst ht
+    have hOn : authSimPred S 0 (.registerKey sk) := trivial
+    exact mkSendBaseArmC_sim (fun mst sk => m5RegisterB true mst sk)
+      c sA mkSt (.registerKey sk) sk
+      ((authCodec S).qenc (.registerKey sk))
+      hInv hOn (fun _ h => by cases h) (fun _ _ h => by cases h) hroom
+      (m5RegisterB_eval true S _ _ _ mkSt.mst sk rfl rfl) kA kS hK
 
 /-- Exact evaluation equivalence of `prfMkSend1KeyKindProg` with `prfMkSendClampedAdv`. -/
 theorem prfMkSend1KeyKind_eval_eq (S : Setup) (b : QueryBudget)

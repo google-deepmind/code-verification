@@ -75,6 +75,7 @@ import Computational.Proofs.WordRAM.Session.FsPhaseCodec
 import Computational.Proofs.WordRAM.Session.FsWireSurj
 import Computational.Proofs.WordRAM.Session.NatFieldsFit
 import Computational.Proofs.WordRAM.Session.SpkExtCode
+meta import Lean
 
 /-!
 # Phase-Granular 2-Stage FS Simulation & Concrete `HybridCosted` Instantiation (`FsSim2Inst`, SC2)
@@ -259,6 +260,130 @@ open Computational.Proofs.WordRAM.Session.FsIterSum (CompXBSum NatCodecHoles2RBT
   sampleIdealBlocksC_iterM_len)
 
 namespace Computational.Proofs.WordRAM.Session.FsSim2Base
+
+private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
+
+private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
+  let ty := ty.cleanupAnnotations
+  let h := ty.getAppFn
+  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
+     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
+    let args := ty.getAppArgs
+    args.size >= 1 && isNatLikeType args[0]!
+  else if h.isConstOf ``Not then
+    let args := ty.getAppArgs
+    args.size == 1 && isArithProp args[0]!
+  else if h.isConstOf ``And || h.isConstOf ``Or then
+    let args := ty.getAppArgs
+    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
+  else false
+
+private meta def hasRamAccess (e : Lean.Expr) : Bool :=
+  (e.find? fun t => match t with
+    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
+    | _ => false).isSome
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  if (← Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.refl; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
+  let g ← if isFalseGoal then pure g else do
+    let some g' ← g.falseOrByContra | return
+    pure g'
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    let mut negFVar? : Option Lean.FVarId := none
+    if !isFalseGoal then
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        negFVar? := some decl.fvarId
+    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if some decl.fvarId == negFVar? then continue
+      let ty := decl.type
+      let ty ← if ty.hasExprMVar then Lean.instantiateMVars ty else pure ty
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      let isRam := hasRamAccess ty
+      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
+    if let some negFVar := negFVar? then
+      let negExpr := Lean.mkFVar negFVar
+      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+      if (← tryFacts [negExpr]) then return
+      let goalRam := hasRamAccess negTy
+      let seed0 := (Lean.collectFVars {} negTy).fvarSet
+      let mut t1a : Array Lean.Expr := #[negExpr]
+      let mut t1b : Array Lean.Expr := #[negExpr]
+      let mut fvs1 := seed0
+      for (e, fvs, nonAnd, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
+          t1b := t1b.push e
+          if nonAnd then t1a := t1a.push e
+          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
+      if t1a.size > 1 && (← tryFacts t1a.toList) then return
+      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+      let mut t2 : Array Lean.Expr := #[negExpr]
+      for (e, fvs, _, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
+          t2 := t2.push e
+      if t2.size > t1b.size && (← tryFacts t2.toList) then return
+      let mut t3 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > t2.size && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if (← tryFacts t4.toList) then return
+    else
+      let mut t3 : Array Lean.Expr := #[]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > 0 && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if t4.size > 0 && (← tryFacts t4.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    let prf ← Lean.instantiateMVars g'
+    g.assign prf
+
+local syntax (name := pmOmegaTac) "pm_omega" : tactic
+
+@[local tactic pmOmegaTac]
+private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
+  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
 
 /-! ## 2. Shared infrastructure: `fsEMF0` identity, `compQFit` / `AllTargetQueries`, answer fits -/
 
@@ -636,7 +761,7 @@ private theorem bytes_bv8_encode_length : ∀ bs : Bytes,
     change (true :: (BitCodec.encode b ++ BitCodec.encode bs)).length = 9 * (b :: bs).length + 1
     simp only [List.length_cons, List.length_append, bitvec_encode_length b,
       bytes_bv8_encode_length bs]
-    omega
+    pm_omega
 
 private theorem plain_encode_length (ℓ : ℕ) (m : CryptoGames.CBC.Plain ℓ) :
     (BitCodec.encode m).length = 8 * ℓ :=
@@ -646,7 +771,7 @@ private theorem sessCod_ptEnc_fit (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (n : ℕ
     ((instBitCodecSessCod ℓ Pt .ptEnc).encode pk).length ≤ fsPrimAnsCap ℓ n .ptEnc := by
   have h := plain_encode_length 32 pk.bytes
   change (BitCodec.encode pk.bytes).length ≤ 2 ^ 12
-  omega
+  pm_omega
 
 private theorem sessCod_sym_dflt_fit (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Inhabited Pt] (n : ℕ)
     (symOp : AtomicSymOp) :
@@ -667,10 +792,10 @@ private theorem sessCod_sym_dflt_fit (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Inha
     simp only [List.length_append, bitvec_encode_length]; decide
   | aes256CbcEnc | signalMsgEncode =>
     change (BitCodec.encode ([] : Bytes)).length ≤ 24 * ℓ + 2 ^ 16
-    have : (BitCodec.encode ([] : Bytes)).length = 1 := rfl; omega
+    have : (BitCodec.encode ([] : Bytes)).length = 1 := rfl; pm_omega
   | aes256CbcDec =>
     change (BitCodec.encode (none : Option (CryptoGames.CBC.Plain ℓ))).length ≤ 9 * ℓ + 2 ^ 12
-    have : (BitCodec.encode (none : Option (CryptoGames.CBC.Plain ℓ))).length = 1 := rfl; omega
+    have : (BitCodec.encode (none : Option (CryptoGames.CBC.Plain ℓ))).length = 1 := rfl; pm_omega
   | sessionRootCreateChain | chainStep | signalMsgVerifyMac => change 1 ≤ 2 ^ 12; decide
   | hmacSha256Op _ | aes256EncBlock | aes256DecBlock =>
     change (BitCodec.encode _).length ≤ 2 ^ 12; rw [bitvec_encode_length]; decide
@@ -705,12 +830,12 @@ private theorem sessCod_symEval_fit (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (n : �
     have htake : (symEval ℓ C .aes256CbcEnc (k, (iv, pt))).length ≤ 32 * (ℓ / 32 + 2) :=
       List.length_take_le _ _
     have hlen := bytes_bv8_encode_length (symEval ℓ C .aes256CbcEnc (k, (iv, pt)))
-    change (BitCodec.encode _).length ≤ 24 * ℓ + 2 ^ 16; omega
+    change (BitCodec.encode _).length ≤ 24 * ℓ + 2 ^ 16; pm_omega
   | aes256CbcDec =>
     rcases symEval ℓ C .aes256CbcDec x with _ | m
-    · change 1 ≤ 9 * ℓ + 2 ^ 12; omega
+    · change 1 ≤ 9 * ℓ + 2 ^ 12; pm_omega
     · change (true :: BitCodec.encode m).length ≤ 9 * ℓ + 2 ^ 12
-      rw [List.length_cons, plain_encode_length ℓ m]; omega
+      rw [List.length_cons, plain_encode_length ℓ m]; pm_omega
   | signalMsgEncode =>
     rcases x with ⟨⟨msgVer, senderRk, ctr, prevCtr⟩, ct, pqMsg, addr?, idS, idR, macKey⟩
     dsimp only [symEval, fsPrimAnsCap]
@@ -718,7 +843,7 @@ private theorem sessCod_symEval_fit (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (n : �
       addr? senderRk ctr prevCtr ct idS idR pqMsg).serialized.take (32 * (2 * (ℓ / 32) + 24))
     have htake : bs.length ≤ 32 * (2 * (ℓ / 32) + 24) := List.length_take_le _ _
     have hlen := bytes_bv8_encode_length bs
-    change (BitCodec.encode bs).length ≤ 24 * ℓ + 2 ^ 16; omega
+    change (BitCodec.encode bs).length ≤ 24 * ℓ + 2 ^ 16; pm_omega
   | signalMsgVerifyMac =>
     rcases symEval ℓ C .signalMsgVerifyMac x with _ | _ <;> (change 1 ≤ 2 ^ 12; decide)
   | hmacSha256Op _ | aes256EncBlock | aes256DecBlock =>
@@ -768,11 +893,11 @@ theorem fsSlotPadA_advDflt {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited 
     · change (layEnc (aEnc ℓ Pt)
           (sLayPt ℓ Pt ((slotOtccaTargetIface ℓ Pt).cod .enc) _) none).length ≤ fsSlotAnsCap ℓ .enc
       rw [slotOtcca_ans_layEnc .enc (a, m) none]; change 1 ≤ fsSlotAnsCap ℓ .enc
-      dsimp only [fsSlotAnsCap]; omega
+      dsimp only [fsSlotAnsCap]; pm_omega
     · change (layEnc (aEnc ℓ Pt)
           (sLayPt ℓ Pt ((slotOtccaTargetIface ℓ Pt).cod .dec) _) none).length ≤ fsSlotAnsCap ℓ .dec
       rw [slotOtcca_ans_layEnc .dec (a, m) none]; change 1 ≤ fsSlotAnsCap ℓ .dec
-      dsimp only [fsSlotAnsCap]; omega
+      dsimp only [fsSlotAnsCap]; pm_omega
   · cases hq
 
 theorem fsSlotPadA_simAdv {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
@@ -857,7 +982,7 @@ private theorem finite_bool_lists_le : ∀ k : ℕ, {bs : List Bool | bs.length 
       fun bs hbs => by
         rcases bs with _ | ⟨b, tl⟩
         · exact Or.inl rfl
-        · have htl : tl.length ≤ k := by change (b :: tl).length ≤ k + 1 at hbs; simp only [List.length_cons] at hbs; omega
+        · have htl : tl.length ≤ k := by change (b :: tl).length ≤ k + 1 at hbs; simp only [List.length_cons] at hbs; pm_omega
           cases b <;> [exact Or.inr (Or.inl ⟨tl, htl, rfl⟩); exact Or.inr (Or.inr ⟨tl, htl, rfl⟩)]
 
 private theorem finite_of_inj_encode {α : Type} (enc : α → List Bool)
@@ -1144,7 +1269,7 @@ theorem cDepth_reSampC {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I 
 theorem eDepth_pos {S : Sig} {O : Ops S} :
     ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t), 1 ≤ eDepth e := by
   intro Γ t e
-  cases e <;> simp only [eDepth] <;> omega
+  cases e <;> simp only [eDepth] <;> pm_omega
 
 theorem cDepth_liftE_le {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
     (I : Iface S T) (E : TEmbed T T') (tbl : OpQTbl O T')
@@ -1155,7 +1280,7 @@ theorem cDepth_liftE_le {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι
       (c : Comp O (withOpQ I E tbl (noStbl I)) Γ t),
       cDepth c ≤ 5 * eDepth e → cDepth (guardQ tbl e c) ≤ 5 * eDepth e := by
     intro _ _ e _ hc; have := eDepth_pos e; unfold guardQ; split_ifs
-    · simp only [cDepth]; omega
+    · simp only [cDepth]; pm_omega
     · exact hc
   intro _ _ e
   induction e with
@@ -1164,14 +1289,14 @@ theorem cDepth_liftE_le {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι
     split_ifs with h
     · have hp : eDepth (Γ := (withOpQ I E tbl (noStbl I)).cod (.inl ⟨o, h⟩) :: O.dom o :: Γ')
           (((tbl o).get h).postE Γ') ≤ 2 := hpost o h Γ'
-      simp only [cDepth, eDepth, Nat.mul_add, Nat.mul_one]; omega
-    · exact hguard _ _ (by simp only [cDepth, eDepth]; omega)
-  | var _ | unit | bool _ | nat _ | none | nil => simp only [liftE, cDepth, eDepth]; omega
+      simp only [cDepth, eDepth, Nat.mul_add, Nat.mul_one]; pm_omega
+    · exact hguard _ _ (by simp only [cDepth, eDepth]; pm_omega)
+  | var _ | unit | bool _ | nat _ | none | nil => simp only [liftE, cDepth, eDepth]; pm_omega
   | foldrB _ a b c _ _ _ | tset a b c _ _ _ =>
     have := eDepth_pos a; have := eDepth_pos b; have := eDepth_pos c
-    exact hguard _ _ (by simp only [cDepth, eDepth, Comp.wk1, Comp.wk2, cDepth_renameM]; omega)
+    exact hguard _ _ (by simp only [cDepth, eDepth, Comp.wk1, Comp.wk2, cDepth_renameM]; pm_omega)
   | _ =>
-    exact hguard _ _ (by simp only [cDepth, eDepth, Comp.wk1, cDepth_renameM]; omega)
+    exact hguard _ _ (by simp only [cDepth, eDepth, Comp.wk1, cDepth_renameM]; pm_omega)
 
 theorem cDepth_liftC_le {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι} {T' : OracleSpec ι'}
     (I : Iface S T) (E : TEmbed T T') (tbl : OpQTbl O T')
@@ -1180,27 +1305,27 @@ theorem cDepth_liftC_le {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι
       cDepth (liftC I E tbl (noStbl I) c) ≤ 5 * cDepth c := by
   intro _ _ c
   induction c with
-  | ret e => have := cDepth_liftE_le I E tbl hpost e; simp only [liftC, cDepth]; omega
-  | bind _ _ _ _ => simp only [liftC, cDepth]; omega
+  | ret e => have := cDepth_liftE_le I E tbl hpost e; simp only [liftC, cDepth]; pm_omega
+  | bind _ _ _ _ => simp only [liftC, cDepth]; pm_omega
   | sample _ e =>
     have := cDepth_liftE_le I E tbl hpost e; have := eDepth_pos e
     simp only [liftC, noStbl, Option.isSome_none, Bool.false_eq_true, ↓reduceDIte]
     by_cases hq : qFree tbl e = true
-    · simp only [hq, ↓reduceIte]; change eDepth e + 1 ≤ 5 * (eDepth e + 1); omega
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, cDepth, eDepth, Nat.mul_add, Nat.mul_one]; omega
+    · simp only [hq, ↓reduceIte]; change eDepth e + 1 ≤ 5 * (eDepth e + 1); pm_omega
+    · simp only [hq, Bool.false_eq_true, ↓reduceIte, cDepth, eDepth, Nat.mul_add, Nat.mul_one]; pm_omega
   | query _ e =>
     have := cDepth_liftE_le I E tbl hpost e; have := eDepth_pos e; dsimp only [liftC]
     by_cases hq : qFree tbl e = true
-    · simp only [hq, ↓reduceIte]; change eDepth e + 1 ≤ 5 * (eDepth e + 1); omega
-    · simp only [hq, Bool.false_eq_true, ↓reduceIte, cDepth, eDepth, Nat.mul_add, Nat.mul_one]; omega
+    · simp only [hq, ↓reduceIte]; change eDepth e + 1 ≤ 5 * (eDepth e + 1); pm_omega
+    · simp only [hq, Bool.false_eq_true, ↓reduceIte, cDepth, eDepth, Nat.mul_add, Nat.mul_one]; pm_omega
   | ite b _ _ _ _ | caseOpt b _ _ _ _ | caseSum b _ _ _ _
   | iter _ b _ _ | findM _ b _ _ | anyM _ b _ _ | mapM _ b _ _ =>
     have := cDepth_liftE_le I E tbl hpost b; dsimp only [liftC]
-    split_ifs <;> simp only [cDepth, eDepth, Comp.wk1, cDepth_renameM] <;> omega
+    split_ifs <;> simp only [cDepth, eDepth, Comp.wk1, cDepth_renameM] <;> pm_omega
   | consumeFirstM _ l _ m _ | foldM _ l m _ _ =>
     have := cDepth_liftE_le I E tbl hpost l; have := cDepth_liftE_le I E tbl hpost m
     have := eDepth_pos l; have := eDepth_pos m; dsimp only [liftC]
-    split_ifs <;> simp only [cDepth, eDepth, Comp.wk1, cDepth_renameM] <;> omega
+    split_ifs <;> simp only [cDepth, eDepth, Comp.wk1, cDepth_renameM] <;> pm_omega
 
 /-- Per-phase heap step `Δ` for all 4 two-stage ratchet reductions. -/
 @[expose] def fsRatchetDelta (ℓ n q : ℕ) : ℕ :=
@@ -1216,7 +1341,7 @@ theorem fits_hmax_fsRatchetDelta {ℓ w n qep q tS : ℕ}
   have hfsQ : fsQ q ≤ q + 2 := Nat.min_le_right _ _
   have hw64 : 64 ≤ w := hWin.1
   have hwn : 65 * ((q + 3) * (n + 1)) ≤ (w + 1) * ((q + 3) * (n + 1)) :=
-    Nat.mul_le_mul_right _ (by omega)
+    Nat.mul_le_mul_right _ (by pm_omega)
   refine fits_mono hhead ?_
   dsimp only [Hmax, fsFB, fsHB,
     Computational.Proofs.WordRAM.Session.LinkSlices.sessQueryMaxSlot,
@@ -1482,17 +1607,17 @@ theorem eDepth_compilePureExpr_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Op
   | op o a _ =>
     have := hOp o; have := Nat.mul_le_mul_left (D + 1) (eDepth_pos a)
     simp only [compilePureExpr, eDepth, Expr.wkTop1, eDepth_renameM, Nat.mul_add, Nat.mul_one] at *
-    omega
+    pm_omega
   | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
   | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
   | tget _ _ iha ihb | letE _ _ iha ihb =>
     have := max_mul_le_of iha ihb
-    simp only [compilePureExpr, eDepth, Nat.mul_add, Nat.mul_one]; omega
+    simp only [compilePureExpr, eDepth, Nat.mul_add, Nat.mul_one]; pm_omega
   | ite _ _ _ ihc iha ihb | caseOpt _ _ _ ihc iha ihb | caseSum _ _ _ ihc iha ihb
   | tset _ _ _ ihc iha ihb =>
     have := max_mul_le_of ihc (max_mul_le_of iha ihb)
-    simp only [compilePureExpr, eDepth, Nat.mul_add, Nat.mul_one]; omega
-  | _ => simp only [compilePureExpr, eDepth, Nat.mul_add, Nat.mul_one]; omega
+    simp only [compilePureExpr, eDepth, Nat.mul_add, Nat.mul_one]; pm_omega
+  | _ => simp only [compilePureExpr, eDepth, Nat.mul_add, Nat.mul_one]; pm_omega
 
 theorem cDepth_compilePureComp_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
@@ -1504,32 +1629,32 @@ theorem cDepth_compilePureComp_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Op
       cDepth (compilePureComp M c) ≤ (D + 2) * cDepth c := by
   have he : ∀ {Γ₀ : List (Ty S₁)} {t₀ : Ty S₁} (e : Expr O₁ Γ₀ t₀),
       eDepth (compilePureExpr M e) ≤ (D + 2) * eDepth e :=
-    fun e => (eDepth_compilePureExpr_le M hD hOp e).trans (Nat.mul_le_mul_right _ (by omega))
+    fun e => (eDepth_compilePureExpr_le M hD hOp e).trans (Nat.mul_le_mul_right _ (by pm_omega))
   intro _ _ c; induction c with
-  | ret e => have := he e; simp only [compilePureComp, cDepth, Nat.mul_add, Nat.mul_one]; omega
+  | ret e => have := he e; simp only [compilePureComp, cDepth, Nat.mul_add, Nat.mul_one]; pm_omega
   | bind _ _ ihc ihk =>
     have := max_mul_le_of ihc ihk
-    simp only [compilePureComp, cDepth, Nat.mul_add, Nat.mul_one]; omega
+    simp only [compilePureComp, cDepth, Nat.mul_add, Nat.mul_one]; pm_omega
   | ite b _ _ ihc ihd | caseOpt b _ _ ihc ihd | caseSum b _ _ ihc ihd =>
     have := max_mul_le_of (he b) (max_mul_le_of ihc ihd)
-    simp only [compilePureComp, cDepth, Nat.mul_add, Nat.mul_one]; omega
+    simp only [compilePureComp, cDepth, Nat.mul_add, Nat.mul_one]; pm_omega
   | sample s e =>
     have := eDepth_compilePureExpr_le M hD hOp e; have := hSamp s; have := eDepth_pos e
     have : (D + 1) * eDepth e + eDepth e = (D + 2) * eDepth e := by ring
-    simp only [compilePureComp, cDepth, compWkTop1, cDepth_renameM, Nat.mul_add, Nat.mul_one]; omega
+    simp only [compilePureComp, cDepth, compWkTop1, cDepth_renameM, Nat.mul_add, Nat.mul_one]; pm_omega
   | query g e =>
     have := eDepth_compilePureExpr_le M hD hOp e; have := hQuery g; have := eDepth_pos e
     have : (D + 1) * eDepth e + eDepth e = (D + 2) * eDepth e := by ring
-    simp only [compilePureComp, cDepth, compWkTop1, cDepth_renameM, Nat.mul_add, Nat.mul_one]; omega
+    simp only [compilePureComp, cDepth, compWkTop1, cDepth_renameM, Nat.mul_add, Nat.mul_one]; pm_omega
   | iter _ e _ ihb | findM _ e _ ihb | anyM _ e _ ihb | mapM _ e _ ihb =>
     have := max_mul_le_of (he e) ihb
-    simp only [compilePureComp, cDepth, Nat.mul_add, Nat.mul_one]; omega
+    simp only [compilePureComp, cDepth, Nat.mul_add, Nat.mul_one]; pm_omega
   | consumeFirstM _ l _ m ihp =>
     have := max_mul_le_of (he l) (max_mul_le_of ihp (he m))
-    simp only [compilePureComp, cDepth, Nat.mul_add, Nat.mul_one]; omega
+    simp only [compilePureComp, cDepth, Nat.mul_add, Nat.mul_one]; pm_omega
   | foldM _ l z _ ihf =>
     have := max_mul_le_of (he l) (max_mul_le_of (he z) ihf)
-    simp only [compilePureComp, cDepth, Nat.mul_add, Nat.mul_one]; omega
+    simp only [compilePureComp, cDepth, Nat.mul_add, Nat.mul_one]; pm_omega
 
 /-! ### `dynX` upper-bound combinators -/
 
@@ -1553,7 +1678,7 @@ theorem dynX_ite_le {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : I
     (hd : b.eval ρ = false → dynX A W d ρ ≤ B₁) :
     dynX A W (.ite b c d) ρ ≤ B₀ + B₁ := by
   dsimp only [dynX]
-  cases h : b.eval ρ <;> [have := hd h; have := hc h] <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
+  cases h : b.eval ρ <;> [have := hd h; have := hc h] <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> pm_omega
 
 theorem dynX_caseOpt_le {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     {A : AnsPred I} {W : SiteD O I} {Γ : List (Ty S)} {t u : Ty S}
@@ -1563,7 +1688,7 @@ theorem dynX_caseOpt_le {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I
     (hs : ∀ x, e.eval ρ = some x → dynX A W s (.cons x ρ) ≤ B₁) :
     dynX A W (.caseOpt e n s) ρ ≤ B₀ + B₁ := by
   dsimp only [dynX]
-  rcases h : e.eval ρ with _ | x <;> [have := hn h; have := hs x h] <;> dsimp only [Option.elim] <;> omega
+  rcases h : e.eval ρ with _ | x <;> [have := hn h; have := hs x h] <;> dsimp only [Option.elim] <;> pm_omega
 
 theorem dynX_caseSum_le {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     {A : AnsPred I} {W : SiteD O I} {Γ : List (Ty S)} {t₁ t₂ u : Ty S}
@@ -1574,7 +1699,7 @@ theorem dynX_caseSum_le {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I
     (hr : ∀ y, e.eval ρ = .inr y → dynX A W r (.cons y ρ) ≤ B₁) :
     dynX A W (.caseSum e l r) ρ ≤ B₀ + B₁ := by
   dsimp only [dynX]
-  rcases h : e.eval ρ with x | y <;> [have := hl x h; have := hr y h] <;> dsimp only [Sum.elim] <;> omega
+  rcases h : e.eval ρ with x | y <;> [have := hl x h; have := hr y h] <;> dsimp only [Sum.elim] <;> pm_omega
 
 theorem dynX_iter_le {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     {A : AnsPred I} {W : SiteD O I} {Γ : List (Ty S)} {t : Ty S}
@@ -1655,7 +1780,7 @@ theorem pubQueryFit_encode_le {Pt : Type} [BitCodec Pt] {ℓ n : ℕ} {t : (FsPu
     (h : pubQueryFit ℓ n t) :
     (BitCodec.encode t).length ≤ sessQueryMaxPub ℓ n := by
   rcases t with (((((_ | _) | _) | _) | _) | _) <;>
-    { simp only [pubQueryFit, sessSendMaxPub, sessQueryMaxPub] at h ⊢; omega }
+    { simp only [pubQueryFit, sessSendMaxPub, sessQueryMaxPub] at h ⊢; pm_omega }
 
 theorem valFitsW_of_layEnc_flat {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt] :
     ∀ (t : Ty (atomicSig ℓ Pt)) (h : t.NoTbl), tyFlat t = true →
@@ -1694,7 +1819,7 @@ private theorem flatDesConst_fsRatchetQL_le {ℓ : ℕ} {Pt : Type} :
   dsimp only [fsRatchetQL, sumL6, ReductionDsl.fig8PubAdT, ReductionDsl.fig8HdrT,
     ReductionDsl.lpubT, ReductionDsl.lctT, ReductionDsl.wireSaltCtT,
     PlainT, B, BV256, U32, U64, PtT, flatDesConst]
-  omega
+  pm_omega
 
 /-- Tag-arm alignment between `t : (FsPubG Pt ℓ).Domain` and `r : (fsaeadRatchetCodec ℓ Pt).R.denote`
 (including `.inl none`, which encodes to `[false]` and decodes to `none` on every arm). -/
@@ -1802,9 +1927,9 @@ private theorem nat_encode_length_le_130 {k : ℕ} (hk : k < 2 ^ 64) :
   have h1 := encode_nat_length_le k
   rcases Nat.eq_zero_or_pos k with rfl | hpos
   · exact Nat.le_trans h1 (by decide)
-  · have hlog : Nat.log 2 k < 64 := Nat.log_lt_of_lt_pow (by omega) hk
+  · have hlog : Nat.log 2 k < 64 := Nat.log_lt_of_lt_pow (by pm_omega) hk
     have hb : ReductionDsl.bits k = Nat.log 2 k + 1 := rfl
-    omega
+    pm_omega
 
 private def tyFlatConstBound {S : Sig} : Ty S → ℕ → ℕ
   | .unit, _ => 0
@@ -1816,28 +1941,28 @@ private def tyFlatConstBound {S : Sig} : Ty S → ℕ → ℕ
 
 private theorem navCode_length_le (p : List Bool) : (navCode p).length ≤ 2 * p.length + 1 := by
   have := Computational.Proofs.WordRAM.Compile.MacroWord.Nav.navSteps_length_le p
-  simp only [navCode, List.length_cons]; omega
+  simp only [navCode, List.length_cons]; pm_omega
 
 private theorem flatTimeConst_le_bound {S : Sig} :
     ∀ (t : Ty S) (π : List Bool), flatTimeConst t π ≤ tyFlatConstBound t π.length
   | .unit, _ | .list _, _ | .tbl _, _ => le_rfl
   | .bool, π | .nat, π | .base _, π => by
-    have := navCode_length_le π; simp only [flatTimeConst, tyFlatConstBound]; omega
+    have := navCode_length_le π; simp only [flatTimeConst, tyFlatConstBound]; pm_omega
   | .opt t, π => by
     have ih := flatTimeConst_le_bound t (π ++ [false]); have := navCode_length_le π
     simp only [flatTimeConst, tyFlatConstBound, List.length_append, List.length_singleton] at ih ⊢
-    omega
+    pm_omega
   | .prod t u, π => by
     have ih1 := flatTimeConst_le_bound t (π ++ [false])
     have ih2 := flatTimeConst_le_bound u (π ++ [true])
     simp only [flatTimeConst, tyFlatConstBound, List.length_append, List.length_singleton] at ih1 ih2 ⊢
-    omega
+    pm_omega
   | .sum t u, π => by
     have ih1 := flatTimeConst_le_bound t (π ++ [true])
     have ih2 := flatTimeConst_le_bound u (π ++ [true])
     have := navCode_length_le π; have hm := max_le_max ih1 ih2
     simp only [flatTimeConst, tyFlatConstBound, List.length_append, List.length_singleton] at ih1 ih2 ⊢
-    omega
+    pm_omega
 
 private theorem flatSer_time_le_of {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
     (t : Ty (atomicSig ℓ Pt)) (hf : tyFlat t = true) (π : List Bool) (v : t.denote)
@@ -1846,7 +1971,7 @@ private theorem flatSer_time_le_of {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
     (flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13 t hf π).time v ≤ 48 * bl + fc := by
   have ht := flatSer_time_le (S := atomicSig ℓ Pt) (w := w) regQ_ge13 t hf π v
   have h1 := flatTimeConst_le_bound t π
-  rw [flatSer_bits] at ht; omega
+  rw [flatSer_bits] at ht; pm_omega
 
 private theorem prefixedFlatSer_time_le_of {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
     (pre : List Bool) (t : Ty (atomicSig ℓ Pt)) (hf : tyFlat t = true) (x : t.denote)
@@ -1856,7 +1981,7 @@ private theorem prefixedFlatSer_time_le_of {ℓ w : ℕ} {Pt : Type} [BitCodec P
       ((prefixedFlatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13 pre t hf).bits x).length ≤ bl := by
   have ht := prefixedFlatSer_time_le (S := atomicSig ℓ Pt) (w := w) regQ_ge13 pre t hf x
   have h1 := flatTimeConst_le_bound t []
-  rw [prefixedFlatSer_bits] at ht ⊢; simp only [List.length_nil] at h1; exact ⟨by omega, hbl⟩
+  rw [prefixedFlatSer_bits] at ht ⊢; simp only [List.length_nil] at h1; exact ⟨by pm_omega, hbl⟩
 
 private theorem listTimeSum_pair_nat_bv256_le (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (w : ℕ) :
     ∀ sk : List (ℕ × BitVec 256), (∀ p ∈ sk, p.1 < 2 ^ 64) →
@@ -1868,15 +1993,15 @@ private theorem listTimeSum_pair_nat_bv256_le (ℓ : ℕ) (Pt : Type) [BitCodec 
     have ih := listTimeSum_pair_nat_bv256_le ℓ Pt w sk fun p hp => hsk p (List.mem_cons_of_mem _ hp)
     have ht := flatSer_time_le_of (ℓ := ℓ) (Pt := Pt) (w := w) (.prod .nat BV256) rfl [false] (idx, kv)
       (fc := 500) (bl := 386)
-      (by dsimp only [tyFlatConstBound, BV256, List.length_singleton]; omega)
+      (by dsimp only [tyFlatConstBound, BV256, List.length_singleton]; pm_omega)
       (by
         change (BitCodec.encode idx ++ BitCodec.encode kv).length ≤ 386
         rw [List.length_append, bitvec_encode_length kv]
-        have := nat_encode_length_le_130 (k := idx) (hsk (idx, kv) List.mem_cons_self); omega)
+        have := nat_encode_length_le_130 (k := idx) (hsk (idx, kv) List.mem_cons_self); pm_omega)
     change 16 + (flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13 (.prod .nat BV256) rfl [false]).time
         (idx, kv) + 3 + 2 +
       listTimeSum (flatNSer (ℓ := ℓ) (Pt := Pt) w (.prod .nat BV256) rfl [false]).time sk ≤ _
-    simp only [List.length_cons]; omega
+    simp only [List.length_cons]; pm_omega
 
 theorem fsRatchetRTSer_time_le {ℓ w q : ℕ} {Pt : Type} [BitCodec Pt]
     {π : List Bool} (hπ : π.length ≤ 1)
@@ -1892,7 +2017,7 @@ theorem fsRatchetRTSer_time_le {ℓ w q : ℕ} {Pt : Type} [BitCodec Pt]
       (π ++ [true]) o0 (fc := 2000) (bl := 54 * ℓ + 9 * 2 ^ 20 + 500)
       (by simp only [List.length_append, List.length_singleton]
           dsimp only [tyFlatConstBound, ReductionDsl.lctT, ReductionDsl.wireSaltCtT, B, BV256, U64]
-          omega)
+          pm_omega)
       (by
         rcases o0 with _ | ⟨idx, ⟨⟨ser, tag⟩, salt⟩⟩
         · change ([false] : List Bool).length ≤ _; simp
@@ -1901,44 +2026,44 @@ theorem fsRatchetRTSer_time_le {ℓ w q : ℕ} {Pt : Type} [BitCodec Pt]
             ((BitCodec.encode ser ++ BitCodec.encode tag) ++ BitCodec.encode salt))).length ≤ _
           simp only [List.length_cons, List.length_append, bytes_bv8_encode_length ser,
             bitvec_encode_length tag, bitvec_encode_length salt]
-          have := nat_encode_length_le_130 hr.1; have := hr.2; omega)
-    omega
+          have := nat_encode_length_le_130 hr.1; have := hr.2; pm_omega)
+    pm_omega
   · dsimp only [fsRatchetRTSer, tserUntaggedSum, ofNSerI, flatNSer]
     have ht := flatSer_time_le_of (ℓ := ℓ) (Pt := Pt) (w := w) (.opt ReductionDsl.fsSendStT) rfl
       ((π ++ [true]) ++ [true]) o1 (fc := 2000) (bl := 400)
       (by simp only [List.length_append, List.length_singleton]
-          dsimp only [tyFlatConstBound, ReductionDsl.fsSendStT, BV256]; omega)
+          dsimp only [tyFlatConstBound, ReductionDsl.fsSendStT, BV256]; pm_omega)
       (by
         rcases o1 with _ | ⟨ck, idx⟩
         · change ([false] : List Bool).length ≤ _; simp
         · change (true :: (BitCodec.encode ck ++ BitCodec.encode idx)).length ≤ 400
           rw [List.length_cons, List.length_append, bitvec_encode_length ck]
-          have := nat_encode_length_le_130 hr; omega)
-    simp only [List.length_append, List.length_singleton] at hn1; omega
+          have := nat_encode_length_le_130 hr; pm_omega)
+    simp only [List.length_append, List.length_singleton] at hn1; pm_omega
   · dsimp only [fsRatchetRTSer, tserUntaggedSum, fsCrOptTSer, tserOpt, tserProd, fsRecvStTSer,
       tserList]
     rcases o2 with _ | ⟨⟨sCk, sIdx⟩, ⟨rCk, ⟨rIdx, sk⟩⟩⟩
-    · simp only [List.length_append, List.length_singleton] at hn0 hn1 hn2 hn3 ⊢; omega
+    · simp only [List.length_append, List.length_singleton] at hn0 hn1 hn2 hn3 ⊢; pm_omega
     · obtain ⟨hsIdx, hrIdx, hskL, hskP⟩ := hr
       have h1 := flatSer_time_le_of (ℓ := ℓ) (Pt := Pt) (w := w) ReductionDsl.fsSendStT rfl
         ((((π ++ [true]) ++ [true]) ++ [true] ++ [false]) ++ [false]) (sCk, sIdx)
         (fc := 200) (bl := 386)
         (by simp only [List.length_append, List.length_singleton]
-            dsimp only [tyFlatConstBound, ReductionDsl.fsSendStT, BV256]; omega)
+            dsimp only [tyFlatConstBound, ReductionDsl.fsSendStT, BV256]; pm_omega)
         (by change (BitCodec.encode sCk ++ BitCodec.encode sIdx).length ≤ 386
             rw [List.length_append, bitvec_encode_length sCk]
-            have := nat_encode_length_le_130 hsIdx; omega)
+            have := nat_encode_length_le_130 hsIdx; pm_omega)
       have h2 := flatSer_time_le_of (ℓ := ℓ) (Pt := Pt) (w := w) BV256 rfl
         (((((π ++ [true]) ++ [true]) ++ [true] ++ [false]) ++ [true]) ++ [false]) rCk
         (fc := 100) (bl := 256)
         (by simp only [List.length_append, List.length_singleton]
-            dsimp only [tyFlatConstBound, BV256]; omega)
+            dsimp only [tyFlatConstBound, BV256]; pm_omega)
         (by rw [show _ = (BitCodec.encode rCk).length from rfl, bitvec_encode_length rCk])
       have h3 := flatSer_time_le_of (ℓ := ℓ) (Pt := Pt) (w := w) .nat rfl
         ((((((π ++ [true]) ++ [true]) ++ [true] ++ [false]) ++ [true]) ++ [true]) ++ [false]) rIdx
         (fc := 100) (bl := 130)
         (by simp only [List.length_append, List.length_singleton]
-            dsimp only [tyFlatConstBound]; omega)
+            dsimp only [tyFlatConstBound]; pm_omega)
         (nat_encode_length_le_130 hrIdx)
       have hsk := listTimeSum_pair_nat_bv256_le ℓ Pt w sk hskP
       have hn4 := navCode_length_le
@@ -1946,13 +2071,13 @@ theorem fsRatchetRTSer_time_le {ℓ w q : ℕ} {Pt : Type} [BitCodec Pt]
       dsimp only [flatNSer] at h1 h2 h3 hsk ⊢
       simp only [List.length_append, List.length_singleton] at hn1 hn2 hn3 hn4
       have hmul := Nat.mul_le_mul_left 20000 hskL
-      omega
+      pm_omega
   · dsimp only [fsRatchetRTSer, tserUntaggedSum, ofNSerI, flatNSer]
     have ht := flatSer_time_le_of (ℓ := ℓ) (Pt := Pt) (w := w)
       (.opt (ReductionDsl.fsRrT PlainT)) rfl (((π ++ [true]) ++ [true]) ++ [true]) o3
       (fc := 2000) (bl := 8 * ℓ + 300)
       (by simp only [List.length_append, List.length_singleton]
-          dsimp only [tyFlatConstBound, ReductionDsl.fsRrT, PlainT]; omega)
+          dsimp only [tyFlatConstBound, ReductionDsl.fsRrT, PlainT]; pm_omega)
       (by
         rcases o3 with _ | (_ | ⟨idx, om⟩)
         · change ([false] : List Bool).length ≤ _; simp
@@ -1960,17 +2085,17 @@ theorem fsRatchetRTSer_time_le {ℓ w q : ℕ} {Pt : Type} [BitCodec Pt]
         · rcases om with _ | m
           · change (true :: (true :: (BitCodec.encode idx ++ [false]))).length ≤ _
             simp only [List.length_cons, List.length_append, List.length_nil]
-            have := nat_encode_length_le_130 hr; omega
+            have := nat_encode_length_le_130 hr; pm_omega
           · change (true :: (true :: (BitCodec.encode idx ++ (true :: BitCodec.encode m)))).length ≤ _
             simp only [List.length_cons, List.length_append, plain_encode_length ℓ m]
-            have := nat_encode_length_le_130 hr; omega)
-    simp only [List.length_append, List.length_singleton] at hn1 hn2; omega
+            have := nat_encode_length_le_130 hr; pm_omega)
+    simp only [List.length_append, List.length_singleton] at hn1 hn2; pm_omega
 
 theorem fsRatchetRTSer_tS_ok {ℓ w q : ℕ} {Pt : Type} [BitCodec Pt]
     {r : (fsaeadRatchetCodec ℓ Pt).R.denote} (hr : RatchetSizeOK ℓ (fsQ q) r) :
     2 * (5 + (fsRatchetRTSer (ℓ := ℓ) (Pt := Pt) w []).time r + 5) ≤ fsOtherTS ℓ q := by
   have ht := fsRatchetRTSer_time_le (ℓ := ℓ) (Pt := Pt) (w := w) (q := q) (π := []) (by simp) hr
-  dsimp only [fsOtherTS]; omega
+  dsimp only [fsOtherTS]; pm_omega
 
 theorem fsRatchetPreBitTSer_tS_ok {ℓ w q : ℕ} {Pt : Type} [BitCodec Pt]
     {v : (Ty.sum (fsaeadRatchetCodec ℓ Pt).R .unit).denote}
@@ -1981,10 +2106,10 @@ theorem fsRatchetPreBitTSer_tS_ok {ℓ w q : ℕ} {Pt : Type} [BitCodec Pt]
   · have ht := fsRatchetRTSer_time_le (ℓ := ℓ) (Pt := Pt) (w := w) (q := q)
       (π := [true]) (by simp) hv
     dsimp only [fsRatchetPreBitTSer, tserUntaggedSum, tserPrefixed, fsOtherTS]
-    simp only [List.length_cons, List.length_nil] at hn0 ⊢; omega
+    simp only [List.length_cons, List.length_nil] at hn0 ⊢; pm_omega
   · have ht : (flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13 .unit rfl [true]).time () = 0 := rfl
     dsimp only [fsRatchetPreBitTSer, tserUntaggedSum, tserPrefixed, ofNSerI, flatNSer, fsOtherTS]
-    rw [ht]; simp only [List.length_cons, List.length_nil] at hn0 ⊢; omega
+    rw [ht]; simp only [List.length_cons, List.length_nil] at hn0 ⊢; pm_omega
 
 /-- Helper for `InOK w (fsHB ℓ n) bs` whenever `bs.length ≤ sessQueryMaxPub ℓ n`. -/
 theorem inOK_fsHB_of_le {ℓ w n : ℕ} (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
@@ -1994,10 +2119,10 @@ theorem inOK_fsHB_of_le {ℓ w n : ℕ} (hWin : RAMWordWindow w) (hℓ : ℓ < 1
   have hw0 : 0 < w := pos_of_ramWordWindow hWin
   have hfit := sessQueryMaxSlot_fits_headroom hWin hℓ hW
   have hmax : sessQueryMaxPub ℓ n ≤ sessQueryMaxSlot ℓ n := by
-    dsimp only [sessQueryMaxPub, sessQueryMaxSlot]; omega
+    dsimp only [sessQueryMaxPub, sessQueryMaxSlot]; pm_omega
   have hpk := Computational.Proofs.WordRAM.Native.Bits.packBits_length_le' hw0 bs
   refine ⟨fits_mono hfit (by have := hWin.1; nlinarith), ?_⟩
-  dsimp only [fsHB, fsFB]; omega
+  dsimp only [fsHB, fsFB]; pm_omega
 
 /-- General `RedHoles2NYBT` constructor for all two-stage `fsRatchet2StageRC` reductions
 (static and dynamic: `flatDesConst ≤ 2048`, `hx_len ≤ 1024`, `+64` req slack, `+100` cost slack,
@@ -2110,8 +2235,8 @@ theorem redHoles2NYBT_fsRatchet_dyn {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhab
   have hlC := (hgen.chDone hXC).1; have hlR := (hgen.resume hXR).1
   have hlO := (hgen.handlePost hXO).1; have hlF := (hgen.finish hXF).1
   have hlay : ∀ {rm : ℕ}, rm ≤ 2 ^ 14 + 64 → LayoutOK (fsFB ℓ n) (fsHB ℓ n) fsDst rm :=
-    fun hrm => by dsimp only [LayoutOK, fsHB, fsFB, fsDst]; omega
-  have hts0 : 2 ^ 16 ≤ fsOtherTS ℓ q := by dsimp only [fsOtherTS]; omega
+    fun hrm => by dsimp only [LayoutOK, fsHB, fsFB, fsDst]; pm_omega
+  have hts0 : 2 ^ 16 ≤ fsOtherTS ℓ q := by dsimp only [fsOtherTS]; pm_omega
   let sUnit := ofNSerI (flatNSer (ℓ := ℓ) (Pt := Pt) w .unit (rfl : tyFlat _ = true) [])
   let sBool := ofNSerI (flatNSer (ℓ := ℓ) (Pt := Pt) w .bool (rfl : tyFlat _ = true) [])
   let sPre := fsRatchetPreBitTSer (ℓ := ℓ) (Pt := Pt) w
@@ -2119,12 +2244,12 @@ theorem redHoles2NYBT_fsRatchet_dyn {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhab
   have hUnitTime : ∀ v : Unit, 2 * (5 + sUnit.time v + 5) ≤ 2 ^ 16 := by
     rintro ⟨⟩
     have ht : (flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13 .unit rfl []).time () = 0 := rfl
-    dsimp only [sUnit, ofNSerI, flatNSer]; rw [ht]; omega
+    dsimp only [sUnit, ofNSerI, flatNSer]; rw [ht]; pm_omega
   have hBoolTime : ∀ b : Bool, 2 * (5 + sBool.time b + 5) ≤ 2 ^ 16 := fun b => by
     have ht := flatSer_time_le_of (ℓ := ℓ) (Pt := Pt) (w := w) .bool rfl [] b (fc := 50) (bl := 1)
-      (by dsimp only [tyFlatConstBound, List.length_nil]; omega)
-      (by cases b <;> (change 1 ≤ 1; omega))
-    dsimp only [sBool, ofNSerI, flatNSer]; omega
+      (by dsimp only [tyFlatConstBound, List.length_nil]; pm_omega)
+      (by cases b <;> (change 1 ≤ 1; pm_omega))
+    dsimp only [sBool, ofNSerI, flatNSer]; pm_omega
   let hntQ := adm_noTbl _ (fsRatchetQL_adm (ℓ := ℓ) (Pt := Pt))
   let mkCC {tO : Ty (atomicSig ℓ Pt)} {lenR : Fin numRegs}
       (dC : ℕ → List (MainSecurity.RAMInstr numRegs)) (dL : ℕ)
@@ -2165,9 +2290,9 @@ theorem redHoles2NYBT_fsRatchet_dyn {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhab
       (fsRatchetQLOfQ t) (by rw [hlay_eq]; exact hin.1) (natLeavesFit_fsRatchetQLOfQ t ht.2.2)
     have hdc := flatDesConst_fsRatchetQL_le (ℓ := ℓ) (Pt := Pt)
     refine ⟨fsRatchetQLOfQ t, assoc6Val_fsRatchetQLOfQ t, hlay_eq.symm, hvf, ?_⟩
-    dsimp only [sessQueryMaxPub, fsOtherTD] at hbs ⊢; omega
-  have hT20 : 3 + (2 ^ 20 - 3) = 2 ^ 20 := by omega
-  have hTtd : 3 + (fsOtherTD ℓ n - 3) = fsOtherTD ℓ n := by unfold fsOtherTD; omega
+    dsimp only [sessQueryMaxPub, fsOtherTD] at hbs ⊢; pm_omega
+  have hT20 : 3 + (2 ^ 20 - 3) = 2 ^ 20 := by pm_omega
+  have hTtd : 3 + (fsOtherTD ℓ n - 3) = fsOtherTD ℓ n := by unfold fsOtherTD; pm_omega
   let xm := fsOtherXMax ℓ n q
   have hH : NatCodecHoles2RBTSum 35 w RAMMacros.none (aEnc ℓ Pt) A (PubQIn Pt ℓ w n)
       (fun _ : Unit => True) E EC R ccI ccP ccC ccR ccO ccF
@@ -2191,19 +2316,19 @@ theorem redHoles2NYBT_fsRatchet_dyn {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhab
       widthR := fits_hmax_fsRatchetDelta hWin hℓ hW le_rfl
       widthO := fits_hmax_fsRatchetDelta hWin hℓ hW le_rfl
       widthF := fits_hmax_fsRatchetDelta hWin hℓ hW hts0
-      ΔInit := by have := hCost.1; change 2 ^ 20 + (35 * R.init.cost + xm) ≤ _; dsimp only [xm, fsRatchetDelta, fsOtherTD]; omega
-      ΔPre := by have := hCost.2.1; change fsOtherTD ℓ n + (35 * R.handlePre.cost + xm) + 2 ≤ _; dsimp only [xm, fsRatchetDelta, fsOtherTD]; omega
-      ΔCD := by have := hCost.2.2.1; change 2 ^ 20 + (35 * R.chDone.cost + xm) ≤ _; dsimp only [xm, fsRatchetDelta, fsOtherTD]; omega
-      ΔRes := by have := hCost.2.2.2.1; change 2 ^ 20 + (35 * R.resume.cost + xm) ≤ _; dsimp only [xm, fsRatchetDelta, fsOtherTD]; omega
-      ΔPost := by have := hCost.2.2.2.2.1; change fsOtherTD ℓ n + (35 * R.handlePost.cost + xm) ≤ _; dsimp only [xm, fsRatchetDelta, fsOtherTD]; omega
-      ΔFin := by have := hCost.2.2.2.2.2; change 2 ^ 20 + (35 * R.finish.cost + xm) ≤ _; dsimp only [xm, fsRatchetDelta, fsOtherTD]; omega
+      ΔInit := by have := hCost.1; change 2 ^ 20 + (35 * R.init.cost + xm) ≤ _; dsimp only [xm, fsRatchetDelta, fsOtherTD]; pm_omega
+      ΔPre := by have := hCost.2.1; change fsOtherTD ℓ n + (35 * R.handlePre.cost + xm) + 2 ≤ _; dsimp only [xm, fsRatchetDelta, fsOtherTD]; pm_omega
+      ΔCD := by have := hCost.2.2.1; change 2 ^ 20 + (35 * R.chDone.cost + xm) ≤ _; dsimp only [xm, fsRatchetDelta, fsOtherTD]; pm_omega
+      ΔRes := by have := hCost.2.2.2.1; change 2 ^ 20 + (35 * R.resume.cost + xm) ≤ _; dsimp only [xm, fsRatchetDelta, fsOtherTD]; pm_omega
+      ΔPost := by have := hCost.2.2.2.2.1; change fsOtherTD ℓ n + (35 * R.handlePost.cost + xm) ≤ _; dsimp only [xm, fsRatchetDelta, fsOtherTD]; pm_omega
+      ΔFin := by have := hCost.2.2.2.2.2; change 2 ^ 20 + (35 * R.finish.cost + xm) ≤ _; dsimp only [xm, fsRatchetDelta, fsOtherTD]; pm_omega
       desInit := by
         refine ⟨fun bs v => bs = BitCodec.encode x ∧ v = x, ?_, ⟨hws_cIn1, rfl⟩, ?_⟩
         · have hb := blockAt_rc2_init_des w E EC R ccI ccP ccC ccR ccO ccF (fsFB ℓ n) (fsHB ℓ n) fsDst xm xm xm xm xm xm
           dsimp only [ccI, mkFlat, mkCC, singlePhaseCodecCode] at hb ⊢; rw [← hT20]
           exact phaseDesCode_desOK_flat hw0 hPt rIn haIn hfIn RAMMacros.none _ 1 (fsHB ℓ n) (2 ^ 20 - 3) _
-            (fun bs v ⟨hbs, hv⟩ => by subst hbs; subst hv; exact ⟨hx_enc, hx_fit, by omega⟩) hb
-        · rw [hws_cIn1]; exact inOK_fsHB_of_le hWin hℓ hW (hx_len.trans (by dsimp [sessQueryMaxPub]; omega))
+            (fun bs v ⟨hbs, hv⟩ => by subst hbs; subst hv; exact ⟨hx_enc, hx_fit, by pm_omega⟩) hb
+        · rw [hws_cIn1]; exact inOK_fsHB_of_le hWin hℓ hW (hx_len.trans (by dsimp [sessQueryMaxPub]; pm_omega))
       desPre := by
         refine ⟨fun bs qv => ∃ t, PubQIn Pt ℓ w n t ∧ bs = BitCodec.encode t ∧ qv = (fsaeadRatchetCodec ℓ Pt).qenc t, ?_, fun t ht => ?_⟩
         · have hb := blockAt_rc2_pre_des w E EC R ccI ccP ccC ccR ccO ccF (fsFB ℓ n) (fsHB ℓ n) fsDst xm xm xm xm xm xm
@@ -2217,14 +2342,14 @@ theorem redHoles2NYBT_fsRatchet_dyn {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhab
         · have hb := blockAt_rc2_cd_des w E EC R ccI ccP ccC ccR ccO ccF (fsFB ℓ n) (fsHB ℓ n) fsDst xm xm xm xm xm xm
           dsimp only [ccC, mkFlat, mkCC, singlePhaseCodecCode] at hb ⊢; rw [← hT20]
           exact phaseDesCode_desOK_flat hw0 hPt .bool rfl rfl RAMMacros.none _ 0 (fsHB ℓ n) (2 ^ 20 - 3) _
-            (fun bs b hbs => by subst hbs; exact ⟨by simp [sLayPt, layEnc], trivial, by dsimp [flatDesConst]; omega⟩) hb
+            (fun bs b hbs => by subst hbs; exact ⟨by simp [sLayPt, layEnc], trivial, by dsimp [flatDesConst]; pm_omega⟩) hb
         · rw [hws_cAOut b]; exact ⟨rfl, inOK_fsHB_of_le hWin hℓ hW (by dsimp [sessQueryMaxPub]; simp)⟩
       desRes := by
         refine ⟨fun bs _ => bs = [], ?_, fun y _ => ?_⟩
         · have hb := blockAt_rc2_res_des w E EC R ccI ccP ccC ccR ccO ccF (fsFB ℓ n) (fsHB ℓ n) fsDst xm xm xm xm xm xm
           dsimp only [ccR, mkFlat, mkCC, singlePhaseCodecCode] at hb ⊢; rw [← hT20]
           exact phaseDesCode_desOK_flat hw0 hPt .unit rfl rfl RAMMacros.none _ 0 (fsHB ℓ n) (2 ^ 20 - 3) _
-            (fun bs ⟨⟩ hbs => by subst hbs; exact ⟨by simp [sLayPt, layEnc], trivial, by dsimp [flatDesConst]; omega⟩) hb
+            (fun bs ⟨⟩ hbs => by subst hbs; exact ⟨by simp [sLayPt, layEnc], trivial, by dsimp [flatDesConst]; pm_omega⟩) hb
         · rw [hws_cIn2 y]; exact ⟨rfl, inOK_fsHB_of_le hWin hℓ hW (by simp)⟩
       desPost := by
         refine ⟨fun bs qv => ∃ t, PubQIn Pt ℓ w n t ∧ bs = BitCodec.encode t ∧ qv = (fsaeadRatchetCodec ℓ Pt).qenc t, ?_, fun t ht => ?_⟩
@@ -2239,7 +2364,7 @@ theorem redHoles2NYBT_fsRatchet_dyn {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhab
         · have hb := blockAt_rc2_fin_des w E EC R ccI ccP ccC ccR ccO ccF (fsFB ℓ n) (fsHB ℓ n) fsDst xm xm xm xm xm xm
           dsimp only [ccF, mkFlat, mkCC, singlePhaseCodecCode] at hb ⊢; rw [← hT20]
           exact phaseDesCode_desOK_flat hw0 hPt (.prod .bool .unit) rfl rfl RAMMacros.none _ 0 (fsHB ℓ n) (2 ^ 20 - 3) _
-            (fun bs ⟨b, ⟨⟩⟩ hbs => by subst hbs; exact ⟨by simp [sLayPt, layEnc], ⟨trivial, trivial⟩, by dsimp [flatDesConst]; omega⟩) hb
+            (fun bs ⟨b, ⟨⟩⟩ hbs => by subst hbs; exact ⟨by simp [sLayPt, layEnc], ⟨trivial, trivial⟩, by dsimp [flatDesConst]; pm_omega⟩) hb
         · rw [hws_cAOut b, hws_cIn2 y, List.append_nil]
           exact ⟨rfl, inOK_fsHB_of_le hWin hℓ hW (by dsimp [sessQueryMaxPub]; simp)⟩
       serInit := by
@@ -2288,7 +2413,7 @@ theorem redHoles2NYBT_fsRatchet_dyn {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Inhab
       fitsFin := fun m _ s b y _ hm _ hr => hFits.2.2.2.2.2 m s b y hm hr
       reach := hReach }
   dsimp only [fsRatchet2StageRC]
-  exact ⟨_, _, _, hH.toRYBT (by decide) (by omega)⟩
+  exact ⟨_, _, _, hH.toRYBT (by decide) (by pm_omega)⟩
 
 end Ratchet2StageCodecs
 
@@ -2538,7 +2663,7 @@ theorem compFitsW_renameM_iff {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec 
 theorem eBranches_pos {S : Sig} {O : Ops S} :
     ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t), 1 ≤ eBranches e := by
   intro Γ t e
-  induction e <;> simp only [eBranches] <;> omega
+  induction e <;> simp only [eBranches] <;> pm_omega
 
 /-- Max of `eBranches` across all embedded expressions in `c`. -/
 @[expose] def cBranches {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T} :
@@ -2577,17 +2702,17 @@ theorem eDepth_compilePureExpr_le_branches {S₁ S₂ : Sig} {O₁ : Ops S₁} {
   | op o a iha =>
     have := hOp o; have := Nat.mul_le_mul_left D (eBranches_pos a)
     simp only [compilePureExpr, eDepth, eBranches, Expr.wkTop1, eDepth_renameM, Nat.mul_one] at *
-    omega
+    pm_omega
   | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
   | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
   | tget _ _ iha ihb | letE _ _ iha ihb =>
     have := max_add_mul1_le iha ihb
-    simp only [compilePureExpr, eDepth, eBranches] at *; omega
+    simp only [compilePureExpr, eDepth, eBranches] at *; pm_omega
   | ite _ _ _ ihc iha ihb | caseOpt _ _ _ ihc iha ihb | caseSum _ _ _ ihc iha ihb
   | tset _ _ _ ihc iha ihb =>
     have := max_add_mul1_le ihc (max_add_mul1_le iha ihb)
-    simp only [compilePureExpr, eDepth, eBranches] at *; omega
-  | _ => simp only [compilePureExpr, eDepth, eBranches, Nat.mul_one, Nat.mul_add]; omega
+    simp only [compilePureExpr, eDepth, eBranches] at *; pm_omega
+  | _ => simp only [compilePureExpr, eDepth, eBranches, Nat.mul_one, Nat.mul_add]; pm_omega
 
 theorem cDepth_compilePureComp_le_branches {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
@@ -2599,32 +2724,32 @@ theorem cDepth_compilePureComp_le_branches {S₁ S₂ : Sig} {O₁ : Ops S₁} {
       cDepth (compilePureComp M c) ≤ 2 * cDepth c + D * cBranches c := by
   have he : ∀ {Γ₀ : List (Ty S₁)} {t₀ : Ty S₁} (e : Expr O₁ Γ₀ t₀),
       eDepth (compilePureExpr M e) ≤ 2 * eDepth e + D * eBranches e :=
-    fun e => by have := eDepth_compilePureExpr_le_branches M hOp e; omega
+    fun e => by have := eDepth_compilePureExpr_le_branches M hOp e; pm_omega
   intro _ _ c; induction c with
-  | ret e => have := he e; simp only [compilePureComp, cDepth, cBranches]; omega
+  | ret e => have := he e; simp only [compilePureComp, cDepth, cBranches]; pm_omega
   | bind _ _ ihc ihk =>
-    have := max_add_mul_le ihc ihk; simp only [compilePureComp, cDepth, cBranches]; omega
+    have := max_add_mul_le ihc ihk; simp only [compilePureComp, cDepth, cBranches]; pm_omega
   | sample s e =>
     have := eDepth_compilePureExpr_le_branches M hOp e; have := hSamp s
     have := Nat.mul_le_mul_left D (eBranches_pos e)
     simp only [compilePureComp, cDepth, cBranches, compWkTop1, cDepth_renameM, Nat.mul_one] at *
-    omega
+    pm_omega
   | query g e =>
     have := eDepth_compilePureExpr_le_branches M hOp e; have := hQuery g
     have := Nat.mul_le_mul_left D (eBranches_pos e)
     simp only [compilePureComp, cDepth, cBranches, compWkTop1, cDepth_renameM, Nat.mul_one] at *
-    omega
+    pm_omega
   | ite b _ _ ihc ihd | caseOpt b _ _ ihc ihd | caseSum b _ _ ihc ihd =>
     have := max_add_mul_le (he b) (max_add_mul_le ihc ihd)
-    simp only [compilePureComp, cDepth, cBranches]; omega
+    simp only [compilePureComp, cDepth, cBranches]; pm_omega
   | iter _ e _ ihb | findM _ e _ ihb | anyM _ e _ ihb | mapM _ e _ ihb =>
-    have := max_add_mul_le (he e) ihb; simp only [compilePureComp, cDepth, cBranches]; omega
+    have := max_add_mul_le (he e) ihb; simp only [compilePureComp, cDepth, cBranches]; pm_omega
   | consumeFirstM _ l _ m ihp =>
     have := max_add_mul_le (he l) (max_add_mul_le ihp (he m))
-    simp only [compilePureComp, cDepth, cBranches]; omega
+    simp only [compilePureComp, cDepth, cBranches]; pm_omega
   | foldM _ l z _ ihf =>
     have := max_add_mul_le (he l) (max_add_mul_le (he z) ihf)
-    simp only [compilePureComp, cDepth, cBranches]; omega
+    simp only [compilePureComp, cDepth, cBranches]; pm_omega
 
 /-! ### 3.2 `hCost`, `hReq ≤ 2 ^ 14`, width headroom, and `XQ` / `compSz` site bounds -/
 
@@ -2685,7 +2810,7 @@ private theorem ovC_sampleIdealComp_le {ℓ : ℕ} {Pt : Type} (C : Crypto) (enc
       (.var (.succ (.succ .zero)))
     simp only [Expr.size] at hhdr hsalt
     simp only [Expr.size, exprWkTop1_size]
-    omega
+    pm_omega
   dsimp only [sampleIdealComp, sampleU64Comp]
   simp only [ovC, ovG, qFree, opPure, fsTbl_inl_isSome_false C encT pe, hU, Bool.not_false,
     Bool.and_self, ↓reduceIte, Nat.zero_add]
@@ -2695,24 +2820,31 @@ private theorem hybOpMacro_ovE_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
     {ι' : Type} {T' : OracleSpec ι'} (pe : TEmbed (sessPrimSpec ℓ Pt) T') (o) :
     ovE (fsTbl ℓ Pt pe C encT) (hybOpMacro (Pt := Pt) C ℓ encT idOf o) + 3 ≤ 4 * hybOpCU o := by
-  have hsz := hybOpMacro_size_le (Pt := Pt) C ℓ encT idOf o
-  have hlf : loopFreeE (hybOpMacro (Pt := Pt) C ℓ encT idOf o) = true := by
-    rcases o with ⟨⟩ | (_ | _ | _ | _ | _ | _ | _) <;> rfl
-  have h9 := ovE_le_nine_mul_size (postC_fsTbl C encT pe) hlf
   rcases o with ⟨⟩ | (_ | _ | _ | _ | _ | _ | _)
-  · have hcg := chainGenExpr_size C ℓ encT (Γ := [.prod .nat BV256]) (.snd (.var .zero))
+  · have h9 := ovE_le_nine_mul_size (postC_fsTbl C encT pe)
+      (e := hybOpMacro (Pt := Pt) C ℓ encT idOf (.inl ())) rfl
+    have hcg := chainGenExpr_size C ℓ encT (Γ := [.prod .nat BV256]) (.snd (.var .zero))
     dsimp only [hybOpMacro, Ops.sum, Sum.elim, CryptoGames.PRG.Costed.prgOps, mapTy,
       hybBaseTy] at h9 ⊢
     simp only [Expr.size] at hcg h9
-    dsimp only [hybOpCU]; omega
-  · dsimp only [hybOpCU]; omega
-  · dsimp only [hybOpCU]; omega
-  · simp [hybOpMacro, hybOpCU, ovE]
-  · exact (Nat.add_le_add_right (ovE_eqFig8PubAd_le C encT pe) 3).trans (by dsimp [hybOpCU]; omega)
-  · simp [hybOpMacro, eqPlainExpr, opPure, hybOpCU, ovE, qFree, fsTbl_inl_isSome_false C encT pe]
-  · simp [hybOpMacro, eqWireSaltCtExpr, opPure, hybOpCU, ovE, qFree,
-      fsTbl_inl_isSome_false C encT pe]
-  · simp [hybOpMacro, hybOpCU, ovE]
+    dsimp only [hybOpCU]; clear * - hcg h9; pm_omega
+  · have hsz := hybOpMacro_size_le (Pt := Pt) C ℓ encT idOf (.inr .enc)
+    have h9 := ovE_le_nine_mul_size (postC_fsTbl C encT pe)
+      (e := hybOpMacro (Pt := Pt) C ℓ encT idOf (.inr .enc)) rfl
+    dsimp only [hybOpCU] at hsz ⊢; pm_omega
+  · have hsz := hybOpMacro_size_le (Pt := Pt) C ℓ encT idOf (.inr .dec)
+    have h9 := ovE_le_nine_mul_size (postC_fsTbl C encT pe)
+      (e := hybOpMacro (Pt := Pt) C ℓ encT idOf (.inr .dec)) rfl
+    dsimp only [hybOpCU] at hsz ⊢; pm_omega
+  · dsimp only [hybOpMacro, hybOpCU, ovE]; decide
+  · exact (Nat.add_le_add_right (ovE_eqFig8PubAd_le C encT pe) 3).trans (by dsimp only [hybOpCU]; decide)
+  · dsimp only [hybOpMacro, eqPlainExpr, opPure, hybOpCU, ovE, qFree]
+    simp only [fsTbl_inl_isSome_false C encT pe, Bool.false_eq_true, Bool.not_false, ↓reduceIte]
+    decide
+  · dsimp only [hybOpMacro, eqWireSaltCtExpr, opPure, hybOpCU, ovE, qFree]
+    simp only [fsTbl_inl_isSome_false C encT pe, Bool.false_eq_true, Bool.not_false, ↓reduceIte]
+    decide
+  · dsimp only [hybOpMacro, hybOpCU, ovE]; decide
 
 private theorem hybOpMacro_lift_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
@@ -2725,7 +2857,7 @@ private theorem hybOpMacro_lift_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
   have hl := liftE_cost_le_add (I := I) (E := E) (tbl := fsTbl ℓ Pt pe C encT) (stbl := noStbl I)
     (hybOpMacro (Pt := Pt) C ℓ encT idOf o)
   have hov := hybOpMacro_ovE_le C encT idOf pe o
-  omega
+  pm_omega
 
 private theorem prgSampMacro_lift_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [SampleableType Pt]
     (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (hℓ : ℓ < 10 ^ 6) (s) :
@@ -2744,11 +2876,11 @@ private theorem prgSampMacro_lift_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [S
       (fun b => Comp.sample (I := coinOnlyBaseIface ℓ Pt) (UniformSamplerTag.base b) .unit)
       (fun _ => rfl)
     have hl' := hl.trans (Nat.add_le_add_left hov _)
-    dsimp only [prgSC] at hc ⊢; omega
-  · change _ ≤ _ + 0 at hl; omega
-  · change _ ≤ _ + 0 at hl; omega
-  · change _ ≤ _ + 0 at hl; omega
-  · change _ ≤ _ + 0 at hl; omega
+    dsimp only [prgSC] at hc ⊢; pm_omega
+  · change _ ≤ _ + 0 at hl; pm_omega
+  · change _ ≤ _ + 0 at hl; pm_omega
+  · change _ ≤ _ + 0 at hl; pm_omega
+  · change _ ≤ _ + 0 at hl; pm_omega
 
 private theorem multiSampMacro_lift_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [SampleableType Pt]
     (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (hℓ : ℓ < 10 ^ 6) (s) :
@@ -2768,11 +2900,11 @@ private theorem multiSampMacro_lift_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] 
       (fun b => Comp.sample (I := slotOtccaTargetIface ℓ Pt) (UniformSamplerTag.base b) .unit)
       (fun _ => rfl)
     have hl' := hl.trans (Nat.add_le_add_left hov _)
-    dsimp only [multiSC] at hc ⊢; omega
-  · change _ ≤ _ + 0 at hl; omega
-  · change _ ≤ _ + 0 at hl; omega
-  · change _ ≤ _ + 0 at hl; omega
-  · change _ ≤ _ + 0 at hl; omega
+    dsimp only [multiSC] at hc ⊢; pm_omega
+  · change _ ≤ _ + 0 at hl; pm_omega
+  · change _ ≤ _ + 0 at hl; pm_omega
+  · change _ ≤ _ + 0 at hl; pm_omega
+  · change _ ≤ _ + 0 at hl; pm_omega
 
 private theorem multiQueryMacro_lift_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [SampleableType Pt]
     (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (hℓ : ℓ < 10 ^ 6) (g) :
@@ -2787,7 +2919,7 @@ private theorem multiQueryMacro_lift_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
     ((multiMacroBundle (Pt := Pt) C ℓ encT idOf).queryMacro g)
   have hov : ovC (fsTblAdv ℓ Pt C encT (SlotG Pt ℓ))
       ((multiMacroBundle (Pt := Pt) C ℓ encT idOf).queryMacro g) = 0 := by cases g <;> rfl
-  omega
+  pm_omega
 
 private theorem cost_liftC_castHandlePre {S : Sig} {O : Ops S} {ι ι' : Type}
     {T : OracleSpec.{0, 0} ι} {T' : OracleSpec ι'} (I : Iface S T) (E : TEmbed T T')
@@ -2825,6 +2957,97 @@ private theorem cDepth_castHandle {S : Sig} {O : Ops S} {ι : Type} {T : OracleS
     (c : Comp O I [σ, Q₁] (.prod R₁ σ)) :
     cDepth (castHandle hQ hR c) = cDepth c := by cases hQ; cases hR; rfl
 
+private theorem cleanC_hybHandlePreC {CK MK AD M C : Type}
+    [DecidableEq AD] [DecidableEq M] [DecidableEq C] [SampleableType MK] [SampleableType CK]
+    (ae : CryptoGames.AEADScheme MK (ℕ × AD) M C)
+    (G : ℕ → PRGScheme CK (CK × MK)) (kPRG kAEAD : ℕ)
+    {ι : Type} {T : OracleSpec.{0, 0} ι}
+    {I₀ : Iface (CryptoGames.FSAEAD.Costed.fsSig CK MK AD Unit M C) T}
+    (maxSkip q jPos mSlot : ℕ) (la : Bool)
+    (sampleIdeal : ∀ {Δ},
+      Expr (Ops.sum
+        (CryptoGames.PRG.Costed.prgOps (S := CryptoGames.FSAEAD.Costed.fsSig CK MK AD Unit M C)
+          (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ss))
+          (.prod (CryptoGames.FSAEAD.Costed.bt .ss) (CryptoGames.FSAEAD.Costed.bt .rs))
+          (fun pw => PRGScheme.gen (G pw.1) pw.2) kPRG)
+        (CryptoGames.OTCCA.Costed.otccaOps (S := CryptoGames.FSAEAD.Costed.fsSig CK MK AD Unit M C)
+          (CryptoGames.FSAEAD.Costed.bt .rs) (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad))
+          (CryptoGames.FSAEAD.Costed.bt .ad) (CryptoGames.FSAEAD.Costed.bt .msg)
+          (CryptoGames.FSAEAD.Costed.bt .ct) ae kAEAD .unit (fun _ => ()))) Δ
+        (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad)) →
+      Comp _ (I₀.withSamp (ReductionDsl.unifSamplers (S := CryptoGames.FSAEAD.Costed.fsSig CK MK AD Unit M C)
+        CryptoGames.FSAEAD.Thm5.Costed.fsStateSampleSort (fun _ => 1))) Δ
+        (CryptoGames.FSAEAD.Costed.bt .ct))
+    (specialEnc : Option (∀ {Δ},
+      Expr _ Δ (.prod (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad)) (CryptoGames.FSAEAD.Costed.bt .msg)) →
+      Comp _ (I₀.withSamp (ReductionDsl.unifSamplers (S := CryptoGames.FSAEAD.Costed.fsSig CK MK AD Unit M C)
+        CryptoGames.FSAEAD.Thm5.Costed.fsStateSampleSort (fun _ => 1))) Δ
+        (CryptoGames.FSAEAD.Costed.bt .ct)))
+    (specialDec : Option (∀ {Δ},
+      Expr _ Δ (.prod (.prod .nat (CryptoGames.FSAEAD.Costed.bt .ad)) (CryptoGames.FSAEAD.Costed.bt .ct)) →
+      Comp _ (I₀.withSamp (ReductionDsl.unifSamplers (S := CryptoGames.FSAEAD.Costed.fsSig CK MK AD Unit M C)
+        CryptoGames.FSAEAD.Thm5.Costed.fsStateSampleSort (fun _ => 1))) Δ
+        (.opt (CryptoGames.FSAEAD.Costed.bt .msg))))
+    (hS : ∀ {Δ} (e : Expr _ Δ _), Computational.Proofs.WordRAM.Session.FsLiftCost.cleanE e = true → cleanC (sampleIdeal e) = true)
+    (hE : match specialEnc with | none => True | some f => ∀ {Δ} (e : Expr _ Δ _), Computational.Proofs.WordRAM.Session.FsLiftCost.cleanE e = true → cleanC (f e) = true)
+    (hD : match specialDec with | none => True | some f => ∀ {Δ} (e : Expr _ Δ _), Computational.Proofs.WordRAM.Session.FsLiftCost.cleanE e = true → cleanC (f e) = true) :
+    cleanC (CryptoGames.FSAEAD.Thm5.Costed.hybHandlePreC (I₀ := I₀) ae G kPRG kAEAD
+      maxSkip q jPos mSlot la sampleIdeal specialEnc specialDec) = true := by
+  have hEnc : ∀ {Δ}, cleanC (CryptoGames.FSAEAD.Thm5.Costed.encIdxBody (I := I₀.withSamp _)
+      ae G kPRG kAEAD mSlot sampleIdeal specialEnc (Γ := Δ)) = true := fun {Δ} => by
+    cases specialEnc with
+    | none =>
+      dsimp only [CryptoGames.FSAEAD.Thm5.Costed.encIdxBody, cleanC, Computational.Proofs.WordRAM.Session.FsLiftCost.cleanE, Bool.and_self, Bool.and_true, Bool.true_and]
+      rw [hS _ rfl]; rfl
+    | some f =>
+      dsimp only [CryptoGames.FSAEAD.Thm5.Costed.encIdxBody, cleanC, Computational.Proofs.WordRAM.Session.FsLiftCost.cleanE, Bool.and_self, Bool.and_true, Bool.true_and]
+      rw [hS _ rfl, hE _ rfl]; rfl
+  have hDec : ∀ {Δ}, cleanC (CryptoGames.FSAEAD.Thm5.Costed.decIdxBody (I := I₀.withSamp _)
+      ae G kPRG kAEAD mSlot specialDec (Γ := Δ)) = true := fun {Δ} => by
+    cases specialDec with
+    | none => rfl
+    | some f =>
+      dsimp only [CryptoGames.FSAEAD.Thm5.Costed.decIdxBody, cleanC, Computational.Proofs.WordRAM.Session.FsLiftCost.cleanE, Bool.and_self, Bool.and_true, Bool.true_and]
+      rw [hD _ rfl]; rfl
+  have hGen : ∀ {Δ} (i : Expr _ Δ .nat) (s : Expr _ Δ CryptoGames.FSAEAD.Thm5.Costed.stTy),
+      Computational.Proofs.WordRAM.Session.FsLiftCost.cleanE i = true →
+      Computational.Proofs.WordRAM.Session.FsLiftCost.cleanE s = true →
+      cleanC (CryptoGames.FSAEAD.Thm5.Costed.genUpToC (I₀ := I₀) ae G kPRG kAEAD maxSkip jPos i s) = true := by
+    intro Δ i s hi hs
+    dsimp only [CryptoGames.FSAEAD.Thm5.Costed.genUpToC, CryptoGames.FSAEAD.Thm5.Costed.callC,
+      cleanC, Computational.Proofs.WordRAM.Session.FsLiftCost.cleanE]
+    rw [hi, hs]; rfl
+  have hTr : ∀ {Δ}, cleanC (CryptoGames.FSAEAD.Thm5.Costed.transmitBody (I₀ := I₀)
+      ae G kPRG kAEAD maxSkip jPos mSlot sampleIdeal specialEnc (Γ := Δ)) = true := fun {Δ} => by
+    dsimp only [CryptoGames.FSAEAD.Thm5.Costed.transmitBody, CryptoGames.FSAEAD.Thm5.Costed.callC,
+      cleanC, Computational.Proofs.WordRAM.Session.FsLiftCost.cleanE]
+    rw [hGen _ _ rfl rfl, hEnc]; rfl
+  have hCh : ∀ {Δ}, cleanC (CryptoGames.FSAEAD.Thm5.Costed.challengeBody (I₀ := I₀)
+      ae G kPRG kAEAD maxSkip jPos mSlot sampleIdeal specialEnc (Γ := Δ)) = true := fun {Δ} => by
+    dsimp only [CryptoGames.FSAEAD.Thm5.Costed.challengeBody, CryptoGames.FSAEAD.Thm5.Costed.callC,
+      cleanC, Computational.Proofs.WordRAM.Session.FsLiftCost.cleanE]
+    rw [hGen _ _ rfl rfl, hEnc]; rfl
+  have hCs : ∀ {Δ}, cleanC (CryptoGames.FSAEAD.Thm5.Costed.corruptSenderBody (I₀ := I₀)
+      ae G kPRG kAEAD q la (Γ := Δ)) = true := fun {Δ} => rfl
+  have hRecv : ∀ {Δ}, cleanC (CryptoGames.FSAEAD.Thm5.Costed.receiveBody (I₀ := I₀)
+      ae G kPRG kAEAD maxSkip jPos mSlot la specialDec (Γ := Δ)) = true := fun {Δ} => by
+    dsimp only [CryptoGames.FSAEAD.Thm5.Costed.receiveBody, CryptoGames.FSAEAD.Thm5.Costed.callC,
+      cleanC, Computational.Proofs.WordRAM.Session.FsLiftCost.cleanE]
+    rw [hGen _ _ rfl rfl, hDec, hDec]; rfl
+  have hDl : ∀ {Δ}, cleanC (CryptoGames.FSAEAD.Thm5.Costed.deliverBody (I₀ := I₀)
+      ae G kPRG kAEAD maxSkip q jPos mSlot la specialDec (Γ := Δ)) = true := fun {Δ} => by
+    dsimp only [CryptoGames.FSAEAD.Thm5.Costed.deliverBody, CryptoGames.FSAEAD.Thm5.Costed.callC,
+      cleanC, Computational.Proofs.WordRAM.Session.FsLiftCost.cleanE]
+    rw [hRecv]; rfl
+  have hIj : ∀ {Δ}, cleanC (CryptoGames.FSAEAD.Thm5.Costed.injectBody (I₀ := I₀)
+      ae G kPRG kAEAD maxSkip q jPos mSlot la specialDec (Γ := Δ)) = true := fun {Δ} => by
+    dsimp only [CryptoGames.FSAEAD.Thm5.Costed.injectBody, CryptoGames.FSAEAD.Thm5.Costed.callC,
+      cleanC, Computational.Proofs.WordRAM.Session.FsLiftCost.cleanE]
+    rw [hRecv]; rfl
+  dsimp only [CryptoGames.FSAEAD.Thm5.Costed.hybHandlePreC, CryptoGames.FSAEAD.Thm5.Costed.callC,
+    cleanC, Computational.Proofs.WordRAM.Session.FsLiftCost.cleanE]
+  rw [hTr, hCh, hCs, hDl, hIj]; rfl
+
 private theorem prgRed_phase_costs_of_fin {ℓ w q : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
     [Zero Pt] [SampleableType Pt] (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
     (hw : 0 < w) (hℓ : ℓ < 10 ^ 6) {m : ℕ} (hm : m ≤ 2 * (fsQ q + maxForwardJumps + 1))
@@ -2854,7 +3077,7 @@ private theorem prgRed_phase_costs_of_fin {ℓ w q : ℕ} {Pt : Type} [BitCodec 
     RL.chDone.cost ≤ 50 ∧ RL.resume.cost ≤ 5 * (20000 + 12000000 * fsQ q) ∧
     RL.handlePost.cost ≤ 100 ∧ RL.finish.cost ≤ 500 := by
   have hmfj : maxForwardJumps = 25000 := rfl
-  have hm2 : m / 2 ≤ fsQ q + 25002 := by omega
+  have hm2 : m / 2 ≤ fsQ q + 25002 := by pm_omega
   have hbJ := Computational.Proofs.ReductionDsl.FsAtomicBounds.bits_le_qR_add_15 hm2
   have hb0 : ReductionDsl.bits 0 = 1 := rfl
   let I₀' := Iface.withSamp
@@ -2862,16 +3085,16 @@ private theorem prgRed_phase_costs_of_fin {ℓ w q : ℕ} {Pt : Type} [BitCodec 
     (CryptoGames.OTCCA.Costed.idealSamplers (.prod .nat (.base .ad)) (.base .ct)
       (lIdeal C clampedProtoSignalCodec ℓ encT) 1)
   have hh := hybHandlePreC_cost_le (Pt := Pt) C ℓ encT idOf (I₀ := I₀') (sC := prgSC)
-    (qC := Empty.elim) (by dsimp [prgSC]; omega) (by dsimp [prgSC]; omega) (mSlot := 0) hm2
+    (qC := Empty.elim) (by dsimp [prgSC]; pm_omega) (by dsimp [prgSC]; pm_omega) (mSlot := 0) hm2
     (Nat.zero_le _) (isLookaheadHop m)
     (fun {Δ} ia => Comp.sample (O := Computational.Proofs.ReductionDsl.FsAtomicBounds.HybOps' C ℓ encT idOf)
       (I := Computational.Proofs.ReductionDsl.FsAtomicBounds.PrgRedZeroIface' C ℓ encT)
       (Sum.inl (Sum.inr ()) : (Empty ⊕ Unit) ⊕ UniformSamplerTag Bool) ia)
     none none (fun ia => by
-      change exprCostBoundUB hybOpCU ia + 2190000 ≤ exprCostBoundUB hybOpCU ia + 2500000; omega)
+      change exprCostBoundUB hybOpCU ia + 2190000 ≤ exprCostBoundUB hybOpCU ia + 2500000; pm_omega)
     trivial trivial
   have hr := hybResumeC_cost_le (Pt := Pt) C ℓ encT idOf (I₀ := I₀') (sC := prgSC)
-    (qC := Empty.elim) (by dsimp [prgSC]; omega) (fsQ q) (isLookaheadHop m)
+    (qC := Empty.elim) (by dsimp [prgSC]; pm_omega) (fsQ q) (isLookaheadHop m)
   intro P₀ R₀ RL
   have h5 : ∀ {Γ t} (c : Comp _ _ Γ t), cleanC c = true →
       (liftC (coinOnlyBaseIface ℓ Pt) (coinEmb (sessPrimSpec ℓ Pt)) (fsTblCoin ℓ Pt C encT)
@@ -2885,22 +3108,31 @@ private theorem prgRed_phase_costs_of_fin {ℓ w q : ℕ} {Pt : Type} [BitCodec 
   · refine (cost_inlR_liftC_reSampC ..).trans_le ((h5 _ rfl).trans (Nat.mul_le_mul_left 5 ?_))
     dsimp only [R₀, P₀, CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg,
       CryptoGames.FSAEAD.Thm5.Costed.initHSE, CryptoGames.FSAEAD.Thm5.Costed.mkHS,
-      Expr.v0, Expr.v1, compCostBound, exprCostBound, prgSC]; simp only [hb0]; omega
+      Expr.v0, Expr.v1, compCostBound, exprCostBound, prgSC]; simp only [hb0]; pm_omega
   · exact (cost_inlR_liftC_reSampC ..).trans_le ((cost_liftC_castHandlePre _ _ _ hQ hR _).trans_le
-      ((h5 _ rfl).trans (Nat.mul_le_mul_left 5 hh)))
+      (by
+        have hClean : cleanC (CryptoGames.FSAEAD.Thm5.Costed.hybHandlePreC (I₀ := I₀')
+            (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
+            maxForwardJumps (fsQ q) (m / 2) 0 (CryptoGames.FSAEAD.Thm5.isLookaheadHop m)
+            (fun {Δ} ia => Comp.sample (O := Computational.Proofs.ReductionDsl.FsAtomicBounds.HybOps' C ℓ encT idOf)
+              (I := Computational.Proofs.ReductionDsl.FsAtomicBounds.PrgRedZeroIface' C ℓ encT)
+              (Sum.inl (Sum.inr ()) : (Empty ⊕ Unit) ⊕ UniformSamplerTag Bool) ia) none none) = true := by
+          refine cleanC_hybHandlePreC (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 _ _ _ _ _ _ _ _ ?_ trivial trivial
+          intro _ _ h; exact h
+        exact (h5 _ hClean).trans (Nat.mul_le_mul_left 5 hh)))
   · refine (cost_inlR_liftC_reSampC ..).trans_le ((h5 _ rfl).trans ?_)
     have : compCostBound hybOpCU prgSC Empty.elim R₀.chDone ≤ 10 := by
       dsimp only [R₀, P₀, CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg,
-        CryptoGames.FSAEAD.Thm5.Costed.hybChDoneC, compCostBound, exprCostBound]; omega
-    omega
+        CryptoGames.FSAEAD.Thm5.Costed.hybChDoneC, compCostBound, exprCostBound]; pm_omega
+    pm_omega
   · exact (cost_inlR_liftC_reSampC ..).trans_le ((cost_liftC_castResume _ _ _ hR _).trans_le
       ((h5 _ rfl).trans (Nat.mul_le_mul_left 5 hr)))
   · refine (cost_inlR_liftC_reSampC ..).trans_le ((cost_liftC_castHandle _ _ _ hQ hR _).trans_le
       ((h5 _ rfl).trans ?_))
     have : compCostBound hybOpCU prgSC Empty.elim R₀.handlePost ≤ 20 := by
       dsimp only [R₀, P₀, CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg,
-        CryptoGames.FSAEAD.Thm5.Costed.hybHandlePostC, Expr.v0, compCostBound, exprCostBound]; omega
-    omega
+        CryptoGames.FSAEAD.Thm5.Costed.hybHandlePostC, Expr.v0, compCostBound, exprCostBound]; pm_omega
+    pm_omega
   · exact (cost_inlR_liftC_reSampC ..).trans_le ((h5 _ hfClean).trans (Nat.mul_le_mul_left 5 hfCost))
 
 private theorem multiRed_phase_costs_of_fin {ℓ w q : ℕ} {Pt : Type} [BitCodec Pt]
@@ -2934,13 +3166,13 @@ private theorem multiRed_phase_costs_of_fin {ℓ w q : ℕ} {Pt : Type} [BitCode
     RL.handlePost.cost ≤ 100 ∧ RL.finish.cost ≤ 500 := by
   have hmfj : maxForwardJumps = 25000 := rfl
   have hN : (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) ≤ fsQ q + 25002 := by
-    split_ifs <;> omega
+    split_ifs <;> pm_omega
   have hb0 : ReductionDsl.bits 0 = 1 := rfl
   let I₀' := CryptoGames.OTCCA.Costed.otccaIface
     (S := Computational.Proofs.ReductionDsl.FsAtomicBounds.HSig' Pt ℓ)
     (.prod .nat (.base .ad)) (.base .msg) (.base .ct) (lIdeal C clampedProtoSignalCodec ℓ encT) 1
   have hh := hybHandlePreC_cost_le (Pt := Pt) C ℓ encT idOf (I₀ := I₀') (sC := multiSC)
-    (qC := multiQC) (by dsimp [multiSC]; omega) (by dsimp [multiSC]; omega) hN hN la
+    (qC := multiQC) (by dsimp [multiSC]; pm_omega) (by dsimp [multiSC]; pm_omega) hN hN la
     (fun {Δ} ia => Comp.sample (O := Computational.Proofs.ReductionDsl.FsAtomicBounds.HybOps' C ℓ encT idOf)
       (I := Computational.Proofs.ReductionDsl.FsAtomicBounds.MultiRedIface' C ℓ encT)
       (Sum.inl () : Unit ⊕ UniformSamplerTag Bool) ia)
@@ -2951,7 +3183,7 @@ private theorem multiRed_phase_costs_of_fin {ℓ w q : ℕ} {Pt : Type} [BitCode
       (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
       (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
     (fun ia => by
-      change exprCostBoundUB hybOpCU ia + 2190000 ≤ exprCostBoundUB hybOpCU ia + 2500000; omega)
+      change exprCostBoundUB hybOpCU ia + 2190000 ≤ exprCostBoundUB hybOpCU ia + 2500000; pm_omega)
     (fun _ => by
       dsimp only [I₀', CryptoGames.FSAEAD.Thm5.Costed.otSpecialEncC,
         CryptoGames.FSAEAD.Thm5.Costed.callC,
@@ -2959,11 +3191,11 @@ private theorem multiRed_phase_costs_of_fin {ℓ w q : ℕ} {Pt : Type} [BitCode
         Computational.Proofs.ReductionDsl.FsAtomicBounds.MultiRedIface',
         Ops.sum, CryptoGames.PRG.Costed.prgOps, CryptoGames.OTCCA.Costed.otccaOps,
         CryptoGames.OTCCA.Costed.otccaIface, Iface.withSamp, Expr.v0, Expr.v1,
-        compCostBoundUB, exprCostBoundUB, multiSC, multiQC]; omega)
+        compCostBoundUB, exprCostBoundUB, multiSC, multiQC]; pm_omega)
     (fun x => by
-      change exprCostBoundUB hybOpCU x + 63000 ≤ exprCostBoundUB hybOpCU x + 70000; omega)
+      change exprCostBoundUB hybOpCU x + 63000 ≤ exprCostBoundUB hybOpCU x + 70000; pm_omega)
   have hr := hybResumeC_cost_le (Pt := Pt) C ℓ encT idOf (I₀ := I₀') (sC := multiSC)
-    (qC := multiQC) (by dsimp [multiSC]; omega) (fsQ q) la
+    (qC := multiQC) (by dsimp [multiSC]; pm_omega) (fsQ q) la
   intro P₀ R₀ RL
   have h5 : ∀ {Γ t} (c : Comp _ _ Γ t), cleanC c = true →
       (liftC (slotOtccaTargetIface ℓ Pt) (TEmbed.mid (sessPrimSpec ℓ Pt) (SlotG Pt ℓ))
@@ -2977,22 +3209,41 @@ private theorem multiRed_phase_costs_of_fin {ℓ w q : ℕ} {Pt : Type} [BitCode
   · refine (cost_inlR_liftC_reSampC ..).trans_le ((h5 _ rfl).trans (Nat.mul_le_mul_left 5 ?_))
     dsimp only [R₀, P₀, CryptoGames.FSAEAD.Thm5.Costed.multiRedProg,
       CryptoGames.FSAEAD.Thm5.Costed.initHSE, CryptoGames.FSAEAD.Thm5.Costed.mkHS,
-      Expr.v0, compCostBound, exprCostBound, multiSC]; simp only [hb0]; omega
+      Expr.v0, compCostBound, exprCostBound, multiSC]; simp only [hb0]; pm_omega
   · exact (cost_inlR_liftC_reSampC ..).trans_le ((cost_liftC_castHandlePre _ _ _ hQ hR _).trans_le
-      ((h5 _ rfl).trans (Nat.mul_le_mul_left 5 hh)))
+      (by
+        have hClean : cleanC (CryptoGames.FSAEAD.Thm5.Costed.hybHandlePreC (I₀ := I₀')
+            (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
+            maxForwardJumps (fsQ q)
+            (if la then fsQ q + (maxForwardJumps + 1) else fsQ q)
+            (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la
+            (fun {Δ} ia => Comp.sample (O := Computational.Proofs.ReductionDsl.FsAtomicBounds.HybOps' C ℓ encT idOf)
+              (I := Computational.Proofs.ReductionDsl.FsAtomicBounds.MultiRedIface' C ℓ encT)
+              (Sum.inl () : Unit ⊕ UniformSamplerTag Bool) ia)
+            (some (CryptoGames.FSAEAD.Thm5.Costed.otSpecialEncC
+              (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
+              (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
+            (some (CryptoGames.FSAEAD.Thm5.Costed.otSpecialDecC
+              (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
+              (lIdeal C clampedProtoSignalCodec ℓ encT) 1))) = true := by
+          refine cleanC_hybHandlePreC (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 _ _ _ _ _ _ _ _ ?_ ?_ ?_
+          · intro _ _ h; exact h
+          · intro _ _ h; dsimp only [CryptoGames.FSAEAD.Thm5.Costed.otSpecialEncC, CryptoGames.FSAEAD.Thm5.Costed.callC, cleanC]; rw [h]; rfl
+          · intro _ _ h; exact h
+        exact (h5 _ hClean).trans (Nat.mul_le_mul_left 5 hh)))
   · refine (cost_inlR_liftC_reSampC ..).trans_le ((h5 _ rfl).trans ?_)
     have : compCostBound hybOpCU multiSC multiQC R₀.chDone ≤ 10 := by
       dsimp only [R₀, P₀, CryptoGames.FSAEAD.Thm5.Costed.multiRedProg,
-        CryptoGames.FSAEAD.Thm5.Costed.hybChDoneC, compCostBound, exprCostBound]; omega
-    omega
+        CryptoGames.FSAEAD.Thm5.Costed.hybChDoneC, compCostBound, exprCostBound]; pm_omega
+    pm_omega
   · exact (cost_inlR_liftC_reSampC ..).trans_le ((cost_liftC_castResume _ _ _ hR _).trans_le
       ((h5 _ rfl).trans (Nat.mul_le_mul_left 5 hr)))
   · refine (cost_inlR_liftC_reSampC ..).trans_le ((cost_liftC_castHandle _ _ _ hQ hR _).trans_le
       ((h5 _ rfl).trans ?_))
     have : compCostBound hybOpCU multiSC multiQC R₀.handlePost ≤ 20 := by
       dsimp only [R₀, P₀, CryptoGames.FSAEAD.Thm5.Costed.multiRedProg,
-        CryptoGames.FSAEAD.Thm5.Costed.hybHandlePostC, Expr.v0, compCostBound, exprCostBound]; omega
-    omega
+        CryptoGames.FSAEAD.Thm5.Costed.hybHandlePostC, Expr.v0, compCostBound, exprCostBound]; pm_omega
+    pm_omega
   · exact (cost_inlR_liftC_reSampC ..).trans_le ((h5 _ hfClean).trans (Nat.mul_le_mul_left 5 hfCost))
 
 theorem fsTbl_postE_eDepth_le {ℓ : ℕ} {Pt : Type} (C : Crypto) (encT : Pt → PublicKey)
@@ -3003,11 +3254,11 @@ theorem fsTbl_postE_eDepth_le {ℓ : ℕ} {Pt : Type} (C : Crypto) (encT : Pt �
   · exact nomatch h
   · unfold OpQ.postE; rw [eDepth_renameM]
     dsimp only [fsTbl, ReductionDsl.OpQuerySess.OpQTbl.sum, ReductionDsl.OpQuerySess.ptEncTbl,
-      Option.map, Option.get, Expr.inlOps, Expr.inrOps, eDepth]; omega
+      Option.map, Option.get, Expr.inlOps, Expr.inrOps, eDepth]; pm_omega
   · cases o₃ <;> (
       unfold OpQ.postE; rw [eDepth_renameM]
       dsimp only [fsTbl, ReductionDsl.OpQuerySess.OpQTbl.sum, ReductionDsl.OpQuerySess.symTbl,
-        Option.map, Option.get, Expr.inlOps, Expr.inrOps, eDepth]; omega)
+        Option.map, Option.get, Expr.inlOps, Expr.inrOps, eDepth]; pm_omega)
 
 private theorem aeadK_eDepth_le {ℓ : ℕ} {Pt : Type}
     (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) :
@@ -3017,39 +3268,49 @@ private theorem aeadK_eDepth_le {ℓ : ℕ} {Pt : Type}
       eDepth (Expr.renameM (Δ := B 32 :: Γ) (fun ⦃_⦄ v => ReductionDsl.Var.succ v) y) = eDepth y :=
     fun y => eDepth_renameM y _
   refine ⟨by dsimp only [aeadKEncExpr, saltOfSlotAdExpr, pkLitExpr, idKeyLitExpr, opPure, opPtEncPk,
-      opSym, eDepth]; omega, ?_⟩
+      opSym, eDepth]; decide, ?_⟩
   dsimp only [aeadKDecExpr, eqWireSignalHdrExpr, lHeaderExpr, optBytesEqExpr, pkLitExpr,
     idKeyLitExpr, opPure, opPtEncPk, opSym, eDepth]
-  simp only [hr, eDepth]; omega
+  simp only [hr, eDepth]; decide
 
 private theorem signalEncodeSerOnlyExpr_eDepth_le {ℓ : ℕ} {Pt : Type}
     (C : Crypto) (encT : Pt → PublicKey) :
     eDepth (signalEncodeSerOnlyExpr ℓ Pt C encT) ≤ 20 := by
-  dsimp only [signalEncodeSerOnlyExpr, idKeyLitExpr, opPure, opSym, eDepth]; omega
+  dsimp only [signalEncodeSerOnlyExpr, idKeyLitExpr, opPure, opSym, eDepth]; decide
+
+private theorem max_add_le_iff {a b k c : ℕ} : max a b + k ≤ c ↔ a + k ≤ c ∧ b + k ≤ c := by pm_omega
+
+private theorem add_add_le_iff {a j k c : ℕ} : a + j + k ≤ c ↔ a + (j + k) ≤ c := by pm_omega
 
 private theorem hybOpMacro_eDepth_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (o) :
     eDepth (hybOpMacro (Pt := Pt) C ℓ encT idOf o) ≤ 35 := by
   have ⟨hkE, hkD⟩ := aeadK_eDepth_le (ℓ := ℓ) (Pt := Pt) C encT idOf
   rcases o with ⟨⟩ | (_ | _ | _ | _ | _ | _ | _)
-  · dsimp only [hybOpMacro, chainGenExpr, opPure, opSym, eDepth]; omega
+  · dsimp only [hybOpMacro, chainGenExpr, opPure, opSym, eDepth]; decide
   · dsimp only [hybOpMacro]; unfold aeadREncExpr
     dsimp only [saltOfSlotAdExpr, opPure, opSym, exprWkTop1, eDepth]
-    erw [eDepth_renameM (aeadKEncExpr ℓ Pt C encT idOf)]; omega
+    erw [eDepth_renameM (aeadKEncExpr ℓ Pt C encT idOf)]
+    simp only [max_add_le_iff, add_add_le_iff, Nat.reduceAdd, Nat.reduceLeDiff,
+      true_and, and_true]
+    pm_omega
   · dsimp only [hybOpMacro]; unfold aeadRDecExpr
     dsimp only [saltOfSlotAdExpr, opPure, opSym, exprWkTop1, eDepth]
-    erw [eDepth_renameM (aeadKDecExpr ℓ Pt C encT idOf)]; omega
-  · dsimp only [hybOpMacro, eDepth]; omega
+    erw [eDepth_renameM (aeadKDecExpr ℓ Pt C encT idOf)]
+    simp only [max_add_le_iff, add_add_le_iff, Nat.reduceAdd, Nat.reduceLeDiff,
+      true_and, and_true]
+    pm_omega
+  · dsimp only [hybOpMacro, eDepth]; decide
   · have hr : ∀ {Δ : List (Ty (atomicSig ℓ Pt))} {a b : Ty (atomicSig ℓ Pt)}
         (z : Expr (atomicFsOps ℓ Pt C encT) Δ b),
         eDepth (Expr.renameM (Δ := a :: Δ) (fun ⦃_⦄ v => ReductionDsl.Var.succ v) z) = eDepth z :=
       fun z => eDepth_renameM z _
     dsimp only [hybOpMacro, eqFig8PubAdExpr, optPtEqExpr, eqLpubExpr, optBytesEqExpr,
       opPure, opPtEncPk, eDepth]
-    simp only [hr, eDepth]; omega
-  · dsimp only [hybOpMacro, eqPlainExpr, opPure, eDepth]; omega
-  · dsimp only [hybOpMacro, eqWireSaltCtExpr, opPure, eDepth]; omega
-  · dsimp only [hybOpMacro, eDepth]; omega
+    simp only [hr, eDepth]; decide
+  · dsimp only [hybOpMacro, eqPlainExpr, opPure, eDepth]; decide
+  · dsimp only [hybOpMacro, eqWireSaltCtExpr, opPure, eDepth]; decide
+  · dsimp only [hybOpMacro, eDepth]; decide
 
 private theorem sampleIdealComp_cDepth_le {ℓ : ℕ} {Pt : Type}
     (C : Crypto) (encT : Pt → PublicKey) {ι : Type} {T : OracleSpec.{0, 0} ι}
@@ -3065,7 +3326,9 @@ private theorem sampleIdealComp_cDepth_le {ℓ : ℕ} {Pt : Type}
     cDepth, eDepth]
   rw [show ∀ {Δ}, eDepth (exprWkTop1 ℓ Pt C encT (Γ := Δ) (signalEncodeSerOnlyExpr ℓ Pt C encT)) =
       eDepth (signalEncodeSerOnlyExpr ℓ Pt C encT) from fun {_} => eDepth_renameM _ _]
-  omega
+  simp only [max_add_le_iff, add_add_le_iff, Nat.reduceAdd, Nat.reduceLeDiff,
+    true_and, and_true]
+  exact ⟨by pm_omega, by pm_omega⟩
 
 private theorem prgSampMacro_cDepth_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [SampleableType Pt]
     (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (s) :
@@ -3073,25 +3336,25 @@ private theorem prgSampMacro_cDepth_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] 
   rcases s with (e | ⟨⟨⟩⟩) | (_ | _ | b)
   · exact nomatch e
   · dsimp only [prgZeroMacroBundle]
-    exact sampleIdealComp_cDepth_le C encT _ fun _ => by dsimp only [cDepth, eDepth]; omega
-  · dsimp only [prgZeroMacroBundle, cDepth, eDepth]; omega
-  · dsimp only [prgZeroMacroBundle, cDepth, eDepth]; omega
-  · cases b <;> (dsimp only [prgZeroMacroBundle, cDepth, eDepth]; omega)
+    exact sampleIdealComp_cDepth_le C encT _ fun _ => by dsimp only [cDepth, eDepth]; pm_omega
+  · dsimp only [prgZeroMacroBundle, cDepth, eDepth]; pm_omega
+  · dsimp only [prgZeroMacroBundle, cDepth, eDepth]; pm_omega
+  · cases b <;> (dsimp only [prgZeroMacroBundle, cDepth, eDepth]; pm_omega)
 
 private theorem multiSampMacro_cDepth_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [SampleableType Pt]
     (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (s) :
     cDepth ((multiMacroBundle (Pt := Pt) C ℓ encT idOf).sampMacro s) ≤ 35 := by
   rcases s with ⟨⟨⟩⟩ | (_ | _ | b)
   · dsimp only [multiMacroBundle]
-    exact sampleIdealComp_cDepth_le C encT _ fun _ => by dsimp only [cDepth, eDepth]; omega
-  · dsimp only [multiMacroBundle, cDepth, eDepth]; omega
-  · dsimp only [multiMacroBundle, cDepth, eDepth]; omega
-  · cases b <;> (dsimp only [multiMacroBundle, cDepth, eDepth]; omega)
+    exact sampleIdealComp_cDepth_le C encT _ fun _ => by dsimp only [cDepth, eDepth]; pm_omega
+  · dsimp only [multiMacroBundle, cDepth, eDepth]; pm_omega
+  · dsimp only [multiMacroBundle, cDepth, eDepth]; pm_omega
+  · cases b <;> (dsimp only [multiMacroBundle, cDepth, eDepth]; pm_omega)
 
 private theorem multiQueryMacro_cDepth_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [SampleableType Pt]
     (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (g) :
     cDepth ((multiMacroBundle (Pt := Pt) C ℓ encT idOf).queryMacro g) ≤ 35 := by
-  cases g <;> dsimp only [multiMacroBundle, cDepth, eDepth] <;> omega
+  cases g <;> dsimp only [multiMacroBundle, cDepth, eDepth] <;> pm_omega
 
 section HybDepthBounds
 
@@ -3106,8 +3369,8 @@ open CryptoGames.FSAEAD.Thm5.Costed (aeadDecE aeadEncE anyInTransitBody anyInTra
   removeFromTransitBody removeFromTransitE revealBody senderKeyBody skippedContainsE
   skippedRemoveBody skippedRemoveE stTy transmitBody withKcE withSkippedE)
 
-private theorem max_add_right_nat (a b k : ℕ) : max a b + k = max (a + k) (b + k) := by omega
-private theorem add_max_right_nat (k a b : ℕ) : k + max a b = max (k + a) (k + b) := by omega
+private theorem max_add_right_nat (a b k : ℕ) : max a b + k = max (a + k) (b + k) := by pm_omega
+private theorem add_max_right_nat (k a b : ℕ) : k + max a b = max (k + a) (k + b) := by pm_omega
 
 private abbrev HybOps (Pt : Type) [DecidableEq Pt] (C : Crypto) (ℓ : ℕ)
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) :=
@@ -3155,14 +3418,209 @@ private abbrev HybOptB {Pt : Type} [DecidableEq Pt] {C : Crypto} {ℓ : ℕ}
   | some f => ∀ {Δ} (x : Expr (HybOps Pt C ℓ encT idOf) Δ t),
       cDepth (f x) ≤ eDepth x + 10 ∧ cBranches (f x) ≤ eBranches x
 
+private theorem hml_ble {a b : ℕ} (h : Nat.ble a b = true) : a ≤ b :=
+  Nat.le_of_ble_eq_true h
+
+private theorem hml_max {a b na nb m : ℕ} (ha : a ≤ na) (hb : b ≤ nb)
+    (h1 : Nat.ble na m = true) (h2 : Nat.ble nb m = true) : max a b ≤ m :=
+  max_le (ha.trans (Nat.le_of_ble_eq_true h1)) (hb.trans (Nat.le_of_ble_eq_true h2))
+
+private theorem hml_add {a b na nb m : ℕ} (ha : a ≤ na) (hb : b ≤ nb)
+    (h : Nat.ble (na + nb) m = true) : a + b ≤ m :=
+  (Nat.add_le_add ha hb).trans (Nat.le_of_ble_eq_true h)
+
+private theorem hml_max_sym {a b ua ub : ℕ} (ha : a ≤ ua) (hb : b ≤ ub) :
+    max a b ≤ max ua ub :=
+  max_le (ha.trans (Nat.le_max_left _ _)) (hb.trans (Nat.le_max_right _ _))
+
+private theorem hml_add_sym {a b ua ub : ℕ} (ha : a ≤ ua) (hb : b ≤ ub) :
+    a + b ≤ ua + ub :=
+  Nat.add_le_add ha hb
+
+private theorem hml_trans_ble {a na b : ℕ} (ha : a ≤ na) (h : Nat.ble na b = true) : a ≤ b :=
+  ha.trans (Nat.le_of_ble_eq_true h)
+
+private theorem hml_ite {c : Prop} [Decidable c] {a b na nb m : ℕ}
+    (ha : a ≤ na) (hb : b ≤ nb) (h1 : Nat.ble na m = true) (h2 : Nat.ble nb m = true) :
+    (if c then a else b) ≤ m := by
+  split_ifs
+  · exact ha.trans (Nat.le_of_ble_eq_true h1)
+  · exact hb.trans (Nat.le_of_ble_eq_true h2)
+
+private theorem hml_ite_sym {c : Prop} [Decidable c] {a b ua ub : ℕ}
+    (ha : a ≤ ua) (hb : b ≤ ub) : (if c then a else b) ≤ max ua ub := by
+  split_ifs
+  · exact ha.trans (Nat.le_max_left _ _)
+  · exact hb.trans (Nat.le_max_right _ _)
+
+private meta partial def evalGroundNat? (e : Lean.Expr) : Option Nat :=
+  let e := e.consumeMData
+  match e with
+  | .lit (.natVal n) => some n
+  | _ =>
+    if e.isConstOf ``Nat.zero then some 0
+    else if e.isAppOfArity ``Nat.succ 1 then (evalGroundNat? (e.getArg! 0)).map (· + 1)
+    else if e.isAppOfArity ``OfNat.ofNat 3 then evalGroundNat? (e.getArg! 1)
+    else if e.isAppOfArity ``HAdd.hAdd 6 then do
+      return (← evalGroundNat? (e.getArg! 4)) + (← evalGroundNat? (e.getArg! 5))
+    else if e.isAppOfArity ``Nat.add 2 then do
+      return (← evalGroundNat? (e.getArg! 0)) + (← evalGroundNat? (e.getArg! 1))
+    else if e.isAppOfArity ``Max.max 4 then do
+      return max (← evalGroundNat? (e.getArg! 2)) (← evalGroundNat? (e.getArg! 3))
+    else none
+
+private meta def evalNatLitAtom? (e : Lean.Expr) : Option Nat :=
+  let e := e.consumeMData
+  match e with
+  | .lit (.natVal n) => some n
+  | _ =>
+    if e.isConstOf ``Nat.zero then some 0
+    else if e.isAppOfArity ``OfNat.ofNat 3 then
+      match (e.getArg! 1).consumeMData with
+      | .lit (.natVal n) => some n
+      | _ => none
+    else none
+
+private meta def mkBleRfl (a b : Lean.Expr) : Lean.Expr :=
+  Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Bool)
+    (Lean.mkApp2 (Lean.mkConst ``Nat.ble) a b)
+
+private meta def hmlSplitMax? (e : Lean.Expr) : Option (Lean.Expr × Lean.Expr) :=
+  if e.isAppOfArity ``Max.max 4 then some (e.getArg! 2, e.getArg! 3) else none
+
+private meta def hmlSplitAdd? (e : Lean.Expr) : Option (Lean.Expr × Lean.Expr) :=
+  if e.isAppOfArity ``HAdd.hAdd 6 then some (e.getArg! 4, e.getArg! 5)
+  else if e.isAppOfArity ``Nat.add 2 then some (e.getArg! 0, e.getArg! 1)
+  else none
+
+private meta def hmlBoundKey? (e : Lean.Expr) : Option (Lean.Name × Lean.Expr) :=
+  let e := e.consumeMData
+  let fn := e.getAppFn
+  let args := e.getAppArgs
+  if args.size > 0 then
+    fn.constName?.map fun nm => (nm, args.back!.consumeMData)
+  else none
+
+private meta partial def hmlSynth
+    (bounds : Std.HashMap (Lean.Name × Lean.Expr) (Option Nat × Lean.Expr × Lean.Expr))
+    (e : Lean.Expr) : Option Nat × Lean.Expr × Lean.Expr :=
+  let e := e.consumeMData
+  if let some n := evalNatLitAtom? e then
+    let lit := Lean.mkNatLit n
+    (some n, lit, Lean.mkApp (Lean.mkConst ``Nat.le_refl) e)
+  else if let some hit := (hmlBoundKey? e).bind bounds.get? then
+    hit
+  else if let some (a, b) := hmlSplitMax? e then
+    let (na?, ua, pa) := hmlSynth bounds a
+    let (nb?, ub, pb) := hmlSynth bounds b
+    match na?, nb? with
+    | some na, some nb =>
+      let m := max na nb
+      let mlit := Lean.mkNatLit m
+      (some m, mlit, Lean.mkAppN (Lean.mkConst ``hml_max)
+        #[a, b, ua, ub, mlit, pa, pb, mkBleRfl ua mlit, mkBleRfl ub mlit])
+    | _, _ =>
+      (none, Lean.mkApp4 (Lean.mkConst ``Max.max [Lean.Level.zero]) (Lean.mkConst ``Nat)
+          (Lean.mkConst ``Nat.instMax) ua ub,
+        Lean.mkAppN (Lean.mkConst ``hml_max_sym) #[a, b, ua, ub, pa, pb])
+  else if let some (a, b) := hmlSplitAdd? e then
+    let (na?, ua, pa) := hmlSynth bounds a
+    let (nb?, ub, pb) := hmlSynth bounds b
+    match na?, nb? with
+    | some na, some nb =>
+      let m := na + nb
+      let mlit := Lean.mkNatLit m
+      (some m, mlit, Lean.mkAppN (Lean.mkConst ``hml_add)
+        #[a, b, ua, ub, mlit, pa, pb,
+          mkBleRfl (Lean.mkAppN (Lean.mkConst ``HAdd.hAdd [Lean.Level.zero, Lean.Level.zero, Lean.Level.zero])
+            #[Lean.mkConst ``Nat, Lean.mkConst ``Nat, Lean.mkConst ``Nat,
+              Lean.mkApp2 (Lean.mkConst ``instHAdd [Lean.Level.zero]) (Lean.mkConst ``Nat) (Lean.mkConst ``instAddNat),
+              ua, ub]) mlit])
+    | _, _ =>
+      (none, Lean.mkAppN (Lean.mkConst ``HAdd.hAdd [Lean.Level.zero, Lean.Level.zero, Lean.Level.zero])
+          #[Lean.mkConst ``Nat, Lean.mkConst ``Nat, Lean.mkConst ``Nat,
+            Lean.mkApp2 (Lean.mkConst ``instHAdd [Lean.Level.zero]) (Lean.mkConst ``Nat) (Lean.mkConst ``instAddNat),
+            ua, ub],
+        Lean.mkAppN (Lean.mkConst ``hml_add_sym) #[a, b, ua, ub, pa, pb])
+  else if e.isAppOfArity ``ite 5 then
+    let c := e.getArg! 1
+    let inst := e.getArg! 2
+    let a := e.getArg! 3
+    let b := e.getArg! 4
+    let (na?, ua, pa) := hmlSynth bounds a
+    let (nb?, ub, pb) := hmlSynth bounds b
+    match na?, nb? with
+    | some na, some nb =>
+      let m := max na nb
+      let mlit := Lean.mkNatLit m
+      (some m, mlit, Lean.mkAppN (Lean.mkConst ``hml_ite)
+        #[c, inst, a, b, ua, ub, mlit, pa, pb, mkBleRfl ua mlit, mkBleRfl ub mlit])
+    | _, _ =>
+      (none, Lean.mkApp4 (Lean.mkConst ``Max.max [Lean.Level.zero]) (Lean.mkConst ``Nat)
+          (Lean.mkConst ``Nat.instMax) ua ub,
+        Lean.mkAppN (Lean.mkConst ``hml_ite_sym) #[c, inst, a, b, ua, ub, pa, pb])
+  else
+    (none, e, Lean.mkApp (Lean.mkConst ``Nat.le_refl) e)
+
+private meta partial def collectLeBounds (ty prf : Lean.Expr)
+    (acc : Std.HashMap (Lean.Name × Lean.Expr) (Option Nat × Lean.Expr × Lean.Expr)) :
+    Std.HashMap (Lean.Name × Lean.Expr) (Option Nat × Lean.Expr × Lean.Expr) :=
+  let ty := ty.consumeMData
+  if ty.isAppOfArity ``And 2 then
+    let t1 := ty.getArg! 0
+    let t2 := ty.getArg! 1
+    let acc := collectLeBounds t1 (Lean.mkApp3 (Lean.mkConst ``And.left) t1 t2 prf) acc
+    collectLeBounds t2 (Lean.mkApp3 (Lean.mkConst ``And.right) t1 t2 prf) acc
+  else if ty.isAppOfArity ``LE.le 4 then
+    let lhs := (ty.getArg! 2).consumeMData
+    let rhs := (ty.getArg! 3).consumeMData
+    match hmlBoundKey? lhs, evalGroundNat? rhs with
+    | some k, some n =>
+      let lit := Lean.mkNatLit n
+      let prf' := Lean.mkApp5 (Lean.mkConst ``hml_trans_ble) lhs rhs lit prf (mkBleRfl rhs lit)
+      acc.insert k (some n, lit, prf')
+    | _, _ => acc
+  else acc
+
+private meta def hybMaxLeCore (g : Lean.MVarId) : Lean.MetaM Unit := g.withContext do
+  let ty := (← Lean.instantiateMVars (← g.getType)).consumeMData
+  unless ty.isAppOfArity ``LE.le 4 do
+    pmOmegaCore g; return
+  let lhs := ty.getArg! 2
+  let rhs := ty.getArg! 3
+  let lctx ← Lean.getLCtx
+  let mut bounds : Std.HashMap (Lean.Name × Lean.Expr) (Option Nat × Lean.Expr × Lean.Expr) := {}
+  for decl in lctx do
+    if decl.isImplementationDetail then continue
+    let dty := decl.type
+    let dty ← if dty.hasExprMVar then Lean.instantiateMVars dty else pure dty
+    bounds := collectLeBounds dty decl.toExpr bounds
+  let (n?, ub, prf) := hmlSynth bounds lhs
+  match n?, evalGroundNat? rhs with
+  | some nu, some nr =>
+    if nu ≤ nr then
+      g.assign (Lean.mkApp5 (Lean.mkConst ``hml_trans_ble) lhs ub rhs prf (mkBleRfl ub rhs))
+      return
+  | _, _ => pure ()
+  let remTy := Lean.mkApp4 (Lean.mkConst ``LE.le [Lean.Level.zero]) (Lean.mkConst ``Nat)
+    (Lean.mkConst ``instLENat) ub rhs
+  let m ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar remTy
+  g.assign (Lean.mkApp5 (Lean.mkConst ``Nat.le_trans) lhs ub rhs prf m)
+  pmOmegaCore m.mvarId!
+
+local syntax (name := hybMaxLeTac) "hyb_max_le" : tactic
+
+@[local tactic hybMaxLeTac]
+private meta def elabHybMaxLe : Lean.Elab.Tactic.Tactic
+  | `(tactic| hyb_max_le) => Lean.Elab.Tactic.liftMetaFinishingTactic hybMaxLeCore
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
 local macro "hyb_db_close" : tactic =>
   `(tactic| (
     dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, Expr.v7]
     refine ⟨?_, ?_⟩
-    · simp only [cDepth, eDepth, max_add_right_nat, add_max_right_nat, Nat.add_assoc,
-        Nat.reduceAdd, Nat.max_le, Nat.reduceLeDiff, true_and, and_true] <;> omega
-    · simp only [cBranches, eBranches, add_max_right_nat,
-        Nat.reduceAdd, Nat.max_le, Nat.reduceLeDiff, true_and, and_true] <;> omega))
+    · dsimp only [cDepth, eDepth]; hyb_max_le
+    · dsimp only [cBranches, eBranches]; hyb_max_le))
 
 private abbrev HybIf (Pt : Type) (ℓ : ℕ) {ι : Type} (T : OracleSpec ι) :=
   Iface (Computational.Proofs.ReductionDsl.FsAtomicBounds.HSig' Pt ℓ) T
@@ -3187,7 +3645,7 @@ private theorem hybGenUpTo_db {ι : Type} {T : OracleSpec ι} {I₀ : HybIf Pt �
   have hbs_b : cDepth bs ≤ 20 ∧ cBranches bs ≤ 1 := by
     rw [← hbs]; exact hybGenStepKc_db C ℓ encT idOf
   dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, cDepth, eDepth,
-    cBranches, eBranches]; exact ⟨by omega, by omega⟩
+    cBranches, eBranches]; exact ⟨by hyb_max_le, by hyb_max_le⟩
 
 private theorem hybDecIdx_db {ι : Type} {T : OracleSpec ι} {I₀ : HybIf Pt ℓ T}
     (mSlot : ℕ) (specialDec : HybSD C ℓ encT idOf I₀)
@@ -3267,8 +3725,8 @@ private theorem hybReceive_db {ι : Type} {T : OracleSpec ι} {I₀ : HybIf Pt �
     rw [← hg0]
     refine ⟨(hybGenUpTo_db C ℓ encT idOf (I₀ := I₀) maxSkip jPos _ _).1.trans ?_,
       (hybGenUpTo_db C ℓ encT idOf (I₀ := I₀) maxSkip jPos _ _).2.trans ?_⟩
-    · simp only [Expr.v0, eDepth, max_add_right_nat, Nat.reduceAdd, Nat.max_le]; omega
-    · simp only [Expr.v0, eBranches, Nat.max_le]; omega
+    · simp only [Expr.v0, eDepth, max_add_right_nat, Nat.reduceAdd, Nat.max_le]; pm_omega
+    · simp only [Expr.v0, eBranches, Nat.max_le]; pm_omega
   have hd0_b : cDepth d0 ≤ 25 ∧ cBranches d0 ≤ 1 := by rw [← hd0]; exact hybDecIdx_db C ℓ encT idOf mSlot specialDec hSD
   have hd0'_b : cDepth d0' ≤ 25 ∧ cBranches d0' ≤ 1 := by rw [← hd0']; exact hybDecIdx_db C ℓ encT idOf mSlot specialDec hSD
   have hp0_b : cDepth p0 ≤ 15 ∧ cBranches p0 ≤ 1 := by rw [← hp0]; exact hybPrependSkipped_db C ℓ encT idOf maxSkip
@@ -3309,8 +3767,8 @@ private theorem hybTransmit_db {ι : Type} {T : OracleSpec ι} {I₀ : HybIf Pt 
     rw [← hg0]
     refine ⟨(hybGenUpTo_db C ℓ encT idOf (I₀ := I₀) maxSkip jPos _ _).1.trans ?_,
       (hybGenUpTo_db C ℓ encT idOf (I₀ := I₀) maxSkip jPos _ _).2.trans ?_⟩
-    · simp only [Expr.v0, eDepth, max_add_right_nat, Nat.reduceAdd, Nat.max_le]; omega
-    · simp only [Expr.v0, eBranches, Nat.max_le]; omega
+    · simp only [Expr.v0, eDepth, max_add_right_nat, Nat.reduceAdd, Nat.max_le]; pm_omega
+    · simp only [Expr.v0, eBranches, Nat.max_le]; pm_omega
   have he0_b : cDepth e0 ≤ 25 ∧ cBranches e0 ≤ 1 := by
     rw [← he0]; exact hybEncIdx_db C ℓ encT idOf mSlot sampleIdeal specialEnc hSI hSE
   hyb_db_close
@@ -3331,8 +3789,8 @@ private theorem hybChallenge_db {ι : Type} {T : OracleSpec ι} {I₀ : HybIf Pt
     rw [← hg0]
     refine ⟨(hybGenUpTo_db C ℓ encT idOf (I₀ := I₀) maxSkip jPos _ _).1.trans ?_,
       (hybGenUpTo_db C ℓ encT idOf (I₀ := I₀) maxSkip jPos _ _).2.trans ?_⟩
-    · simp only [Expr.v0, eDepth, max_add_right_nat, Nat.reduceAdd, Nat.max_le]; omega
-    · simp only [Expr.v0, eBranches, Nat.max_le]; omega
+    · simp only [Expr.v0, eDepth, max_add_right_nat, Nat.reduceAdd, Nat.max_le]; pm_omega
+    · simp only [Expr.v0, eBranches, Nat.max_le]; pm_omega
   have he0_b : cDepth e0 ≤ 25 ∧ cBranches e0 ≤ 1 := by
     rw [← he0]; exact hybEncIdx_db C ℓ encT idOf mSlot sampleIdeal specialEnc hSI hSE
   hyb_db_close
@@ -3436,7 +3894,7 @@ private theorem compReq_hyb_le_2pow14 {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Z
     _ _ hsc hqc _).trans ?_
   rw [cDepth_inlR, cDepth_liftC_reSampC]
   have hl := cDepth_liftC_le I E' (fsTbl ℓ Pt pe C encT) (fsTbl_postE_eDepth_le C encT pe) c
-  omega
+  pm_omega
 
 private theorem hybRed_phase_req_of_lift {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     (C : Crypto) (encT : Pt → PublicKey) (hw64 : 64 ≤ w)
@@ -3518,31 +3976,31 @@ private theorem prgRed_phase_req_of_fin {ℓ w n q m : ℕ} {Pt : Type} [BitCode
     (fun {Δ} ia => Comp.sample (O := Computational.Proofs.ReductionDsl.FsAtomicBounds.HybOps' C ℓ encT idOf)
       (I := Computational.Proofs.ReductionDsl.FsAtomicBounds.PrgRedZeroIface' C ℓ encT)
       (Sum.inl (Sum.inr ()) : (Empty ⊕ Unit) ⊕ UniformSamplerTag Bool) ia)
-    none none (fun ia => ⟨show eDepth ia + 1 ≤ eDepth ia + 5 by omega, le_rfl⟩) trivial trivial
+    none none (fun ia => ⟨show eDepth ia + 1 ≤ eDepth ia + 5 by pm_omega, le_rfl⟩) trivial trivial
   have hscR := (fsCoinSampCode_R ℓ Pt C encT (C_R := 7) hw (by decide)).req_le
   intro P₀ R₀
   exact hybRed_phase_req_of_lift C encT hw64 (prgZeroMacroBundle (Pt := Pt) C ℓ encT idOf) R₀ hQ hR
     (fsSampFn ℓ Pt w hw) (coinEmb (sessPrimSpec ℓ Pt)) (primEmbR (sessPrimSpec ℓ Pt)) _
     (fsCoinSampCode ℓ Pt C encT w hw) (fsCoinQC ℓ Pt C encT w hw n)
-    (fun s => by have := hscR s; omega)
-    (by rintro ((_ | ⟨_, hs⟩ | g₀) | _); · change 1 ≤ 5; omega
+    (fun s => by have := hscR s; pm_omega)
+    (by rintro ((_ | ⟨_, hs⟩ | g₀) | _); · change 1 ≤ 5; pm_omega
         · exact nomatch hs
         · exact nomatch g₀
-        · change 1 ≤ 5; omega)
+        · change 1 ≤ 5; pm_omega)
     (cDepth_compilePureComp_le_branches _ (hybOpMacro_eDepth_le C encT idOf)
       (prgSampMacro_cDepth_le C encT idOf) fun g => nomatch g)
     (by dsimp only [R₀, P₀, CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg,
       CryptoGames.FSAEAD.Thm5.Costed.initHSE, CryptoGames.FSAEAD.Thm5.Costed.mkHS,
-      Expr.v0, Expr.v1, cDepth, eDepth, cBranches, eBranches]; omega)
+      Expr.v0, Expr.v1, cDepth, eDepth, cBranches, eBranches]; pm_omega)
     (by have hd : cDepth R₀.handlePre ≤ 70 := hdP
-        have hb : cBranches R₀.handlePre ≤ 5 := hbP; omega)
+        have hb : cBranches R₀.handlePre ≤ 5 := hbP; pm_omega)
     (by dsimp only [R₀, P₀, CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg,
-      CryptoGames.FSAEAD.Thm5.Costed.hybChDoneC, cDepth, eDepth, cBranches, eBranches]; omega)
+      CryptoGames.FSAEAD.Thm5.Costed.hybChDoneC, cDepth, eDepth, cBranches, eBranches]; pm_omega)
     (by have hd : cDepth R₀.resume ≤ 45 := hdR
-        have hb : cBranches R₀.resume ≤ 3 := hbR; omega)
+        have hb : cBranches R₀.resume ≤ 3 := hbR; pm_omega)
     (by dsimp only [R₀, P₀, CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg,
-      CryptoGames.FSAEAD.Thm5.Costed.hybHandlePostC, Expr.v0, cDepth, eDepth, cBranches, eBranches]; omega)
-    (by dsimp only [R₀]; omega)
+      CryptoGames.FSAEAD.Thm5.Costed.hybHandlePostC, Expr.v0, cDepth, eDepth, cBranches, eBranches]; pm_omega)
+    (by dsimp only [R₀]; pm_omega)
 
 private theorem multiRed_phase_req_of_fin {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -3591,12 +4049,12 @@ private theorem multiRed_phase_req_of_fin {ℓ w n q : ℕ} {Pt : Type} [BitCode
     (some (CryptoGames.FSAEAD.Thm5.Costed.otSpecialDecC
       (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
       (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
-    (fun ia => ⟨show eDepth ia + 1 ≤ eDepth ia + 5 by omega, le_rfl⟩)
+    (fun ia => ⟨show eDepth ia + 1 ≤ eDepth ia + 5 by pm_omega, le_rfl⟩)
     (fun x => ⟨show max (eDepth x + 1) (max (1 + 1) (max 1 (max (1 + 1 + 1) (1 + 1)) + 1) + 1) + 1 ≤
-        eDepth x + 10 by omega,
+        eDepth x + 10 by pm_omega,
       show max (eBranches x) (max 1 (max 1 (max 1 1))) ≤ eBranches x by
-        have := eBranches_pos x; omega⟩)
-    (fun x => ⟨show eDepth x + 1 ≤ eDepth x + 10 by omega, le_rfl⟩)
+        have := eBranches_pos x; pm_omega⟩)
+    (fun x => ⟨show eDepth x + 1 ≤ eDepth x + 10 by pm_omega, le_rfl⟩)
   have hscR := (fsAdvSampCode_R ℓ Pt C encT (SlotG Pt ℓ)
     (J := slotOtccaTargetIfaceR ℓ Pt w hw) (C_R := 7) hw (by decide) rfl).req_le
   intro P₀ R₀
@@ -3605,25 +4063,25 @@ private theorem multiRed_phase_req_of_fin {ℓ w n q : ℕ} {Pt : Type} [BitCode
     (TEmbed.primL (sessPrimSpec ℓ Pt) (SlotG Pt ℓ)) _
     (fsAdvSampCode ℓ Pt C encT (SlotG Pt ℓ) (J := slotOtccaTargetIfaceR ℓ Pt w hw) w hw)
     (slotOtccaQC ℓ Pt C encT w hw n)
-    (fun s => by have := hscR s; omega)
-    (by rintro ((_ | ⟨_, hs⟩ | _) | _); · change 1 ≤ 5; omega
+    (fun s => by have := hscR s; pm_omega)
+    (by rintro ((_ | ⟨_, hs⟩ | _) | _); · change 1 ≤ 5; pm_omega
         · exact nomatch hs
-        · change 1 ≤ 5; omega
-        · change 1 ≤ 5; omega)
+        · change 1 ≤ 5; pm_omega
+        · change 1 ≤ 5; pm_omega)
     (cDepth_compilePureComp_le_branches _ (hybOpMacro_eDepth_le C encT idOf)
       (multiSampMacro_cDepth_le C encT idOf) (multiQueryMacro_cDepth_le C encT idOf))
     (by dsimp only [R₀, P₀, CryptoGames.FSAEAD.Thm5.Costed.multiRedProg,
       CryptoGames.FSAEAD.Thm5.Costed.initHSE, CryptoGames.FSAEAD.Thm5.Costed.mkHS,
-      Expr.v0, cDepth, eDepth, cBranches, eBranches]; omega)
+      Expr.v0, cDepth, eDepth, cBranches, eBranches]; pm_omega)
     (by have hd : cDepth R₀.handlePre ≤ 70 := hdP
-        have hb : cBranches R₀.handlePre ≤ 5 := hbP; omega)
+        have hb : cBranches R₀.handlePre ≤ 5 := hbP; pm_omega)
     (by dsimp only [R₀, P₀, CryptoGames.FSAEAD.Thm5.Costed.multiRedProg,
-      CryptoGames.FSAEAD.Thm5.Costed.hybChDoneC, cDepth, eDepth, cBranches, eBranches]; omega)
+      CryptoGames.FSAEAD.Thm5.Costed.hybChDoneC, cDepth, eDepth, cBranches, eBranches]; pm_omega)
     (by have hd : cDepth R₀.resume ≤ 45 := hdR
-        have hb : cBranches R₀.resume ≤ 3 := hbR; omega)
+        have hb : cBranches R₀.resume ≤ 3 := hbR; pm_omega)
     (by dsimp only [R₀, P₀, CryptoGames.FSAEAD.Thm5.Costed.multiRedProg,
-      CryptoGames.FSAEAD.Thm5.Costed.hybHandlePostC, Expr.v0, cDepth, eDepth, cBranches, eBranches]; omega)
-    (by dsimp only [R₀]; omega)
+      CryptoGames.FSAEAD.Thm5.Costed.hybHandlePostC, Expr.v0, cDepth, eDepth, cBranches, eBranches]; pm_omega)
+    (by dsimp only [R₀]; pm_omega)
 
 private theorem hybFinishC_cost_le {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
     {C : Crypto} {encT : Pt → PublicKey} {idOf : Party → IdentityKey}
@@ -3637,7 +4095,7 @@ private theorem hybFinishC_cost_le {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
   dsimp only [CryptoGames.FSAEAD.Thm5.Costed.hybFinishC, CryptoGames.FSAEAD.Thm5.Costed.hsLf,
     CryptoGames.FSAEAD.Thm5.Costed.hsB, CryptoGames.FSAEAD.Thm5.Costed.hsWin,
     CryptoGames.FSAEAD.Thm5.Costed.orE, CryptoGames.FSAEAD.Thm5.Costed.beqBoolE,
-    Expr.v0, Expr.v1, compCostBound, exprCostBound]; omega
+    Expr.v0, Expr.v1, compCostBound, exprCostBound]; pm_omega
 
 private theorem hybFinishAuthC_cost_le {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
     {C : Crypto} {encT : Pt → PublicKey} {idOf : Party → IdentityKey}
@@ -3648,7 +4106,7 @@ private theorem hybFinishAuthC_cost_le {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
       (I := I) hybOpCU sC qC
       (CryptoGames.FSAEAD.Thm5.Costed.hybFinishAuthC (lAeadR C clampedProtoSignalCodec ℓ encT idOf)
         (lChainPRG C.F) 1 1 (I := I)) ≤ 100 := by
-  dsimp only [CryptoGames.FSAEAD.Thm5.Costed.hybFinishAuthC, compCostBound, exprCostBound]; omega
+  dsimp only [CryptoGames.FSAEAD.Thm5.Costed.hybFinishAuthC, compCostBound, exprCostBound]; pm_omega
 
 private theorem hybFinishC_db {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
     {C : Crypto} {encT : Pt → PublicKey} {idOf : Party → IdentityKey}
@@ -3661,7 +4119,7 @@ private theorem hybFinishC_db {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
   dsimp only [CryptoGames.FSAEAD.Thm5.Costed.hybFinishC, CryptoGames.FSAEAD.Thm5.Costed.hsLf,
     CryptoGames.FSAEAD.Thm5.Costed.hsB, CryptoGames.FSAEAD.Thm5.Costed.hsWin,
     CryptoGames.FSAEAD.Thm5.Costed.orE, CryptoGames.FSAEAD.Thm5.Costed.beqBoolE,
-    Expr.v0, Expr.v1, cDepth, eDepth, cBranches, eBranches]; exact ⟨by omega, by omega⟩
+    Expr.v0, Expr.v1, cDepth, eDepth, cBranches, eBranches]; exact ⟨by pm_omega, by pm_omega⟩
 
 private theorem hybFinishAuthC_db {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
     {C : Crypto} {encT : Pt → PublicKey} {idOf : Party → IdentityKey}
@@ -3672,7 +4130,7 @@ private theorem hybFinishAuthC_db {Pt : Type} [DecidableEq Pt] {ℓ : ℕ}
     cBranches (CryptoGames.FSAEAD.Thm5.Costed.hybFinishAuthC
       (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1 (I := I)) ≤ 2 := by
   dsimp only [CryptoGames.FSAEAD.Thm5.Costed.hybFinishAuthC, cDepth, eDepth, cBranches, eBranches]
-  exact ⟨by omega, by omega⟩
+  exact ⟨by pm_omega, by pm_omega⟩
 
 theorem prgRedZero_phase_costs {ℓ w q m : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
     [Zero Pt] [SampleableType Pt] (C : Crypto) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
@@ -3772,23 +4230,23 @@ theorem multiRedAuth_phase_req {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [Deci
 
 theorem fits_of_lt_2pow64 {w k : ℕ} (hWin : RAMWordWindow w) (hk : k < 2 ^ 64) :
     Fits w k :=
-  lt_of_lt_of_le hk (Nat.pow_le_pow_right (by omega) hWin.1)
+  lt_of_lt_of_le hk (Nat.pow_le_pow_right (by pm_omega) hWin.1)
 
 theorem fsQ_lt_pow31 {q : ℕ} (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32) :
     fsQ q < 2 ^ 31 ∧ 25001 * fsQ q + 25005 < 2 ^ 47 := by
   have hfsQ : fsQ q ≤ q + 2 := Nat.min_le_right _ _
-  exact ⟨by omega, by omega⟩
+  exact ⟨by pm_omega, by pm_omega⟩
 
 private theorem sessOpTagBits_ptEnc_le : (sessOpTagBits .ptEnc).length ≤ 260 := by
   change (BitCodec.encode (3 : Nat)).length ≤ 260
-  have := nat_encode_length_le_130 (k := 3) (by norm_num); omega
+  have := nat_encode_length_le_130 (k := 3) (by norm_num); pm_omega
 
 private theorem sessOpTagBits_hmac1_le :
     (sessOpTagBits (.sym (.hmacSha256Op 1))).length ≤ 400 := by
   change (BitCodec.encode (0 : Nat) ++ (BitCodec.encode (0 : Nat) ++ BitCodec.encode (1 : Nat))).length ≤ 400
   simp only [List.length_append]
   have := nat_encode_length_le_130 (k := 0) (by norm_num)
-  have := nat_encode_length_le_130 (k := 1) (by norm_num); omega
+  have := nat_encode_length_le_130 (k := 1) (by norm_num); pm_omega
 
 private theorem sessOpTagBits_sym_other_le (o : AtomicSymOp) (ho : ∀ w, o ≠ .hmacSha256Op w) :
     (sessOpTagBits (.sym o)).length ≤ 260 := by
@@ -3799,7 +4257,7 @@ private theorem sessOpTagBits_sym_other_le (o : AtomicSymOp) (ho : ∀ w, o ≠ 
   have hidx : SessionPrim.symOpList.idxOf o ≤ SessionPrim.symOpList.length := List.idxOf_le_length
   have hlen : SessionPrim.symOpList.length = 10 := rfl
   have := nat_encode_length_le_130 (k := 0) (by norm_num)
-  have := nat_encode_length_le_130 (k := SessionPrim.symOpList.idxOf o + 1) (by omega); omega
+  have := nat_encode_length_le_130 (k := SessionPrim.symOpList.idxOf o + 1) (by pm_omega); pm_omega
 
 private theorem optBytes_encode_length_le {La : ℕ} (addrs : Option (List (BitVec 8)))
     (hal : ∀ a ∈ addrs, a.length ≤ La) :
@@ -3808,7 +4266,7 @@ private theorem optBytes_encode_length_le {La : ℕ} (addrs : Option (List (BitV
   · change ([false] : List Bool).length ≤ _; simp
   · have ha := hal a rfl
     change (true :: BitCodec.encode a).length ≤ _
-    rw [List.length_cons, bytes_bv8_encode_length a]; omega
+    rw [List.length_cons, bytes_bv8_encode_length a]; pm_omega
 
 theorem fsCovPrimCode_ptEnc_le {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     {C : Crypto} {encT : Pt → PublicKey} {ι' : Type} {T' : OracleSpec ι'}
@@ -3821,11 +4279,11 @@ theorem fsCovPrimCode_ptEnc_le {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero P
   dsimp only [fsCovPrimCode, fsPrimAnsCap, sessDomSer]
   have ⟨ht, hb⟩ := prefixedFlatSer_time_le_of (ℓ := ℓ) (Pt := Pt) (w := w)
     (pre ++ sessOpTagBits .ptEnc) (sessDomTy ℓ Pt .ptEnc) rfl x (fc := 100) (bl := 800)
-    (by dsimp only [sessDomTy, PtT, tyFlatConstBound]; omega)
+    (by dsimp only [sessDomTy, PtT, tyFlatConstBound]; pm_omega)
     (by
       change ((pre ++ sessOpTagBits .ptEnc) ++ BitCodec.encode x).length ≤ 800
-      simp only [List.length_append, hPtLen x]; have := sessOpTagBits_ptEnc_le; omega)
-  omega
+      simp only [List.length_append, hPtLen x]; have := sessOpTagBits_ptEnc_le; pm_omega)
+  pm_omega
 
 theorem fsCovPrimCode_hmac1_le {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     {C : Crypto} {encT : Pt → PublicKey} {ι' : Type} {T' : OracleSpec ι'}
@@ -3838,13 +4296,13 @@ theorem fsCovPrimCode_hmac1_le {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero P
   have ⟨ht, hb⟩ := prefixedFlatSer_time_le_of (ℓ := ℓ) (Pt := Pt) (w := w)
     (pre ++ sessOpTagBits (.sym (.hmacSha256Op 1)))
     (sessDomTy ℓ Pt (.sym (.hmacSha256Op 1))) rfl x (fc := 200) (bl := 700)
-    (by dsimp only [sessDomTy, AtomicSymOp.dom, BV256, B, tyFlatConstBound]; omega)
+    (by dsimp only [sessDomTy, AtomicSymOp.dom, BV256, B, tyFlatConstBound]; pm_omega)
     (by
       change ((pre ++ sessOpTagBits (.sym (.hmacSha256Op 1))) ++
         (BitCodec.encode x.1 ++ BitCodec.encode x.2)).length ≤ 700
       simp only [List.length_append, bitvec_encode_length x.1, bytes_bv8_encode_length x.2]
-      have := sessOpTagBits_hmac1_le; omega)
-  omega
+      have := sessOpTagBits_hmac1_le; pm_omega)
+  pm_omega
 
 theorem fsCovPrimCode_deriveMsgKeys_le {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     {C : Crypto} {encT : Pt → PublicKey} {ι' : Type} {T' : OracleSpec ι'}
@@ -3861,13 +4319,13 @@ theorem fsCovPrimCode_deriveMsgKeys_le {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt]
   have ⟨ht, hb⟩ := prefixedFlatSer_time_le_of (ℓ := ℓ) (Pt := Pt) (w := w)
     (pre ++ sessOpTagBits (.sym .deriveMsgKeys))
     (sessDomTy ℓ Pt (.sym .deriveMsgKeys)) rfl x (fc := 400) (bl := 850)
-    (by dsimp only [sessDomTy, AtomicSymOp.dom, BV256, U32, tyFlatConstBound]; omega)
+    (by dsimp only [sessDomTy, AtomicSymOp.dom, BV256, U32, tyFlatConstBound]; pm_omega)
     (by
       change ((pre ++ sessOpTagBits (.sym .deriveMsgKeys)) ++
         (BitCodec.encode x.1 ++ (BitCodec.encode x.2.1 ++ BitCodec.encode x.2.2))).length ≤ 850
       simp only [List.length_append, bitvec_encode_length x.1, bitvec_encode_length x.2.1]
-      have := sessOpTagBits_sym_other_le .deriveMsgKeys (fun _ h => nomatch h); omega)
-  omega
+      have := sessOpTagBits_sym_other_le .deriveMsgKeys (fun _ h => nomatch h); pm_omega)
+  pm_omega
 
 theorem fsCovPrimCode_aes256CbcEnc_le {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     {C : Crypto} {encT : Pt → PublicKey} {ι' : Type} {T' : OracleSpec ι'}
@@ -3880,14 +4338,14 @@ theorem fsCovPrimCode_aes256CbcEnc_le {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] 
   have ⟨ht, hb⟩ := prefixedFlatSer_time_le_of (ℓ := ℓ) (Pt := Pt) (w := w)
     (pre ++ sessOpTagBits (.sym .aes256CbcEnc))
     (sessDomTy ℓ Pt (.sym .aes256CbcEnc)) rfl x (fc := 400) (bl := 8 * ℓ + 700)
-    (by dsimp only [sessDomTy, AtomicSymOp.dom, BV256, ReductionDsl.BV128, PlainT, tyFlatConstBound]; omega)
+    (by dsimp only [sessDomTy, AtomicSymOp.dom, BV256, ReductionDsl.BV128, PlainT, tyFlatConstBound]; pm_omega)
     (by
       change ((pre ++ sessOpTagBits (.sym .aes256CbcEnc)) ++
         (BitCodec.encode x.1 ++ (BitCodec.encode x.2.1 ++ BitCodec.encode x.2.2))).length ≤ _
       simp only [List.length_append, bitvec_encode_length x.1, bitvec_encode_length x.2.1,
         plain_encode_length ℓ x.2.2]
-      have := sessOpTagBits_sym_other_le .aes256CbcEnc (fun _ h => nomatch h); omega)
-  omega
+      have := sessOpTagBits_sym_other_le .aes256CbcEnc (fun _ h => nomatch h); pm_omega)
+  pm_omega
 
 theorem fsCovPrimCode_signalMsgEncode_le {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     {C : Crypto} {encT : Pt → PublicKey} {ι' : Type} {T' : OracleSpec ι'}
@@ -3907,7 +4365,7 @@ theorem fsCovPrimCode_signalMsgEncode_le {ℓ w n : ℕ} {Pt : Type} [BitCodec P
     ((v, (rk, (c1, c2))), (ct, (pq, (addrs, (id1, (id2, mk))))))
     (fc := 1000) (bl := 24 * ℓ + 2 ^ 16 + 4500)
     (by dsimp only [sessDomTy, AtomicSymOp.dom, ReductionDsl.U8, PK, U32, B,
-        ReductionDsl.IdKey, BV256, ReductionDsl.signalHdrT, tyFlatConstBound]; omega)
+        ReductionDsl.IdKey, BV256, ReductionDsl.signalHdrT, tyFlatConstBound]; pm_omega)
     (by
       have := optBytes_encode_length_le addrs haddr
       have := Computational.Proofs.WordRAM.Compile.CompMFTable.encode_publicKey_length rk
@@ -3926,8 +4384,8 @@ theorem fsCovPrimCode_signalMsgEncode_le {ℓ w n : ℕ} {Pt : Type} [BitCodec P
             (BitCodec.encode (pq : List (BitVec 8)) ++ (BitCodec.encode (addrs : Option (List (BitVec 8))) ++
               (BitCodec.encode id1.publicKey ++
                 (BitCodec.encode id2.publicKey ++ BitCodec.encode (mk : BitVec 256)))))))).length ≤ _
-      simp only [List.length_append]; omega)
-  omega
+      simp only [List.length_append]; pm_omega)
+  pm_omega
 
 theorem fsCovPrimCode_signalMsgVerifyMac_le_tight {ℓ w n Lw La : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     {C : Crypto} {encT : Pt → PublicKey} {ι' : Type} {T' : OracleSpec ι'}
@@ -3942,7 +4400,7 @@ theorem fsCovPrimCode_signalMsgVerifyMac_le_tight {ℓ w n Lw La : ℕ} {Pt : Ty
   have ⟨ht, hb⟩ := prefixedFlatSer_time_le_of (ℓ := ℓ) (Pt := Pt) (w := w)
     (pre ++ sessOpTagBits (.sym .signalMsgVerifyMac)) (sessDomTy ℓ Pt (.sym .signalMsgVerifyMac)) rfl
     (fw, (addrs, (id1, (id2, mk)))) (fc := 500) (bl := 9 * (Lw + La) + 1100)
-    (by dsimp only [sessDomTy, AtomicSymOp.dom, B, ReductionDsl.IdKey, BV256, tyFlatConstBound]; omega)
+    (by dsimp only [sessDomTy, AtomicSymOp.dom, B, ReductionDsl.IdKey, BV256, tyFlatConstBound]; pm_omega)
     (by
       have := optBytes_encode_length_le addrs hal
       have := Computational.Proofs.WordRAM.Compile.CompMFTable.encode_publicKey_length id1.publicKey
@@ -3955,8 +4413,8 @@ theorem fsCovPrimCode_signalMsgVerifyMac_le_tight {ℓ w n Lw La : ℕ} {Pt : Ty
           (BitCodec.encode (addrs : Option (List (BitVec 8))) ++
             (BitCodec.encode id1.publicKey ++
               (BitCodec.encode id2.publicKey ++ BitCodec.encode (mk : BitVec 256)))))).length ≤ _
-      simp only [List.length_append]; omega)
-  omega
+      simp only [List.length_append]; pm_omega)
+  pm_omega
 
 theorem fsCovPrimCode_signalMsgVerifyMac_le {ℓ w n Lw La : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     {C : Crypto} {encT : Pt → PublicKey} {ι' : Type} {T' : OracleSpec ι'}
@@ -3966,7 +4424,7 @@ theorem fsCovPrimCode_signalMsgVerifyMac_le {ℓ w n Lw La : ℕ} {Pt : Type} [B
     (hwl : x.1.length ≤ Lw) (hal : ∀ a ∈ x.2.1, a.length ≤ La) :
     (fsCovPrimCode (C := C) (encT := encT) (pe := pe) ℓ Pt w hw n pre
       ⟨.inr (.inr .signalMsgVerifyMac), rfl⟩).2.2.2 x ≤ 900 * (Lw + La) + 2 ^ 20 :=
-  (fsCovPrimCode_signalMsgVerifyMac_le_tight hw hpre x hwl hal).trans (by omega)
+  (fsCovPrimCode_signalMsgVerifyMac_le_tight hw hpre x hwl hal).trans (by pm_omega)
 
 theorem fsCovPrimCode_aes256CbcDec_le_tight {ℓ w n Lc : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     {C : Crypto} {encT : Pt → PublicKey} {ι' : Type} {T' : OracleSpec ι'}
@@ -3979,14 +4437,14 @@ theorem fsCovPrimCode_aes256CbcDec_le_tight {ℓ w n Lc : ℕ} {Pt : Type} [BitC
   have ⟨ht, hb⟩ := prefixedFlatSer_time_le_of (ℓ := ℓ) (Pt := Pt) (w := w)
     (pre ++ sessOpTagBits (.sym .aes256CbcDec)) (sessDomTy ℓ Pt (.sym .aes256CbcDec)) rfl x
     (fc := 400) (bl := 9 * Lc + 700)
-    (by dsimp only [sessDomTy, AtomicSymOp.dom, BV256, ReductionDsl.BV128, B, tyFlatConstBound]; omega)
+    (by dsimp only [sessDomTy, AtomicSymOp.dom, BV256, ReductionDsl.BV128, B, tyFlatConstBound]; pm_omega)
     (by
       change ((pre ++ sessOpTagBits (.sym .aes256CbcDec)) ++
         (BitCodec.encode x.1 ++ (BitCodec.encode x.2.1 ++ BitCodec.encode x.2.2))).length ≤ _
       simp only [List.length_append, bitvec_encode_length x.1, bitvec_encode_length x.2.1,
         bytes_bv8_encode_length x.2.2]
-      have := sessOpTagBits_sym_other_le .aes256CbcDec (fun _ h => nomatch h); omega)
-  omega
+      have := sessOpTagBits_sym_other_le .aes256CbcDec (fun _ h => nomatch h); pm_omega)
+  pm_omega
 
 theorem fsCovPrimCode_aes256CbcDec_le {ℓ w n Lc : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     {C : Crypto} {encT : Pt → PublicKey} {ι' : Type} {T' : OracleSpec ι'}
@@ -3995,7 +4453,7 @@ theorem fsCovPrimCode_aes256CbcDec_le {ℓ w n Lc : ℕ} {Pt : Type} [BitCodec P
     (x : BitVec 256 × BitVec 128 × List (BitVec 8)) (hct : x.2.2.length ≤ Lc) :
     (fsCovPrimCode (C := C) (encT := encT) (pe := pe) ℓ Pt w hw n pre
       ⟨.inr (.inr .aes256CbcDec), rfl⟩).2.2.2 x ≤ 900 * Lc + 700 * ℓ + 2 ^ 20 :=
-  (fsCovPrimCode_aes256CbcDec_le_tight hw hpre x hct).trans (by omega)
+  (fsCovPrimCode_aes256CbcDec_le_tight hw hpre x hct).trans (by pm_omega)
 
 theorem slotOtccaQC_enc_le {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     (C : Crypto) (encT : Pt → PublicKey) (hw : 0 < w)
@@ -4009,7 +4467,7 @@ theorem slotOtccaQC_enc_le {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     ([true] ++ otccaChalPrefix .enc) (slotAdT.prod PlainT) rfl ((i, ad), m)
     (fc := 1000) (bl := 44 * ℓ + 2 ^ 20 + 2 ^ 18)
     (by dsimp only [slotAdT, fig8PubAdT, ReductionDsl.fig8HdrT, PtT, ReductionDsl.lpubT,
-        U32, B, BV256, PlainT, tyFlatConstBound]; omega)
+        U32, B, BV256, PlainT, tyFlatConstBound]; pm_omega)
     (by
       change ([true, false] ++ (((slotAdT (ℓ := ℓ) (Pt := Pt)).bitCodec _).encode (i, ad) ++
         BitCodec.encode (m : Plain ℓ))).length ≤ _
@@ -4017,8 +4475,8 @@ theorem slotOtccaQC_enc_le {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
       change ([true, false] ++ ((BitCodec.encode (i : ℕ) ++ BitCodec.encode (fig8PubAdOfV ad)) ++
         BitCodec.encode (m : Plain ℓ))).length ≤ _
       simp only [List.length_cons, List.length_nil, List.length_append, plain_encode_length ℓ m]
-      have := nat_encode_length_le_130 hi; dsimp only [sessSendMaxPub] at had; omega)
-  omega
+      have := nat_encode_length_le_130 hi; dsimp only [sessSendMaxPub] at had; pm_omega)
+  pm_omega
 
 theorem slotOtccaQC_dec_le {ℓ w n Lad Lser : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     (C : Crypto) (encT : Pt → PublicKey) (hw : 0 < w)
@@ -4034,7 +4492,7 @@ theorem slotOtccaQC_dec_le {ℓ w n Lad Lser : ℕ} {Pt : Type} [BitCodec Pt] [Z
     ([true] ++ otccaChalPrefix .dec) (slotAdT.prod wireSaltCtT) rfl
     ((i, ad), ((ser, tag), salt)) (fc := 1200) (bl := Lad + 9 * Lser + 500)
     (by dsimp only [slotAdT, fig8PubAdT, ReductionDsl.fig8HdrT, PtT, ReductionDsl.lpubT,
-        U32, B, BV256, wireSaltCtT, U64, tyFlatConstBound]; omega)
+        U32, B, BV256, wireSaltCtT, U64, tyFlatConstBound]; pm_omega)
     (by
       have := bytes_bv8_encode_length (ser : List (BitVec 8))
       have := bitvec_encode_length (tag : BitVec 64); have := bitvec_encode_length (salt : BitVec 256)
@@ -4046,8 +4504,8 @@ theorem slotOtccaQC_dec_le {ℓ w n Lad Lser : ℕ} {Pt : Type} [BitCodec Pt] [Z
         ((BitCodec.encode (ser : List (BitVec 8)) ++ BitCodec.encode (tag : BitVec 64)) ++
           BitCodec.encode (salt : BitVec 256)))).length ≤ _
       simp only [List.length_cons, List.length_nil, List.length_append]
-      have := nat_encode_length_le_130 hi; omega)
-  omega
+      have := nat_encode_length_le_130 hi; pm_omega)
+  pm_omega
 
 end HybridCostedShared
 

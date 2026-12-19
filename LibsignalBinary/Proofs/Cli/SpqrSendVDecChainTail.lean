@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+meta import Lean
 public import Arm64 -- proof-setup: allow-public-import
 public import ProofLib -- proof-setup: allow-public-import
 public import ProofLib.VDec -- proof-setup: allow-public-import
@@ -112,6 +113,656 @@ open LibsignalBinary.Proofs.Cli.SpqrSendVDecStateEncode1 (b76_encode_state_ok b8
 open GeneratedLean.VDec.CliSpqrSendDecomp (cliSpqrSendIR)
 open VDec.IR (AllocaId IRReaches Val)
 
+
+private meta def isArithProp (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``LE.le || h.isConstOf ``LT.lt || h.isConstOf ``GE.ge ||
+  h.isConstOf ``GT.gt || h.isConstOf ``Eq || h.isConstOf ``Ne ||
+  h.isConstOf ``Not || h.isConstOf ``And || h.isConstOf ``Or
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+
+private meta partial def pmNatVal? (e : Lean.Expr) : Option Nat :=
+  let e := e.cleanupAnnotations
+  if let some n := e.rawNatLit? then some n
+  else if e.isAppOfArity ``OfNat.ofNat 3 then (e.getArg! 1).rawNatLit?
+  else if e.isAppOfArity ``HAdd.hAdd 6 then
+    match pmNatVal? (e.getArg! 4), pmNatVal? (e.getArg! 5) with
+    | some a, some b => some (a + b) | _, _ => none
+  else if e.isAppOfArity ``HSub.hSub 6 then
+    match pmNatVal? (e.getArg! 4), pmNatVal? (e.getArg! 5) with
+    | some a, some b => some (a - b) | _, _ => none
+  else if e.isAppOfArity ``HMul.hMul 6 then
+    match pmNatVal? (e.getArg! 4), pmNatVal? (e.getArg! 5) with
+    | some a, some b => some (a * b) | _, _ => none
+  else if e.isAppOfArity ``Min.min 4 then
+    match pmNatVal? (e.getArg! 2), pmNatVal? (e.getArg! 3) with
+    | some a, some b => some (min a b) | _, _ => none
+  else if e.isAppOfArity ``Max.max 4 then
+    match pmNatVal? (e.getArg! 2), pmNatVal? (e.getArg! 3) with
+    | some a, some b => some (max a b) | _, _ => none
+  else none
+
+private meta def tryClosedNat (g : Lean.MVarId) : Lean.MetaM Bool := g.withContext do
+  let ty := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations
+  let tryClose (prf : Lean.Expr) : Lean.MetaM Bool := do
+    let saved ← Lean.saveState
+    try
+      if ← Lean.Meta.isDefEq (← Lean.Meta.inferType prf) ty then
+        g.assign prf; return true
+      else Lean.restoreState saved; return false
+    catch _ => Lean.restoreState saved; return false
+  let rflTrue ← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true)
+  if ty.isAppOfArity ``LE.le 4 then
+    if let (some a, some b) := (pmNatVal? (ty.getArg! 2), pmNatVal? (ty.getArg! 3)) then
+      if a ≤ b then
+        let prf := Lean.mkApp3 (Lean.mkConst ``Nat.le_of_ble_eq_true) (ty.getArg! 2) (ty.getArg! 3) rflTrue
+        if (← tryClose prf) then return true
+  else if ty.isAppOfArity ``LT.lt 4 then
+    if let (some a, some b) := (pmNatVal? (ty.getArg! 2), pmNatVal? (ty.getArg! 3)) then
+      if a < b then
+        let prf := Lean.mkApp3 (Lean.mkConst ``Nat.le_of_ble_eq_true) (Lean.mkApp (Lean.mkConst ``Nat.succ) (ty.getArg! 2)) (ty.getArg! 3) rflTrue
+        if (← tryClose prf) then return true
+  else if let some (_, l, r) := ty.eq? then
+    if let (some a, some b) := (pmNatVal? l, pmNatVal? r) then
+      if a == b then
+        if (← tryClose (← Lean.Meta.mkEqRefl l)) then return true
+  return false
+
+private meta def tryRewriteEqAndClose (g : Lean.MVarId) : Lean.MetaM Bool := g.withContext do
+  if (← tryClosedNat g) then return true
+  let ty := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations
+  let seed := (Lean.collectFVars {} ty).fvarSet
+  if seed.isEmpty then return false
+  let lctx ← Lean.getLCtx
+  let mut eqs : Array Lean.Expr := #[]
+  for decl in lctx do
+    if decl.isImplementationDetail then continue
+    let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+    if let some (_, dl, dr) := dty.eq? then
+      if (pmNatVal? dr).isSome then
+        let dfvs := (Lean.collectFVars {} dl).fvarSet
+        if fvarsOverlap dfvs seed then
+          eqs := eqs.push decl.toExpr
+  if eqs.isEmpty then return false
+  let saved ← Lean.saveState
+  try
+    let mut curG := g
+    for heq in eqs do
+      let res? ← curG.withContext do
+        try
+          let res ← curG.rewrite (← curG.getType) heq false
+          let g' ← curG.replaceTargetEq res.eNew res.eqProof
+          return some g'
+        catch _ => return none
+      if let some g' := res? then
+        curG := g'
+        if (← tryClosedNat curG) then return true
+    Lean.restoreState saved
+    return false
+  catch _ =>
+    Lean.restoreState saved
+    return false
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← tryRewriteEqAndClose g) then return
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let some g ← g.falseOrByContra | return
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let mut negFVar? : Option Lean.FVarId := none
+    let mut cands : Array (Lean.Expr × Lean.Expr × Lean.FVarIdSet × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      negFVar? := some decl.fvarId
+    let some negFVar := negFVar? | throwError "pm_omega: empty context"
+    let negExpr := Lean.mkFVar negFVar
+    let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+    let seed0 := (Lean.collectFVars {} negTy).fvarSet
+    let mut ignoreSet : Lean.FVarIdSet := {}
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      let s := decl.userName.toString
+      if s == "onExit" || s == "pl" || s == "ctx" || s == "F" || s == "K" || s == "m" || s == "B" || s == "R" || s == "ab" || s == "retQ" || s == "abortPre" || s == "callocStack" || s == "hk" || s == "block" || s == "heap" then
+        ignoreSet := ignoreSet.insert decl.fvarId
+    let seedTight := seed0.foldl (init := ({} : Lean.FVarIdSet)) fun acc fv =>
+      if ignoreSet.contains fv then acc else acc.insert fv
+    for decl in lctx do
+      if decl.isImplementationDetail || decl.fvarId == negFVar then continue
+      let nmStr := decl.userName.toString
+      if nmStr.startsWith "hcb_sc" then continue
+      let ty ← Lean.instantiateMVars decl.type
+      if !(← Lean.Meta.isProp ty) then continue
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      cands := cands.push (decl.toExpr, ty, fvs, !isAnd)
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    if (← tryFacts [negExpr]) then return
+    let mut t1aRaw : Array (Lean.Expr × Lean.FVarIdSet × Nat) := #[]
+    let mut t1b : Array Lean.Expr := #[negExpr]
+    let mut fvs1 := seedTight
+    for (e, ty, fvs, nonAnd) in cands do
+      if fvarsOverlap fvs seedTight then
+        t1b := t1b.push e
+        if nonAnd then t1aRaw := t1aRaw.push (e, fvs, ty.approxDepth.toNat)
+        fvs1 := fvs.foldl (init := fvs1) fun acc fv => if ignoreSet.contains fv then acc else acc.insert fv
+    let t1aSorted := t1aRaw.qsort (fun a b => a.2.2 < b.2.2)
+    -- Tier 0.5: single-fact omega (minimal kernel certificate!)
+    for (e, _, _) in t1aSorted do
+      if (← tryFacts [negExpr, e]) then return
+    -- Tier 0.6: facts whose non-ignored fvars are a subset of seedTight
+    let mut tSub : Array Lean.Expr := #[negExpr]
+    for (e, fvs, _) in t1aSorted do
+      let allIn := fvs.all fun fv => ignoreSet.contains fv || seedTight.contains fv
+      if allIn then tSub := tSub.push e
+    if tSub.size > 2 && tSub.size ≤ t1aSorted.size && (← tryFacts tSub.toList) then return
+    -- Tier 0.75: 2-fact omega (bounded to first 10 simplest facts -> at most 45 pairs)
+    let lim := min t1aSorted.size 6
+    for i in [:lim] do
+      for j in [i+1:lim] do
+        if (← tryFacts [negExpr, t1aSorted[i]!.1, t1aSorted[j]!.1]) then return
+    let t1a := #[negExpr] ++ t1aSorted.map (·.1)
+    if t1a.size > 1 && (← tryFacts t1a.toList) then return
+    if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+    let mut t2 : Array Lean.Expr := #[negExpr]
+    for (e, _, fvs, _) in cands do
+      if fvarsOverlap fvs fvs1 then
+        t2 := t2.push e
+    if t2.size > t1b.size && (← tryFacts t2.toList) then return
+    let mut t3 : Array Lean.Expr := #[negExpr]
+    for (e, _, fvs, _) in cands do
+      if fvarsOverlap fvs seed0 || fvarsOverlap fvs fvs1 then
+        t3 := t3.push e
+    if t3.size > 1 && (← tryFacts t3.toList) then return
+    let allFacts := #[negExpr] ++ cands.map (·.1)
+    if (← tryFacts allFacts.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    g.assign (← Lean.instantiateMVars g')
+
+local elab "pm_omega" : tactic => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+
+private theorem bv_add_assoc_eq (x a b c : BitVec 64) (h : a + b = c) : (x + a) + b = x + c := by
+  rw [BitVec.add_assoc, h]
+
+private theorem bv_add_congr_left {a b c : BitVec 64} (h : a = b) : a + c = b + c :=
+  congrArg (· + c) h
+
+private theorem bv_add3_eq (x a b d c : BitVec 64) (h : a + b + d = c) :
+    ((x + a) + b) + d = x + c := by
+  rw [BitVec.add_assoc, BitVec.add_assoc, ← BitVec.add_assoc a b d, h]
+
+private theorem bv_add2_eq_add2 (x a b c d e : BitVec 64) (h1 : a + b = e) (h2 : c + d = e) :
+    (x + a) + b = (x + c) + d := by
+  rw [BitVec.add_assoc, h1, BitVec.add_assoc, h2]
+
+private theorem bv_add_sub_eq (x a b c : BitVec 64) (h : a - b = c) : (x + a) - b = x + c := by
+  subst h; bv_omega
+
+private theorem bv_sub_eq_sub_add (x a b c : BitVec 64) (h : b - c = a) : x - a = (x - b) + c := by
+  subst h; bv_omega
+
+private theorem nat_add_le_of_assoc {a b c d : Nat} (h : a + (b + c) ≤ d) : a + b + c ≤ d := by
+  rw [Nat.add_assoc]; exact h
+
+private theorem ab_bnd0 {x : BitVec 64} {bound sz : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hle : Nat.ble sz bound = true) :
+    x.toNat + sz ≤ 2 ^ 64 := by
+  have h := Nat.le_of_ble_eq_true hle; omega
+
+private theorem ab_bnd {x : BitVec 64} {bound off sz : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hle : Nat.ble (off + sz) bound = true) :
+    (x + BitVec.ofNat 64 off).toNat + sz ≤ 2 ^ 64 := by
+  have h := Nat.le_of_ble_eq_true hle
+  have hxlt := x.isLt
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat]
+  by_cases h1 : off < 2 ^ 64
+  · rw [Nat.mod_eq_of_lt h1]
+    by_cases h2 : x.toNat + off < 2 ^ 64
+    · rw [Nat.mod_eq_of_lt h2]; omega
+    · have : sz = 0 := by omega
+      subst this; exact Nat.le_of_lt (Nat.mod_lt _ (by decide))
+  · have : sz = 0 := by omega
+    subst this; exact Nat.le_of_lt (Nat.mod_lt _ (by decide))
+
+private theorem ab_bnd2 {x : BitVec 64} {bound a b sz : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hle : Nat.ble (a + b + sz) bound = true) :
+    (x + BitVec.ofNat 64 a + BitVec.ofNat 64 b).toNat + sz ≤ 2 ^ 64 := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact ab_bnd hx hle
+
+private theorem ab_bnd3 {x : BitVec 64} {bound a b c sz : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hle : Nat.ble (a + b + c + sz) bound = true) :
+    (x + BitVec.ofNat 64 a + BitVec.ofNat 64 b + BitVec.ofNat 64 c).toNat + sz ≤ 2 ^ 64 := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add, BitVec.add_assoc, ← BitVec.ofNat_add]
+  have h := Nat.le_of_ble_eq_true hle
+  exact ab_bnd hx (Nat.ble_eq.mpr (by omega))
+
+private theorem ab_bnd_sub {x : BitVec 64} {bound d sz : Nat}
+    (hle : bound ≤ x.toNat) (h1 : Nat.ble d bound = true) (h2 : Nat.ble sz d = true)
+    (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    (x - BitVec.ofNat 64 d).toNat + sz ≤ 2 ^ 64 := by
+  have hd_le := Nat.le_of_ble_eq_true h1
+  have hsz := Nat.le_of_ble_eq_true h2
+  have hd64 : d < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_of_ble_eq_true h3) (by decide)
+  have hxlt := x.isLt
+  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]; omega),
+      BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]
+  omega
+
+private theorem ab_bnd_sub_add {x : BitVec 64} {bound d k sz : Nat}
+    (hle : bound ≤ x.toNat) (h1 : Nat.ble d bound = true) (h2 : Nat.ble (k + sz) d = true)
+    (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    ((x - BitVec.ofNat 64 d) + BitVec.ofNat 64 k).toNat + sz ≤ 2 ^ 64 := by
+  have hsub := ab_bnd_sub hle h1 (Nat.ble_eq.mpr (Nat.le_refl d)) h3
+  exact ab_bnd hsub h2
+
+private theorem ab_bnd_sub_add2 {x : BitVec 64} {bound d k1 k2 sz : Nat}
+    (hle : bound ≤ x.toNat) (h1 : Nat.ble d bound = true) (h2 : Nat.ble (k1 + k2 + sz) d = true)
+    (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    (((x - BitVec.ofNat 64 d) + BitVec.ofNat 64 k1) + BitVec.ofNat 64 k2).toNat + sz ≤ 2 ^ 64 := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact ab_bnd_sub_add hle h1 h2 h3
+
+private theorem ab_al {x : BitVec 64} {m k bound off : Nat}
+    (hal : x.toNat % m = 0) (hx : x.toNat + bound ≤ 2 ^ 64)
+    (hkm : Nat.beq (m % k) 0 = true) (hkoff : Nat.beq (off % k) 0 = true)
+    (hlt : Nat.ble (off + 1) bound = true) :
+    (x + BitVec.ofNat 64 off).toNat % k = 0 := by
+  have h1 := Nat.eq_of_beq_eq_true hkm
+  have h2 := Nat.eq_of_beq_eq_true hkoff
+  have h3 := Nat.le_of_ble_eq_true hlt
+  have hxlt := x.isLt
+  have hoff64 : off < 2 ^ 64 := by omega
+  have hsum : x.toNat + off < 2 ^ 64 := by omega
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hoff64, Nat.mod_eq_of_lt hsum]
+  have hxk : x.toNat % k = 0 :=
+    Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (Nat.dvd_of_mod_eq_zero h1) (Nat.dvd_of_mod_eq_zero hal))
+  rw [Nat.add_mod, hxk, h2, Nat.zero_mod]
+
+private theorem ab_al2 {x : BitVec 64} {m k bound a b : Nat}
+    (hal : x.toNat % m = 0) (hx : x.toNat + bound ≤ 2 ^ 64)
+    (hkm : Nat.beq (m % k) 0 = true) (hkoff : Nat.beq ((a + b) % k) 0 = true)
+    (hlt : Nat.ble (a + b + 1) bound = true) :
+    (x + BitVec.ofNat 64 a + BitVec.ofNat 64 b).toNat % k = 0 := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact ab_al hal hx hkm hkoff hlt
+
+private theorem ab_al_sub {x : BitVec 64} {m k bound d : Nat}
+    (hal : x.toNat % m = 0) (hle : bound ≤ x.toNat)
+    (hkm : Nat.beq (m % k) 0 = true) (hkd : Nat.beq (d % k) 0 = true)
+    (h1 : Nat.ble d bound = true) (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    (x - BitVec.ofNat 64 d).toNat % k = 0 := by
+  have h1' := Nat.le_of_ble_eq_true h1
+  have hd64 : d < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_of_ble_eq_true h3) (by decide)
+  have hm := Nat.eq_of_beq_eq_true hkm
+  have hd := Nat.eq_of_beq_eq_true hkd
+  rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]; omega),
+      BitVec.toNat_ofNat, Nat.mod_eq_of_lt hd64]
+  have hxk : k ∣ x.toNat := Nat.dvd_trans (Nat.dvd_of_mod_eq_zero hm) (Nat.dvd_of_mod_eq_zero hal)
+  exact Nat.mod_eq_zero_of_dvd (Nat.dvd_sub hxk (Nat.dvd_of_mod_eq_zero hd))
+
+private theorem ab_al_sub_add {x : BitVec 64} {m k bound d off : Nat}
+    (hal : x.toNat % m = 0) (hle : bound ≤ x.toNat)
+    (hkm : Nat.beq (m % k) 0 = true) (hkd : Nat.beq (d % k) 0 = true)
+    (hkoff : Nat.beq (off % k) 0 = true)
+    (h1 : Nat.ble d bound = true) (h2 : Nat.ble (off + 1) d = true)
+    (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    ((x - BitVec.ofNat 64 d) + BitVec.ofNat 64 off).toNat % k = 0 := by
+  have hsub_al := ab_al_sub hal hle hkm hkd h1 h3
+  have hsub_bnd := ab_bnd_sub hle h1 (Nat.ble_eq.mpr (Nat.le_refl d)) h3
+  exact ab_al hsub_al hsub_bnd (Nat.beq_eq.mpr (Nat.mod_self k)) hkoff h2
+
+private theorem ab_ne0 {x : BitVec 64} {bound off : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hpos : Nat.ble 1 off = true) (hlt : Nat.ble (off + 1) bound = true) :
+    x + BitVec.ofNat 64 off ≠ 0#64 := by
+  have h1 := Nat.le_of_ble_eq_true hpos
+  have h2 := Nat.le_of_ble_eq_true hlt
+  intro heq; have h0 := congrArg BitVec.toNat heq
+  have hxlt := x.isLt
+  have hoff64 : off < 2 ^ 64 := by omega
+  have hsum : x.toNat + off < 2 ^ 64 := by omega
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hoff64, Nat.mod_eq_of_lt hsum] at h0
+  change _ = 0 at h0; omega
+
+private theorem ab_ne0_2 {x : BitVec 64} {bound a b : Nat}
+    (hx : x.toNat + bound ≤ 2 ^ 64) (hpos : Nat.ble 1 (a + b) = true) (hlt : Nat.ble (a + b + 1) bound = true) :
+    x + BitVec.ofNat 64 a + BitVec.ofNat 64 b ≠ 0#64 := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact ab_ne0 hx hpos hlt
+
+private theorem ab_ne0_sub_add {x : BitVec 64} {bound d off : Nat}
+    (hle : bound ≤ x.toNat) (hpos : Nat.ble 1 off = true) (hoff : Nat.ble (off + 1) d = true)
+    (h1 : Nat.ble d bound = true) (h3 : Nat.ble d (2 ^ 64 - 1) = true) :
+    (x - BitVec.ofNat 64 d) + BitVec.ofNat 64 off ≠ 0#64 := by
+  have hsub_bnd := ab_bnd_sub hle h1 (Nat.ble_eq.mpr (Nat.le_refl d)) h3
+  exact ab_ne0 hsub_bnd hpos hoff
+
+private meta partial def natLit? (e : Lean.Expr) : Option Nat :=
+  let e := e.cleanupAnnotations
+  if let some n := e.rawNatLit? then some n
+  else if e.isAppOfArity ``OfNat.ofNat 3 then
+    (e.getArg! 1).rawNatLit?
+  else if e.isAppOfArity ``BitVec.ofNat 2 then
+    natLit? (e.getArg! 1)
+  else if e.isAppOfArity ``HAdd.hAdd 6 then
+    match natLit? (e.getArg! 4), natLit? (e.getArg! 5) with
+    | some a, some b => some (a + b)
+    | _, _ => none
+  else if e.isAppOfArity ``HSub.hSub 6 then
+    match natLit? (e.getArg! 4), natLit? (e.getArg! 5) with
+    | some a, some b => some (a - b)
+    | _, _ => none
+  else if e.isAppOfArity ``HMul.hMul 6 then
+    match natLit? (e.getArg! 4), natLit? (e.getArg! 5) with
+    | some a, some b => some (a * b)
+    | _, _ => none
+  else if e.isAppOfArity ``HPow.hPow 6 then
+    match natLit? (e.getArg! 4), natLit? (e.getArg! 5) with
+    | some a, some b => if b ≤ 64 then some (a ^ b) else none
+    | _, _ => none
+  else none
+
+private meta partial def peelBvAdd (e : Lean.Expr) : Lean.Expr × List Nat :=
+  let e := e.cleanupAnnotations
+  if e.isAppOfArity ``HAdd.hAdd 6 then
+    match natLit? (e.getArg! 5) with
+    | some k =>
+      let (base, offs) := peelBvAdd (e.getArg! 4)
+      (base, offs ++ [k])
+    | none => (e, [])
+  else (e, [])
+
+private meta def peelBvSub (e : Lean.Expr) : Option (Lean.Expr × Nat) :=
+  let e := e.cleanupAnnotations
+  if e.isAppOfArity ``HSub.hSub 6 then
+    match natLit? (e.getArg! 5) with
+    | some d => some (e.getArg! 4, d)
+    | none => none
+  else none
+
+private meta def tryFastBv (g : Lean.MVarId) : Lean.MetaM Bool := g.withContext do
+  let ty ← Lean.instantiateMVars (← g.getType)
+  let ty := ty.cleanupAnnotations
+  let tryClose (prf : Lean.Expr) : Lean.MetaM Bool := do
+    let saved ← Lean.saveState
+    try
+      let pty ← Lean.Meta.inferType prf
+      if ← Lean.Meta.isDefEq pty ty then
+        g.assign prf
+        return true
+      else
+        Lean.restoreState saved; return false
+    catch _ =>
+      Lean.restoreState saved; return false
+  let rflTrue ← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.true)
+  let mkBv (n : Nat) := Lean.mkApp2 (Lean.mkConst ``BitVec.ofNat) (Lean.mkRawNatLit 64) (Lean.mkRawNatLit n)
+  -- 1. Equality
+  if let some (eqTy, lhs, rhs) := ty.eq? then
+    let eqTy := eqTy.cleanupAnnotations
+    if eqTy.isAppOfArity ``BitVec 1 then
+      -- 1a. x + a + ... = x + c + ...
+      let (lb, loffs) := peelBvAdd lhs
+      let (rb, roffs) := peelBvAdd rhs
+      if lb == rb then
+        let lsum := loffs.foldl (· + ·) 0
+        let rsum := roffs.foldl (· + ·) 0
+        if lsum % (2 ^ 64) == rsum % (2 ^ 64) && !loffs.isEmpty && !roffs.isEmpty then
+          let mkBvAdd (a b : Lean.Expr) : Lean.MetaM Lean.Expr :=
+            Lean.Meta.mkAppM ``HAdd.hAdd #[a, b]
+          let normChain (base : Lean.Expr) (offs : List Nat) : Lean.MetaM (Option (Lean.Expr × Nat)) := do
+            match offs with
+            | [] => return none
+            | [o0] =>
+              let s0 := o0 % (2 ^ 64)
+              return some (← Lean.Meta.mkEqRefl (← mkBvAdd base (mkBv s0)), s0)
+            | o0 :: o1 :: rest =>
+              let s01 := (o0 + o1) % (2 ^ 64)
+              let mut curLhs ← mkBvAdd (← mkBvAdd base (mkBv o0)) (mkBv o1)
+              let mut prf := Lean.mkApp5 (Lean.mkConst ``bv_add_assoc_eq) base (mkBv o0) (mkBv o1) (mkBv s01)
+                (← Lean.Meta.mkEqRefl (mkBv s01))
+              let mut acc := s01
+              for oi in rest do
+                let nxt := (acc + oi) % (2 ^ 64)
+                let curRhs ← mkBvAdd base (mkBv acc)
+                let h1 := Lean.mkApp4 (Lean.mkConst ``bv_add_congr_left) curLhs curRhs (mkBv oi) prf
+                let h2 := Lean.mkApp5 (Lean.mkConst ``bv_add_assoc_eq) base (mkBv acc) (mkBv oi) (mkBv nxt)
+                  (← Lean.Meta.mkEqRefl (mkBv nxt))
+                prf ← Lean.Meta.mkEqTrans h1 h2
+                curLhs ← mkBvAdd curLhs (mkBv oi)
+                acc := nxt
+              return some (prf, acc)
+          if let (some (prfL, _), some (prfR, _)) := (← normChain lb loffs, ← normChain rb roffs) then
+            let prf ← Lean.Meta.mkEqTrans prfL (← Lean.Meta.mkEqSymm prfR)
+            if (← tryClose prf) then return true
+      -- 1b. (x + a) - b = x + c
+      if let some (lsubL, b) := peelBvSub lhs then
+        let (xL, xOffs) := peelBvAdd lsubL
+        if xOffs.length == 1 && xL == rb && roffs.length == 1 then
+          let a := xOffs[0]!; let c := roffs[0]!
+          if a ≥ b && (a - b) % (2 ^ 64) == c % (2 ^ 64) then
+            let prf := Lean.mkApp5 (Lean.mkConst ``bv_add_sub_eq) xL (mkBv a) (mkBv b) (mkBv c)
+              (← Lean.Meta.mkEqRefl (mkBv c))
+            if (← tryClose prf) then return true
+      -- 1c. x - a = (x - b) + c
+      if let some (xL, a) := peelBvSub lhs then
+        if roffs.length == 1 then
+          if let some (xR, b) := peelBvSub rb then
+            let c := roffs[0]!
+            if xL == xR && b ≥ c && (b - c) % (2 ^ 64) == a % (2 ^ 64) then
+              let prf := Lean.mkApp5 (Lean.mkConst ``bv_sub_eq_sub_add) xL (mkBv a) (mkBv b) (mkBv c)
+                (← Lean.Meta.mkEqRefl (mkBv a))
+              if (← tryClose prf) then return true
+    -- 2. Alignment: p.toNat % k = 0
+    if lhs.isAppOfArity ``HMod.hMod 6 && natLit? rhs == some 0 then
+      if let some k := natLit? (lhs.getArg! 5) then
+        if k > 0 then
+          let arg := (lhs.getArg! 4).cleanupAnnotations
+          if arg.isAppOfArity ``BitVec.toNat 2 then
+            let (base, offs) := peelBvAdd (arg.getArg! 1)
+            let offSum := offs.foldl (· + ·) 0
+            if offSum % k == 0 then
+              let lctx ← Lean.getLCtx
+              -- 2a. base + offs
+              if offs.length == 1 || offs.length == 2 then
+                let mut alHyps : Array (Lean.Expr × Nat) := #[]
+                let mut bndHyps : Array (Lean.Expr × Nat) := #[]
+                for decl in lctx do
+                  if decl.isImplementationDetail then continue
+                  let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+                  if let some (_, dl, dr) := dty.eq? then
+                    if dl.isAppOfArity ``HMod.hMod 6 && natLit? dr == some 0 then
+                      if let some m := natLit? (dl.getArg! 5) then
+                        if m % k == 0 then
+                          let da := (dl.getArg! 4).cleanupAnnotations
+                          if da.isAppOfArity ``BitVec.toNat 2 && da.getArg! 1 == base then
+                            alHyps := alHyps.push (decl.toExpr, m)
+                  else if dty.isAppOfArity ``LE.le 4 && natLit? (dty.getArg! 3) == some (2 ^ 64) then
+                    let dl := (dty.getArg! 2).cleanupAnnotations
+                    if dl.isAppOfArity ``HAdd.hAdd 6 then
+                      let da := (dl.getArg! 4).cleanupAnnotations
+                      if da.isAppOfArity ``BitVec.toNat 2 && da.getArg! 1 == base then
+                        if let some b := natLit? (dl.getArg! 5) then
+                          if offSum < b then bndHyps := bndHyps.push (decl.toExpr, b)
+                for (hal, m) in alHyps do
+                  for (hb, b) in bndHyps do
+                    let prf := match offs with
+                      | [o0] => Lean.mkAppN (Lean.mkConst ``ab_al)
+                          #[base, Lean.mkRawNatLit m, Lean.mkRawNatLit k, Lean.mkRawNatLit b,
+                            Lean.mkRawNatLit o0, hal, hb, rflTrue, rflTrue, rflTrue]
+                      | [o0, o1] => Lean.mkAppN (Lean.mkConst ``ab_al2)
+                          #[base, Lean.mkRawNatLit m, Lean.mkRawNatLit k, Lean.mkRawNatLit b,
+                            Lean.mkRawNatLit o0, Lean.mkRawNatLit o1, hal, hb, rflTrue, rflTrue, rflTrue]
+                      | _ => hb
+                    if (← tryClose prf) then return true
+              -- 2b. (x - d) or (x - d) + off
+              if let some (xBase, d) := peelBvSub base then
+                if d % k == 0 && d < 2 ^ 64 && offs.length ≤ 1 then
+                  let mut alHyps : Array (Lean.Expr × Nat) := #[]
+                  let mut leHyps : Array (Lean.Expr × Nat) := #[]
+                  for decl in lctx do
+                    if decl.isImplementationDetail then continue
+                    let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+                    if let some (_, dl, dr) := dty.eq? then
+                      if dl.isAppOfArity ``HMod.hMod 6 && natLit? dr == some 0 then
+                        if let some m := natLit? (dl.getArg! 5) then
+                          if m % k == 0 then
+                            let da := (dl.getArg! 4).cleanupAnnotations
+                            if da.isAppOfArity ``BitVec.toNat 2 && da.getArg! 1 == xBase then
+                              alHyps := alHyps.push (decl.toExpr, m)
+                    else if dty.isAppOfArity ``LE.le 4 then
+                      let dr := (dty.getArg! 3).cleanupAnnotations
+                      if dr.isAppOfArity ``BitVec.toNat 2 && dr.getArg! 1 == xBase then
+                        if let some b := natLit? (dty.getArg! 2) then
+                          if d ≤ b then leHyps := leHyps.push (decl.toExpr, b)
+                  for (hal, m) in alHyps do
+                    for (hle, b) in leHyps do
+                      if offs.isEmpty then
+                        let prf := Lean.mkAppN (Lean.mkConst ``ab_al_sub)
+                          #[xBase, Lean.mkRawNatLit m, Lean.mkRawNatLit k, Lean.mkRawNatLit b,
+                            Lean.mkRawNatLit d, hal, hle, rflTrue, rflTrue, rflTrue, rflTrue]
+                        if (← tryClose prf) then return true
+                      else if offs.length == 1 && offs[0]! < d then
+                        let prf := Lean.mkAppN (Lean.mkConst ``ab_al_sub_add)
+                          #[xBase, Lean.mkRawNatLit m, Lean.mkRawNatLit k, Lean.mkRawNatLit b,
+                            Lean.mkRawNatLit d, Lean.mkRawNatLit offs[0]!, hal, hle,
+                            rflTrue, rflTrue, rflTrue, rflTrue, rflTrue, rflTrue]
+                        if (← tryClose prf) then return true
+  -- 3. Upper bound: p.toNat + sz ≤ 2 ^ 64 or p.toNat + sz1 + sz2 ≤ 2 ^ 64
+  if ty.isAppOfArity ``LE.le 4 && natLit? (ty.getArg! 3) == some (2 ^ 64) then
+    let lhs := (ty.getArg! 2).cleanupAnnotations
+    if lhs.isAppOfArity ``HAdd.hAdd 6 then
+      let (pExpr?, sz?, wrapAssoc) :=
+        let a := (lhs.getArg! 4).cleanupAnnotations
+        match natLit? (lhs.getArg! 5) with
+        | some s2 =>
+          if a.isAppOfArity ``BitVec.toNat 2 then (some (a.getArg! 1), some s2, none)
+          else if a.isAppOfArity ``HAdd.hAdd 6 then
+            let aa := (a.getArg! 4).cleanupAnnotations
+            match natLit? (a.getArg! 5) with
+            | some s1 =>
+              if aa.isAppOfArity ``BitVec.toNat 2 then
+                (some (aa.getArg! 1), some (s1 + s2), some (aa, a.getArg! 5, lhs.getArg! 5))
+              else (none, none, none)
+            | none => (none, none, none)
+          else (none, none, none)
+        | none => (none, none, none)
+      if let (some pExpr, some sz) := (pExpr?, sz?) then
+        let finish (prf : Lean.Expr) : Lean.MetaM Bool := do
+          let prf' := match wrapAssoc with
+            | none => prf
+            | some (aa, s1e, s2e) =>
+              Lean.mkAppN (Lean.mkConst ``nat_add_le_of_assoc) #[aa, s1e, s2e, ty.getArg! 3, prf]
+          tryClose prf'
+        let (base, offs) := peelBvAdd pExpr
+        let totalOff := offs.foldl (· + ·) 0
+        let lctx ← Lean.getLCtx
+        -- 3a. base has bound hyp: base.toNat + b ≤ 2 ^ 64
+        for decl in lctx do
+          if decl.isImplementationDetail then continue
+          let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+          if dty.isAppOfArity ``LE.le 4 && natLit? (dty.getArg! 3) == some (2 ^ 64) then
+            let dl := (dty.getArg! 2).cleanupAnnotations
+            if dl.isAppOfArity ``HAdd.hAdd 6 then
+              let da := (dl.getArg! 4).cleanupAnnotations
+              if da.isAppOfArity ``BitVec.toNat 2 && da.getArg! 1 == base then
+                if let some b := natLit? (dl.getArg! 5) then
+                  if totalOff + sz ≤ b then
+                    let prf? := match offs with
+                      | [] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd0)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit sz, decl.toExpr, rflTrue]
+                      | [o0] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit o0, Lean.mkRawNatLit sz, decl.toExpr, rflTrue]
+                      | [o0, o1] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd2)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit o0, Lean.mkRawNatLit o1, Lean.mkRawNatLit sz, decl.toExpr, rflTrue]
+                      | [o0, o1, o2] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd3)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit o0, Lean.mkRawNatLit o1, Lean.mkRawNatLit o2, Lean.mkRawNatLit sz, decl.toExpr, rflTrue]
+                      | _ => none
+                    if let some prf := prf? then
+                      if (← finish prf) then return true
+        -- 3b. base = xBase - d, with hyp b ≤ xBase.toNat
+        if let some (xBase, d) := peelBvSub base then
+          if totalOff + sz ≤ d && d < 2 ^ 64 then
+            for decl in lctx do
+              if decl.isImplementationDetail then continue
+              let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+              if dty.isAppOfArity ``LE.le 4 then
+                let dr := (dty.getArg! 3).cleanupAnnotations
+                if dr.isAppOfArity ``BitVec.toNat 2 && dr.getArg! 1 == xBase then
+                  if let some b := natLit? (dty.getArg! 2) then
+                    if d ≤ b then
+                      let prf? := match offs with
+                        | [] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd_sub)
+                            #[xBase, Lean.mkRawNatLit b, Lean.mkRawNatLit d, Lean.mkRawNatLit sz, decl.toExpr, rflTrue, rflTrue, rflTrue]
+                        | [o0] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd_sub_add)
+                            #[xBase, Lean.mkRawNatLit b, Lean.mkRawNatLit d, Lean.mkRawNatLit o0, Lean.mkRawNatLit sz, decl.toExpr, rflTrue, rflTrue, rflTrue]
+                        | [o0, o1] => some <| Lean.mkAppN (Lean.mkConst ``ab_bnd_sub_add2)
+                            #[xBase, Lean.mkRawNatLit b, Lean.mkRawNatLit d, Lean.mkRawNatLit o0, Lean.mkRawNatLit o1, Lean.mkRawNatLit sz, decl.toExpr, rflTrue, rflTrue, rflTrue]
+                        | _ => none
+                      if let some prf := prf? then
+                        if (← finish prf) then return true
+  -- 4. Non-zero: p ≠ 0#64
+  if ty.isAppOfArity ``Ne 3 && natLit? (ty.getArg! 2) == some 0 then
+    let (base, offs) := peelBvAdd (ty.getArg! 1)
+    let offSum := offs.foldl (· + ·) 0
+    if offSum > 0 then
+      let lctx ← Lean.getLCtx
+      if offs.length == 1 || offs.length == 2 then
+        for decl in lctx do
+          if decl.isImplementationDetail then continue
+          let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+          if dty.isAppOfArity ``LE.le 4 && natLit? (dty.getArg! 3) == some (2 ^ 64) then
+            let dl := (dty.getArg! 2).cleanupAnnotations
+            if dl.isAppOfArity ``HAdd.hAdd 6 then
+              let da := (dl.getArg! 4).cleanupAnnotations
+              if da.isAppOfArity ``BitVec.toNat 2 && da.getArg! 1 == base then
+                if let some b := natLit? (dl.getArg! 5) then
+                  if offSum < b then
+                    let prf := match offs with
+                      | [o0] => Lean.mkAppN (Lean.mkConst ``ab_ne0)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit o0, decl.toExpr, rflTrue, rflTrue]
+                      | [o0, o1] => Lean.mkAppN (Lean.mkConst ``ab_ne0_2)
+                          #[base, Lean.mkRawNatLit b, Lean.mkRawNatLit o0, Lean.mkRawNatLit o1, decl.toExpr, rflTrue, rflTrue]
+                      | _ => decl.toExpr
+                    if (← tryClose prf) then return true
+      if let some (xBase, d) := peelBvSub base then
+        if offs.length == 1 && offSum < d && d < 2 ^ 64 then
+          for decl in lctx do
+            if decl.isImplementationDetail then continue
+            let dty := (← Lean.instantiateMVars decl.type).cleanupAnnotations
+            if dty.isAppOfArity ``LE.le 4 then
+              let dr := (dty.getArg! 3).cleanupAnnotations
+              if dr.isAppOfArity ``BitVec.toNat 2 && dr.getArg! 1 == xBase then
+                if let some b := natLit? (dty.getArg! 2) then
+                  if d ≤ b then
+                    let prf := Lean.mkAppN (Lean.mkConst ``ab_ne0_sub_add)
+                      #[xBase, Lean.mkRawNatLit b, Lean.mkRawNatLit d, Lean.mkRawNatLit offs[0]!,
+                        decl.toExpr, rflTrue, rflTrue, rflTrue, rflTrue]
+                    if (← tryClose prf) then return true
+  return false
+
+local elab "fast_bv" : tactic => do
+  let g ← Lean.Elab.Tactic.getMainGoal
+  if (← tryFastBv g) then
+    Lean.Elab.Tactic.replaceMainGoal []
+  else
+    Lean.Elab.Tactic.evalTactic (← `(tactic| bv_omega))
+
 /-! ## 1. Byte-Slice, Uninit, & Word0-Relocation Helpers -/
 
 theorem ptsToU64_eq_ptsTo (a w : BitVec 64) :
@@ -167,14 +818,14 @@ private theorem pack_sendErr (block : BitVec 64 → Nat → SepProp) (sretPtr : 
     ptsTo (sretPtr + 0x20#64) .full tail40) ?_
   refine sepConj_mono_right _ (sepConj_mono_left _ ?_)
   refine Entails.trans ?_ (sepExists_intro _ errBs)
-  exact pure_sepConj_intro_left ⟨by bv_omega, herrBs⟩ Entails.rfl
+  exact pure_sepConj_intro_left ⟨by fast_bv, herrBs⟩ Entails.rfl
 
 private theorem pure_pull_3 (A B R : SepProp) (φ : Prop) :
     (A ∗ B ∗ (⌜φ⌝ ∗ R)) ⊢ ⌜φ⌝ ∗ A ∗ B ∗ R := by sep_perm
 
 private theorem w32_roundtrip {bs : List (BitVec 8)} (h : bs.length = 4) :
     leBytes32 (word32OfBytesLE bs 0) = bs := by
-  rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega)]; simp [h]
+  rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by pm_omega)]; simp [h]
 
 private theorem leBytes64_of_u32_pair (lo hi : BitVec 32) :
     leBytes64 (BitVec.zeroExtend 64 lo ||| BitVec.zeroExtend 64 hi <<< 32) =
@@ -186,21 +837,21 @@ private theorem leBytes64_of_u32_pair (lo hi : BitVec 32) :
     simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
       BitVec.getLsbD_setWidth, hi_lt, decide_true, Bool.true_and]
     split
-    · have : 8 * k + i < 32 := by omega
-      have : 8 * k + i < 64 := by omega
+    · have : 8 * k + i < 32 := by pm_omega
+      have : 8 * k + i < 64 := by pm_omega
       simp_all
-    · have h1 : ¬(8 * k + i < 32) := by omega
-      have h2 : 32 ≤ 8 * k + i := by omega
-      have h3 : 8 * k + i - 32 = 8 * (k - 4) + i := by omega
-      have h4 : 8 * (k - 4) + i < 32 := by omega
-      have h5 : 8 * k + i < 64 := by omega
-      have h6 : 8 * (k - 4) + i < 64 := by omega
+    · have h1 : ¬(8 * k + i < 32) := by pm_omega
+      have h2 : 32 ≤ 8 * k + i := by pm_omega
+      have h3 : 8 * k + i - 32 = 8 * (k - 4) + i := by pm_omega
+      have h4 : 8 * (k - 4) + i < 32 := by pm_omega
+      have h5 : 8 * k + i < 64 := by pm_omega
+      have h6 : 8 * (k - 4) + i < 64 := by pm_omega
       simp [h1, h2, h3, h4, h5, h6, hi_lt]
   simp only [leBytes64, leBytes32, List.cons_append, List.nil_append, List.cons.injEq, and_true]
-  exact ⟨by simpa using hb 0 (by omega), by simpa using hb 1 (by omega),
-    by simpa using hb 2 (by omega), by simpa using hb 3 (by omega),
-    by simpa using hb 4 (by omega), by simpa using hb 5 (by omega),
-    by simpa using hb 6 (by omega), by simpa using hb 7 (by omega)⟩
+  exact ⟨by simpa using hb 0 (by pm_omega), by simpa using hb 1 (by pm_omega),
+    by simpa using hb 2 (by pm_omega), by simpa using hb 3 (by pm_omega),
+    by simpa using hb 4 (by pm_omega), by simpa using hb 5 (by pm_omega),
+    by simpa using hb 6 (by pm_omega), by simpa using hb 7 (by pm_omega)⟩
 
 private theorem ptsTo_split_3x16 (p : BitVec 64) (bs : List (BitVec 8))
     (hlen : bs.length = 48) (hbd : p.toNat + 48 ≤ 2 ^ 64) :
@@ -208,9 +859,9 @@ private theorem ptsTo_split_3x16 (p : BitVec 64) (bs : List (BitVec 8))
       (ptsTo p .full (bs.take 16) ∗
        ptsTo (p + 16#64) .full ((bs.drop 16).take 16) ∗
        ptsTo (p + 32#64) .full (bs.drop 32)) := by
-  have h1 := ptsTo_split2 p bs 16 32 (by omega) hbd
-  have h2 := ptsTo_split2 (p + 16#64) (bs.drop 16) 16 16 (by simp [hlen]) (by bv_omega)
-  rw [h1, h2, show p + 16#64 + 16#64 = p + 32#64 by bv_omega, List.drop_drop]
+  have h1 := ptsTo_split2 p bs 16 32 (by pm_omega) hbd
+  have h2 := ptsTo_split2 (p + 16#64) (bs.drop 16) 16 16 (by simp [hlen]) (by fast_bv)
+  rw [h1, h2, show p + 16#64 + 16#64 = p + 32#64 by fast_bv, List.drop_drop]
 
 private theorem ptsTo_split_4x16_8 (p : BitVec 64) (bs : List (BitVec 8))
     (hlen : bs.length = 72) (hbd : p.toNat + 72 ≤ 2 ^ 64) :
@@ -220,13 +871,13 @@ private theorem ptsTo_split_4x16_8 (p : BitVec 64) (bs : List (BitVec 8))
        ptsTo (p + 32#64) .full ((bs.drop 32).take 16) ∗
        ptsTo (p + 48#64) .full ((bs.drop 48).take 16) ∗
        ptsTo (p + 64#64) .full (bs.drop 64)) := by
-  have h1 := ptsTo_split2 p bs 16 56 (by omega) hbd
-  have h2 := ptsTo_split2 (p + 16#64) (bs.drop 16) 16 40 (by simp [hlen]) (by bv_omega)
-  have h3 := ptsTo_split2 (p + 32#64) (bs.drop 32) 16 24 (by simp [hlen]) (by bv_omega)
-  have h4 := ptsTo_split2 (p + 48#64) (bs.drop 48) 16 8 (by simp [hlen]) (by bv_omega)
-  rw [h1, h2, show p + 16#64 + 16#64 = p + 32#64 by bv_omega, List.drop_drop,
-      h3, show p + 32#64 + 16#64 = p + 48#64 by bv_omega, List.drop_drop,
-      h4, show p + 48#64 + 16#64 = p + 64#64 by bv_omega, List.drop_drop]
+  have h1 := ptsTo_split2 p bs 16 56 (by pm_omega) hbd
+  have h2 := ptsTo_split2 (p + 16#64) (bs.drop 16) 16 40 (by simp [hlen]) (by fast_bv)
+  have h3 := ptsTo_split2 (p + 32#64) (bs.drop 32) 16 24 (by simp [hlen]) (by fast_bv)
+  have h4 := ptsTo_split2 (p + 48#64) (bs.drop 48) 16 8 (by simp [hlen]) (by fast_bv)
+  rw [h1, h2, show p + 16#64 + 16#64 = p + 32#64 by fast_bv, List.drop_drop,
+      h3, show p + 32#64 + 16#64 = p + 48#64 by fast_bv, List.drop_drop,
+      h4, show p + 48#64 + 16#64 = p + 64#64 by fast_bv, List.drop_drop]
 
 private theorem ptsTo_split_5x16_8 (p : BitVec 64) (bs : List (BitVec 8))
     (hlen : bs.length = 88) (hbd : p.toNat + 88 ≤ 2 ^ 64) :
@@ -237,13 +888,13 @@ private theorem ptsTo_split_5x16_8 (p : BitVec 64) (bs : List (BitVec 8))
        ptsTo (p + 48#64) .full ((bs.drop 48).take 16) ∗
        ptsTo (p + 64#64) .full ((bs.drop 64).take 16) ∗
        ptsTo (p + 80#64) .full (bs.drop 80)) := by
-  have h1 := ptsTo_split2 p bs 16 72 (by omega) hbd
-  have h2 := ptsTo_split_4x16_8 (p + 16#64) (bs.drop 16) (by simp [hlen]) (by bv_omega)
+  have h1 := ptsTo_split2 p bs 16 72 (by pm_omega) hbd
+  have h2 := ptsTo_split_4x16_8 (p + 16#64) (bs.drop 16) (by simp [hlen]) (by fast_bv)
   rw [h1, h2,
-      show p + 16#64 + 16#64 = p + 32#64 by bv_omega,
-      show p + 16#64 + 32#64 = p + 48#64 by bv_omega,
-      show p + 16#64 + 48#64 = p + 64#64 by bv_omega,
-      show p + 16#64 + 64#64 = p + 80#64 by bv_omega]
+      show p + 16#64 + 16#64 = p + 32#64 by fast_bv,
+      show p + 16#64 + 32#64 = p + 48#64 by fast_bv,
+      show p + 16#64 + 48#64 = p + 64#64 by fast_bv,
+      show p + 16#64 + 64#64 = p + 80#64 by fast_bv]
   simp only [List.drop_drop]
 
 private theorem ptsTo_split_7x16 (p : BitVec 64) (bs : List (BitVec 8))
@@ -256,15 +907,15 @@ private theorem ptsTo_split_7x16 (p : BitVec 64) (bs : List (BitVec 8))
        ptsTo (p + 64#64) .full ((bs.drop 64).take 16) ∗
        ptsTo (p + 80#64) .full ((bs.drop 80).take 16) ∗
        ptsTo (p + 96#64) .full (bs.drop 96)) := by
-  have h1 := ptsTo_split2 p bs 48 64 (by omega) hbd
-  have h2 := ptsTo_split_3x16 p (bs.take 48) (by simp [hlen]) (by omega)
-  have h3 := ptsTo_split2 (p + 48#64) (bs.drop 48) 16 48 (by simp [hlen]) (by bv_omega)
-  have h4 := ptsTo_split_3x16 (p + 64#64) (bs.drop 64) (by simp [hlen]) (by bv_omega)
-  rw [h1, h2, h3, show p + 48#64 + 16#64 = p + 64#64 by bv_omega, List.drop_drop, h4,
-      show p + 64#64 + 16#64 = p + 80#64 by bv_omega,
-      show p + 64#64 + 32#64 = p + 96#64 by bv_omega]
-  simp only [List.take_take, List.drop_take, List.drop_drop, Nat.min_eq_left (by omega : 16 ≤ 48),
-    show 48 - 16 = 32 from rfl, Nat.min_eq_left (by omega : 16 ≤ 32), show 48 - 32 = 16 from rfl,
+  have h1 := ptsTo_split2 p bs 48 64 (by pm_omega) hbd
+  have h2 := ptsTo_split_3x16 p (bs.take 48) (by simp [hlen]) (by pm_omega)
+  have h3 := ptsTo_split2 (p + 48#64) (bs.drop 48) 16 48 (by simp [hlen]) (by fast_bv)
+  have h4 := ptsTo_split_3x16 (p + 64#64) (bs.drop 64) (by simp [hlen]) (by fast_bv)
+  rw [h1, h2, h3, show p + 48#64 + 16#64 = p + 64#64 by fast_bv, List.drop_drop, h4,
+      show p + 64#64 + 16#64 = p + 80#64 by fast_bv,
+      show p + 64#64 + 32#64 = p + 96#64 by fast_bv]
+  simp only [List.take_take, List.drop_take, List.drop_drop, Nat.min_eq_left (by pm_omega : 16 ≤ 48),
+    show 48 - 16 = 32 from rfl, Nat.min_eq_left (by pm_omega : 16 ≤ 32), show 48 - 32 = 16 from rfl,
     sepConj_assoc]
 
 private theorem ptsTo_split_14x16 (p : BitVec 64) (bs : List (BitVec 8))
@@ -284,36 +935,36 @@ private theorem ptsTo_split_14x16 (p : BitVec 64) (bs : List (BitVec 8))
         ptsTo (p + 176#64) .full (((bs.drop 112).drop 64).take 16) ∗
         ptsTo (p + 192#64) .full (((bs.drop 112).drop 80).take 16) ∗
         ptsTo (p + 208#64) .full ((bs.drop 112).drop 96))) := by
-  have h1 := ptsTo_split2 p bs 112 112 (by omega) hbd
-  have h2 := ptsTo_split_7x16 p (bs.take 112) (by simp [hlen]) (by omega)
-  have h3 := ptsTo_split_7x16 (p + 112#64) (bs.drop 112) (by simp [hlen]) (by bv_omega)
+  have h1 := ptsTo_split2 p bs 112 112 (by pm_omega) hbd
+  have h2 := ptsTo_split_7x16 p (bs.take 112) (by simp [hlen]) (by pm_omega)
+  have h3 := ptsTo_split_7x16 (p + 112#64) (bs.drop 112) (by simp [hlen]) (by fast_bv)
   rw [h1, h2, h3,
-      show p + 112#64 + 16#64 = p + 128#64 by bv_omega,
-      show p + 112#64 + 32#64 = p + 144#64 by bv_omega,
-      show p + 112#64 + 48#64 = p + 160#64 by bv_omega,
-      show p + 112#64 + 64#64 = p + 176#64 by bv_omega,
-      show p + 112#64 + 80#64 = p + 192#64 by bv_omega,
-      show p + 112#64 + 96#64 = p + 208#64 by bv_omega]
+      show p + 112#64 + 16#64 = p + 128#64 by fast_bv,
+      show p + 112#64 + 32#64 = p + 144#64 by fast_bv,
+      show p + 112#64 + 48#64 = p + 160#64 by fast_bv,
+      show p + 112#64 + 64#64 = p + 176#64 by fast_bv,
+      show p + 112#64 + 80#64 = p + 192#64 by fast_bv,
+      show p + 112#64 + 96#64 = p + 208#64 by fast_bv]
 
 private theorem mul112_bv64 (cap : Nat) (hcap : cap * 112 < 2 ^ 63) :
     (BitVec.ofNat 64 cap <<< 7) - (BitVec.ofNat 64 cap <<< 4) = BitVec.ofNat 64 (cap * 112) := by
   have _ := hcap
-  apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_sub, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat]; omega
+  apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_sub, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat]; pm_omega
 
 private theorem madd112_bv64 (bufPtr : BitVec 64) (head : Nat) (hhead : head * 112 < 2 ^ 63) :
     bufPtr + BitVec.ofNat 64 head * BitVec.zeroExtend 64 0x70#32 =
       bufPtr + BitVec.ofNat 64 (head * 112) := by
   have _ := hhead; congr 1
   rw [show BitVec.zeroExtend 64 0x70#32 = 112#64 by decide]
-  apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]; omega
+  apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]; pm_omega
 
-private theorem sub_bv64_ofNat (a b : Nat) (h : b ≤ a) (ha : a < 2 ^ 64) :
+private theorem sub_bv64_ofNat (a b : Nat) (h : b ≤ a) (_ha : a < 2 ^ 64) :
     BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 (a - b) := by
-  apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]; omega
+  apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]; pm_omega
 
 private theorem add_bv64_ofNat (a b : Nat) (hab : a + b < 2 ^ 64) :
     BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) := by
-  have _ := hab; apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+  have _ := hab; apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; pm_omega
 
 private theorem reloc_tail_with_w0 {sz : Nat} {P_tail : BitVec 64 → SepProp}
     (hrel : Relocatable sz P_tail) (ptr : BitVec 64) (w0 : BitVec 64) (H0 : SepProp)
@@ -381,14 +1032,14 @@ private theorem optVn_reloc_with_word0 (block : BitVec 64 → Nat → SepProp)
       refine Relocatable.congr (fun p _ => ⟨?_, ?_⟩) h5 <;> (dsimp only [Tail]; sep_perm)
     set Hbuf := if capA = 0 then emp else ptsTo ptrA .full vn.authKey ∗
       ptsToUninit (ptrA + BitVec.ofNat 64 vn.authKey.length) (capA - vn.authKey.length) ∗ block ptrA capA
-    rw [show ptr + 0x18#64 = ptr + 8#64 + 16#64 by bv_omega, show ptr + 0x24#64 = ptr + 8#64 + 28#64 by bv_omega,
-        show ptr + 0x28#64 = ptr + 8#64 + 32#64 by bv_omega, show ptr + 0x2c#64 = ptr + 8#64 + 36#64 by bv_omega,
-        show ptr + 16#64 = ptr + 8#64 + 8#64 by bv_omega]
+    rw [show ptr + 0x18#64 = ptr + 8#64 + 16#64 by fast_bv, show ptr + 0x24#64 = ptr + 8#64 + 28#64 by fast_bv,
+        show ptr + 0x28#64 = ptr + 8#64 + 32#64 by fast_bv, show ptr + 0x2c#64 = ptr + 8#64 + 36#64 by fast_bv,
+        show ptr + 16#64 = ptr + 8#64 + 8#64 by fast_bv]
     refine Entails.trans (by dsimp only [Tail]; sep_perm : _ ⊢
       ⌜ptr.toNat + 24 ≤ 2 ^ 64 ∧ vn.authKey.length ≤ capA ∧ capA < 2 ^ 63 ∧ ptrA ≠ 0#64 ∧ ptrA.toNat + capA ≤ 2 ^ 64⌝ ∗
       (ptsToU64 ptr .full (BitVec.ofNat 64 capA) ∗ Hbuf ∗ Tail (ptr + 8#64))) ?_
     apply pure_sepConj_elim_left; intro hcA
-    refine Entails.trans (reloc_tail_with_w0 hrel40 ptr (BitVec.ofNat 64 capA) Hbuf (by bv_omega)) ?_
+    refine Entails.trans (reloc_tail_with_w0 hrel40 ptr (BitVec.ofNat 64 capA) Hbuf (by fast_bv)) ?_
     apply sepExists_elim; intro tail40; apply sepExists_elim; intro H40
     apply pure_sepConj_elim_left; rintro ⟨htail40, hrec40⟩
     have hj := ptsTo_join2 ptr (ptr + 8#64) (leBytes64 (BitVec.ofNat 64 capA)) tail40 8 40 rfl rfl htail40 hbd
@@ -400,10 +1051,10 @@ private theorem optVn_reloc_with_word0 (block : BitVec 64 → Nat → SepProp)
     have hsp := ptsTo_split2 dst (leBytes64 (BitVec.ofNat 64 capA) ++ tail40) 8 40 (by simp [leBytes64, htail40]) hdst
     rw [List.take_left' (by simp [leBytes64]), List.drop_left' (by simp [leBytes64])] at hsp
     refine Entails.trans (by rw [hsp]; sep_perm : _ ⊢ ptsToU64 dst .full (BitVec.ofNat 64 capA) ∗ ptsTo (dst + 8#64) .full tail40 ∗ H40) ?_
-    refine Entails.trans (hrec40 dst (by bv_omega)) ?_
+    refine Entails.trans (hrec40 dst (by fast_bv)) ?_
     dsimp only [Tail]; refine Entails.trans ?_ (sepExists_intro _ padV)
     refine pure_sepConj_intro_left ⟨hdst, hpadV⟩ ?_
-    have hA := pack_spqrByteVecOwn block dst ptrA capA vn.authKey ⟨by omega, hcA.2⟩
+    have hA := pack_spqrByteVecOwn block dst ptrA capA vn.authKey ⟨by pm_omega, hcA.2⟩
     sep_rw [hA]; simp only [BitVec.add_assoc]; sep_perm
 
 theorem chainPB_reloc_with_word0 (block : BitVec 64 → Nat → SepProp)
@@ -434,18 +1085,18 @@ theorem chainPB_reloc_with_word0 (block : BitVec 64 → Nat → SepProp)
     (if Dfrac.full = .full then
        ptsToUninit (bufPtr + BitVec.ofNat 64 (pb.links.length * 112)) ((cap - pb.links.length) * 112) ∗
        block bufPtr (cap * 112) else emp)
-  rw [show ptr + 0x10#64 = ptr + 8#64 + 8#64 by bv_omega, show ptr + 0x18#64 = ptr + 8#64 + 16#64 by bv_omega,
-      show ptr + 0x30#64 = ptr + 8#64 + 40#64 by bv_omega, show ptr + 0x38#64 = ptr + 8#64 + 48#64 by bv_omega,
-      show ptr + 0x40#64 = ptr + 8#64 + 56#64 by bv_omega, show ptr + 0x4c#64 = ptr + 8#64 + 68#64 by bv_omega]
+  rw [show ptr + 0x10#64 = ptr + 8#64 + 8#64 by fast_bv, show ptr + 0x18#64 = ptr + 8#64 + 16#64 by fast_bv,
+      show ptr + 0x30#64 = ptr + 8#64 + 40#64 by fast_bv, show ptr + 0x38#64 = ptr + 8#64 + 48#64 by fast_bv,
+      show ptr + 0x40#64 = ptr + 8#64 + 56#64 by fast_bv, show ptr + 0x4c#64 = ptr + 8#64 + 68#64 by fast_bv]
   refine Entails.trans (by dsimp only [Tail]; sep_perm : _ ⊢ ptsToU64 ptr .full (BitVec.ofNat 64 cap) ∗ Hlinks ∗ Tail (ptr + 8#64)) ?_
-  refine Entails.trans (reloc_tail_with_w0 hrel72 ptr (BitVec.ofNat 64 cap) Hlinks (by bv_omega)) ?_
+  refine Entails.trans (reloc_tail_with_w0 hrel72 ptr (BitVec.ofNat 64 cap) Hlinks (by fast_bv)) ?_
   apply sepExists_elim; intro tail72; apply sepExists_elim; intro H72
   apply pure_sepConj_elim_left; rintro ⟨htail72, hrec72⟩
   refine Entails.trans ?_ (sepExists_intro _ cap)
   refine Entails.trans ?_ (sepExists_intro _ tail72)
   refine Entails.trans ?_ (sepExists_intro _ H72)
   refine pure_sepConj_intro_left ⟨hch.2.2.1, htail72, fun dst hdst => ?_⟩ Entails.rfl
-  refine Entails.trans (hrec72 dst (by bv_omega)) ?_
+  refine Entails.trans (hrec72 dst (by fast_bv)) ?_
   refine Entails.trans ?_ (sepExists_intro _ cap)
   refine Entails.trans ?_ (sepExists_intro _ bufPtr)
   refine pure_sepConj_intro_left ⟨hdst, hch.2⟩ ?_
@@ -496,25 +1147,25 @@ theorem chainOwn_reloc_with_word0 (block : BitVec 64 → Nat → SepProp)
        (if Dfrac.full = .full then
           ptsToUninit (bufPtr + BitVec.ofNat 64 (wrapLen * 112)) ((head - wrapLen) * 112) ∗
           block bufPtr (cap * 112) else emp))
-  rw [show ptr + 0x10#64 = ptr + 8#64 + 8#64 by bv_omega, show ptr + 0x18#64 = ptr + 8#64 + 16#64 by bv_omega,
-      show ptr + 0x20#64 = ptr + 8#64 + 24#64 by bv_omega, show ptr + 0x38#64 = ptr + 8#64 + 48#64 by bv_omega,
-      show ptr + 0x40#64 = ptr + 8#64 + 56#64 by bv_omega, show ptr + 0x48#64 = ptr + 8#64 + 64#64 by bv_omega,
-      show ptr + 0x4c#64 = ptr + 8#64 + 68#64 by bv_omega, show ptr + 0x50#64 = ptr + 8#64 + 72#64 by bv_omega,
-      show ptr + 0x54#64 = ptr + 8#64 + 76#64 by bv_omega]
+  rw [show ptr + 0x10#64 = ptr + 8#64 + 8#64 by fast_bv, show ptr + 0x18#64 = ptr + 8#64 + 16#64 by fast_bv,
+      show ptr + 0x20#64 = ptr + 8#64 + 24#64 by fast_bv, show ptr + 0x38#64 = ptr + 8#64 + 48#64 by fast_bv,
+      show ptr + 0x40#64 = ptr + 8#64 + 56#64 by fast_bv, show ptr + 0x48#64 = ptr + 8#64 + 64#64 by fast_bv,
+      show ptr + 0x4c#64 = ptr + 8#64 + 68#64 by fast_bv, show ptr + 0x50#64 = ptr + 8#64 + 72#64 by fast_bv,
+      show ptr + 0x54#64 = ptr + 8#64 + 76#64 by fast_bv]
   refine Entails.trans (by dsimp only [Tail]; sep_perm : _ ⊢
     ⌜ptr.toNat + 0x20 ≤ 2 ^ 64 ∧ ch.links.length ≤ cap ∧ cap * 112 < 2 ^ 63 ∧
       (cap = 0 → head = 0) ∧ (0 < cap → head < cap) ∧
       bufPtr ≠ 0#64 ∧ bufPtr.toNat % 8 = 0 ∧ bufPtr.toNat + cap * 112 ≤ 2 ^ 64⌝ ∗
     (ptsToU64 ptr .full (BitVec.ofNat 64 cap) ∗ Hvd ∗ Tail (ptr + 8#64))) ?_
   apply pure_sepConj_elim_left; intro hvd
-  refine Entails.trans (reloc_tail_with_w0 hrel80 ptr (BitVec.ofNat 64 cap) Hvd (by bv_omega)) ?_
+  refine Entails.trans (reloc_tail_with_w0 hrel80 ptr (BitVec.ofNat 64 cap) Hvd (by fast_bv)) ?_
   apply sepExists_elim; intro tail80; apply sepExists_elim; intro H80
   apply pure_sepConj_elim_left; rintro ⟨htail80, hrec80⟩
   refine Entails.trans ?_ (sepExists_intro _ cap)
   refine Entails.trans ?_ (sepExists_intro _ tail80)
   refine Entails.trans ?_ (sepExists_intro _ H80)
   refine pure_sepConj_intro_left ⟨hvd.2.2.1, htail80, fun dst hdst => ?_⟩ Entails.rfl
-  refine Entails.trans (hrec80 dst (by bv_omega)) ?_
+  refine Entails.trans (hrec80 dst (by fast_bv)) ?_
   dsimp only [Tail]; refine Entails.trans ?_ (sepExists_intro _ padC)
   refine pure_sepConj_intro_left ⟨hdst, hpadC⟩ ?_
   have hvd_re : (ptsToU64 dst .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (dst + 8#64) .full bufPtr ∗
@@ -525,7 +1176,7 @@ theorem chainOwn_reloc_with_word0 (block : BitVec 64 → Nat → SepProp)
     refine Entails.trans ?_ (sepExists_intro _ cap)
     refine Entails.trans ?_ (sepExists_intro _ head)
     refine Entails.trans ?_ (sepExists_intro _ bufPtr)
-    refine pure_sepConj_intro_left ⟨by omega, hvd.2⟩ ?_
+    refine pure_sepConj_intro_left ⟨by pm_omega, hvd.2⟩ ?_
     dsimp only [Hvd]; simp only [BitVec.add_assoc]; sep_perm
   refine Entails.trans ?_ (sepConj_mono_left _ hvd_re)
   simp only [BitVec.add_assoc]
@@ -539,8 +1190,8 @@ private theorem cap_eq_zero_of_uadd_ovf {cap : Nat} (hlt : cap < 2 ^ 63)
     (h : decide (2 ^ 64 ≤ (BitVec.ofNat 64 cap - 1#64).toNat + (2#64 : BitVec 64).toNat) = true) :
     cap = 0 := by
   by_contra hne
-  have hsub : (BitVec.ofNat 64 cap - 1#64).toNat = cap - 1 := by bv_omega
-  have : ¬(2 ^ 64 ≤ (BitVec.ofNat 64 cap - 1#64).toNat + 2) := by omega
+  have hsub : (BitVec.ofNat 64 cap - 1#64).toNat = cap - 1 := by fast_bv
+  have : ¬(2 ^ 64 ≤ (BitVec.ofNat 64 cap - 1#64).toNat + 2) := by pm_omega
   exact this (by simpa [BitVec.uaddOverflow] using h)
 
 section ChainTail
@@ -581,7 +1232,7 @@ private theorem b95_drop_vn_to_b99 (optVn : Option VersionNegotiationPB) (x23 : 
   | none =>
     dsimp only [OptVersionNegotiationPBOwn]
     ir_exists tail; ir_pure_left ⟨_, htail⟩; ir_enter; ir_steps; ir_branch_bv hbr
-    · ir_sep_rw [optNiche_to_uninit (ab 0 + 0x30#64) vecNoneNicheWord tail 40 htail (by omega)]
+    · ir_sep_rw [optNiche_to_uninit (ab 0 + 0x30#64) vecNoneNicheWord tail 40 htail (by pm_omega)]
       exact VDec.IR.IRReaches.conseq (by sep_perm) hk
     · exfalso; revert hbr; decide
   | some vn =>
@@ -589,7 +1240,7 @@ private theorem b95_drop_vn_to_b99 (optVn : Option VersionNegotiationPB) (x23 : 
     ir_exists padV; ir_pure_left ⟨_, hpadV⟩
     ir_sep_rw [spqrByteVecOwn_unfold m.Block (ab 0 + 0x30#64) vn.authKey]
     ir_exists capA; ir_exists ptrA; ir_pure_left hcA
-    have ha1 : ab 0 + 0x30#64 + 8#64 = ab 0 + 0x38#64 := by bv_omega
+    have ha1 : ab 0 + 0x30#64 + 8#64 = ab 0 + 0x38#64 := by fast_bv
     have hreclaim_vn : (ptsToU64 (ab 0 + 0x30#64) .full (BitVec.ofNat 64 capA) ∗
         ptsToU64 (ab 0 + 0x30#64 + 8#64) .full ptrA ∗
         ptsToU64 (ab 0 + 0x30#64 + 16#64) .full (BitVec.ofNat 64 vn.authKey.length) ∗
@@ -605,15 +1256,15 @@ private theorem b95_drop_vn_to_b99 (optVn : Option VersionNegotiationPB) (x23 : 
         have hlt : capA < 2 ^ 63 := hcA.2.2.1
         have h1 : (BitVec.ofNat 64 capA).toInt < (1#64 : BitVec 64).toInt := by simpa [BitVec.slt] using hbr
         have h2 : (BitVec.ofNat 64 capA).toInt = capA := by
-          rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat]; simp; omega
-        rw [h2] at h1; change (capA : Int) < 1 at h1; omega
+          rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat]; simp; pm_omega
+        rw [h2] at h1; change (capA : Int) < 1 at h1; pm_omega
       subst hc0; simp only [ite_true]; ir_sep_rw [hreclaim_vn]
       exact VDec.IR.IRReaches.conseq (by sep_perm) hk
     · have hcnz : capA ≠ 0 := by intro h; subst h; cases hbr
       simp only [hcnz, ite_false]; ir_enter
       have ha1' : ab 0 + OfNat.ofNat 48 + OfNat.ofNat 8 = ab 0 + 0x38#64 := ha1
       rw [ha1']; ir_steps; rw [← ha1']
-      ir_sep_rw [byteVec_buf_to_uninit ptrA vn.authKey capA hcA.2.1 (by omega)]
+      ir_sep_rw [byteVec_buf_to_uninit ptrA vn.authKey capA hcA.2.1 (by pm_omega)]
       ir_sep_rw [hreclaim_vn]
       exact VDec.IR.IRReaches.conseq (by sep_perm)
         (b97_dealloc_to_b99 pl m F K B abortPre callocStack ab retQ ptrA capA x23 pa sa _ hcA.2.2.2.1
@@ -632,13 +1283,13 @@ local macro "step_err_drop_states_es" freeFirst:ident st:ident optEs:ident x27:i
   let someFree ← `(tactic| (
       have hcnz : cap ≠ 0 := by intro h; subst h; revert hbr; decide
       simp only [hcnz, ite_false]; ir_enter
-      ir_sep_rw [byteVec_buf_to_uninit $x27 es.secret cap hle (by omega)]
+      ir_sep_rw [byteVec_buf_to_uninit $x27 es.secret cap hle (by pm_omega)]
       ir_call (freeBlockNoRefundSpec m.Heap m.Block $x27 cap $pa $sa m.freeStackNeed)
       · ir_steps; exact VDec.IR.IRReaches.conseq (by sep_perm) h95
       · exact ⟨$x27, cap, $pa, $sa, rfl⟩))
   let someSkip ← if freeFirst.getId == `true then
       `(tactic| (
-        have hc0 : cap = 0 := cap_eq_zero_of_uadd_ovf hlt (by rw [decide_eq_false_iff_not] at hbr; exact decide_eq_true (by omega))
+        have hc0 : cap = 0 := cap_eq_zero_of_uadd_ovf hlt (by rw [decide_eq_false_iff_not] at hbr; exact decide_eq_true (by pm_omega))
         subst hc0; simp only [ite_true]; ir_enter; exact VDec.IR.IRReaches.conseq (by sep_perm) h95))
     else
       `(tactic| (
@@ -703,7 +1354,7 @@ theorem b66_err_drop_to_b99 (sretPtr : BitVec 64) (hsret : sretPtr.toNat + 0x48 
     unfold ptsToU64; rw [w64_roundtrip (by simp [hlen24])]
   ir_sep_rw [hu64_err]
   have hj_err := ptsTo_join2 (sretPtr + 8#64) (sretPtr + 0x18#64) (errBs.take 16) (errBs.drop 16) 16 8
-    (by bv_omega) (by simp [hlen24]) (by simp [hlen24]) (by bv_omega)
+    (by fast_bv) (by simp [hlen24]) (by simp [hlen24]) (by fast_bv)
   rw [List.take_append_drop] at hj_err; ir_sep_rw [hj_err]
   ir_materialize_uninit (sretPtr + 32#64), tail40, htail40
   ir_sep_rw [pack_sendErr m.Block sretPtr hsret err errBs tail40 herrBs htail40]
@@ -735,7 +1386,7 @@ theorem b68_chain_not_avail_to_b99 (sretPtr : BitVec 64) (hsret : sretPtr.toNat 
   ir_materialize_uninit (sretPtr + 9#64), errRest, herrRest
   ir_materialize_uninit (sretPtr + 32#64), tail40, htail40
   have hj_err := ptsTo_join2 (sretPtr + 8#64) (sretPtr + 9#64) [0xf#8] errRest 1 23
-    (by bv_omega) rfl herrRest (by bv_omega)
+    (by fast_bv) rfl herrRest (by fast_bv)
   have hmatch_err : SpqrErrorBytesMatch (0xf#8 :: errRest) .chainNotAvailable := by
     dsimp only [SpqrErrorBytesMatch, SpqrSendDefs.spqrErrorTag]; exact ⟨by simp [herrRest], rfl, trivial⟩
   have hsendErr : (ptsToU64 sretPtr .full 0xffffffffffffffff#64 ∗
@@ -753,7 +1404,7 @@ local macro "drop_es2_and_join" nilLhs:term "," consLhs:term : tactic =>
   `(tactic| (
     cases hes2_eq : es2 with
     | nil =>
-      have hs20 : s2Len = 0 := by simp [hes2_eq] at hs2; omega
+      have hs20 : s2Len = 0 := by simp [hes2_eq] at hs2; pm_omega
       simp only [List.isEmpty_nil, ite_true, hs20]
       ir_call (dropSliceChainEpochEmptySpec m.Heap bufPtr pa sa (32 + m.freeStackNeed))
       · ir_steps; ir_branch_bv hcz
@@ -774,7 +1425,7 @@ local macro "drop_es2_and_join" nilLhs:term "," consLhs:term : tactic =>
           ir_sep_rw [Entails.trans (by sep_perm : $consLhs ⊢ _) hm]
           exact VDec.IR.IRReaches.conseq (by sep_perm) hcont_after_1
       · exact Or.inl ⟨bufPtr, e2 :: tl2, pa, sa, rfl⟩
-      · exact ⟨rfl, by rw [hs2_eq], by omega, by omega⟩
+      · exact ⟨rfl, by rw [hs2_eq], by pm_omega, by pm_omega⟩
   ))
 
 /-- `B90..B94 -> B95 -> B99`: drops `VecDeque<ChainEpoch>` slices + backing buffer, `nextRoot`,
@@ -811,7 +1462,7 @@ private theorem b90_drop_chain_to_b99 (cap : Nat) (bufPtr : BitVec 64)
        OptVersionNegotiationPBOwn m.Block (ab 0 + 0x30#64) .full optVn ∗ m.Heap pa sa ∗ R) := by
     ir_sep_rw [spqrByteVecOwn_unfold m.Block (ab 0 + 0x5b0#64) nextRoot]
     ir_exists capR; ir_exists ptrR; ir_pure_left hcR
-    have ha1 : ab 0 + 0x5b0#64 + 8#64 = ab 0 + 0x5b8#64 := by bv_omega
+    have ha1 : ab 0 + 0x5b0#64 + 8#64 = ab 0 + 0x5b8#64 := by fast_bv
     have hk94 : spqrIR 94, [.i64 x23],
         (ptsToUninit (ab 0 + 0x598#64) 8 ∗ ptsToUninit (ab 0 + 0x5b0#64) 24 ∗
          StatesOwn m.Block (ab 0 + 0x190#64) .full st ∗
@@ -826,7 +1477,7 @@ private theorem b90_drop_chain_to_b99 (cap : Nat) (bufPtr : BitVec 64)
     ir_enter; ir_steps; ir_branch_bv hrz
     · have hr0 : capR = 0 := by
         have : (BitVec.ofNat 64 capR).toNat = 0 := by rw [of_decide_eq_true hrz]; rfl
-        rw [BitVec.toNat_ofNat] at this; omega
+        rw [BitVec.toNat_ofNat] at this; pm_omega
       subst hr0; simp only [ite_true]
       ir_sep_rw [vecHdr_to_uninit (ab 0 + 0x5b0#64) 0#64 ptrR (BitVec.ofNat 64 nextRoot.length)]
       exact VDec.IR.IRReaches.conseq (by sep_perm) hk94
@@ -834,18 +1485,18 @@ private theorem b90_drop_chain_to_b99 (cap : Nat) (bufPtr : BitVec 64)
       simp only [hrnz, ite_false]; ir_enter
       have ha1' : ab 0 + OfNat.ofNat 1456 + OfNat.ofNat 8 = ab 0 + 0x5b8#64 := ha1
       rw [ha1']; ir_steps; rw [← ha1']
-      ir_sep_rw [byteVec_buf_to_uninit ptrR nextRoot capR hcR.2.1 (by omega)]
+      ir_sep_rw [byteVec_buf_to_uninit ptrR nextRoot capR hcR.2.1 (by pm_omega)]
       ir_sep_rw [vecHdr_to_uninit (ab 0 + 0x5b0#64) (BitVec.ofNat 64 capR) ptrR (BitVec.ofNat 64 nextRoot.length)]
       ir_call (freeBlockNoRefundSpec m.Heap m.Block ptrR capR pa sa m.freeStackNeed)
       · ir_steps; exact VDec.IR.IRReaches.conseq (by sep_perm) hk94
       · exact ⟨ptrR, capR, pa, sa, rfl⟩
       · exact ⟨rfl, hcR.2.2.2.1⟩
   ir_enter; ir_steps
-  rw [sub_bv64_ofNat s1End s1Start hs1.1 (by omega), madd112_bv64 bufPtr s1Start (by omega)]
+  rw [sub_bv64_ofNat s1End s1Start hs1.1 (by pm_omega), madd112_bv64 bufPtr s1Start (by pm_omega)]
   by_cases hcap0 : cap = 0
   · subst hcap0
-    have hs10 : s1End - s1Start = 0 := by omega
-    have hs20 : s2Len = 0 := by omega
+    have hs10 : s1End - s1Start = 0 := by pm_omega
+    have hs20 : s2Len = 0 := by pm_omega
     simp only [ite_true, hs10, hs20]
     ir_call (dropSliceChainEpochEmptySpec m.Heap (bufPtr + BitVec.ofNat 64 (s1Start * 112)) pa sa (32 + m.freeStackNeed))
     · ir_steps
@@ -869,10 +1520,10 @@ private theorem b90_drop_chain_to_b99 (cap : Nat) (bufPtr : BitVec 64)
       · exact ⟨bufPtr, cap * 112, pa, sa, rfl⟩
     have hfin_cap : (BitVec.ofNat 64 cap == 0#64) = false := by
       rw [beq_eq_false_iff_ne]; intro h
-      have h1 := congrArg BitVec.toNat h; simp only [BitVec.toNat_ofNat] at h1; omega
+      have h1 := congrArg BitVec.toNat h; simp only [BitVec.toNat_ofNat] at h1; pm_omega
     cases hes1_eq : es1 with
     | nil =>
-      have hs10 : s1End - s1Start = 0 := by simp [hes1_eq] at hs1; omega
+      have hs10 : s1End - s1Start = 0 := by simp [hes1_eq] at hs1; pm_omega
       simp only [List.isEmpty_nil, ite_true, hs10]
       ir_call (dropSliceChainEpochEmptySpec m.Heap (bufPtr + BitVec.ofNat 64 (s1Start * 112)) pa sa (32 + m.freeStackNeed))
       · ir_steps
@@ -887,14 +1538,14 @@ private theorem b90_drop_chain_to_b99 (cap : Nat) (bufPtr : BitVec 64)
           (ptsToUninit (bufPtr + BitVec.ofNat 64 (s1Start * 112)) ((e1 :: tl1).length * 112) ∗
            ptsToUninit bufPtr ((e2 :: tl2).length * 112) ∗ UninitRest)
       · exact Or.inl ⟨bufPtr + BitVec.ofNat 64 (s1Start * 112), e1 :: tl1, pa, sa, rfl⟩
-      · exact ⟨rfl, by rw [hs1_eq], by omega, by
+      · exact ⟨rfl, by rw [hs1_eq], by pm_omega, by
           have hb : (bufPtr + BitVec.ofNat 64 (s1Start * 112)).toNat = bufPtr.toNat + s1Start * 112 := by
             have hmul : s1Start * 112 + (e1 :: tl1).length * 112 ≤ cap * 112 := by
-              have := Nat.mul_le_mul_right 112 (by omega : s1Start + (e1 :: tl1).length ≤ cap)
+              have := Nat.mul_le_mul_right 112 (by pm_omega : s1Start + (e1 :: tl1).length ≤ cap)
               rwa [Nat.add_mul] at this
             have : 112 ≤ (e1 :: tl1).length * 112 := by simp
-            rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-          omega⟩
+            rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by pm_omega), Nat.mod_eq_of_lt (by pm_omega)]
+          pm_omega⟩
 
 /-- `B57 -> B58/B70 -> B59/B89 -> B90..B95 -> B99`: `Chain::send_key` returned `Err(err)`. -/
 theorem b57_send_key_err_to_b99 (hab_bnd : (ab 0).toNat + 0x1f20 ≤ 2 ^ 64)
@@ -912,22 +1563,22 @@ theorem b57_send_key_err_to_b99 (hab_bnd : (ab 0).toNat + 0x1f20 ≤ 2 ^ 64)
        StatesOwn m.Block (ab 0 + 0x190#64) .full st ∗
        OptVersionNegotiationPBOwn m.Block (ab 0 + 0x30#64) .full optVn ∗ m.Heap pa sa ∗ R) := by
   have hlen24 : errBs.length = 24 := herrBs.1
-  have hsp_e1 := ptsTo_split2 (ab 0 + 0x126c#64) (errBs.drop 4) 4 16 (by simp [hlen24]) (by bv_omega)
-  have hsp_e2 := ptsTo_split2 (ab 0 + 0x1270#64) ((errBs.drop 4).drop 4) 8 8 (by simp [hlen24]) (by bv_omega)
-  rw [show ab 0 + 0x126c#64 + 4#64 = ab 0 + 0x1270#64 by bv_omega] at hsp_e1
-  rw [show ab 0 + 0x1270#64 + 8#64 = ab 0 + 0x1278#64 by bv_omega] at hsp_e2
+  have hsp_e1 := ptsTo_split2 (ab 0 + 0x126c#64) (errBs.drop 4) 4 16 (by simp [hlen24]) (by fast_bv)
+  have hsp_e2 := ptsTo_split2 (ab 0 + 0x1270#64) ((errBs.drop 4).drop 4) 8 8 (by simp [hlen24]) (by fast_bv)
+  rw [show ab 0 + 0x126c#64 + 4#64 = ab 0 + 0x1270#64 by fast_bv] at hsp_e1
+  rw [show ab 0 + 0x1270#64 + 8#64 = ab 0 + 0x1278#64 by fast_bv] at hsp_e2
   ir_sep_rw [hsp_e1, hsp_e2]
   dsimp only [ChainOwn, VecDequeChainEpochOwn]
   ir_exists padC; ir_pure_left ⟨hch_bd, hpadC⟩
   ir_exists cap; ir_exists head; ir_exists bufPtr; ir_pure_left hvd
-  rw [show ab 0 + OfNat.ofNat 1424 + 8#64 = ab 0 + 0x598#64 by bv_omega,
-      show ab 0 + OfNat.ofNat 1424 + 16#64 = ab 0 + 0x5a0#64 by bv_omega,
-      show ab 0 + OfNat.ofNat 1424 + 24#64 = ab 0 + 0x5a8#64 by bv_omega,
-      show ab 0 + OfNat.ofNat 1424 + 32#64 = ab 0 + 0x5b0#64 by bv_omega]
+  rw [show ab 0 + OfNat.ofNat 1424 + 8#64 = ab 0 + 0x598#64 by fast_bv,
+      show ab 0 + OfNat.ofNat 1424 + 16#64 = ab 0 + 0x5a0#64 by fast_bv,
+      show ab 0 + OfNat.ofNat 1424 + 24#64 = ab 0 + 0x5a8#64 by fast_bv,
+      show ab 0 + OfNat.ofNat 1424 + 32#64 = ab 0 + 0x5b0#64 by fast_bv]
   ir_alloca_split sretPtr, [8, 8, 8, 8, 40]
   ir_enter; ir_steps
   rw [show BitVec.truncate 32 ((word32OfBytesLE (errBs.take 4) 0).zeroExtend 64) =
-      word32OfBytesLE (errBs.take 4) 0 by bv_omega]
+      word32OfBytesLE (errBs.take 4) 0 by fast_bv]
   have hpost57 : ∀ (bid : VDec.IR.BlockId) (args : List Val) (Q : SepProp),
       (spqrIR bid, args,
         (SendResultOwn m.Block sretPtr .full (.error (.err err)) ∗
@@ -964,10 +1615,10 @@ theorem b57_send_key_err_to_b99 (hab_bnd : (ab 0).toNat + 0x1f20 ≤ 2 ^ 64)
           List.take_append_drop]
     have hj1 := ptsTo_join2 (sretPtr + 8#64) (sretPtr + 0x10#64)
       (errBs.take 4 ++ (errBs.drop 4).take 4) (((errBs.drop 4).drop 4).take 8) 8 8
-      (by bv_omega) (by simp [hlen24]) (by simp [hlen24]) (by bv_omega)
+      (by fast_bv) (by simp [hlen24]) (by simp [hlen24]) (by fast_bv)
     have hj2 := ptsTo_join2 (sretPtr + 8#64) (sretPtr + 0x18#64)
       ((errBs.take 4 ++ (errBs.drop 4).take 4) ++ ((errBs.drop 4).drop 4).take 8)
-      (((errBs.drop 4).drop 4).drop 8) 16 8 (by bv_omega) (by simp [hlen24]) (by simp [hlen24]) (by bv_omega)
+      (((errBs.drop 4).drop 4).drop 8) 16 8 (by fast_bv) (by simp [hlen24]) (by simp [hlen24]) (by fast_bv)
     rw [hcat_err] at hj2; ir_sep_rw [hj1, hj2]
     ir_materialize_uninit (sretPtr + 32#64), tail40, htail40
     ir_sep_rw [pack_sendErr m.Block sretPtr hsret err errBs tail40 herrBs htail40]
@@ -989,13 +1640,13 @@ theorem b57_send_key_err_to_b99 (hab_bnd : (ab 0).toNat + 0x1f20 ≤ 2 ^ 64)
   · refine VDec.IR.IRReaches.conseq (by sep_perm) (hpost57 _ _ _ ?_)
     have hl0 : ch.links.length = 0 := by
       have : (BitVec.ofNat 64 ch.links.length).toNat = 0 := by rw [of_decide_eq_true hlen0]; rfl
-      rw [BitVec.toNat_ofNat] at this; omega
+      rw [BitVec.toNat_ofNat] at this; pm_omega
     have hnil : ch.links = [] := List.eq_nil_of_length_eq_zero hl0
     ir_enter; ir_sep_rw [ptsToU64_to_uninit (ab 0 + 0x5a0#64) (BitVec.ofNat 64 head)]
     have hle_cap : head ≤ cap := by
       by_cases hc0 : cap = 0
-      · have := hvd.2.2.2.1 hc0; omega
-      · have := hvd.2.2.2.2.1 (by omega); omega
+      · have := hvd.2.2.2.1 hc0; pm_omega
+      · have := hvd.2.2.2.2.1 (by pm_omega); pm_omega
     simp only [hnil, List.length_nil, Nat.add_zero, hle_cap, ite_true, ChainEpochSliceOwn]
     refine VDec.IR.IRReaches.conseq ?_
       (b90_drop_chain_to_b99 pl m F K B abortPre callocStack ab retQ cap bufPtr 0 0 0 [] []
@@ -1003,41 +1654,41 @@ theorem b57_send_key_err_to_b99 (hab_bnd : (ab 0).toNat + 0x1f20 ≤ 2 ^ 64)
         ch.nextRoot st optVn x23 pa sa
         (ptsToUninit bufPtr (head * 112) ∗ ptsToUninit (bufPtr + BitVec.ofNat 64 (head * 112)) ((cap - head) * 112))
         _ (fun hc => by
-          have hh : head < cap := hvd.2.2.2.2.1 (by omega)
-          have hm := uninit_pair bufPtr (head * 112) ((cap - head) * 112) (by omega)
-          rw [show head * 112 + (cap - head) * 112 = cap * 112 by omega] at hm
+          have hh : head < cap := hvd.2.2.2.2.1 (by pm_omega)
+          have hm := uninit_pair bufPtr (head * 112) ((cap - head) * 112) (by pm_omega)
+          rw [show head * 112 + (cap - head) * 112 = cap * 112 by pm_omega] at hm
           simp only [List.length_nil, Nat.zero_mul, AtomSep.ptsToUninit_zero]
           exact Entails.trans (by sep_perm) (Entails.of_eq hm)) hk99_re)
     by_cases hc0 : cap = 0 <;> simp only [hc0, ite_true, ite_false, List.isEmpty_nil] <;> sep_perm
   · refine VDec.IR.IRReaches.conseq (by sep_perm) (hpost57 _ _ _ ?_)
     have hlnz : ch.links.length ≠ 0 := by intro h; rw [h] at hlen0; simp at hlen0
-    have hcap_nz : cap ≠ 0 := by omega
-    have hhead_lt : head < cap := hvd.2.2.2.2.1 (by omega)
+    have hcap_nz : cap ≠ 0 := by pm_omega
+    have hhead_lt : head < cap := hvd.2.2.2.2.1 (by pm_omega)
     simp only [hcap_nz, ite_false]; ir_enter; ir_steps
     have hcc : ConditionHolds CondCode.CC (AtomSep.subPState (BitVec.ofNat 64 head) (BitVec.ofNat 64 cap)) = true := by
       rw [AtomSep.conditionHolds_CC_subPState, decide_eq_true_eq]
       change (BitVec.ofNat 64 head).toNat < (BitVec.ofNat 64 cap).toNat
-      rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega
+      rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat]; pm_omega
     simp only [hcc, ↓reduceIte, BitVec.sub_zero]
-    rw [sub_bv64_ofNat cap head (by omega) (by omega), AtomSep.conditionHolds_LS_subPState]
+    rw [sub_bv64_ofNat cap head (by pm_omega) (by pm_omega), AtomSep.conditionHolds_LS_subPState]
     ir_branch_bv hls
     · ir_sep_rw [ptsToU64_to_uninit (ab 0 + 0x5a0#64) (BitVec.ofNat 64 head)]
       have hnowrap : head + ch.links.length ≤ cap := by
         have h1 : (BitVec.ofNat 64 ch.links.length).toNat ≤ (BitVec.ofNat 64 (cap - head)).toNat := of_decide_eq_true hls
-        rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat] at h1; omega
-      simp only [hnowrap, ite_true]; ir_enter; rw [add_bv64_ofNat head ch.links.length (by omega)]
+        rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat] at h1; pm_omega
+      simp only [hnowrap, ite_true]; ir_enter; rw [add_bv64_ofNat head ch.links.length (by pm_omega)]
       refine VDec.IR.IRReaches.conseq ?_
         (b90_drop_chain_to_b99 pl m F K B abortPre callocStack ab retQ cap bufPtr
           head (head + ch.links.length) 0 ch.links []
-          hvd.2.2.1 hvd.2.2.2.2.2.1 hvd.2.2.2.2.2.2.2 ⟨by omega, hnowrap, by omega⟩ ⟨Nat.zero_le _, rfl⟩
+          hvd.2.2.1 hvd.2.2.2.2.2.1 hvd.2.2.2.2.2.2.2 ⟨by pm_omega, hnowrap, by pm_omega⟩ ⟨Nat.zero_le _, rfl⟩
           ch.nextRoot st optVn x23 pa sa
           (ptsToUninit bufPtr (head * 112) ∗
            ptsToUninit (bufPtr + BitVec.ofNat 64 ((head + ch.links.length) * 112)) ((cap - (head + ch.links.length)) * 112))
           _ (fun _ => by
-            have hm1 := uninit_pair bufPtr (head * 112) (ch.links.length * 112) (by omega)
-            rw [show head * 112 + ch.links.length * 112 = (head + ch.links.length) * 112 by omega] at hm1
-            have hm2 := uninit_pair bufPtr ((head + ch.links.length) * 112) ((cap - (head + ch.links.length)) * 112) (by omega)
-            rw [show (head + ch.links.length) * 112 + (cap - (head + ch.links.length)) * 112 = cap * 112 by omega] at hm2
+            have hm1 := uninit_pair bufPtr (head * 112) (ch.links.length * 112) (by pm_omega)
+            rw [show head * 112 + ch.links.length * 112 = (head + ch.links.length) * 112 by pm_omega] at hm1
+            have hm2 := uninit_pair bufPtr ((head + ch.links.length) * 112) ((cap - (head + ch.links.length)) * 112) (by pm_omega)
+            rw [show (head + ch.links.length) * 112 + (cap - (head + ch.links.length)) * 112 = cap * 112 by pm_omega] at hm2
             simp only [List.length_nil, Nat.zero_mul, AtomSep.ptsToUninit_zero]
             sep_rw [hm1, hm2]; sep_perm) hk99_re)
       have hne_emp : ch.links.isEmpty = false := by cases h : ch.links with | nil => simp [h] at hlnz | cons _ _ => rfl
@@ -1048,29 +1699,29 @@ theorem b57_send_key_err_to_b99 (hab_bnd : (ab 0).toNat + 0x1f20 ≤ 2 ^ 64)
         have h1 : decide (BitVec.ofNat 64 ch.links.length ≤ BitVec.ofNat 64 (cap - head)) = true := by
           rw [decide_eq_true_eq]
           change (BitVec.ofNat 64 ch.links.length).toNat ≤ (BitVec.ofNat 64 (cap - head)).toNat
-          rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega
+          rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat]; pm_omega
         rw [h1] at hls; cases hls
       simp only [hwrap, ite_false]; ir_enter
-      rw [sub_bv64_ofNat ch.links.length (cap - head) (by omega) (by omega)]
+      rw [sub_bv64_ofNat ch.links.length (cap - head) (by pm_omega) (by pm_omega)]
       let es1 := ch.links.take (cap - head); let es2 := ch.links.drop (cap - head)
-      have hes1_len : es1.length = cap - head := by simp [es1]; omega
+      have hes1_len : es1.length = cap - head := by simp [es1]; pm_omega
       have hes2_len : es2.length = ch.links.length - (cap - head) := by simp [es2]
-      have hes1_ne : es1.isEmpty = false := by cases h : es1 with | nil => simp [h] at hes1_len; omega | cons _ _ => rfl
-      have hes2_ne : es2.isEmpty = false := by cases h : es2 with | nil => simp [h] at hes2_len; omega | cons _ _ => rfl
+      have hes1_ne : es1.isEmpty = false := by cases h : es1 with | nil => simp [h] at hes1_len; pm_omega | cons _ _ => rfl
+      have hes2_ne : es2.isEmpty = false := by cases h : es2 with | nil => simp [h] at hes2_len; pm_omega | cons _ _ => rfl
       refine VDec.IR.IRReaches.conseq ?_
         (b90_drop_chain_to_b99 pl m F K B abortPre callocStack ab retQ cap bufPtr
           head cap (ch.links.length - (cap - head)) es1 es2
-          hvd.2.2.1 hvd.2.2.2.2.2.1 hvd.2.2.2.2.2.2.2 ⟨by omega, Nat.le_refl _, hes1_len⟩ ⟨by omega, hes2_len⟩
+          hvd.2.2.1 hvd.2.2.2.2.2.1 hvd.2.2.2.2.2.2.2 ⟨by pm_omega, Nat.le_refl _, hes1_len⟩ ⟨by pm_omega, hes2_len⟩
           ch.nextRoot st optVn x23 pa sa
           (ptsToUninit (bufPtr + BitVec.ofNat 64 ((ch.links.length - (cap - head)) * 112))
             ((head - (ch.links.length - (cap - head))) * 112))
           _ (fun _ => by
             rw [hes1_len, hes2_len]; let wl := ch.links.length - (cap - head)
-            have hwl_le : wl ≤ head := by have := hvd.2.1; omega
-            have hm1 := uninit_pair bufPtr (wl * 112) ((head - wl) * 112) (by omega)
-            rw [show wl * 112 + (head - wl) * 112 = head * 112 by omega] at hm1
-            have hm2 := uninit_pair bufPtr (head * 112) ((cap - head) * 112) (by omega)
-            rw [show head * 112 + (cap - head) * 112 = cap * 112 by omega] at hm2
+            have hwl_le : wl ≤ head := by have := hvd.2.1; pm_omega
+            have hm1 := uninit_pair bufPtr (wl * 112) ((head - wl) * 112) (by pm_omega)
+            rw [show wl * 112 + (head - wl) * 112 = head * 112 by pm_omega] at hm1
+            have hm2 := uninit_pair bufPtr (head * 112) ((cap - head) * 112) (by pm_omega)
+            rw [show head * 112 + (cap - head) * 112 = cap * 112 by pm_omega] at hm2
             sep_rw [hm1, hm2]; sep_perm) hk99_re)
       simp only [hcap_nz, hes1_ne, hes2_ne, Bool.false_eq_true, ite_false]; sep_perm
 
@@ -1146,64 +1797,64 @@ theorem b73_serialize_encode_drop_ok (dqJt : Dfrac)
     obtain ⟨msgTl, hmsgCons⟩ := message_serialize_cons_one msg idx
     ir_sep_rw [spqrByteVecOwn_unfold m.Block (ab 0 + 0xff0#64) (msg.serialize idx)]
     ir_exists capM; ir_exists ptrM; ir_pure_left hcM
-    rw [show ab 0 + OfNat.ofNat 4080 + OfNat.ofNat 8 = ab 0 + 0xff8#64 by bv_omega,
-        show ab 0 + OfNat.ofNat 4080 + OfNat.ofNat 16 = ab 0 + 0x1000#64 by bv_omega]
+    rw [show ab 0 + OfNat.ofNat 4080 + OfNat.ofNat 8 = ab 0 + 0xff8#64 by fast_bv,
+        show ab 0 + OfNat.ofNat 4080 + OfNat.ofNat 16 = ab 0 + 0x1000#64 by fast_bv]
     ir_steps
     have hlen_pos : 0 < (msg.serialize idx).length := by rw [hmsgCons]; simp
-    have hcapM_nz : capM ≠ 0 := by omega
+    have hcapM_nz : capM ≠ 0 := by pm_omega
     simp only [hcapM_nz, ite_false]; ir_branch_bv hml0
     · exfalso
       have : (BitVec.ofNat 64 (msg.serialize idx).length).toNat = 0 := by rw [of_decide_eq_true hml0]; rfl
-      rw [BitVec.toNat_ofNat] at this; omega
+      rw [BitVec.toNat_ofNat] at this; pm_omega
     · ir_enter
       ir_alloca_split (ab 0 + 0x1260#64), [1, 927]
-      have hml_eq : (msg.serialize idx).length = 1 + msgTl.length := by rw [hmsgCons]; simp; omega
+      have hml_eq : (msg.serialize idx).length = 1 + msgTl.length := by rw [hmsgCons]; simp; pm_omega
       rw [hmsgCons]
-      have hsp_m := ptsTo_split2 ptrM (1#8 :: msgTl) 1 msgTl.length (by simp; omega) (by omega)
+      have hsp_m := ptsTo_split2 ptrM (1#8 :: msgTl) 1 msgTl.length (by simp; pm_omega) (by pm_omega)
       simp only [List.take_succ_cons, List.take_zero, List.drop_succ_cons, List.drop_zero] at hsp_m
       ir_sep_rw [hsp_m]; ir_steps; ir_branch_bv hb0_ne
       · exfalso; simp at hb0_ne
       · ir_enter
-        ir_sep_rw [ptsTo_join2 ptrM (ptrM + 1#64) [1#8] msgTl 1 msgTl.length rfl rfl rfl (by omega)]
+        ir_sep_rw [ptsTo_join2 ptrM (ptrM + 1#64) [1#8] msgTl 1 msgTl.length rfl rfl rfl (by pm_omega)]
         rw [show [1#8] ++ msgTl = msg.serialize idx from hmsgCons.symm, ← hmsgCons]
         ir_alloca_reclaim (ab 0 + 0x1260#64), 928
         have hreM := pack_spqrByteVecOwn m.Block (ab 0 + 0xff0#64) ptrM capM (msg.serialize idx) hcM
         simp only [hcapM_nz, ite_false] at hreM
-        rw [show ab 0 + 0xff0#64 + 8#64 = ab 0 + 0xff8#64 by bv_omega,
-            show ab 0 + 0xff0#64 + 16#64 = ab 0 + 0x1000#64 by bv_omega] at hreM
+        rw [show ab 0 + 0xff0#64 + 8#64 = ab 0 + 0xff8#64 by fast_bv,
+            show ab 0 + 0xff0#64 + 16#64 = ab 0 + 0x1000#64 by fast_bv] at hreM
         ir_sep_rw [hreM]; ir_steps
-        have h190_bd : (ab 0 + 0x190#64).toNat + 0x3a0 ≤ 2 ^ 64 := by bv_omega
+        have h190_bd : (ab 0 + 0x190#64).toNat + 0x3a0 ≤ 2 ^ 64 := by fast_bv
         ir_sep_rw [(statesOwn_iff_tag_and_body m.Block (ab 0 + 0x190#64) .full st h190_bd).1]
-        ir_sep_rw [relocatable_statesBodyOwn m.Block st (ab 0 + 0x190#64 + 8#64) (by bv_omega)]
+        ir_sep_rw [relocatable_statesBodyOwn m.Block st (ab 0 + 0x190#64 + 8#64) (by fast_bv)]
         ir_exists stBodyBs; ir_exists stH; ir_pure_left ⟨hstBodyLen, hstBodyRec⟩
         ir_sep_rw [ptsTo_join2 (ab 0 + 0x190#64) (ab 0 + 0x190#64 + 8#64)
           (leBytes64 (statesTagWord st)) stBodyBs 8 0x398 rfl rfl hstBodyLen h190_bd]
         ir_call (memcpyUninitSpec .full (leBytes64 (statesTagWord st) ++ stBodyBs))
         · ir_alloca_reclaim (ab 0 + 0x190#64), 0x3a0
           have hsp_st := ptsTo_split2 (ab 0 + 0x1260#64) (leBytes64 (statesTagWord st) ++ stBodyBs) 8 0x398
-            (by simp [leBytes64, hstBodyLen]) (by bv_omega)
+            (by simp [leBytes64, hstBodyLen]) (by fast_bv)
           rw [List.take_left' (by simp [leBytes64]), List.drop_left' (by simp [leBytes64])] at hsp_st
-          ir_sep_rw [hsp_st, hstBodyRec (ab 0 + 0x1260#64 + 8#64) (by bv_omega)]
-          ir_sep_rw [(statesOwn_iff_tag_and_body m.Block (ab 0 + 0x1260#64) .full st (by bv_omega)).2]
+          ir_sep_rw [hsp_st, hstBodyRec (ab 0 + 0x1260#64 + 8#64) (by fast_bv)]
+          ir_sep_rw [(statesOwn_iff_tag_and_body m.Block (ab 0 + 0x1260#64) .full st (by fast_bv)).2]
           ir_steps
           ir_call (VDec.Lift.abiCallSpecSret 1 0 (statesIntoPbSpec m.Heap m.Block (ab 0 + 0x1260#64)
             (ab 0 + 0x590#64) st pa1 sa1 B.statesIntoPbPhys B.statesIntoPbSlots B.statesIntoPbStack))
           · ir_exists pa2; ir_exists sa2; ir_pure_left ⟨hpa2, hsa2⟩
-            ir_sep_rw [optVn_reloc_with_word0 m.Block (ab 0 + 0x30#64) optVn (by bv_omega)]
+            ir_sep_rw [optVn_reloc_with_word0 m.Block (ab 0 + 0x30#64) optVn (by fast_bv)]
             ir_exists vnW0; ir_exists vnTail40; ir_exists vnH
             ir_pure_left ⟨hvnTailLen, hvnW0_none, hvnW0_some, hvnRec⟩
             let vnBs := leBytes64 vnW0 ++ vnTail40
             have hvnLen : vnBs.length = 48 := by simp [vnBs, leBytes64, hvnTailLen]
-            ir_sep_rw [relocatable_v1StatePBOwn m.Block st.into_pb (ab 0 + 0x590#64) (by bv_omega)]
+            ir_sep_rw [relocatable_v1StatePBOwn m.Block st.into_pb (ab 0 + 0x590#64) (by fast_bv)]
             ir_exists v1Bs; ir_exists v1H; ir_pure_left ⟨hv1Len, hv1Rec⟩
             ir_alloca_split (ab 0 + 0x1260#64), [48, 80, 224, 576]
             ir_alloca_split (ab 0 + 0x1260#64), [16, 16, 16]
             ir_alloca_split (ab 0 + 0x1260#64 + 48#64), [8, 16, 16, 16, 16, 8]
             ir_alloca_split (ab 0 + 0x1260#64 + 128#64), [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
             ir_alloca_split (ab 0 + 0x10#64), [8, 8, 8]
-            ir_sep_rw [ptsTo_split_3x16 (ab 0 + 0x30#64) vnBs hvnLen (by bv_omega)]
-            ir_sep_rw [ptsTo_split_4x16_8 (ab 0 + 0xd90#64) chainTail hchainTail_len (by bv_omega)]
-            ir_sep_rw [ptsTo_split_14x16 (ab 0 + 0x590#64) v1Bs hv1Len (by bv_omega)]
+            ir_sep_rw [ptsTo_split_3x16 (ab 0 + 0x30#64) vnBs hvnLen (by fast_bv)]
+            ir_sep_rw [ptsTo_split_4x16_8 (ab 0 + 0xd90#64) chainTail hchainTail_len (by fast_bv)]
+            ir_sep_rw [ptsTo_split_14x16 (ab 0 + 0x590#64) v1Bs hv1Len (by fast_bv)]
             ir_steps
             refine ir_cond_elim fun bid hbid => ?_
             ir_alloca_reclaim (ab 0 + 0x30#64), 48
@@ -1218,23 +1869,23 @@ theorem b73_serialize_encode_drop_ok (dqJt : Dfrac)
               rw [hvn_tk16, List.take_left' (by simp [leBytes64]), AtomSep.Pure.word64OfBytesLE_leBytes64]
             rw [q16_roundtrip (by simp [hvnLen]), hvn_w0_read] at hbid
             rw [hvn_w0_read]
-            have hvn_j := (ptsTo_split_3x16 (ab 0 + 0x1260#64) vnBs hvnLen (by bv_omega)).symm
-            have hch_j := (ptsTo_split_4x16_8 (ab 0 + 0x1290#64 + 8#64) chainTail hchainTail_len (by bv_omega)).symm
-            rw [show ab 0 + 0x1290#64 + 8#64 = ab 0 + 0x1260#64 + 48#64 + 8#64 by bv_omega,
-                show ab 0 + 0x1260#64 + 48#64 + 8#64 + 16#64 = ab 0 + 0x1260#64 + 48#64 + 24#64 by bv_omega,
-                show ab 0 + 0x1260#64 + 48#64 + 8#64 + 32#64 = ab 0 + 0x1260#64 + 48#64 + 40#64 by bv_omega,
-                show ab 0 + 0x1260#64 + 48#64 + 8#64 + 48#64 = ab 0 + 0x1260#64 + 48#64 + 56#64 by bv_omega,
-                show ab 0 + 0x1260#64 + 48#64 + 8#64 + 64#64 = ab 0 + 0x1260#64 + 48#64 + 72#64 by bv_omega] at hch_j
-            have hv1_j := (ptsTo_split_14x16 (ab 0 + 0x12e0#64) v1Bs hv1Len (by bv_omega)).symm
-            rw [show ab 0 + 0x12e0#64 = ab 0 + 0x1260#64 + 128#64 by bv_omega] at hv1_j
-            ir_sep_rw [hvn_j, hvnRec (ab 0 + 0x1260#64) (by bv_omega)]
+            have hvn_j := (ptsTo_split_3x16 (ab 0 + 0x1260#64) vnBs hvnLen (by fast_bv)).symm
+            have hch_j := (ptsTo_split_4x16_8 (ab 0 + 0x1290#64 + 8#64) chainTail hchainTail_len (by fast_bv)).symm
+            rw [show ab 0 + 0x1290#64 + 8#64 = ab 0 + 0x1260#64 + 48#64 + 8#64 by fast_bv,
+                show ab 0 + 0x1260#64 + 48#64 + 8#64 + 16#64 = ab 0 + 0x1260#64 + 48#64 + 24#64 by fast_bv,
+                show ab 0 + 0x1260#64 + 48#64 + 8#64 + 32#64 = ab 0 + 0x1260#64 + 48#64 + 40#64 by fast_bv,
+                show ab 0 + 0x1260#64 + 48#64 + 8#64 + 48#64 = ab 0 + 0x1260#64 + 48#64 + 56#64 by fast_bv,
+                show ab 0 + 0x1260#64 + 48#64 + 8#64 + 64#64 = ab 0 + 0x1260#64 + 48#64 + 72#64 by fast_bv] at hch_j
+            have hv1_j := (ptsTo_split_14x16 (ab 0 + 0x12e0#64) v1Bs hv1Len (by fast_bv)).symm
+            rw [show ab 0 + 0x12e0#64 = ab 0 + 0x1260#64 + 128#64 by fast_bv] at hv1_j
+            ir_sep_rw [hvn_j, hvnRec (ab 0 + 0x1260#64) (by fast_bv)]
             ir_sep_rw [hch_j]
-            have hch_re := hchainRec (ab 0 + 0x1290#64) (by bv_omega)
-            rw [show ab 0 + 0x1290#64 = ab 0 + 0x1260#64 + 48#64 by bv_omega] at hch_re
+            have hch_re := hchainRec (ab 0 + 0x1290#64) (by fast_bv)
+            rw [show ab 0 + 0x1290#64 = ab 0 + 0x1260#64 + 48#64 by fast_bv] at hch_re
             ir_sep_rw [hch_re]
             ir_sep_rw [hv1_j]
-            have hv1_re := hv1Rec (ab 0 + 0x12e0#64) (by bv_omega)
-            rw [show ab 0 + 0x12e0#64 = ab 0 + 0x1260#64 + 128#64 by bv_omega] at hv1_re
+            have hv1_re := hv1Rec (ab 0 + 0x12e0#64) (by fast_bv)
+            rw [show ab 0 + 0x12e0#64 = ab 0 + 0x1260#64 + 128#64 by fast_bv] at hv1_re
             ir_sep_rw [hv1_re]
             ir_alloca_split (ab 0 + 0x590#64), [24, 200]
             have hchain_isNone : (chainCap + 1#64 == 0#64) = letSt.chain.isNone := by
@@ -1244,7 +1895,7 @@ theorem b73_serialize_encode_drop_ok (dqJt : Dfrac)
                 obtain ⟨c, hc, rfl⟩ := hchainW.2 ch hoptC
                 simp only [hletSt, hoptC, Option.isNone_some, beq_eq_false_iff_ne]
                 intro h; have : (BitVec.ofNat 64 c + 1#64).toNat = 0 := by rw [h]; rfl
-                rw [BitVec.toNat_add, BitVec.toNat_ofNat] at this; have h1 : (1#64 : BitVec 64).toNat = 1 := rfl; omega
+                rw [BitVec.toNat_add, BitVec.toNat_ofNat] at this; have h1 : (1#64 : BitVec 64).toNat = 1 := rfl; pm_omega
             have hk186 : ∀ (bufPtr : BitVec 64) (capS : Nat),
                 (capS = (encodeState letSt).length ∧
                  (ab 0 + 0x590#64).toNat + 24 ≤ 2 ^ 64 ∧ capS < 2 ^ 63 ∧
@@ -1283,18 +1934,18 @@ theorem b73_serialize_encode_drop_ok (dqJt : Dfrac)
                   refine pure_sepConj_elim_left fun hp => ?_
                   exact Entails.trans (by simp only [ite_true]; sep_perm) (pack_spqrByteVecOwn m.Block (ab 0 + 0x590#64) bufPtr 0 (encodeState letSt) hp)
                 · simp only [h0, ite_false]
-                  exact spqrByteVecCapOwn_to_byteVecOwn m.Block (ab 0 + 0x590#64) bufPtr capS (encodeState letSt) (by omega)
+                  exact spqrByteVecCapOwn_to_byteVecOwn m.Block (ab 0 + 0x590#64) bufPtr capS (encodeState letSt) (by pm_omega)
               have hPb_own : (OptVersionNegotiationPBOwn m.Block (ab 0 + 0x1260#64) .full letSt.versionNegotiation ∗
                   OptChainPBOwn m.Block (ab 0 + 0x1290#64) .full letSt.chain ∗
                   OptPqRatchetInnerPBOwn m.Block (ab 0 + 0x12e0#64) .full letSt.inner) ⊢
                   PqRatchetStatePBOwn m.Block (ab 0 + 0x1260#64) .full letSt := by
                 unfold PqRatchetStatePBOwn
-                rw [show ab 0 + 0x1260#64 + 0x30#64 = ab 0 + 0x1290#64 by bv_omega,
-                    show ab 0 + 0x1260#64 + 0x80#64 = ab 0 + 0x12e0#64 by bv_omega]
-                exact pure_sepConj_intro_left (by bv_omega) Entails.rfl
+                rw [show ab 0 + 0x1260#64 + 0x30#64 = ab 0 + 0x1290#64 by fast_bv,
+                    show ab 0 + 0x1260#64 + 0x80#64 = ab 0 + 0x12e0#64 by fast_bv]
+                exact pure_sepConj_intro_left (by fast_bv) Entails.rfl
               have hk99 := hk (pa2 - (if capS = 0 then 0 else mallocPhysCost capS))
                 (sa2 - (if capS = 0 then 0 else mallocSlotsCost capS))
-                (by split <;> simp_all <;> omega) (by split <;> simp_all <;> omega)
+                (by split <;> simp_all <;> pm_omega) (by split <;> simp_all <;> pm_omega)
               ir_sep_rw [hS_own, hPb_own]
               refine VDec.IR.IRReaches.conseq (by sep_perm)
                 (b186_store_send_and_drop_ok pl m F K B abortPre callocStack ab retQ dqJt sretPtr hsret
@@ -1307,18 +1958,18 @@ theorem b73_serialize_encode_drop_ok (dqJt : Dfrac)
               ir_alloca_reclaim (ab 0 + 0x1260#64), 928
               exact VDec.IR.IRReaches.conseq (by sep_perm) hk99
             ir_pure_left _
-            rw [show ab 0 + OfNat.ofNat 16 + OfNat.ofNat 8 = ab 0 + 0x18#64 by bv_omega,
-                show ab 0 + OfNat.ofNat 16 + OfNat.ofNat 16 = ab 0 + 0x20#64 by bv_omega,
-                show ab 0 + OfNat.ofNat 4704 + OfNat.ofNat 48 = ab 0 + 0x1290#64 by bv_omega,
-                show ab 0 + OfNat.ofNat 4704 + OfNat.ofNat 128 = ab 0 + 0x12e0#64 by bv_omega]
+            rw [show ab 0 + OfNat.ofNat 16 + OfNat.ofNat 8 = ab 0 + 0x18#64 by fast_bv,
+                show ab 0 + OfNat.ofNat 16 + OfNat.ofNat 16 = ab 0 + 0x20#64 by fast_bv,
+                show ab 0 + OfNat.ofNat 4704 + OfNat.ofNat 48 = ab 0 + 0x1290#64 by fast_bv,
+                show ab 0 + OfNat.ofNat 4704 + OfNat.ofNat 128 = ab 0 + 0x12e0#64 by fast_bv]
             cases hoptV : optVn with
             | none =>
               have hw0 : vnW0 = vecNoneNicheWord := hvnW0_none hoptV; subst hw0
               rcases hbid with ⟨rfl, _⟩ | ⟨_, hbr⟩
               · exact VDec.IR.IRReaches.conseq (by rw [hletSt]; dsimp only [OptPqRatchetInnerPBOwn]; rw [hoptV]; sep_perm)
                   (b80_encode_state_ok pl m F K B abortPre callocStack ab retQ dqJt letSt (by rw [hletSt]; exact hoptV)
-                    chainCap (by rw [hletSt]; exact hchainW) hfit pa2 sa2 (by omega) (by omega)
-                    (BitVec.ofNat 64 keyBs.length) sretPtr (BitVec.ofNat 64 dropCap) dropPtr x23 (by bv_omega) _ hk186)
+                    chainCap (by rw [hletSt]; exact hchainW) hfit pa2 sa2 (by pm_omega) (by pm_omega)
+                    (BitVec.ofNat 64 keyBs.length) sretPtr (BitVec.ofNat 64 dropCap) dropPtr x23 (by fast_bv) _ hk186)
               · exfalso; revert hbr; decide
             | some vn =>
               obtain ⟨vnCap, hvnCap, rfl⟩ := hvnW0_some vn hoptV
@@ -1328,21 +1979,21 @@ theorem b73_serialize_encode_drop_ok (dqJt : Dfrac)
                   unfold ConditionHolds AtomSep.addPState AtomSep.AddWithCarry
                   simp only [Bool.false_eq_true, ite_false, BitVec.zero_add]
                   rw [show BitVec.truncate 64 (BitVec.zeroExtend 65 1#64 + BitVec.zeroExtend 65 (BitVec.ofNat 64 vnCap)) =
-                      BitVec.ofNat 64 vnCap + 1#64 by bv_omega, beq_eq_false_iff_ne]
+                      BitVec.ofNat 64 vnCap + 1#64 by fast_bv, beq_eq_false_iff_ne]
                   intro heq; have : (BitVec.ofNat 64 vnCap + 1#64).toNat = 0 := by rw [heq]; rfl
                   have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
-                  rw [BitVec.toNat_add, BitVec.toNat_ofNat, h1] at this; omega
+                  rw [BitVec.toNat_add, BitVec.toNat_ofNat, h1] at this; pm_omega
                 rw [hcond_f] at hbr; cases hbr
               · exact VDec.IR.IRReaches.conseq (by rw [hletSt]; dsimp only [OptPqRatchetInnerPBOwn]; rw [hoptV]; sep_perm)
                   (b76_encode_state_ok pl m F K B abortPre callocStack ab retQ dqJt letSt vn (by rw [hletSt]; exact hoptV)
-                    vnCap hvnCap chainCap (by rw [hletSt]; exact hchainW) hfit pa2 sa2 (by omega) (by omega)
-                    (BitVec.ofNat 64 keyBs.length) sretPtr (BitVec.ofNat 64 dropCap) dropPtr x23 (by bv_omega) _ hk186)
+                    vnCap hvnCap chainCap (by rw [hletSt]; exact hchainW) hfit pa2 sa2 (by pm_omega) (by pm_omega)
+                    (BitVec.ofNat 64 keyBs.length) sretPtr (BitVec.ofNat 64 dropCap) dropPtr x23 (by fast_bv) _ hk186)
           · exact ⟨ab 0 + 0x1260#64, ab 0 + 0x590#64, st, pa1, sa1, hbok, rfl⟩
-          · exact ⟨rfl, rfl, by bv_omega, by bv_omega, by bv_omega, by bv_omega, by omega, by omega⟩
+          · exact ⟨rfl, rfl, by fast_bv, by fast_bv, by fast_bv, by fast_bv, by pm_omega, by pm_omega⟩
         · exact ⟨.full, leBytes64 (statesTagWord st) ++ stBodyBs, rfl⟩
-        · exact ⟨by simp [leBytes64, hstBodyLen], by bv_omega, by bv_omega⟩
+        · exact ⟨by simp [leBytes64, hstBodyLen], by fast_bv, by fast_bv⟩
   · exact ⟨ab 0 + 0x1d70#64, ab 0 + 0xff0#64, .full, msg, idx, pa, sa, rfl⟩
-  · exact ⟨rfl, by bv_omega, rfl, by bv_omega, by bv_omega, by bv_omega, by bv_omega, by omega, by omega⟩
+  · exact ⟨rfl, by fast_bv, rfl, by fast_bv, by fast_bv, by fast_bv, by fast_bv, by pm_omega, by pm_omega⟩
 
 /-- `B64 -> B73`: converts `ch2` via `Chain::into_pb` (`#20`) and enters `b73_serialize_encode_drop_ok`. -/
 theorem b64_into_pb_to_b73 (dqJt : Dfrac)
@@ -1396,36 +2047,36 @@ theorem b64_into_pb_to_b73 (dqJt : Dfrac)
        ptsTo (pl.atomAddr spqrSendCoinsJtAtom.id) dqJt spqrSendCoinsJtAtom.bytes ∗ m.Heap pa sa ∗ R) := by
   ir_sep_rw [spqrByteVecOwn_unfold m.Block (ab 0 + 0x1270#64) keyBs]
   ir_exists keyCap; ir_exists keyPtr; ir_pure_left hkey
-  rw [show ab 0 + OfNat.ofNat 4720 + OfNat.ofNat 8 = ab 0 + 0x1278#64 by bv_omega,
-      show ab 0 + OfNat.ofNat 4720 + OfNat.ofNat 16 = ab 0 + 0x1280#64 by bv_omega]
-  ir_sep_rw [relocatable_chainOwn m.Block ch2 (ab 0 + 0x590#64) (by bv_omega)]
+  rw [show ab 0 + OfNat.ofNat 4720 + OfNat.ofNat 8 = ab 0 + 0x1278#64 by fast_bv,
+      show ab 0 + OfNat.ofNat 4720 + OfNat.ofNat 16 = ab 0 + 0x1280#64 by fast_bv]
+  ir_sep_rw [relocatable_chainOwn m.Block ch2 (ab 0 + 0x590#64) (by fast_bv)]
   ir_exists chBs; ir_exists chH; ir_pure_left ⟨hchLen, hchRec⟩
   ir_alloca_split (ab 0 + 0x08#64), [8, 24, 8]
   ir_sep_rw [Entails.refl (ptsToUninit (ab 0 + 0x1288#64) 888)]
   ir_alloca_split (ab 0 + 0x1288#64), [8, 16, 16, 8, 840]
-  ir_sep_rw [ptsTo_split_5x16_8 (ab 0 + 0x590#64) chBs hchLen (by bv_omega)]
+  ir_sep_rw [ptsTo_split_5x16_8 (ab 0 + 0x590#64) chBs hchLen (by fast_bv)]
   ir_enter; ir_steps
   ir_sep_rw [ptsTo_u64_pair_eq_leBytes128 (ab 0 + 0x1270#64) (ab 0 + 0x1278#64)
-    (word128OfBytesLE ((chBs.drop 16).take 16) 0) (by bv_omega) (by bv_omega)]
+    (word128OfBytesLE ((chBs.drop 16).take 16) 0) (by fast_bv) (by fast_bv)]
   ir_sep_rw [ptsToU64_eq_ptsTo (ab 0 + 0x12b0#64)]
   ir_sep_rw [Entails.refl (ptsToUninit (ab 0 + 0x590#64 + 0x58#64) 136)]
   ir_alloca_reclaim (ab 0 + 0x590#64), 224
   repeat (rw [q16_roundtrip] <;> [skip; simp [hchLen]])
   rw [w64_roundtrip (by simp [hchLen])]
-  have hch_j := (ptsTo_split_5x16_8 (ab 0 + 0x1260#64) chBs hchLen (by bv_omega)).symm
-  rw [show ab 0 + 0x1260#64 + 16#64 = ab 0 + 0x1270#64 by bv_omega,
-      show ab 0 + 0x1260#64 + 32#64 = ab 0 + 0x1280#64 by bv_omega,
-      show ab 0 + 0x1260#64 + 48#64 = ab 0 + 0x1288#64 + 8#64 by bv_omega,
-      show ab 0 + 0x1260#64 + 64#64 = ab 0 + 0x1288#64 + 24#64 by bv_omega,
-      show ab 0 + 0x1260#64 + 80#64 = ab 0 + 0x12b0#64 by bv_omega] at hch_j
-  ir_sep_rw [hch_j, hchRec (ab 0 + 0x1260#64) (by bv_omega)]
+  have hch_j := (ptsTo_split_5x16_8 (ab 0 + 0x1260#64) chBs hchLen (by fast_bv)).symm
+  rw [show ab 0 + 0x1260#64 + 16#64 = ab 0 + 0x1270#64 by fast_bv,
+      show ab 0 + 0x1260#64 + 32#64 = ab 0 + 0x1280#64 by fast_bv,
+      show ab 0 + 0x1260#64 + 48#64 = ab 0 + 0x1288#64 + 8#64 by fast_bv,
+      show ab 0 + 0x1260#64 + 64#64 = ab 0 + 0x1288#64 + 24#64 by fast_bv,
+      show ab 0 + 0x1260#64 + 80#64 = ab 0 + 0x12b0#64 by fast_bv] at hch_j
+  ir_sep_rw [hch_j, hchRec (ab 0 + 0x1260#64) (by fast_bv)]
   ir_call (VDec.Lift.abiCallSpecSret 1 0 (chainIntoPbSpec m.Heap m.Block (ab 0 + 0x1260#64)
     (ab 0 + 0x1060#64) ch2 pa sa m.mallocStackNeed m.freeStackNeed))
   · ir_alloca_reclaim (ab 0 + 0x1260#64), 928
-    ir_sep_rw [chainPB_reloc_with_word0 m.Block (ab 0 + 0x1060#64) ch2.intoPb (by bv_omega)]
+    ir_sep_rw [chainPB_reloc_with_word0 m.Block (ab 0 + 0x1060#64) ch2.intoPb (by fast_bv)]
     ir_exists chPbCap; ir_exists chPbTail; ir_exists chPbH
     ir_pure_left ⟨hchPbCap, hchPbTailLen, hchPbRec⟩
-    ir_sep_rw [ptsTo_split_4x16_8 (ab 0 + 0x1060#64 + 8#64) chPbTail hchPbTailLen (by bv_omega)]
+    ir_sep_rw [ptsTo_split_4x16_8 (ab 0 + 0x1060#64 + 8#64) chPbTail hchPbTailLen (by fast_bv)]
     ir_alloca_split (ab 0 + 0xd90#64), [16, 16, 16, 16, 8]
     ir_steps
     ir_alloca_reclaim (ab 0 + 0x1060#64), 80
@@ -1433,7 +2084,7 @@ theorem b64_into_pb_to_b73 (dqJt : Dfrac)
     ir_sep_rw [ptsToU64_eq_ptsTo (ab 0 + 0xd90#64 + 64#64)]
     repeat (rw [q16_roundtrip] <;> [skip; simp [hchPbTailLen]])
     rw [w64_roundtrip (by simp [hchPbTailLen])]
-    ir_sep_rw [(ptsTo_split_4x16_8 (ab 0 + 0xd90#64) chPbTail hchPbTailLen (by bv_omega)).symm]
+    ir_sep_rw [(ptsTo_split_4x16_8 (ab 0 + 0xd90#64) chPbTail hchPbTailLen (by fast_bv)).symm]
     exact VDec.IR.IRReaches.conseq (by sep_perm)
       (b73_serialize_encode_drop_ok pl m F K B abortPre callocStack ab retQ dqJt hab_al hab_bnd
         sretPtr hsret msg idx st hbok optVn (some ch2.intoPb) (BitVec.ofNat 64 chPbCap) chPbTail chPbH
@@ -1441,14 +2092,14 @@ theorem b64_into_pb_to_b73 (dqJt : Dfrac)
         (fun dst hdst => hchPbRec dst hdst) keyBs keyCap keyPtr hkey.2 dropCap dropPtr dropFlag x23
         hdropCap hdrop encodePhysNeed encodeSlotsNeed
         (pa - optAllocPhysCost (112 * ch2.links.length)) (sa - optAllocSlotsCost (112 * ch2.links.length))
-        letSt hletSt hfit henc_p henc_s (by omega) (by omega)
+        letSt hletSt hfit henc_p henc_s (by pm_omega) (by pm_omega)
         (ptsToUninit (ab 0 + 0x1060#64 + 0x30#64) 0x20 ∗ R)
         fun pa' sa' hpa' hsa' => by
-          have hk' := hk pa' sa' (by omega) (by omega)
+          have hk' := hk pa' sa' (by pm_omega) (by pm_omega)
           ir_alloca_reclaim (ab 0 + 0x1060#64), 80
           exact VDec.IR.IRReaches.conseq (by sep_perm) hk')
   · exact ⟨ab 0 + 0x1260#64, ab 0 + 0x1060#64, ch2, pa, sa, rfl⟩
-  · exact ⟨rfl, rfl, by bv_omega, hch2_mal, by omega, by omega⟩
+  · exact ⟨rfl, rfl, by fast_bv, hch2_mal, by pm_omega, by pm_omega⟩
 
 end ChainTail
 

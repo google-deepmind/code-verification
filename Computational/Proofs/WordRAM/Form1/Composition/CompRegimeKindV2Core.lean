@@ -630,7 +630,7 @@ theorem exprOps_liftE2EExpr_pure {ℓ : ℕ} {Pt : Type} {P : Primitives} {C : C
     rcases o with p | _
     · exact (exprOps_castExprTy _ _).2 ⟨h.1, (exprOps_castExprTy _ _).2 (ih h.2)⟩
     · exact h.1.elim
-  | _ => simp only [liftE2EExpr, ExprOps] at h ⊢; try tauto
+  | _ => simp only [liftE2EExpr, ExprOps] at h ⊢; first | done | tauto
 
 theorem exprOps_pureifyExpr_of {ℓ : ℕ} {Pt : Type} {P : Primitives} {C : Crypto}
     {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -814,26 +814,143 @@ local notation "EO" => e2eOps ℓ P C K decT encT
 local notation "LE" => liftE2EExpr (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
 local notation "LT" => liftTy (Pt := Pt)
 
-local macro "mir_unfold" : tactic => `(tactic| simp only [mirrorClampedBodyE,
-  bhE2EMirrorE, bhBaseMirrorE, kqInitSend?, kqAsInitPrin?, kqAsGenSPK?,
-  kqAsGenOPK?, kqAsInitiateOPK?, kqAsInitiateNoOPK?, kqAsAcceptOPK?,
-  kqAsCorruptIK?, kqAsRevealSpkSk?, kqR1, kqR2, kqR3, kqR4, kqR5, kqR6, kqR7,
-  kqR8, kqR9, kqR10, kqR11, kqR12, krAsInitPrinResp?, krAsPkResp?,
-  krAsBundleResp?, krAsHdrResp?, krAsAcceptFreshResp?, krAsDrKeyResp?,
-  krAsCorrResp?, krAsSpkSkResp?, krR1, krR2, krR3, krR4, krR5, krR6, krR7,
-  krR8, krR9, sumLeft?, sumRight?, optSumLeft?, optSumRight?, optZipE, drvBase,
-  drvCorrPrins, drvRevSpks, drvConsumedOpks, mbPrins, mbBundles, mbOpks,
-  mbSends, bndSpkB, bndPqB, optMapE, orE, isSomeE, eLet, eCaseOpt, pV, Expr.v0,
-  Ext.wk, Ext.refl, Ext.step, liftE2EExpr, liftVar])
+private theorem exprOps_LE_noOps :
+    ∀ {Γ : KECtx ℓ} {t : KETy ℓ} (e : Expr EO Γ t),
+      ExprOps (fun _ => False) e → ExprOps (fun _ => False) (LE e)
+  | _, _, .var _, _ | _, _, .unit, _ | _, _, .bool _, _ | _, _, .nat _, _
+  | _, _, .none, _ | _, _, .nil, _ => trivial
+  | _, _, .op _ _, h => h.1.elim
+  | _, _, .mulK _ a, h | _, _, .divK _ a, h | _, _, .modK _ a, h | _, _, .not a, h
+  | _, _, .fst a, h | _, _, .snd a, h | _, _, .inl a, h | _, _, .inr a, h
+  | _, _, .some a, h | _, _, .len a, h | _, _, .tconst a, h => exprOps_LE_noOps a h
+  | _, _, .add a b, h | _, _, .sub a b, h | _, _, .lt a b, h | _, _, .eqN a b, h
+  | _, _, .and a b, h | _, _, .pair a b, h | _, _, .letE a b, h | _, _, .cons a b, h
+  | _, _, .take a b, h | _, _, .appendL _ a b, h | _, _, .findB _ a b, h
+  | _, _, .anyB _ a b, h | _, _, .mapB _ a b, h | _, _, .tget a b, h =>
+      ⟨exprOps_LE_noOps a h.1, exprOps_LE_noOps b h.2⟩
+  | _, _, .ite a b c, h | _, _, .caseOpt a b c, h | _, _, .caseSum a b c, h
+  | _, _, .foldrB _ a b c, h | _, _, .tset a b c, h =>
+      ⟨exprOps_LE_noOps a h.1, exprOps_LE_noOps b h.2.1, exprOps_LE_noOps c h.2.2⟩
+
+private theorem noOps_sumLeft? {Γ : KECtx ℓ} {a b : KETy ℓ} {e : Expr EO Γ (.sum a b)}
+    (h : ExprOps (fun _ => False) e) : ExprOps (fun _ => False) (sumLeft? e) :=
+  ⟨h, trivial, trivial⟩
+
+private theorem noOps_sumRight? {Γ : KECtx ℓ} {a b : KETy ℓ} {e : Expr EO Γ (.sum a b)}
+    (h : ExprOps (fun _ => False) e) : ExprOps (fun _ => False) (sumRight? e) :=
+  ⟨h, trivial, trivial⟩
+
+private theorem noOps_optSumLeft? {Γ : KECtx ℓ} {a b : KETy ℓ} {e : Expr EO Γ (.opt (.sum a b))}
+    (h : ExprOps (fun _ => False) e) : ExprOps (fun _ => False) (optSumLeft? e) :=
+  ⟨h, trivial, ⟨trivial, trivial, trivial⟩⟩
+
+private theorem noOps_optSumRight? {Γ : KECtx ℓ} {a b : KETy ℓ} {e : Expr EO Γ (.opt (.sum a b))}
+    (h : ExprOps (fun _ => False) e) : ExprOps (fun _ => False) (optSumRight? e) :=
+  ⟨h, trivial, ⟨trivial, trivial, trivial⟩⟩
+
+private theorem noOps_optZipE {Γ : KECtx ℓ} {a b : KETy ℓ} {ea : Expr EO Γ (.opt a)}
+    {eb : Expr EO Γ (.opt b)} (ha : ExprOps (fun _ => False) ea)
+    (hb : ExprOps (fun _ => False) eb) : ExprOps (fun _ => False) (optZipE ea eb) :=
+  ⟨⟨ha, hb⟩, ⟨trivial, trivial, ⟨trivial, trivial, ⟨trivial, trivial⟩⟩⟩⟩
+
+private theorem noOps_kqInitSend? {S : Setup} {Γ : KECtx ℓ} {e : Expr EO Γ (cKeyIndQT S)}
+    (h : ExprOps (fun _ => False) e) : ExprOps (fun _ => False) (kqInitSend? e) := by
+  dsimp only [kqInitSend?, kqAsInitiateOPK?, kqAsInitiateNoOPK?, kqR5, kqR4, kqR3, kqR2, kqR1,
+    optMapE, eLet, eCaseOpt, pV, Ext.wk, Ext.refl, Ext.step]
+  refine ⟨h, noOps_optSumLeft? (noOps_optSumRight? (noOps_optSumRight? (noOps_optSumRight?
+    (noOps_sumRight? trivial)))), ?_, ?_⟩
+  · exact ⟨noOps_optSumLeft? (noOps_optSumRight? (noOps_optSumRight? (noOps_optSumRight?
+      (noOps_optSumRight? (noOps_sumRight? trivial))))), trivial, ⟨⟨trivial, trivial⟩, trivial⟩⟩
+  · exact ⟨⟨trivial, trivial⟩, trivial⟩
+
+private theorem noOps_bhBaseMirrorE {S : Setup} {Γ : KECtx ℓ}
+    {dsE : Expr EO Γ (e2eMirrorBaseTy S ℓ)} {kqE : Expr EO Γ (cKeyIndQT S)}
+    {krE : Expr EO Γ cKeyIndRT}
+    (hd : ExprOps (fun _ => False) dsE) (hq : ExprOps (fun _ => False) kqE)
+    (hr : ExprOps (fun _ => False) krE) :
+    ExprOps (fun _ => False) (bhBaseMirrorE dsE kqE krE) := by
+  let Γb : KECtx ℓ := Ty.prod (e2eMirrorBaseTy S ℓ) (.prod (cKeyIndQT S) cKeyIndRT) :: Γ
+  have hq1 : ExprOps (fun _ => False) (kqR1 (Γ := Γb) (.fst (.snd (.var .zero)))) :=
+    noOps_sumRight? (e := (.fst (.snd (.var .zero)) : Expr EO Γb (.sum _ _))) (by simp [ExprOps])
+  have hq2 := noOps_optSumRight? hq1
+  have hq3 := noOps_optSumRight? hq2
+  have hr1 : ExprOps (fun _ => False) (krR1 (Γ := Γb) (.snd (.snd (.var .zero)))) :=
+    noOps_sumRight? (e := (.snd (.snd (.var .zero)) : Expr EO Γb (.sum _ _))) (by simp [ExprOps])
+  have hr2 := noOps_optSumRight? hr1
+  have hr4 := noOps_optSumRight? (noOps_optSumRight? hr2)
+  dsimp only [bhBaseMirrorE, mbPrins, mbBundles, mbOpks, mbSends, bndSpkB, bndPqB,
+    eLet, eCaseOpt, pV, Ext.wk, Ext.refl, Ext.step]
+  refine ⟨⟨hd, hq, hr⟩, ?_, ?_, ?_, ?_⟩
+  · exact ⟨noOps_optZipE (noOps_sumLeft? (e := (.fst (.snd (.var .zero)) : Expr EO Γb (.sum _ _))) (by simp [ExprOps]))
+      (noOps_optSumLeft? hr1), by simp [ExprOps], ⟨⟨by simp [ExprOps], by simp [ExprOps]⟩, by simp [ExprOps]⟩⟩
+  · exact ⟨noOps_optZipE (noOps_optSumLeft? hq2) (noOps_optSumLeft? hr4), by simp [ExprOps],
+      ⟨⟨by simp [ExprOps], by simp [ExprOps], by simp [ExprOps]⟩, by simp [ExprOps]⟩⟩
+  · exact ⟨noOps_optZipE (noOps_optSumLeft? hq3) (noOps_optSumLeft? hr2), by simp [ExprOps],
+      ⟨⟨by simp [ExprOps], by simp [ExprOps]⟩, by simp [ExprOps]⟩⟩
+  · exact ⟨noOps_optZipE (noOps_kqInitSend? (by simp [ExprOps])) (noOps_optSumLeft? (noOps_optSumRight? hr4)),
+      by simp [ExprOps], ⟨⟨by simp [ExprOps], by simp [ExprOps], by simp [ExprOps]⟩, by simp [ExprOps]⟩⟩
+
+private theorem noOps_bhE2EMirrorE {S : Setup} {Γ : KECtx ℓ}
+    {σE : Expr EO Γ (e2eDrvStateTy S ℓ)} {kqE : Expr EO Γ (cKeyIndQT S)}
+    {krE : Expr EO Γ cKeyIndRT}
+    (hσ : ExprOps (fun _ => False) σE) (hq : ExprOps (fun _ => False) kqE)
+    (hr : ExprOps (fun _ => False) krE) :
+    ExprOps (fun _ => False) (bhE2EMirrorE σE kqE krE) := by
+  let Γe : KECtx ℓ := Ty.prod (e2eDrvStateTy S ℓ) (.prod (cKeyIndQT S) cKeyIndRT) :: Γ
+  have hq1 : ExprOps (fun _ => False) (kqR1 (Γ := Γe) (.fst (.snd (.var .zero)))) :=
+    noOps_sumRight? (e := (.fst (.snd (.var .zero)) : Expr EO Γe (.sum _ _))) (by simp [ExprOps])
+  have hq6 := noOps_optSumRight? (noOps_optSumRight? (noOps_optSumRight?
+    (noOps_optSumRight? (noOps_optSumRight? hq1))))
+  have hq12 := noOps_optSumRight? (noOps_optSumRight? (noOps_optSumRight?
+    (noOps_optSumRight? (noOps_optSumRight? (noOps_optSumRight? hq6)))))
+  have hr3 := noOps_optSumRight? (noOps_optSumRight? (noOps_sumRight?
+    (e := (.snd (.snd (.var .zero)) : Expr EO Γe (.sum _ _))) (by simp [ExprOps])))
+  have hr9 := noOps_optSumRight? (noOps_optSumRight? (noOps_optSumRight?
+    (noOps_optSumRight? (noOps_optSumRight? (noOps_optSumRight? hr3)))))
+  have hr7' : ∀ {a : KETy ℓ}, ExprOps (fun _ => False) (krR7 (Γ := a :: Γe) (.snd (.snd (.var (.succ .zero))))) :=
+    fun {_} => noOps_optSumRight? (noOps_optSumRight? (noOps_optSumRight?
+      (noOps_optSumRight? (noOps_optSumRight? (noOps_optSumRight? (noOps_sumRight?
+        (e := (.snd (.snd (.var (.succ .zero))) : Expr EO (_ :: Γe) (.sum _ _))) (by simp [ExprOps])))))))
+  dsimp only [bhE2EMirrorE, drvBase, drvCorrPrins, drvRevSpks, drvConsumedOpks,
+    eLet, eCaseOpt, orE, isSomeE, pV, Ext.wk, Ext.refl, Ext.step]
+  refine ⟨⟨hσ, hq, hr⟩, noOps_bhBaseMirrorE (by simp [ExprOps]) (by simp [ExprOps]) (by simp [ExprOps]),
+    ?_, ⟨?_, ?_⟩, by simp [ExprOps]⟩
+  · exact ⟨noOps_optZipE (noOps_optSumLeft? hq1) (noOps_optSumLeft? hr3), by simp [ExprOps],
+      ⟨by simp [ExprOps], by simp [ExprOps]⟩⟩
+  · exact ⟨noOps_optZipE (noOps_optSumRight? hq12) (noOps_optSumRight? hr9), by simp [ExprOps],
+      ⟨by simp [ExprOps], by simp [ExprOps]⟩⟩
+  · exact ⟨noOps_optSumLeft? hq6, by simp [ExprOps],
+      ⟨⟨⟨noOps_optSumLeft? hr7', by simp [ExprOps], by simp [ExprOps]⟩,
+        ⟨noOps_optSumLeft? (noOps_optSumRight? hr7'), by simp [ExprOps], by simp [ExprOps]⟩⟩,
+       ⟨⟨by simp [ExprOps], by simp [ExprOps], by simp [ExprOps]⟩, by simp [ExprOps]⟩, by simp [ExprOps]⟩⟩
 
 theorem mirBody_noOps (S : Setup) (b : QueryBudget) :
     ExprOps (fun _ => False) (LE (mirrorClampedBodyE (ℓ := ℓ) S b)) := by
-  mir_unfold; simp only [ExprOps, and_self]
+  refine exprOps_LE_noOps _ ?_
+  dsimp only [mirrorClampedBodyE, drvBase, mbPrins, mbBundles, mbOpks, mbSends]
+  exact ⟨noOps_bhE2EMirrorE trivial trivial trivial,
+    ⟨⟨trivial, ⟨⟨trivial, trivial⟩, trivial, trivial⟩, ⟨⟨trivial, trivial⟩, trivial, trivial⟩,
+      trivial⟩, trivial⟩⟩
+
+private theorem eval_LE_letE {Γ : KECtx ℓ} {a b : KETy ℓ} (e : Expr EO Γ a)
+    (body : Expr EO (a :: Γ) b) (ρ : Env (liftCtx (Pt := Pt) Γ)) :
+    (LE (.letE e body)).eval ρ = (LE body).eval (.cons ((LE e).eval ρ) ρ) := rfl
+
+private theorem eval_LE_pair_snd {Γ : KECtx ℓ} {a b : KETy ℓ} (e₁ : Expr EO Γ a)
+    (e₂ : Expr EO Γ b) (ρ : Env (liftCtx (Pt := Pt) Γ)) :
+    ((LE (.pair e₁ e₂)).eval ρ).2 = (LE e₂).eval ρ := rfl
+
+private theorem eval_LE_snd_var0 {Γ : KECtx ℓ} {a b : KETy ℓ} (x : (LT (.prod a b)).denote)
+    (ρ : Env (liftCtx (Pt := Pt) Γ)) :
+    (LE (.snd (.var (.zero : Var (.prod a b :: Γ) _)))).eval (.cons x ρ) = x.2 := rfl
 
 theorem mirBody_eval_rest (S : Setup) (b : QueryBudget) :
     ∀ ρ1, ((LE (mirrorClampedBodyE (ℓ := ℓ) S b)).eval ρ1).2.2.2 =
-      (ρ1.get .zero).1.2.2.2 := fun _ => by
-  simp only [mirrorClampedBodyE, bhE2EMirrorE, eLet, liftE2EExpr, Expr.eval]; rfl
+      (ρ1.get .zero).1.2.2.2 := fun ρ1 => by
+  dsimp only [mirrorClampedBodyE, eLet]
+  rw [eval_LE_letE, eval_LE_pair_snd, eval_LE_snd_var0]
+  dsimp only [bhE2EMirrorE, eLet]
+  rw [eval_LE_letE, eval_LE_pair_snd, eval_LE_pair_snd, eval_LE_pair_snd]; rfl
 
 private theorem kindUniformShp_le_k {ℓ : ℕ} {Pt : Type} (s e k₁ k₂ n₁ n₂ : ℕ)
     (hk : k₁ ≤ k₂) (hn : n₁ ≤ n₂) : ∀ (t : KATy ℓ Pt),
@@ -988,12 +1105,43 @@ private theorem sat_ite {A : KATy ℓ Pt} {s : Shp A}
     SA A s (if c = true then a else b) := by
   cases c <;> assumption
 
-local macro "sat_opt_cons_tac" ho:term "," hxs:term "," hsm:term "," hf:term : tactic =>
-  `(tactic| (split
-             <;> [exact sat_list_mono (Nat.le_succ _) $hsm $hxs;
-                  (rename_i _ hz_eq;
-                   have hz := $ho; erw [hz_eq] at hz;
-                   exact sat_cons_list ($hf hz) (sat_list_mono le_rfl $hsm $hxs))]))
+private theorem sat_LE_caseOpt_cons {a b : KETy ℓ} {Γ : KECtx ℓ} {ρ : Env (lΓ Γ)}
+    {e : Expr EO Γ (.opt a)} {xs : Expr EO Γ (.list b)} {f : Expr EO (a :: Γ) b}
+    {xs' : Expr EO (a :: Γ) (.list b)} {sa : Shp (LT a)} {sb₁ sb₂ : Shp (LT b)} {k : ℕ}
+    (he : SA (.opt (LT a)) sa ((LE e).eval ρ))
+    (hxs : SA (.list (LT b)) (k, sb₁) ((LE xs).eval ρ))
+    (hxs' : ∀ z, (LE xs').eval (.cons z ρ) = (LE xs).eval ρ)
+    (hsm : Shp.Le (LT b) sb₁ sb₂)
+    (hf : ∀ z, SA (LT a) sa z → SA (LT b) sb₂ ((LE f).eval (.cons z ρ))) :
+    SA (.list (LT b)) (k + 1, sb₂)
+      ((LE (.caseOpt e xs (.cons f xs'))).eval ρ) := by
+  dsimp only [liftE2EExpr, Expr.eval]
+  cases h : (LE e).eval ρ with
+  | none => exact sat_list_mono (Nat.le_succ _) hsm hxs
+  | some z =>
+      rw [h] at he; dsimp only
+      rw [hxs' z]; exact sat_cons_list (hf z he) (sat_list_mono le_rfl hsm hxs)
+
+private theorem sat_LE_caseOpt_ite_cons {a b : KETy ℓ} {Γ : KECtx ℓ} {k : ℕ}
+    {sa : Shp (LT a)} {sb₁ sb₂ : Shp (LT b)} {ρ : Env (lΓ Γ)}
+    {e : Expr EO Γ (.opt a)} {xs : Expr EO Γ (.list b)}
+    {cond : Expr EO (a :: Γ) .bool}
+    {f : Expr EO (a :: Γ) b} {xs' : Expr EO (a :: Γ) (.list b)}
+    (he : SA (.opt (LT a)) sa ((LE e).eval ρ))
+    (hxs : SA (.list (LT b)) (k, sb₁) ((LE xs).eval ρ))
+    (hxs' : ∀ z, (LE xs').eval (.cons z ρ) = (LE xs).eval ρ)
+    (hsm : Shp.Le (LT b) sb₁ sb₂)
+    (hf : ∀ z, SA (LT a) sa z → SA (LT b) sb₂ ((LE f).eval (.cons z ρ))) :
+    SA (.list (LT b)) (k + 1, sb₂)
+      ((LE (.caseOpt e xs (.ite cond (.cons f xs') xs'))).eval ρ) := by
+  dsimp only [liftE2EExpr, Expr.eval]
+  cases h : (LE e).eval ρ with
+  | none => exact sat_list_mono (Nat.le_succ _) hsm hxs
+  | some z =>
+      rw [h] at he; dsimp only
+      rw [hxs' z]
+      exact sat_ite (sat_cons_list (hf z he) (sat_list_mono le_rfl hsm hxs))
+        (sat_list_mono (Nat.le_succ _) hsm hxs)
 
 private theorem bhBaseMirrorE_sat {S : Setup} {nIO nInst k : ℕ} {Γ : KECtx ℓ}
     {dsE : Expr EO Γ (e2eMirrorBaseTy S ℓ)}
@@ -1026,26 +1174,27 @@ private theorem bhBaseMirrorE_sat {S : Setup} {nIO nInst k : ℕ} {Γ : KECtx �
   have hmbSendZ := sat_optZipE (sat_kqInitSend? (nIO := nIO) (k := k + 1) (Γ := Γb)
       (kqE := .fst (.snd (.var .zero))) (ρ := ρb) hqS')
     (sat_optSumLeft? (sat_optSumRight? hrR4))
-  dsimp only [bhBaseMirrorE, mbPrins, mbBundles, mbOpks, mbSends, eLet, eCaseOpt,
-    pV, Ext.wk, Ext.refl, Ext.step, bndSpkB, bndPqB, liftE2EExpr, liftVar, Expr.eval, Env.get]
+  dsimp only [bhBaseMirrorE, eLet, eCaseOpt, pV, Ext.wk, Ext.refl, Ext.step]
+  rw [eval_LE_letE]
   refine ⟨?_, ?_, ?_, ?_⟩
-  · dsimp only [Env.get, kqAsInitPrin?, krAsInitPrinResp?, krR1]
-    sat_opt_cons_tac hmbPrinsZ, h1.1, (hsm _),
-      (fun hz => ⟨hz.1, sat_mono (aEnc ℓ Pt) _ _ _ _ (hle17 _ trivial) hz.2.1⟩)
-  · dsimp only [Env.get, kqAsGenSPK?, krAsBundleResp?, kqR1, kqR2, krR1, krR2, krR3, krR4]
-    sat_opt_cons_tac hmbBndZ, h1.2.1, (hsm _),
-      (fun hz => ⟨hz.1, sat_mono (aEnc ℓ Pt) _ _ _ _ (hle17 _ trivial) hz.2.2.2.1,
+  · exact sat_LE_caseOpt_cons hmbPrinsZ h1.1 (fun _ => rfl) (hsm _)
+      (fun _ hz => ⟨hz.1, sat_mono (aEnc ℓ Pt) _ _ _ _ (hle17 _ trivial) hz.2.1⟩)
+  · exact sat_LE_caseOpt_cons hmbBndZ h1.2.1 (fun _ => rfl) (hsm _)
+      (fun _ hz => ⟨hz.1, sat_mono (aEnc ℓ Pt) _ _ _ _ (hle17 _ trivial) hz.2.2.2.1,
         sat_mono (aEnc ℓ Pt) _ _ _ _ (hle17 _ trivial) hz.2.2.2.2.2.2.2.1⟩)
-  · dsimp only [Env.get, kqAsGenOPK?, krAsPkResp?, kqR1, kqR2, kqR3, krR1, krR2]
-    sat_opt_cons_tac hmbOpkZ, h1.2.2.1, (hsm _),
-      (fun hz => ⟨hz.1, sat_mono (aEnc ℓ Pt) _ _ _ _ (hle17 _ trivial) hz.2⟩)
-  · dsimp only [Env.get, krAsHdrResp?, krR1, krR2, krR3, krR4, krR5]
-    sat_opt_cons_tac hmbSendZ, h1.2.2.2,
+  · exact sat_LE_caseOpt_cons hmbOpkZ h1.2.2.1 (fun _ => rfl) (hsm _)
+      (fun _ hz => ⟨hz.1, sat_mono (aEnc ℓ Pt) _ _ _ _ (hle17 _ trivial) hz.2⟩)
+  · exact sat_LE_caseOpt_cons hmbSendZ h1.2.2.2 (fun _ => rfl)
       ⟨hsm _, kindUniformShp_le_k (ℓ := ℓ) (Pt := Pt) (nIO + 500) (nIO + 2 ^ 17) k
-        (k + 1) (2 ^ 32) (2 ^ 32) hk1 le_rfl _, hsm _⟩,
-      (fun hz => ⟨hz.1.1, hz.1.2, sat_mono (aEnc ℓ Pt) (LT cHdrT) (codecShp (2 ^ 17) _)
-          (kindUniformShp 500 (2 ^ 17) (k + 1) (2 ^ 32) _) _
-          (hle17 (LT cHdrT) (by repeat constructor)) hz.2⟩)
+        (k + 1) (2 ^ 32) (2 ^ 32) hk1 le_rfl _, hsm _⟩
+      (fun _ hz => ⟨hz.1.1, hz.1.2, sat_mono (aEnc ℓ Pt) (LT cHdrT) (codecShp (2 ^ 17) _)
+        (kindUniformShp 500 (2 ^ 17) (k + 1) (2 ^ 32) _) _
+        (hle17 (LT cHdrT) (by repeat constructor)) hz.2⟩)
+
+private theorem sat_LE_letE {a b : KETy ℓ} {Γ : KECtx ℓ} {e : Expr EO Γ a}
+    {body : Expr EO (a :: Γ) b} {ρ : Env (lΓ Γ)} {s : Shp (LT b)}
+    (h : SA (LT b) s ((LE body).eval (.cons ((LE e).eval ρ) ρ))) :
+    SA (LT b) s ((LE (.letE e body)).eval ρ) := h
 
 private theorem bhE2EMirrorE_sat {S : Setup} {nIO nInst k : ℕ}
     {Γ : KECtx ℓ} {σE : Expr EO Γ (e2eDrvStateTy S ℓ)}
@@ -1084,28 +1233,15 @@ private theorem bhE2EMirrorE_sat {S : Setup} {nIO nInst k : ℕ}
       ⟨hm1, hsm _⟩,
       kindUniformShp_le_k (ℓ := ℓ) (Pt := Pt) 500 (2 ^ 17) 0 0 0 0 le_rfl le_rfl _,
       trivial, trivial⟩
-  dsimp only [bhE2EMirrorE, drvBase, drvCorrPrins, drvRevSpks, drvConsumedOpks,
-    eLet, eCaseOpt, pV, Ext.wk, Ext.refl, Ext.step, liftE2EExpr, liftVar, Expr.eval, Env.get]
+  dsimp only [bhE2EMirrorE, eLet, eCaseOpt, pV, Ext.wk, Ext.refl, Ext.step]
+  refine sat_LE_letE ?_
   refine ⟨bhBaseMirrorE_sat (S := S) (nIO := nIO) (nInst := nInst) (k := k) (Γ := Γe)
       (ρ := ρe) (dsE := .fst (.fst (.var .zero))) (kqE := .fst (.snd (.var .zero)))
       (krE := .snd (.snd (.var .zero))) h1.1 hqS' hrS', ?_, ⟨?_, ?_⟩, htail⟩
-  · dsimp only [Env.get, kqAsCorruptIK?, krAsCorrResp?, kqR1, krR1, krR2, krR3]
-    sat_opt_cons_tac hcorrZ, h1.2.1, (hsm _), (fun hz => hz.1)
-  · dsimp only [Env.get, kqAsRevealSpkSk?, krAsSpkSkResp?, kqR1, kqR2, kqR3, kqR4,
-      kqR5, kqR6, kqR7, kqR8, kqR9, kqR10, kqR11, kqR12, krR1, krR2, krR3, krR4,
-      krR5, krR6, krR7, krR8, krR9]
-    sat_opt_cons_tac hrevZ, h1.2.2.1.1, (hsm _), (fun hz => hz.1)
-  · dsimp only [Env.get, kqAsAcceptOPK?, kqR1, kqR2, kqR3, kqR4, kqR5, kqR6]
-    cases hacc : (LE (optSumLeft? (optSumRight? (optSumRight? (optSumRight?
-        (optSumRight? (optSumRight? (sumRight? (Γ := Γe) (.fst (.snd (.var .zero))))))))))).eval ρe with
-    | none => exact sat_list_mono hk1 (hsm _) h1.2.2.1.2
-    | some u =>
-        dsimp only [Env.get]
-        have hu : SA _ (codecShp (nIO + 2 ^ 12) _) u := by
-          have h := sat_optSumLeft? hqR6; rw [hacc] at h; exact h
-        exact sat_ite
-          (sat_cons_list ⟨hu.1, hu.2.1, hu.2.2.1⟩ (sat_list_mono le_rfl (hsm _) h1.2.2.1.2))
-          (sat_list_mono hk1 (hsm _) h1.2.2.1.2)
+  · exact sat_LE_caseOpt_cons hcorrZ h1.2.1 (fun _ => rfl) (hsm _) (fun _ hz => hz.1)
+  · exact sat_LE_caseOpt_cons hrevZ h1.2.2.1.1 (fun _ => rfl) (hsm _) (fun _ hz => hz.1)
+  · exact sat_LE_caseOpt_ite_cons (sat_optSumLeft? hqR6) h1.2.2.1.2 (fun _ => rfl) (hsm _)
+      (fun _ hu => ⟨hu.1, hu.2.1, hu.2.2.1⟩)
 
 /-- `Fits`-free mirror output-shape theorem. -/
 theorem mirBody_sat (S : Setup) (hS : SignalPqxdh.SetupFits32 S)
@@ -1133,14 +1269,38 @@ theorem mirBody_sat (S : Setup) (hS : SignalPqxdh.SetupFits32 S)
   have hk1 : k ≤ k + 1 := Nat.le_succ k
   have hsm := fun t => kindUniformShp_le_k (ℓ := ℓ) (Pt := Pt) 500 (2 ^ 17) k
     (k + 1) (2 ^ 32) (2 ^ 32) hk1 le_rfl t
-  dsimp only [mirrorClampedBodyE, drvBase, mbPrins, mbBundles, mbOpks, mbSends,
-    liftE2EExpr, Expr.eval, Env.get]
+  dsimp only [mirrorClampedBodyE]
+  refine sat_LE_letE ?_
+  generalize ((LE (bhE2EMirrorE (S := S) (.fst (.var .zero)) (.fst (.snd (.var .zero)))
+    (.snd (.snd (.var .zero))))).eval ρm) = m0 at hM ⊢
+  dsimp only [drvBase, mbPrins, mbBundles, mbOpks, mbSends, liftE2EExpr, liftVar, Expr.eval, Env.get]
   exact ⟨⟨hM.1.1, sat_ite hM.1.2.1 (sat_list_mono hk1 (hsm _) h1.1.2.1),
     sat_ite hM.1.2.2.1 (sat_list_mono hk1 (hsm _) h1.1.2.2.1), hM.1.2.2.2⟩, hM.2⟩
 
-local macro "fits_optZip_cons" ha:term "," hb:term "," hrest:term : tactic =>
-  `(tactic| (refine ⟨fits_optZipE $ha $hb, ?_⟩;
-             cases (LE (optZipE _ _)).eval _ with | none => trivial | some _ => exact $hrest))
+private theorem fits_LE_letE {w : ℕ} {a b : KETy ℓ} {Γ : KECtx ℓ} {ρ : Env (lΓ Γ)}
+    {e : Expr EO Γ a} {body : Expr EO (a :: Γ) b}
+    (he : exprFitsW w aE (LE e) ρ)
+    (hb : exprFitsW w aE (LE body) (.cons ((LE e).eval ρ) ρ)) :
+    exprFitsW w aE (LE (.letE e body)) ρ := ⟨he, hb⟩
+
+private theorem fits_LE_pair {w : ℕ} {a b : KETy ℓ} {Γ : KECtx ℓ} {ρ : Env (lΓ Γ)}
+    {e₁ : Expr EO Γ a} {e₂ : Expr EO Γ b}
+    (h1 : exprFitsW w aE (LE e₁) ρ) (h2 : exprFitsW w aE (LE e₂) ρ) :
+    exprFitsW w aE (LE (.pair e₁ e₂)) ρ := ⟨h1, h2⟩
+
+private theorem fits_LE_caseOpt_cons {w : ℕ} {a b : KETy ℓ} {Γ : KECtx ℓ} {ρ : Env (lΓ Γ)}
+    {e : Expr EO Γ (.opt a)} {xs : Expr EO Γ (.list b)} {f : Expr EO (a :: Γ) b}
+    {xs' : Expr EO (a :: Γ) (.list b)}
+    (he : exprFitsW w aE (LE e) ρ) (hxs : exprFitsW w aE (LE xs) ρ)
+    (hf : ∀ z, exprFitsW w aE (LE f) (.cons z ρ))
+    (hxs' : ∀ z, exprFitsW w aE (LE xs') (.cons z ρ) ∧
+      Fits w (((LE xs').eval (.cons z ρ)).length + 1)) :
+    exprFitsW w aE (LE (.caseOpt e xs (.cons f xs'))) ρ := by
+  dsimp only [liftE2EExpr, exprFitsW]
+  refine ⟨he, ?_⟩
+  cases (LE e).eval ρ with
+  | none => exact hxs
+  | some z => exact ⟨hf z, (hxs' z).1, (hxs' z).2⟩
 
 private theorem bhBaseMirrorE_fits {S : Setup} {w nIO nInst k : ℕ}
     {Γ : KECtx ℓ} {dsE : Expr EO Γ (e2eMirrorBaseTy S ℓ)}
@@ -1160,14 +1320,27 @@ private theorem bhBaseMirrorE_fits {S : Setup} {w nIO nInst k : ℕ}
   have fR4 := fits_optSumRight? (fits_optSumRight? fR2)
   have fcons : ∀ {α : Type} (xs : List α), xs.length ≤ k → Fits w (xs.length + 1) :=
     fun _ hx => Nat.lt_of_le_of_lt (Nat.succ_le_succ hx) hk
-  dsimp only [bhBaseMirrorE, mbPrins, mbBundles, mbOpks, mbSends, eLet, eCaseOpt,
-    pV, Ext.wk, Ext.refl, Ext.step, bndSpkB, bndPqB, liftE2EExpr, liftVar, exprFitsW, Expr.eval, Env.get]
-  refine ⟨⟨hds, hkq, hkr⟩, ?_, ?_, ?_, ?_⟩
-  · fits_optZip_cons (fits_sumLeft? fB0), (fits_optSumLeft? fR1), ⟨⟨trivial, trivial⟩, trivial, fcons _ h1.1.1⟩
-  · fits_optZip_cons (fits_optSumLeft? fB2), (fits_optSumLeft? fR4), ⟨⟨trivial, trivial, trivial⟩, trivial, fcons _ h1.2.1.1⟩
-  · fits_optZip_cons (fits_optSumLeft? (fits_optSumRight? fB2)), (fits_optSumLeft? fR2), ⟨⟨trivial, trivial⟩, trivial, fcons _ h1.2.2.1.1⟩
-  · fits_optZip_cons (fits_kqInitSend? (Γ := Γb) (kqE := .fst (.snd (.var .zero))) (ρ := ρb) trivial),
-      (fits_optSumLeft? (fits_optSumRight? fR4)), ⟨⟨trivial, trivial, trivial⟩, trivial, fcons _ h1.2.2.2.1⟩
+  dsimp only [bhBaseMirrorE, eLet, eCaseOpt, pV, Ext.wk, Ext.refl, Ext.step]
+  refine fits_LE_letE ⟨hds, hkq, hkr⟩ (fits_LE_pair ?_ (fits_LE_pair ?_ (fits_LE_pair ?_ ?_)))
+  · exact fits_LE_caseOpt_cons (fits_optZipE (fits_sumLeft? fB0) (fits_optSumLeft? fR1))
+      (by simp [mbPrins, liftE2EExpr, exprFitsW])
+      (fun _ => by simp [liftE2EExpr, exprFitsW])
+      (fun _ => ⟨by simp [mbPrins, liftE2EExpr, exprFitsW], fcons _ h1.1.1⟩)
+  · exact fits_LE_caseOpt_cons (fits_optZipE (fits_optSumLeft? fB2) (fits_optSumLeft? fR4))
+      (by simp [mbBundles, liftE2EExpr, exprFitsW])
+      (fun _ => by simp [bndSpkB, bndPqB, liftE2EExpr, exprFitsW])
+      (fun _ => ⟨by simp [mbBundles, liftE2EExpr, exprFitsW], fcons _ h1.2.1.1⟩)
+  · exact fits_LE_caseOpt_cons
+      (fits_optZipE (fits_optSumLeft? (fits_optSumRight? fB2)) (fits_optSumLeft? fR2))
+      (by simp [mbOpks, liftE2EExpr, exprFitsW])
+      (fun _ => by simp [liftE2EExpr, exprFitsW])
+      (fun _ => ⟨by simp [mbOpks, liftE2EExpr, exprFitsW], fcons _ h1.2.2.1.1⟩)
+  · exact fits_LE_caseOpt_cons
+      (fits_optZipE (fits_kqInitSend? (Γ := Γb) (kqE := .fst (.snd (.var .zero))) (ρ := ρb) trivial)
+        (fits_optSumLeft? (fits_optSumRight? fR4)))
+      (by simp [mbSends, liftE2EExpr, exprFitsW])
+      (fun _ => by simp [liftE2EExpr, exprFitsW])
+      (fun _ => ⟨by simp [mbSends, liftE2EExpr, exprFitsW], fcons _ h1.2.2.2.1⟩)
 
 private theorem ite_prop {c : Prop} [Decidable c] {P Q : Prop} (ht : P) (hf : Q) : if c then P else Q := by
   by_cases h : c <;> simp only [h, ↓reduceIte]; exact ht; exact hf
@@ -1192,19 +1365,27 @@ private theorem bhE2EMirrorE_fits {S : Setup} {w nIO nInst k : ℕ}
   have fr9 := fits_optSumRight? (fits_optSumRight? (fits_optSumRight? (fits_optSumRight? (fits_optSumRight? (fits_optSumRight? fr3)))))
   have fcons : ∀ {α : Type} (xs : List α), xs.length ≤ k → Fits w (xs.length + 1) :=
     fun _ hx => Nat.lt_of_le_of_lt (Nat.succ_le_succ hx) hk
-  dsimp only [bhE2EMirrorE, drvBase, drvCorrPrins, drvRevSpks, drvConsumedOpks,
-    eLet, eCaseOpt, orE, isSomeE, pV, Ext.wk, Ext.refl, Ext.step, liftE2EExpr, liftVar, exprFitsW, Expr.eval, Env.get]
-  refine ⟨⟨hσ, hkq, hkr⟩, bhBaseMirrorE_fits (S := S) (nIO := nIO) (nInst := nInst) (k := k) (Γ := Γe) (ρ := ρe) hk h1.1,
-    ?_, ⟨?_, ?_⟩, trivial⟩
-  · fits_optZip_cons (fits_optSumLeft? fq1), (fits_optSumLeft? fr3), ⟨trivial, trivial, fcons _ h1.2.1.1⟩
-  · fits_optZip_cons (fits_optSumRight? fq12), (fits_optSumRight? fr9), ⟨trivial, trivial, fcons _ h1.2.2.1.1.1⟩
-  · refine ⟨fits_optSumLeft? fq6, ?_⟩
+  dsimp only [bhE2EMirrorE, eLet, eCaseOpt, pV, Ext.wk, Ext.refl, Ext.step]
+  refine fits_LE_letE ⟨hσ, hkq, hkr⟩
+    (fits_LE_pair (bhBaseMirrorE_fits (S := S) (nIO := nIO) (nInst := nInst) (k := k) (Γ := Γe) (ρ := ρe) hk h1.1)
+      (fits_LE_pair ?_ (fits_LE_pair (fits_LE_pair ?_ ?_) (by simp [liftE2EExpr, exprFitsW]))))
+  · exact fits_LE_caseOpt_cons (fits_optZipE (fits_optSumLeft? fq1) (fits_optSumLeft? fr3))
+      (by simp [drvCorrPrins, liftE2EExpr, exprFitsW])
+      (fun _ => by simp [liftE2EExpr, exprFitsW])
+      (fun _ => ⟨by simp [drvCorrPrins, liftE2EExpr, exprFitsW], fcons _ h1.2.1.1⟩)
+  · exact fits_LE_caseOpt_cons (fits_optZipE (fits_optSumRight? fq12) (fits_optSumRight? fr9))
+      (by simp [drvRevSpks, liftE2EExpr, exprFitsW])
+      (fun _ => by simp [liftE2EExpr, exprFitsW])
+      (fun _ => ⟨by simp [drvRevSpks, liftE2EExpr, exprFitsW], fcons _ h1.2.2.1.1.1⟩)
+  · dsimp only [liftE2EExpr, exprFitsW]
+    refine ⟨fits_optSumLeft? fq6, ?_⟩
     cases (LE (kqAsAcceptOPK? _)).eval _ with
-    | none => trivial
+    | none => simp [drvConsumedOpks, liftE2EExpr, exprFitsW]
     | some u =>
         have fr0' : exprFitsW w aE (LE (.snd (.snd (.var (.succ .zero))) : Expr EO (_ :: Γe) (.sum _ _))) (.cons u ρe) := trivial
         have fr7' := fits_optSumRight? (fits_optSumRight? (fits_optSumRight?
           (fits_optSumRight? (fits_optSumRight? (fits_optSumRight? (fits_sumRight? fr0'))))))
+        dsimp only [orE, isSomeE, drvConsumedOpks, liftE2EExpr, exprFitsW]
         refine ⟨⟨⟨fits_optSumLeft? fr7', by cases (LE _).eval _ <;> trivial⟩,
           ⟨fits_optSumLeft? (fits_optSumRight? fr7'), by cases (LE _).eval _ <;> trivial⟩⟩, ?_⟩
         exact ite_prop ⟨⟨trivial, trivial, trivial⟩, trivial, fcons _ h1.2.2.1.2.1⟩ trivial
@@ -1360,6 +1541,96 @@ private theorem kindReachSem_succ {b : QueryBudget} {qStart qTot m : ℕ}
     fun d hd gs hgs0 => ⟨ghostSnapWFW_mono hk (hgs d hd gs hgs0).1,
       ghostSnapWFW_mono hk (hgs d hd gs hgs0).2⟩, hlen, htr⟩
 
+private theorem envGet_zero {S₀ : Sig} {a : Ty S₀} {Γ : List (Ty S₀)} (ρ : Env (a :: Γ)) :
+    ρ.get .zero = envHd ρ := by cases ρ; rfl
+
+private theorem envGet_succ {S₀ : Sig} {a b : Ty S₀} {Γ : List (Ty S₀)} (ρ : Env (a :: Γ))
+    (v : Var Γ b) : ρ.get (.succ v) = (envTl ρ).get v := by cases ρ; rfl
+
+private theorem kindHandleSemNF_mirror
+    {b : QueryBudget} {qStart qTot m : ℕ}
+    {Γ : KACtx ℓ Pt} {condE : Expr (KAOp ℓ MP) Γ .bool}
+    {kQE : Expr (KAOp ℓ MP) Γ (kQT S ℓ Pt)}
+    {drvE : Expr (KAOp ℓ MP) (kRT ℓ Pt :: Γ) (drvTy S ℓ Pt)}
+    {mirE : Expr (KAOp ℓ MP) (kRT ℓ Pt :: Γ) (drvTy S ℓ Pt)}
+    {sessE : Expr (KAOp ℓ MP) (kRT ℓ Pt :: Γ) (.list (sessHTy ℓ Pt))}
+    {stE : Expr (KAOp ℓ MP) Γ (.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt)))}
+    (hkQ : ExprOps IsPureE2EOp kQE) (hmirP : ExprOps IsPureE2EOp mirE)
+    (hsess : ExprOps IsPureE2EOp sessE) (hst : ExprOps IsPureE2EOp stE)
+    (hmirRest : ∀ ρ, (mirE.eval ρ).2.2.2 = (drvE.eval ρ).2.2.2)
+    {P : Env Γ → Prop}
+    (hP1 : ∀ ρ, P ρ → m < qTot ∧ KindReachSem S ℓ b qStart qTot (m + 1) (stE.eval ρ))
+    (hP2 : ∀ (ρ : Env (kRT ℓ Pt :: Γ)), P (envTl ρ) →
+      (drvE.eval ρ, sessE.eval ρ) = stE.eval (envTl ρ)) :
+    KSuppNF S ℓ MP w hw (kAP) P
+      (.ite condE
+        (.bind (Comp.query (I := e2eKeyIndTargetIface S ℓ Pt) .keyInd kQE)
+          (.ret (.pair (.inl (.inl .v0)) (.pair mirE sessE))))
+        (.ret (.pair (.inl (.inl (.inl .unit))) stE)))
+      (fun _ y => KindAnsSemH S ℓ qTot m y.1 ∧ KindReachSem S ℓ b qStart qTot m y.2) := by
+  refine KSuppNF.ite_gen condE ?_ ?_
+  · refine KSuppNF.bind (KSuppNF.query_keyInd (R := fun _ _ => True) kQE hkQ
+      fun _ _ _ _ => trivial) ?_
+    refine KSuppNF.ret_pure _ ?_ ?_
+    · exact ⟨trivial, hmirP, hsess⟩
+    · intro ρ hp
+      refine ⟨trivial, ?_⟩
+      have h' := kindReachSem_succ (hP1 (envTl ρ) hp.1).2
+      rw [← hP2 ρ hp.1] at h'
+      unfold KindReachSem at h' ⊢
+      dsimp only [Expr.eval]
+      rw [hmirRest ρ]; exact h'
+  · exact KSuppNF.ret_pure _ (by dsimp only [ExprOps]; exact ⟨trivial, hst⟩) fun ρ hp =>
+      ⟨trivial, kindReachSem_succ (hP1 ρ hp).2⟩
+
+private theorem kindHandleSemNF_startSpk
+    {TrackInv : ℕ → Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge.KemFailSessionTrack
+      MP.sp.C.F _root_.CryptoVerification.E2E.Bytes → Prop}
+    (smStep : HaltedLocalSmKindStepInst S ℓ Pt MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT TrackInv)
+    (b bOn : QueryBudget) (qStart qTot m : ℕ)
+    (hbOn : bOn.q_total ≤ min b.q_on b.q_total)
+    (hFin : bOn.q_total ≤ min b.q_on b.q_total → ∀ Γ' : KACtx ℓ Pt,
+      KESuppNF S ℓ MP w hw (kAP) (Γ := fsCtx S ℓ Pt Γ')
+        (fun ρ => m < qTot ∧
+          KindReachSem S ℓ b qStart qTot (m + 1) (ρ.get (.succ (.succ (.succ (.succ .zero))))).1 ∧
+          (bEnc (rDec (ρ.get (.succ .zero)))).length ≤ cap ∧
+          (bEnc (rDec (ρ.get (.succ (.succ .zero))))).length ≤ cap)
+        (finishStartSpkHaltedClampedE (S := S) (ℓ := ℓ) (Pt := Pt) (P := MP.P) (C := MP.sp.C)
+          (K := MP.sp.K) (decT := MP.sp.decT) (encT := MP.sp.encT) bOn qStart
+          (.some (drvBitE (.fst (.fst .v4)))) (.fst .v4) (.snd .v4) .v2 .v1 .v0)
+        (fun _ y => KindReachSem S ℓ b qStart qTot m y.2))
+    {Γ : KACtx ℓ Pt}
+    (P : Env (sidT (ℓ := ℓ) (Pt := Pt) S :: Ty.sum (kQT S ℓ Pt) (sidT (ℓ := ℓ) (Pt := Pt) S) ::
+      .prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt)) :: Γ) → Prop)
+    (hP : ∀ ρ, P ρ → m < qTot ∧ KindReachSem S ℓ b qStart qTot (m + 1) (ρ.get (.succ (.succ .zero)))) :
+    KSuppNF S ℓ MP w hw (kAP) P
+      (.bind (kindStartStepHaltedC (mkKindSubprogramsHaltedClamped smStep bOn) bOn qStart Expr.v2 Expr.v0)
+        (.ret (.pair (.inl (.inr (.fst .v0))) (.snd .v0))))
+      (fun _ y => KindAnsSemH S ℓ qTot m y.1 ∧ KindReachSem S ℓ b qStart qTot m y.2) := by
+  dsimp only [kindStartStepHaltedC, mkKindSubprogramsHaltedClamped]
+  refine KSuppNF.bind (Ra := fun _ (y : (Ty.prod (.opt .nat)
+        (Ty.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt)))).denote) =>
+        KindReachSem S ℓ b qStart qTot m y.2) ?_
+      (KSuppNF.ret_pure _ (by simp [ExprOps, Expr.v0]) fun ρ hp => by
+        simp only [Expr.eval, Expr.v0, envGet_zero]; exact ⟨trivial, hp.2⟩)
+  refine KSuppNF.bind (Ra := fun _ (y : (Ty.prod (Ty.prod (drvTy S ℓ Pt)
+      (.list (sessHTy ℓ Pt))) (sidT (ℓ := ℓ) (Pt := Pt) S)).denote) =>
+      m < qTot ∧ KindReachSem S ℓ b qStart qTot (m + 1) y.1)
+    (KSuppNF.ret_pure _ (by simp [ExprOps, Expr.v0, Expr.v2]) fun ρ hp => hP ρ hp) ?_
+  refine KSuppNF.caseOpt_gen _ (KSuppNF.ret_pure _ (by simp [ExprOps, Expr.v0]) fun ρ hp => by
+      simp only [Expr.eval, Expr.v0, envGet_zero]; exact kindReachSem_succ hp.2.2) ?_
+  refine KSuppNF.bind (KSuppNF.query_keyInd (R := fun _ y => (bEnc (rDec y)).length ≤ cap) _
+    (by simp [mkAtomicTestSessionE, ExprOps, Expr.v1]) fun _ _ _ hy => hy) ?_
+  refine KSuppNF.ite_gen _ ?_ (KSuppNF.ret_pure _ (by simp [ExprOps, Expr.v2]) fun ρ hp => by
+    simp only [Expr.eval, Expr.v2, envGet_succ, envGet_zero]; exact kindReachSem_succ hp.1.2.2)
+  refine KSuppNF.bind (KSuppNF.query_keyInd (R := fun _ y => (bEnc (rDec y)).length ≤ cap) _
+    (by simp [mkAtomicRevealSpkSkE, ExprOps, Expr.v1]) fun _ _ _ hy => hy) ?_
+  refine KSuppNF.bind (KSuppNF.sample_pure (R := fun _ _ => True) _ _
+    (by simp [ExprOps]) fun _ _ _ _ => trivial) ?_
+  refine (hFin hbOn _).conseq (fun ρ hp => ?_) fun _ _ _ h => h
+  simp only [envGet_succ, envGet_zero]
+  exact ⟨hp.1.1.1.2.1, hp.1.1.1.2.2, hp.1.2, hp.1.1.2⟩
+
 /-- NF semantic triple of the whole halted handle. -/
 theorem kindHandleSemNF
     {TrackInv : ℕ → Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge.KemFailSessionTrack
@@ -1395,61 +1666,31 @@ theorem kindHandleSemNF
         Qh (ρ.get (.succ .zero)))
       (kindHandleHalted (mkKindSubprogramsHaltedClamped smStep bOn) bH qStart qDR qep)
       (fun _ y => KindAnsSemH S ℓ qTot m y.1 ∧ KindReachSem S ℓ b qStart qTot m y.2) := by
-  dsimp only [kindHandleHalted, kindStartStepHaltedC, mkKindSubprogramsHaltedClamped]
+  dsimp only [kindHandleHalted]
   refine KSuppNF.caseSum_pure _ (by simp [ExprOps, Expr.v1]) ?_ ?_
   · refine KSuppNF.caseSum_pure _ (by simp [ExprOps, Expr.v0]) ?_ ?_
-    · refine KSuppNF.ite_gen _ ?_ ?_
-      · refine KSuppNF.bind (KSuppNF.query_keyInd (R := fun _ _ => True) _
-          (by simp [ExprOps, Expr.v0]) fun _ _ _ _ => trivial) ?_
-        refine KSuppNF.ret_pure _ ?_ ?_
-        · simp only [ExprOps, Expr.v0, Expr.v1, Expr.v3, true_and, and_true]
-          exact mirrorClampedE_pure _ _ _ _ (by simp [ExprOps]) (by simp [ExprOps]) (by simp [ExprOps])
-        · intro ρ hp
-          rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩
-          simp only [envTl_cons, envHd_cons] at hp
-          refine ⟨trivial, ?_⟩
-          have h' := kindReachSem_succ hp.1.1.1.2.1
-          unfold KindReachSem at h' ⊢
-          dsimp only [Expr.eval, Expr.v0, Expr.v1, Expr.v3, Env.get]
-          rw [mirrorClampedE_rest _ _ _ _ _]; exact h'
-      · refine KSuppNF.ret_pure _ (by simp [ExprOps, Expr.v2]) fun ρ hp => by
-          rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩
-          simp only [envTl_cons, envHd_cons] at hp
-          exact ⟨trivial, kindReachSem_succ hp.1.1.2.1⟩
-    · refine KSuppNF.bind (Ra := fun _ (y : (Ty.prod (.opt .nat)
-          (Ty.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt)))).denote) =>
-          KindReachSem S ℓ b qStart qTot m y.2) ?_
-        (KSuppNF.ret_pure _ (by simp [ExprOps, Expr.v0]) fun ρ hp => by
-          rcases ρ with _ | ⟨_, _⟩; exact ⟨trivial, hp.2⟩)
-      refine KSuppNF.bind (Ra := fun _ (y : (Ty.prod (Ty.prod (drvTy S ℓ Pt)
-          (.list (sessHTy ℓ Pt))) (sidT (ℓ := ℓ) (Pt := Pt) S)).denote) =>
-          m < qTot ∧ KindReachSem S ℓ b qStart qTot (m + 1) y.1)
-        (KSuppNF.ret_pure _ (by simp [ExprOps, Expr.v0, Expr.v2]) fun ρ hp => by
-          rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩
-          simp only [envTl_cons, envHd_cons] at hp; exact ⟨hp.1.1.1, hp.1.1.2.1⟩) ?_
-      refine KSuppNF.caseOpt_gen _ (KSuppNF.ret_pure _ (by simp [ExprOps, Expr.v0]) fun ρ hp => by
-          rcases ρ with _ | ⟨_, _⟩; exact kindReachSem_succ hp.2.2) ?_
-      refine KSuppNF.bind (KSuppNF.query_keyInd (R := fun _ y => (bEnc (rDec y)).length ≤ cap) _
-        (by simp [mkAtomicTestSessionE, ExprOps, Expr.v1]) fun _ _ _ hy => hy) ?_
-      refine KSuppNF.ite_gen _ ?_ (KSuppNF.ret_pure _ (by simp [ExprOps, Expr.v2]) fun ρ hp => by
-        rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩; exact kindReachSem_succ hp.1.2.2)
-      refine KSuppNF.bind (KSuppNF.query_keyInd (R := fun _ y => (bEnc (rDec y)).length ≤ cap) _
-        (by simp [mkAtomicRevealSpkSkE, ExprOps, Expr.v1]) fun _ _ _ hy => hy) ?_
-      refine KSuppNF.bind (KSuppNF.sample_pure (R := fun _ _ => True) _ _
-        (by simp [ExprOps]) fun _ _ _ _ => trivial) ?_
-      refine (hFin hbOn _).conseq (fun ρ hp => ?_) fun _ _ _ h => h
-      rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩
-      exact ⟨hp.1.1.1.2.1, hp.1.1.1.2.2, hp.1.2, hp.1.1.2⟩
+    · refine kindHandleSemNF_mirror (b := b) (qStart := qStart) (qTot := qTot) (m := m)
+        (kQE := .v0) (drvE := .fst .v3) (sessE := .snd .v3) (stE := .v2)
+        (by simp [ExprOps, Expr.v0])
+        (mirrorClampedE_pure _ _ _ _ (by simp [ExprOps, Expr.v3]) (by simp [ExprOps, Expr.v1])
+          (by simp [ExprOps, Expr.v0]))
+        (by simp [ExprOps, Expr.v3]) (by simp [ExprOps, Expr.v2])
+        (fun ρ => mirrorClampedE_rest _ _ _ _ ρ)
+        (fun ρ hp => by simp only [Expr.eval, Expr.v2, envGet_succ]; exact ⟨hp.1.1.1, hp.1.1.2.1⟩)
+        (fun ρ _ => by simp only [Expr.eval, Expr.v2, Expr.v3, envGet_succ, envGet_zero])
+    · exact kindHandleSemNF_startSpk smStep b bOn qStart qTot m hbOn hFin _
+        (fun ρ hp => by simp only [envGet_succ]; exact ⟨hp.1.1.1, hp.1.1.2.1⟩)
   · refine KSuppNF.bind (Ra := fun _ (y : (Ty.prod (atomicSmRT ℓ Pt)
         (Ty.prod (drvTy S ℓ Pt) (.list (sessHTy ℓ Pt)))).denote) =>
         KindReachSem S ℓ b qStart qTot m y.2 ∧ KindAnsSemSm ℓ qTot m y.1)
       (((hStep _).and (hStepAns _)).conseq ?_ fun _ _ _ h => h)
       (KSuppNF.ret_pure _ (by simp [ExprOps, Expr.v0]) fun ρ hp => by
-        rcases ρ with _ | ⟨_, _⟩; exact ⟨hp.2.2, hp.2.1⟩)
+        cases ρ with | cons _ _ => dsimp only [Expr.eval, Expr.v0, Env.get, envHd, KindAnsSemH]; exact ⟨hp.2.2, hp.2.1⟩)
     intro ρ hp
-    rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩
-    simp only [envTl_cons, envHd_cons] at hp
-    obtain ⟨⟨hm, hR, hQ⟩, hq⟩ := hp; exact ⟨hm, hR, hq ▸ hQ⟩
+    cases ρ with | cons a ρ1 =>
+      cases ρ1 with | cons b ρ2 =>
+        cases ρ2 with | cons c ρ3 =>
+          obtain ⟨⟨hm, hR, hQ⟩, hq⟩ := hp; exact ⟨hm, hR, hq ▸ hQ⟩
 end ReachSemV2
 
 /-! ## §6. `isZeroWork` & `KEOK` Combinators -/
@@ -1465,7 +1706,11 @@ section ZeroWorkAndKEOK
       isZeroWork a && isZeroWork b
   | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c =>
       isZeroWork a && isZeroWork b && isZeroWork c
-  | _, _, _ => false
+  | _, _, .nat (_ + 1) | _, _, .add _ _ | _, _, .sub _ _ | _, _, .mulK _ _
+  | _, _, .divK _ _ | _, _, .modK _ _ | _, _, .lt _ _ | _, _, .cons _ _
+  | _, _, .take _ _ | _, _, .appendL _ _ _ | _, _, .findB _ _ _ | _, _, .anyB _ _ _
+  | _, _, .mapB _ _ _ | _, _, .foldrB _ _ _ _ | _, _, .tget _ _ | _, _, .tset _ _ _
+  | _, _, .op _ _ => false
 
 theorem isZeroWork_noOps {S₀ : Sig} {O : Ops S₀} :
     ∀ {Γ : List (Ty S₀)} {t : Ty S₀} (e : Expr O Γ t),
@@ -1882,10 +2127,10 @@ theorem PureBnd.caseOpt {Γ : ACtx} {a t : ATy} {ee : AE Γ (.opt a)} {en : AE �
   cases hev0 : ee.eval ρ with
   | none =>
       have h2 := hn.2 ρ ⟨hP, hev0⟩; dsimp only [pureifyExpr, exprUnInl] at h2
-      exact ⟨⟨h1.1, h2.1⟩, by have := h1.2; have := h2.2; dsimp only [Option.elim]; omega⟩
+      exact ⟨⟨h1.1, h2.1⟩, Nat.add_le_add h1.2 (h2.2.trans (Nat.le_max_left _ _))⟩
   | some x =>
       have h2 := hs.2 (.cons x ρ) ⟨hP, hev0⟩; dsimp only [pureifyExpr, exprUnInl] at h2
-      exact ⟨⟨h1.1, h2.1⟩, by have := h1.2; have := h2.2; dsimp only [Option.elim]; omega⟩
+      exact ⟨⟨h1.1, h2.1⟩, Nat.add_le_add h1.2 (h2.2.trans (Nat.le_max_right _ _))⟩
 
 theorem PureBnd.caseSum {Γ : ACtx} {a b t : ATy} {ee : AE Γ (.sum a b)}
     {el : AE (a :: Γ) t} {er : AE (b :: Γ) t} {P : Env Γ → Prop} {Be Bl Br : ℕ} (he : PB ee P Be)
@@ -1898,10 +2143,10 @@ theorem PureBnd.caseSum {Γ : ACtx} {a b t : ATy} {ee : AE Γ (.sum a b)}
   cases hev0 : ee.eval ρ with
   | inl x =>
       have h2 := hl.2 (.cons x ρ) ⟨hP, hev0⟩; dsimp only [pureifyExpr, exprUnInl] at h2
-      exact ⟨⟨h1.1, h2.1⟩, by have := h1.2; have := h2.2; dsimp only [Sum.elim]; omega⟩
+      exact ⟨⟨h1.1, h2.1⟩, Nat.add_le_add h1.2 (h2.2.trans (Nat.le_max_left _ _))⟩
   | inr y =>
       have h2 := hr.2 (.cons y ρ) ⟨hP, hev0⟩; dsimp only [pureifyExpr, exprUnInl] at h2
-      exact ⟨⟨h1.1, h2.1⟩, by have := h1.2; have := h2.2; dsimp only [Sum.elim]; omega⟩
+      exact ⟨⟨h1.1, h2.1⟩, Nat.add_le_add h1.2 (h2.2.trans (Nat.le_max_right _ _))⟩
 
 theorem PureBnd.atomicOp (hWin : RAMWordWindow w) {Γ : ACtx} (o : AtomicPureOp)
     (a : AE Γ ((POp).dom o)) {P : Env Γ → Prop} {Ba Bo : ℕ} (ha : PB a P Ba)

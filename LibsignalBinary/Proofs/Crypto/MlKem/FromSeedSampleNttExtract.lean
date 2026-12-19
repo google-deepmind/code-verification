@@ -42,6 +42,7 @@ import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopDefs
 meta import GeneratedLean.CryptoAtoms
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 meta import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopKeccakBase
+meta import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
 
 /-!
 # `FromSeed` `SampleNTT` Initial Rate Unpacking & Sponge `MetaM` Helpers (`FromSeedSampleNttExtract`)
@@ -181,6 +182,36 @@ theorem shift_end (pl : LinkPlacement) (idx s d t : Nat) (bs : List (BitVec 8)) 
   subst h; change (pl.atomAddr generateKeypairAtom.id + BitVec.ofNat 64 s) + BitVec.ofNat 64 d = _
   rw [BitVec.add_assoc, ← BitVec.ofNat_add]
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private def unpackWinBytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x198c 0x5f4
+
+private theorem unpackWinBytes_eq :
+    unpackWinBytes = (generateKeypairAtom.bytes.drop 0x198c).take 0x5f4 :=
+  fast_slice_eq rfl rfl
+
+private theorem unpackWin_slice_eq {sub : List (BitVec 8)} {start len : Nat}
+    (hge : 0x198c ≤ start := by decide)
+    (hbnd : start - 0x198c + len ≤ 0x5f4 := by decide)
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub
+      (AtomSep.Process.fastDropBytes (start - 0x198c) unpackWinBytes)).isSome = true := by rfl) :
+    sub = (generateKeypairAtom.bytes.drop start).take len := by
+  have hsub := fast_slice_eq (xs := unpackWinBytes) (start := start - 0x198c) (len := len) hlen hm
+  rw [unpackWinBytes_eq, List.drop_take, List.drop_drop, List.take_take,
+      Nat.min_eq_left (by omega), show 0x198c + (start - 0x198c) = start by omega] at hsub
+  exact hsub
+
 private def u0Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x198c 0x100
 private def u1Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x1a8c 0x100
 private def u2Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x1b8c 0x100
@@ -188,12 +219,12 @@ private def u3Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Gener
 private def u4Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x1d8c 0x100
 private def u5Bytes : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom 0x1e8c 0xf4
 
-private theorem cal_u0 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 370 u0Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x198c#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 370) (start := 0x198c) (len := 0x100) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide +kernel))
-private theorem cal_u1 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 371 u1Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x1a8c#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 371) (start := 0x1a8c) (len := 0x100) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide +kernel))
-private theorem cal_u2 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 372 u2Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x1b8c#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 372) (start := 0x1b8c) (len := 0x100) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide +kernel))
-private theorem cal_u3 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 373 u3Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x1c8c#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 373) (start := 0x1c8c) (len := 0x100) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide +kernel))
-private theorem cal_u4 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 374 u4Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x1d8c#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 374) (start := 0x1d8c) (len := 0x100) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide +kernel))
-private theorem cal_u5 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 375 u5Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x1e8c#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 375) (start := 0x1e8c) (len := 0xf4) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide +kernel))
+private theorem cal_u0 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 370 u0Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x198c#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 370) (start := 0x198c) (len := 0x100) unpackWin_slice_eq (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
+private theorem cal_u1 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 371 u1Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x1a8c#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 371) (start := 0x1a8c) (len := 0x100) unpackWin_slice_eq (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
+private theorem cal_u2 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 372 u2Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x1b8c#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 372) (start := 0x1b8c) (len := 0x100) unpackWin_slice_eq (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
+private theorem cal_u3 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 373 u3Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x1c8c#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 373) (start := 0x1c8c) (len := 0x100) unpackWin_slice_eq (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
+private theorem cal_u4 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 374 u4Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x1d8c#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 374) (start := 0x1d8c) (len := 0x100) unpackWin_slice_eq (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
+private theorem cal_u5 (pl : LinkPlacement) : FromSeedLoadedCtx pl ⊢ CodeAtomLoaded (subAtom 375 u5Bytes) (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x1e8c#64)) := (ctx_genKp pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 375) (start := 0x1e8c) (len := 0xf4) unpackWin_slice_eq (by decide) (by decide) (by decide) (by rw [generateKeypairAtom_len]; omega) (by decide))
 
 section KpExtractMeta
 open Lean Meta Elab Tactic
@@ -207,6 +238,11 @@ open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedKpMatch (
   proveSepPermFast kp_cast_entails findRegsRbKp? expandStackDefKp collectSepAtomsKp
   parsePtsTo128Kp? rewriteTreeKpFast
 )
+
+private meta def proveSepPermFastNLogN (lhs rhs : Expr) : MetaM Expr := do
+  if let some hEq ← AtomSep.SepTacImpl.proveSepPermEq lhs rhs then
+    return mkApp3 (mkConst ``AtomSep.Entails.of_eq) lhs rhs hEq
+  proveSepPermFast lhs rhs
 
 meta def kpInitRateSpecs : Array (Nat × Nat × Nat) := #[
   (0, 10032, 16), (0, 10048, 16), (0, 10064, 16), (0, 10080, 16), (0, 10096, 16), (0, 10112, 16), (0, 10128, 16), (0, 10144, 16), (0, 10160, 16),
@@ -239,7 +275,7 @@ meta def runSplitRateUninitKp (sp : Expr) (startOff totalSz : Nat) (specs : Arra
           if offN == startOff then targetAtom? := some a; continue
       others := others.push a
     let some uAtom := targetAtom? | throwError m!"runSplitRateUninitKp: missing ptsToUninit at {startOff}"
-    let pulled := mkSepChainI (#[uAtom] ++ others); let hPerm ← proveSepPermFast preActual pulled
+    let pulled := mkSepChainI (#[uAtom] ++ others); let hPerm ← proveSepPermFastNLogN preActual pulled
     let (splitChain, hSplit) ← splitUninitSpecsAux sp specs 0 startOff totalSz
     let restChain := mkSepChainI others; let finalPre := mkApp2 (mkConst ``AtomSep.sepConj) splitChain restChain
     let hMono := mkAppN (mkConst ``AtomSep.sepConj_mono_left) #[uAtom, splitChain, restChain, hSplit]
@@ -268,7 +304,7 @@ elab "kp_with_sub" ppSpace hCalStx:term:max : tactic => withMainContext do
       others := others.push a
     let some cAtom := ctxAtom? | throwError "kp_with_sub: missing FromSeedLoadedCtx"
     let restChain := mkSepChainI others; let pulled := mkApp2 (mkConst ``AtomSep.sepConj) cAtom restChain
-    let hPerm ← proveSepPermFast preActual pulled; let dupPair := mkApp2 (mkConst ``AtomSep.sepConj) cAtom subLoaded
+    let hPerm ← proveSepPermFastNLogN preActual pulled; let dupPair := mkApp2 (mkConst ``AtomSep.sepConj) cAtom subLoaded
     let hDup ← mkAppM ``dup_kp_ctx #[hCal]; let midPre := mkApp2 (mkConst ``AtomSep.sepConj) dupPair restChain
     let hMono := mkAppN (mkConst ``AtomSep.sepConj_mono_left) #[ctxExpr, dupPair, restChain, hDup]
     let hFull := mkAppN (mkConst ``AtomSep.Entails.trans) #[preActual, pulled, midPre, hPerm, hMono]
@@ -279,11 +315,11 @@ elab "kp_with_sub" ppSpace hCalStx:term:max : tactic => withMainContext do
 elab "sponge_drop_rej_kp_sub" : tactic => runDropCodeAtom ``rejKpSubAtom
 
 elab "kp_focus_offs_ext" ppSpace spStx:term:max ppSpace "[" offsStx:num,* "]" : tactic =>
-  runFocusOffs proveSepPermFast (fun ac => ac.isAppOfArity ``CodeAtomLoaded 2 &&
+  runFocusOffs proveSepPermFastNLogN (fun ac => ac.isAppOfArity ``CodeAtomLoaded 2 &&
     (ac.getArg! 0).cleanupAnnotations.isAppOfArity ``Ntt768SimdBase.subAtom 2) spStx (offsStx.getElems.map (·.getNat))
 
 elab "kp_focus_with_ctx" ppSpace spStx:term:max ppSpace "[" offsStx:num,* "]" : tactic =>
-  runFocusOffs proveSepPermFast (fun ac => ac.isAppOfArity ``FromSeedLoadedCtx 1 ||
+  runFocusOffs proveSepPermFastNLogN (fun ac => ac.isAppOfArity ``FromSeedLoadedCtx 1 ||
     ac.isAppOfArity ``CodeAtomLoaded 2) spStx (offsStx.getElems.map (·.getNat))
 
 meta partial def buildFreeChainAuxKp (sp rRest : Expr) (items : Array (Nat × Nat × Expr × Expr))
@@ -330,7 +366,7 @@ elab "kp_free_range" ppSpace spStx:term:max ppSpace loStx:num ppSpace hiStx:num 
       if cur != hi then throwError m!"kp_free_range: ended at {cur} != {hi}"
       let keepChain := mkSepChainI keep; let totalSz := hi - lo
       let (canonChain, hBupd) ← buildFreeChainAuxKp sp keepChain sorted 0 totalSz
-      let hPerm ← proveSepPermFast preActual canonChain
+      let hPerm ← proveSepPermFastNLogN preActual canonChain
       let finalUninit := mkApp2 (mkConst ``AtomSep.ptsToUninit) (← mkCanonSpOff sp lo) (mkNatLit totalSz)
       let finalPre := mkApp2 (mkConst ``AtomSep.sepConj) finalUninit keepChain
       let hUpdFull := mkAppN (mkConst ``AtomSep.Entails.trans)
@@ -369,7 +405,7 @@ elab "kp_match_exit" ppSpace spStx:term:max ppSpace stackId:ident ppSpace target
               try (dsimp only [unpackInitRegs, kpRefillRegs]; simp only [add_eq_hadd, BitVec.add_assoc]; rfl))) eqG
             remGoals := remGoals ++ subGs
         else remGoals := remGoals ++ [eqG]
-      let hPermRaw ← proveSepPermFast preNorm targetUnf
+      let hPermRaw ← proveSepPermFastNLogN preNorm targetUnf
       let hPerm := mkApp3 (mkConst ``kp_cast_entails) preNorm targetPre hPermRaw
       let hFull := mkAppN (mkConst ``AtomSep.Entails.trans) #[preActual, preNorm, targetPre, hNorm, hPerm]
       let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit pc targetPre post)
@@ -378,6 +414,262 @@ elab "kp_match_exit" ppSpace spStx:term:max ppSpace stackId:ident ppSpace target
 end KpExtractMeta
 
 /-! ## 3. Initial 1512-Byte Rate Unpacking (`step_kp_unpack_init`, `+0x198c -> +0x1f90`) -/
+
+private theorem reaches_uninit16_to_vec {onExit : ProcessOutcome → Prop} {pc addr : BitVec 64}
+    {P : SepProp} {post : BitVec 64 → SepProp}
+    (h : ∀ v : BitVec 128, Reaches onExit pc (ptsTo addr .full (leBytes128 v) ∗ P) post) :
+    Reaches onExit pc (ptsToUninit addr 16 ∗ P) post :=
+  AtomSep.Reaches.materialize_uninit addr 16 fun bs hbs => by
+    have hle : leBytes128 (Arm64.word128OfBytesLE bs 0) = bs := by
+      rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
+          List.take_of_length_le (Nat.le_of_eq hbs)]
+    simpa only [hle] using h (Arm64.word128OfBytesLE bs 0)
+
+private def uninit16Chain : List (BitVec 64) → SepProp
+  | [] => AtomSep.emp
+  | [a] => ptsToUninit a 16
+  | a :: b :: rest => ptsToUninit a 16 ∗ uninit16Chain (b :: rest)
+
+private def vec128ChainAt (f : Nat → BitVec 128) : Nat → List (BitVec 64) → SepProp
+  | _, [] => AtomSep.emp
+  | i, [a] => ptsTo a .full (leBytes128 (f i))
+  | i, a :: b :: rest => ptsTo a .full (leBytes128 (f i)) ∗ vec128ChainAt f (i + 1) (b :: rest)
+
+private theorem reaches_materialize_uninit16Chain {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    (addrs : List (BitVec 64)) (idx : Nat) {R : SepProp} {post : BitVec 64 → SepProp}
+    (h : ∀ f : Nat → BitVec 128, Reaches onExit pc (vec128ChainAt f idx addrs ∗ R) post) :
+    Reaches onExit pc (uninit16Chain addrs ∗ R) post := by
+  induction addrs generalizing idx R with
+  | nil => exact h (fun _ => 0#128)
+  | cons a rest ih =>
+    cases rest with
+    | nil =>
+      exact reaches_uninit16_to_vec fun v => h (fun _ => v)
+    | cons b bs =>
+      refine Reaches.mono_pre (by rw [uninit16Chain, AtomSep.sepConj_assoc]; exact AtomSep.Entails.refl _) ?_
+      refine reaches_uninit16_to_vec fun v => ?_
+      refine Reaches.mono_pre (by sep_perm)
+        (ih (idx + 1) (R := ptsTo a .full (leBytes128 v) ∗ R) fun f => ?_)
+      have hsub := h (fun k => if k = idx then v else f k)
+      have hrest : ∀ (xs : List (BitVec 64)) (j : Nat), idx < j →
+          vec128ChainAt (fun k => if k = idx then v else f k) j xs = vec128ChainAt f j xs := by
+        intro xs
+        induction xs with
+        | nil => intro _ _; rfl
+        | cons x xs' ihx =>
+          intro j hj
+          cases xs' with
+          | nil =>
+            dsimp only [vec128ChainAt]
+            simp only [show ¬(j = idx) by omega, ↓reduceIte]
+          | cons y ys =>
+            dsimp only [vec128ChainAt]
+            simp only [show ¬(j = idx) by omega, ↓reduceIte]
+            rw [ihx (j + 1) (by omega)]
+      dsimp only [vec128ChainAt] at hsub
+      simp only [↓reduceIte] at hsub
+      rw [hrest (b :: bs) (idx + 1) (by omega)] at hsub
+      exact Reaches.mono_pre (by sep_perm) hsub
+
+open Lean Meta Elab Tactic in
+open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleMeta (
+  collectAtomsI mkSepChainI parseSpAddOffExt?
+) in
+open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedKpMatch (
+  proveSepPermFast kp_cast_entails
+) in
+local elab "kp_mat_rate_uninit16" ppSpace spStx:term:max : tactic => withMainContext do
+  let sp ← elabTerm spStx (some (mkApp (mkConst ``BitVec) (mkNatLit 64)))
+  let g ← getMainGoal
+  g.withContext do
+    let tgt := (← instantiateMVars (← g.getType)).cleanupAnnotations
+    let onExit := tgt.getArg! 0; let pc := tgt.getArg! 1
+    let preActual := tgt.getArg! 2; let post := tgt.getArg! 3
+    let bv64Ty := mkApp (mkConst ``BitVec) (mkNatLit 64)
+    let mut u16Atoms : Array Expr := #[]
+    let mut u16Addrs : Array Expr := #[]
+    let mut others : Array Expr := #[]
+    for a in collectAtomsI preActual do
+      let ac := a.cleanupAnnotations
+      if ac.isAppOfArity ``AtomSep.ptsToUninit 2 then
+        if (← isDefEq (ac.getArg! 1) (mkNatLit 16)) then
+          if let some offN ← parseSpAddOffExt? sp (ac.getArg! 0) then
+            if offN ≥ 0x2730 then
+              u16Atoms := u16Atoms.push a
+              u16Addrs := u16Addrs.push (ac.getArg! 0)
+              continue
+      others := others.push a
+    if u16Addrs.isEmpty then return
+    let mut addrList := mkApp (mkConst ``List.nil [Level.zero]) bv64Ty
+    for i in [0 : u16Addrs.size] do
+      let a := u16Addrs[u16Addrs.size - 1 - i]!
+      addrList := mkApp3 (mkConst ``List.cons [Level.zero]) bv64Ty a addrList
+    let restChain := mkSepChainI others
+    let pulled := mkApp2 (mkConst ``AtomSep.sepConj) (mkSepChainI u16Atoms) restChain
+    let hPerm ← proveSepPermFastNLogN preActual pulled
+    let chainPre := mkApp2 (mkConst ``AtomSep.sepConj) (mkApp (mkConst ``uninit16Chain) addrList) restChain
+    let hCast := mkApp3 (mkConst ``kp_cast_entails) preActual chainPre hPerm
+    let fTy := Expr.forallE `k (mkConst ``Nat) (mkApp (mkConst ``BitVec) (mkNatLit 128)) .default
+    let bodyPre := mkApp2 (mkConst ``AtomSep.sepConj)
+      (mkApp3 (mkConst ``vec128ChainAt) (.bvar 0) (mkNatLit 0) addrList) restChain
+    let mContTy := Expr.forallE `fMat fTy (mkApp4 (mkConst ``AtomSep.Reaches) onExit pc bodyPre post) .default
+    let mCont ← mkFreshExprSyntheticOpaqueMVar mContTy
+    let hMat := mkAppN (mkConst ``reaches_materialize_uninit16Chain)
+      #[onExit, pc, addrList, mkNatLit 0, restChain, post, mCont]
+    g.assign (mkAppN (mkConst ``AtomSep.Reaches.mono_pre) #[onExit, pc, preActual, chainPre, post, hCast, hMat])
+    replaceMainGoal [mCont.mvarId!]
+    evalTactic (← `(tactic| intro _fMat; dsimp only [vec128ChainAt, Nat.reduceAdd]))
+
+open Lean Meta Elab Tactic in
+open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleMeta (
+  collectAtomsI mkSepChainI parseSpAddOffExt? mkCanonSpOff
+) in
+open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedKpMatch (proveSepPermFast) in
+open LibsignalBinary.Proofs.Crypto.MlKem.AutoSampleRateMeta (fold21AuxArr) in
+local elab "kp_fold_all9_rate168" ppSpace spStx:term:max
+    ppSpace s0:term:max ppSpace s1:term:max ppSpace s2:term:max
+    ppSpace s3:term:max ppSpace s4:term:max ppSpace s5:term:max
+    ppSpace s6:term:max ppSpace s7:term:max ppSpace s8:term:max : tactic =>
+  withMainContext do
+    let g ← getMainGoal
+    g.withContext do
+      let sp ← elabTerm spStx (some (mkApp (mkConst ``BitVec) (mkNatLit 64)))
+      let stStxs : Array (TSyntax `term) := #[s0, s1, s2, s3, s4, s5, s6, s7, s8]
+      let blkOffs : Array Nat := #[0x2730, 0x27d8, 0x2880, 0x2928, 0x29d0, 0x2a78, 0x2b20, 0x2bc8, 0x2c70]
+      let sts ← stStxs.mapM fun stx => elabTerm stx (some (mkConst ``KeccakState))
+      let tgt := (← instantiateMVars (← g.getType)).cleanupAnnotations
+      let onExit := tgt.getArg! 0; let pc := tgt.getArg! 1
+      let preActual := tgt.getArg! 2; let post := tgt.getArg! 3
+      let mut maps : Array (Std.HashMap Nat Expr) := Array.replicate 9 {}
+      let mut others : Array Expr := #[]
+      for a in collectAtomsI preActual do
+        let ac := a.cleanupAnnotations
+        let mut matched := false
+        if ac.isAppOfArity ``AtomSep.ptsTo 3 then
+          if let some offN ← parseSpAddOffExt? sp (ac.getArg! 0) then
+            if 0x2730 ≤ offN && offN < 0x2d18 && (offN - 0x2730) % 8 == 0 then
+              let rel := offN - 0x2730
+              let bIdx := rel / 168
+              let laneIdx := (rel % 168) / 8
+              if bIdx < 9 then
+                maps := maps.modify bIdx (·.insert laneIdx a)
+                matched := true
+        if !matched then others := others.push a
+      let restChain := mkSepChainI others
+      let mut pulledChain := restChain
+      let mut finalChain := restChain
+      let mut hMono := mkApp (mkConst ``AtomSep.Entails.refl) restChain
+      for revI in [0 : 9] do
+        let bIdx := 8 - revI
+        let laneMap := maps[bIdx]!
+        if laneMap.size != 21 then
+          throwError m!"kp_fold_all9_rate168: expected 21 lanes in block {bIdx}, found {laneMap.size}"
+        let mut laneAtoms : Array Expr := #[]
+        for k in [0 : 21] do laneAtoms := laneAtoms.push (laneMap.getD k default)
+        let blkOff := blkOffs[bIdx]!
+        let st := sts[bIdx]!
+        let (_, fullBs, _, _, hFold21) ← fold21AuxArr sp st blkOff 0
+        let cOff ← mkCanonSpOff sp blkOff
+        let midPts := mkApp3 (mkConst ``AtomSep.ptsTo) cOff (mkConst ``AtomSep.Dfrac.full) fullBs
+        let ratePts := mkApp3 (mkConst ``AtomSep.ptsTo) cOff (mkConst ``AtomSep.Dfrac.full)
+          (mkApp2 (mkConst ``keccakExtractRate) (mkNatLit 21) st)
+        let hFin := mkAppN (mkConst ``Encaps1SampleDefs.finish_rate168)
+          #[sp, mkNatLit blkOff, st, fullBs, mkApp (mkConst ``Encaps1SampleDefs.keccakExtractRate_21_right) st]
+        let blkIn := mkSepChainI laneAtoms
+        let hBlk := mkAppN (mkConst ``AtomSep.Entails.trans) #[blkIn, midPts, ratePts, hFold21, hFin]
+        hMono := mkAppN (mkConst ``AtomSep.sepConj_mono) #[blkIn, ratePts, pulledChain, finalChain, hBlk, hMono]
+        pulledChain := mkApp2 (mkConst ``AtomSep.sepConj) blkIn pulledChain
+        finalChain := mkApp2 (mkConst ``AtomSep.sepConj) ratePts finalChain
+      let hPerm ← proveSepPermFastNLogN preActual pulledChain
+      let hFull := mkAppN (mkConst ``AtomSep.Entails.trans) #[preActual, pulledChain, finalChain, hPerm, hMono]
+      let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``AtomSep.Reaches) onExit pc finalChain post)
+      g.assign (mkAppN (mkConst ``AtomSep.Reaches.mono_pre) #[onExit, pc, preActual, finalChain, post, hFull, mCont])
+      replaceMainGoal [mCont.mvarId!]
+
+private theorem kpx_fast_word32_eq {xs : List (BitVec 8)} {off : Nat} {w : BitVec 32}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off xs) = w) :
+    AsmCore.word32OfBytesLE xs off = w := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]; exact h
+
+private theorem kpx_fast_len_eq {xs : List (BitVec 8)} {n : Nat}
+    (h : AtomSep.Process.fastLenBytes xs = n) :
+    xs.length = n := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; exact h
+
+private meta def kpxEvalNatFast? (e : Lean.Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  match ec with
+  | .lit (.natVal n) => some n
+  | _ =>
+    if ec.isAppOfArity ``OfNat.ofNat 3 then
+      match (ec.getArg! 1).cleanupAnnotations with
+      | .lit (.natVal n) => some n
+      | _ => none
+    else none
+
+private meta def kpxEvalBv32Fast? (e : Lean.Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  if ec.isAppOfArity ``BitVec.ofNat 2 then
+    if kpxEvalNatFast? (ec.getArg! 0) == some 32 then kpxEvalNatFast? (ec.getArg! 1) else none
+  else if ec.isAppOfArity ``OfNat.ofNat 3 then kpxEvalNatFast? (ec.getArg! 1)
+  else none
+
+private meta partial def kpxRewriteFastStepProof (e : Lean.Expr) :
+    Lean.MonadCacheT Lean.ExprStructEq Lean.Expr Lean.MetaM Lean.Expr :=
+  Lean.checkCache (⟨e⟩ : Lean.ExprStructEq) fun _ => do
+    if e.isAppOfArity ``id 2 then
+      let ty := (e.getArg! 0).cleanupAnnotations
+      if let some (eqTy, lhs, rhs) := ty.eq? then
+        let lhsC := lhs.cleanupAnnotations
+        if lhsC.isAppOfArity ``Arm64.decode 1 then
+          let wArg := lhsC.getArg! 0
+          if let some wNat := kpxEvalBv32Fast? wArg then
+            let rhsC := rhs.cleanupAnnotations
+            if rhsC.isAppOfArity ``Option.some 2 then
+              if let some prf ← LibsignalBinary.Proofs.Crypto.MlKem.SimdStep.mkFastDecodeProofCore?
+                  wNat.toUInt32 wArg (rhsC.getArg! 1) then
+                return prf
+        else if lhsC.isAppOfArity ``AsmCore.word32OfBytesLE 2 then
+          let bsExpr := lhsC.getArg! 0; let offExpr := lhsC.getArg! 1
+          if !bsExpr.hasLooseBVars && !bsExpr.hasFVar && !offExpr.hasLooseBVars && !rhs.hasLooseBVars &&
+             (kpxEvalNatFast? offExpr).isSome then
+            let bv32Ty := Lean.mkApp (Lean.mkConst ``BitVec) (Lean.mkNatLit 32)
+            let hFast ← Lean.Meta.mkExpectedTypeHint
+              (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) bv32Ty rhs)
+              (← Lean.Meta.mkEq (Lean.mkApp (Lean.mkConst ``AtomSep.ObjLink.headWord4)
+                (Lean.mkApp2 (Lean.mkConst ``AtomSep.Process.fastDropBytes) offExpr bsExpr)) rhs)
+            return Lean.mkAppN (Lean.mkConst ``kpx_fast_word32_eq) #[bsExpr, offExpr, rhs, hFast]
+        else if eqTy.cleanupAnnotations.isConstOf ``Nat && lhsC.isAppOfArity ``List.length 2 then
+          let elemTy := (lhsC.getArg! 0).cleanupAnnotations
+          let bsExpr := lhsC.getArg! 1
+          if elemTy.isAppOfArity ``BitVec 1 && kpxEvalNatFast? (elemTy.getArg! 0) == some 8 &&
+             !bsExpr.hasLooseBVars && !bsExpr.hasFVar && !rhs.hasLooseBVars then
+            if let some nVal := kpxEvalNatFast? rhs then
+              if nVal > 16 then
+                let hFast ← Lean.Meta.mkExpectedTypeHint
+                  (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Nat) rhs)
+                  (← Lean.Meta.mkEq (Lean.mkApp (Lean.mkConst ``AtomSep.Process.fastLenBytes) bsExpr) rhs)
+                return Lean.mkAppN (Lean.mkConst ``kpx_fast_len_eq) #[bsExpr, rhs, hFast]
+    match e with
+    | .app f a => return e.updateApp! (← kpxRewriteFastStepProof f) (← kpxRewriteFastStepProof a)
+    | .lam _ t b _ => return e.updateLambdaE! t (← kpxRewriteFastStepProof b)
+    | .letE _ t v b _ => return e.updateLetE! t (← kpxRewriteFastStepProof v) (← kpxRewriteFastStepProof b)
+    | .mdata _ b => return e.updateMData! (← kpxRewriteFastStepProof b)
+    | _ => return e
+
+local syntax (name := kpxFastNttTac) "kpx_fast_ntt768_to " num : tactic
+
+@[local tactic kpxFastNttTac]
+private meta def elabKpxFastNtt : Lean.Elab.Tactic.Tactic
+  | `(tactic| kpx_fast_ntt768_to $stopStx:num) => Lean.Elab.Tactic.withMainContext do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let mSeg ← g.withContext do Lean.Meta.mkFreshExprSyntheticOpaqueMVar (← g.getType) (← g.getTag)
+    let gRem ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.ntt768ChunkStepsCore
+      mSeg.mvarId! (chunkSize := 64) (stopOff? := some stopStx.getNat) (latchMode := .never)
+    g.withContext do
+      g.assign (← (kpxRewriteFastStepProof (← Lean.instantiateMVars mSeg)).run)
+    Lean.Elab.Tactic.replaceMainGoal [gRem]
+  | _ => Lean.Elab.throwUnsupportedSyntax
 
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 262144 in
@@ -404,50 +696,47 @@ private theorem step_kp_unpack_raw {onExit : ProcessOutcome → Prop} {pl : Link
         ptsToUninit (sp + 0x2730#64) 0x5e8 ∗ R_rem) post := by
   rw [hrb5]; dsimp only [kp5Regs, kpMidGprRegs, kpPostAbsorbStack]
   unfold kpConstLowSlots; keccak_open_scratches; kp_split_uninit_2730 sp
+  kp_mat_rate_uninit16 sp
   kp_with_sub (cal_u0 pl)
   rw [show pl.atomAddr generateKeypairAtom.id + 0x198c#64 =
     (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x198c#64)).atomAddr (subAtom 370 u0Bytes).id from rfl]
   kp_focus_offs_ext sp [0xb0, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x300, 0x310, 0x320, 0x340, 0x350, 0x360, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x440, 0x450, 0x470, 0x480, 0x490, 0x4a0, 0x4d0, 0x4f0, 0x580, 0x590, 0x5f0, 0x600, 0x610, 0x620, 0x630, 0x660, 0x6a0, 0x720, 0x790, 0x7b0, 0x7c0, 0x7d0, 0x7e0, 0x800, 0x820, 0x840, 0x870, 0x8b0, 0x2b20, 0x2b30, 0x2b40, 0x2b50, 0x2b60, 0x2b70, 0x2bc0, 0x2c68]
-  intro R_bg0 hR_bg0; ntt768_chunk_steps (latch := false) to 0x100
+  intro R_bg0 hR_bg0; kpx_fast_ntt768_to 0x100
   refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_bg0
   rw [shift_end pl 370 0x198c 0x100 0x1a8c u0Bytes rfl]; kp_with_sub (cal_u1 pl)
   rw [show pl.atomAddr generateKeypairAtom.id + 0x1a8c#64 =
     (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x1a8c#64)).atomAddr (subAtom 371 u1Bytes).id from rfl]
   kp_focus_offs_ext sp [0xc0, 0xd0, 0xe0, 0xf0, 0x100, 0x110, 0x120, 0x130, 0x140, 0x150, 0x160, 0x2e0, 0x2f0, 0x300, 0x310, 0x320, 0x330, 0x340, 0x380, 0x390, 0x400, 0x410, 0x420, 0x460, 0x4f0, 0x500, 0x510, 0x520, 0x530, 0x540, 0x550, 0x590, 0x5a0, 0x600, 0x640, 0x670, 0x6d0, 0x760, 0x7a0, 0x810, 0x830, 0x880, 0x8a0, 0x8b0]
-  intro R_bg1 hR_bg1; ntt768_chunk_steps (latch := false) to 0x100
+  intro R_bg1 hR_bg1; kpx_fast_ntt768_to 0x100
   refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_split_stps sp; sponge_unfocus hR_bg1
   rw [shift_end pl 371 0x1a8c 0x100 0x1b8c u1Bytes rfl]; kp_with_sub (cal_u2 pl)
   rw [show pl.atomAddr generateKeypairAtom.id + 0x1b8c#64 =
     (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x1b8c#64)).atomAddr (subAtom 372 u2Bytes).id from rfl]
   kp_focus_offs_ext sp [0xa0, 0x1d0, 0x1e0, 0x1f0, 0x200, 0x210, 0x220, 0x230, 0x240, 0x250, 0x260, 0x270, 0x280, 0x3e0, 0x3f0, 0x400, 0x560, 0x570, 0x5b0, 0x5c0, 0x5d0, 0x5e0, 0x650, 0x680, 0x690, 0x740, 0x780, 0x7f0, 0x8c0, 0x2730, 0x2740, 0x2750, 0x2760, 0x2770, 0x2780, 0x2790, 0x27a0, 0x27b0, 0x27c0, 0x27d8, 0x27e8, 0x27f8, 0x2808, 0x2818, 0x2828, 0x2838]
-  intro R_bg2 hR_bg2; ntt768_chunk_steps (latch := false) to 0x100
+  intro R_bg2 hR_bg2; kpx_fast_ntt768_to 0x100
   refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_bg2
   rw [shift_end pl 372 0x1b8c 0x100 0x1c8c u2Bytes rfl]; kp_with_sub (cal_u3 pl)
   rw [show pl.atomAddr generateKeypairAtom.id + 0x1c8c#64 =
     (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x1c8c#64)).atomAddr (subAtom 373 u3Bytes).id from rfl]
   kp_focus_offs_ext sp [0x170, 0x1d0, 0x210, 0x270, 0x370, 0x3c0, 0x3d0, 0x3e0, 0x3f0, 0x410, 0x420, 0x430, 0x4b0, 0x4c0, 0x560, 0x570, 0x5a0, 0x5f0, 0x620, 0x670, 0x680, 0x690, 0x780, 0x8a0, 0x2858, 0x2878, 0x2880, 0x2890, 0x28a0, 0x28b0, 0x28c0, 0x28d0, 0x28e0, 0x28f0, 0x2900, 0x2910, 0x2920, 0x2928, 0x2948, 0x2968, 0x2988, 0x29a8, 0x2d10]
-  intro R_bg3 hR_bg3; ntt768_chunk_steps (latch := false) to 0x100
+  intro R_bg3 hR_bg3; kpx_fast_ntt768_to 0x100
   refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_bg3
   rw [shift_end pl 373 0x1c8c 0x100 0x1d8c u3Bytes rfl]; kp_with_sub (cal_u4 pl)
   rw [show pl.atomAddr generateKeypairAtom.id + 0x1d8c#64 =
     (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x1d8c#64)).atomAddr (subAtom 374 u4Bytes).id from rfl]
   kp_focus_offs_ext sp [0x1e0, 0x1f0, 0x200, 0x220, 0x230, 0x240, 0x250, 0x260, 0x280, 0x4b0, 0x4c0, 0x530, 0x5b0, 0x5c0, 0x5d0, 0x5e0, 0x6c0, 0x6e0, 0x710, 0x740, 0x790, 0x7f0, 0x27d0, 0x29c8, 0x29d0, 0x29e0, 0x29f0, 0x2a00, 0x2a10, 0x2a20, 0x2a30, 0x2a40, 0x2a50, 0x2a60, 0x2a70, 0x2a78, 0x2a98, 0x2ab8, 0x2ad8, 0x2b18]
-  intro R_bg4 hR_bg4; ntt768_chunk_steps (latch := false) to 0x100
+  intro R_bg4 hR_bg4; kpx_fast_ntt768_to 0x100
   refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_bg4
   rw [shift_end pl 374 0x1d8c 0x100 0x1e8c u4Bytes rfl]; kp_with_sub (cal_u5 pl)
   rw [show pl.atomAddr generateKeypairAtom.id + 0x1e8c#64 =
     (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x1e8c#64)).atomAddr (subAtom 375 u5Bytes).id from rfl]
   kp_focus_offs_ext sp [0x90, 0x2e0, 0x2f0, 0x300, 0x310, 0x320, 0x330, 0x340, 0x4f0, 0x510, 0x540, 0x550, 0x580, 0x590, 0x610, 0x630, 0x6b0, 0x6d0, 0x6f0, 0x700, 0x770, 0x7a0, 0x800, 0x810, 0x860, 0x8b0, 0x2af8, 0x2b80, 0x2b90, 0x2ba0, 0x2bb0, 0x2bc8, 0x2be8, 0x2c08, 0x2c28, 0x2c48, 0x2c58, 0x2c70, 0x2c80, 0x2c90, 0x2ca0, 0x2cb0, 0x2cc0, 0x2cd0, 0x2ce0, 0x2cf0, 0x2d00]
-  intro R_bg5 hR_bg5; ntt768_chunk_steps (latch := false) to 0xf0; sym_step
+  intro R_bg5 hR_bg5; kpx_fast_ntt768_to 0xf0; sym_step
   refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_bg5
   rw [shift_end pl 375 0x1e8c 0x104 0x1f90 u5Bytes rfl]
   kp_free_range sp 0x0b0 0x180; kp_free_range sp 0x1d0 0x430
   sponge_norm_rate_stores_arr sp 0x2730 0x2d18
-  sponge_fold_rate168_arr sp 0x2730 sA1; sponge_fold_rate168_arr sp 0x27d8 sA2
-  sponge_fold_rate168_arr sp 0x2880 sA3; sponge_fold_rate168_arr sp 0x2928 sB1
-  sponge_fold_rate168_arr sp 0x29d0 sB2; sponge_fold_rate168_arr sp 0x2a78 sB3
-  sponge_fold_rate168_arr sp 0x2b20 sC1; sponge_fold_rate168_arr sp 0x2bc8 sC2
-  sponge_fold_rate168_arr sp 0x2c70 sC3
+  kp_fold_all9_rate168 sp sA1 sA2 sA3 sB1 sB2 sB3 sC1 sC2 sC3
   have hx1_eq : BitVec.ofNat 64 c + 1#64 = BitVec.ofNat 64 (c + 1) := by
     apply BitVec.eq_of_toNat_eq
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat, show (1#64 : BitVec 64).toNat = 1 from rfl]; omega

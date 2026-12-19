@@ -413,20 +413,63 @@ private theorem cGsSetWin_sync {O' : Ops S} {Γ' : List (Ty S)} {s : Expr O' Γ'
     {w : Expr O' Γ' .bool} {ρ : Env Γ'} (hs : GsEpSync (s.eval ρ)) :
     GsEpSync ((cGsSetWin s w).eval ρ) :=
   gsEpSync_of_eq rfl rfl rfl hs
+omit γvT svT ssvT rsvT in
+private theorem pair_eval_fst {O' : Ops S} {Γ' : List (Ty S)} {a b : Ty S}
+    (e₁ : Expr O' Γ' a) (e₂ : Expr O' Γ' b) (ρ : Env Γ') :
+    ((Expr.pair e₁ e₂).eval ρ).1 = e₁.eval ρ := rfl
+omit γvT svT ssvT rsvT in
+private theorem pair_eval_snd {O' : Ops S} {Γ' : List (Ty S)} {a b : Ty S}
+    (e₁ : Expr O' Γ' a) (e₂ : Expr O' Γ' b) (ρ : Env Γ') :
+    ((Expr.pair e₁ e₂).eval ρ).2 = e₂.eval ρ := rfl
+private theorem esMk_eval_fst {O' : Ops S} {Γ' : List (Ty S)} {hsT : Ty S}
+    (g : Expr O' Γ' (cGsTy VPT)) (h : Expr O' Γ' hsT) (ab : Expr O' Γ' .bool) (ρ : Env Γ') :
+    ((esMk g h ab).eval ρ).1 = g.eval ρ := rfl
+private theorem eval_cGsMk_proj {O' : Ops S} {Γ' : List (Ty S)}
+    (st b win ep idx tl tr ch comp ma lk cr) (ρ : Env Γ') :
+    gsStVal ((cGsMk (O' := O') (vpT := VPT) st b win ep idx tl tr ch comp ma lk cr).eval ρ) = st.eval ρ ∧
+    gsEpochVal ((cGsMk (O' := O') (vpT := VPT) st b win ep idx tl tr ch comp ma lk cr).eval ρ) = ep.eval ρ ∧
+    gsTransVal ((cGsMk (O' := O') (vpT := VPT) st b win ep idx tl tr ch comp ma lk cr).eval ρ) = tr.eval ρ :=
+  ⟨rfl, rfl, rfl⟩
+private theorem eval_cLeakE_proj {O' : Ops S} {Γ' : List (Ty S)}
+    (s : Expr O' Γ' (cGsTy VPT)) (l : Expr O' Γ' .nat) (ρ : Env Γ') :
+    gsStVal ((cLeakE s l).eval ρ) = gsStVal (s.eval ρ) ∧
+    gsEpochVal ((cLeakE s l).eval ρ) = gsEpochVal (s.eval ρ) ∧
+    gsTransVal ((cLeakE s l).eval ρ) = gsTransVal (s.eval ρ) := by
+  unfold cLeakE; rw [letE_eval]; exact ⟨rfl, rfl, rfl⟩
+private theorem cGsMk_afterCorr_sync {O' : Ops S} {Γ' : List (Ty S)}
+    {s : Expr O' Γ' (cGsTy VPT)}
+    {comp' : Expr O' Γ' (.prod (.tbl (.tbl .bool)) (.tbl (.tbl .bool)))}
+    {eLeak : Expr O' Γ' .nat} {newCorr : Expr O' Γ' (.list (.prod .bool .nat))}
+    {ρ : Env Γ'} (hs : GsEpSync (s.eval ρ)) :
+    let s1 := cGsMk (cGsSt s) (cGsB s) (cGsWin s) (cGsEpoch s) (cGsIdx s) (cGsTL s)
+      (cGsTrans s) (cGsChall s) comp' (cGsMaxAcc s) (cGsLeaks s) (cGsCorrs s)
+    let s2 := cLeakE s1 eLeak
+    GsEpSync ((cGsMk (cGsSt s2) (cGsB s2) (cGsWin s2) (cGsEpoch s2) (cGsIdx s2) (cGsTL s2)
+      (cGsTrans s2) (cGsChall s2) (cGsComp s2) (cGsMaxAcc s2) (cGsLeaks s2) newCorr).eval ρ) := by
+  intro s1 s2
+  have h1 := eval_cGsMk_proj (O' := O') (cGsSt s) (cGsB s) (cGsWin s) (cGsEpoch s) (cGsIdx s) (cGsTL s)
+    (cGsTrans s) (cGsChall s) comp' (cGsMaxAcc s) (cGsLeaks s) (cGsCorrs s) ρ
+  have hL := eval_cLeakE_proj s1 eLeak ρ
+  have h2 := eval_cGsMk_proj (O' := O') (cGsSt s2) (cGsB s2) (cGsWin s2) (cGsEpoch s2) (cGsIdx s2) (cGsTL s2)
+    (cGsTrans s2) (cGsChall s2) (cGsComp s2) (cGsMaxAcc s2) (cGsLeaks s2) newCorr ρ
+  have hSt : gsStVal (s.eval ρ) = gsStVal ((cGsMk (cGsSt s2) (cGsB s2) (cGsWin s2) (cGsEpoch s2) (cGsIdx s2)
+      (cGsTL s2) (cGsTrans s2) (cGsChall s2) (cGsComp s2) (cGsMaxAcc s2) (cGsLeaks s2) newCorr).eval ρ) :=
+    (Eq.refl (gsStVal (s.eval ρ))).trans (h1.1.symm.trans (hL.1.symm.trans h2.1.symm))
+  have hEp : gsEpochVal (s.eval ρ) = gsEpochVal ((cGsMk (cGsSt s2) (cGsB s2) (cGsWin s2) (cGsEpoch s2) (cGsIdx s2)
+      (cGsTL s2) (cGsTrans s2) (cGsChall s2) (cGsComp s2) (cGsMaxAcc s2) (cGsLeaks s2) newCorr).eval ρ) :=
+    (Eq.refl (gsEpochVal (s.eval ρ))).trans (h1.2.1.symm.trans (hL.2.1.symm.trans h2.2.1.symm))
+  have hTr : gsTransVal (s.eval ρ) = gsTransVal ((cGsMk (cGsSt s2) (cGsB s2) (cGsWin s2) (cGsEpoch s2) (cGsIdx s2)
+      (cGsTL s2) (cGsTrans s2) (cGsChall s2) (cGsComp s2) (cGsMaxAcc s2) (cGsLeaks s2) newCorr).eval ρ) :=
+    (Eq.refl (gsTransVal (s.eval ρ))).trans (h1.2.2.symm.trans (hL.2.2.symm.trans h2.2.2.symm))
+  exact gsEpSync_of_eq hSt hEp hTr hs
 private theorem cAfterCorrE_sync {O' : Ops S} {Γ' : List (Ty S)} {L : ℕ}
     {s : Expr O' Γ' (cGsTy VPT)} {p : Expr O' Γ' .bool} {ρ : Env Γ'} (hs : GsEpSync (s.eval ρ)) :
-    GsEpSync ((cAfterCorrE L s p).eval ρ) :=
-  gsEpSync_of_eq
-    (by simp [cAfterCorrE, cLeakE, cGsMk, cGsSt, gsStVal, Expr.eval, Expr.v0])
-    (by simp [cAfterCorrE, cLeakE, cGsMk, cGsEpoch, gsEpochVal, Expr.eval, Expr.v0])
-    (by simp [cAfterCorrE, cLeakE, cGsMk, cGsTrans, gsTransVal, Expr.eval, Expr.v0]) hs
+    GsEpSync ((cAfterCorrE L s p).eval ρ) := by
+  unfold cAfterCorrE; rw [letE_eval]; exact cGsMk_afterCorr_sync hs
 private theorem cAfterCorrShiftedE_sync {O' : Ops S} {Γ' : List (Ty S)} {L l : ℕ}
     {s : Expr O' Γ' (cGsTy VPT)} {p : Expr O' Γ' .bool} {ρ : Env Γ'} (hs : GsEpSync (s.eval ρ)) :
-    GsEpSync ((cAfterCorrShiftedE L l s p).eval ρ) :=
-  gsEpSync_of_eq
-    (by simp [cAfterCorrShiftedE, cLeakE, cGsMk, cGsSt, gsStVal, Expr.eval, Expr.v0])
-    (by simp [cAfterCorrShiftedE, cLeakE, cGsMk, cGsEpoch, gsEpochVal, Expr.eval, Expr.v0])
-    (by simp [cAfterCorrShiftedE, cLeakE, cGsMk, cGsTrans, gsTransVal, Expr.eval, Expr.v0]) hs
+    GsEpSync ((cAfterCorrShiftedE L l s p).eval ρ) := by
+  unfold cAfterCorrShiftedE; rw [letE_eval]; exact cGsMk_afterCorr_sync hs
 private theorem ite_eval_sync {O' : Ops S} {Γ' : List (Ty S)} {c : Expr O' Γ' .bool}
     {e₁ e₂ : Expr O' Γ' (cGsTy VPT)} {ρ : Env Γ'} (h₁ : GsEpSync (e₁.eval ρ))
     (h₂ : GsEpSync (e₂.eval ρ)) : GsEpSync ((Expr.ite c e₁ e₂).eval ρ) := by
@@ -469,18 +512,50 @@ private theorem cEpMgmtE_some_sync {O' : Ops S} {Γ' : List (Ty S)} {Δ qep : �
       | (rcases Nat.lt_or_eq_of_le hTcA with hlt | heq <;> [exact Or.inl hlt; exact Or.inr ⟨heq, heq ▸ hSend⟩])
       | (rcases Nat.lt_or_eq_of_le hTcB with hlt | heq <;> [exact Or.inl hlt; exact Or.inr ⟨heq, heq ▸ hSend⟩])
     · by_cases hLt : qep < ep0 + 1; · simp [hLt] at hm
-      simp only [hLt, decide_false, Bool.false_eq_true, ↓reduceIte, cLeakE, cGsMk, cGsSt, cGsB,
-        cGsWin, cGsEpoch, cGsIdx, cGsTL, cGsTrans, cGsChall, cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs,
-        pGet, pSet, letE_eval, Expr.eval, Expr.v0, Expr.v1, Env.get_cons_zero, Env.get_cons_succ,
-        ρ₁, hp, Bool.false_eq_true, ↓reduceIte] at hm
-      dsimp only [ep0] at hLt; simp only [hp, Bool.false_eq_true, ↓reduceIte] at hLt
-      split_ifs at hm <;>
-      · simp only [Option.some.injEq] at hm; subst hm
-        dsimp only [GsEpSync, vpIdVal, vpTcurVal, gsStVal, gsEpochVal, gsTransVal, recCtEpochVal,
-          recPosEpochVal, vpId, vpTcurNat, cGsSt, cGsEpoch, cGsTrans, cRecCt, cRecPos, posEpoch,
-          Expr.eval, Expr.v0, Env.get_cons_zero, Ty.denote] at *
-        simp only [Bool.false_eq_true, ↓reduceIte]
+      simp only [hLt, decide_false, Bool.false_eq_true, ↓reduceIte] at hm
+      have hMidStep : ∀ (sMid : (cGsTy VPT).denote),
+          gsStVal sMid = gsStVal (s.eval ρ) →
+          gsEpochVal sMid = gsEpochVal (s.eval ρ) →
+          gsTransVal sMid = gsTransVal (s.eval ρ) →
+          some ((cGsMk (O' := O') (vpT := VPT) (cGsSt .v0) (cGsB .v0) (cGsWin .v0)
+            (pSet (cGsEpoch .v0) (.fst (.snd .v1)) (.add (pGet (cGsEpoch .v0) (.fst (.snd .v1))) (.nat 1)))
+            (pSet (cGsIdx .v0) (.fst (.snd .v1)) (.nat 0)) (cGsTL .v0) (cGsTrans .v0) (cGsChall .v0)
+            (cGsComp .v0) (cGsMaxAcc .v0) (cGsLeaks .v0) (cGsCorrs .v0)).eval
+            (Env.cons (t := cGsTy VPT) sMid ρ₁)) = some s1 →
+          let p0 := p.eval ρ; let ep1 := if p0 then s1.2.2.2.1.2 else s1.2.2.2.1.1
+          let vp0 := if p0 then s1.1.2 else s1.1.1
+          GsEpSync s1 ∧ ep1 ≤ qep ∧ vp0.1 = p0 ∧
+            (vp0.2.2.2.2.2.2 < ep1 ∨ (vp0.2.2.2.2.2.2 = ep1 ∧ (partyDec p0).sendsIn (ep1 + 1) = false)) := by
+        intro sMid hM1 hM2 hM3 hm'
+        dsimp only [cGsMk, cGsSt, cGsB, cGsWin, cGsEpoch, cGsIdx, cGsTL, cGsTrans, cGsChall,
+          cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs, pGet, pSet, Expr.eval, Expr.v0, Expr.v1,
+          Env.get_cons_zero, Env.get_cons_succ, ρ₁] at hm'
+        simp only [hp, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hm'
+        subst hm'
+        dsimp only [ep0, GsEpSync, vpIdVal, vpTcurVal, gsStVal, gsEpochVal, gsTransVal,
+          recCtEpochVal, recPosEpochVal, vpId, vpTcurNat, cGsSt, cGsEpoch, cGsTrans, cRecCt,
+          cRecPos, posEpoch, Expr.eval, Expr.v0, Env.get_cons_zero, Ty.denote] at hLt hM1 hM2 hM3 ⊢
+        simp only [hp, Bool.false_eq_true, ↓reduceIte, hM1, hM2, hM3] at hLt ⊢
         exact ⟨⟨hIdA, hIdB, by omega, by omega, hTr⟩, Nat.not_lt.mp hLt, by assumption, Or.inl (by omega)⟩
+      rw [hp] at hMidStep
+      have hM : ∀ (b0 : Bool),
+          let m := if b0 = true then
+            (cLeakE (O' := O') (.fst .v0) (.add (pGet (cGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1))).eval ρ₁
+            else ((Expr.v0 (O := O')).eval ρ₁).1
+          gsStVal m = gsStVal (s.eval ρ) ∧ gsEpochVal m = gsEpochVal (s.eval ρ) ∧
+            gsTransVal m = gsTransVal (s.eval ρ) := fun b0 => by
+        cases b0
+        · exact ⟨rfl, rfl, rfl⟩
+        · exact eval_cLeakE_proj (O' := O') (.fst .v0)
+            (.add (pGet (cGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1)) ρ₁
+      exact hMidStep _ (hM _).1 (hM _).2.1 (hM _).2.2 hm
+private theorem cDeleteE_proj {O' : Ops S} {Γ' : List (Ty S)} (L : ℕ)
+    (s : Expr O' Γ' (cGsTy VPT)) (pos : Expr O' Γ' posTy) (ρ : Env Γ') :
+    gsStVal ((cDeleteE L s pos).eval ρ) = gsStVal (s.eval ρ) ∧
+    gsEpochVal ((cDeleteE L s pos).eval ρ) = gsEpochVal (s.eval ρ) ∧
+    ∀ r ∈ gsTransVal ((cDeleteE L s pos).eval ρ), r ∈ gsTransVal (s.eval ρ) := by
+  unfold cDeleteE; rw [letE_eval]
+  exact ⟨rfl, rfl, fun r hr => List.mem_of_mem_take (mem_foldr_cond_cons _ _ hr)⟩
 private theorem cRecordE_sync {O' : Ops S} {Γ' : List (Ty S)} {L Δ : ℕ}
     {s : Expr O' Γ' (cGsTy VPT)} {p : Expr O' Γ' .bool} {st' : Expr O' Γ' VPT}
     {r : Expr O' Γ' cRecTy} {isChall : Expr O' Γ' .bool} {ρ : Env Γ'}
@@ -489,8 +564,9 @@ private theorem cRecordE_sync {O' : Ops S} {Γ' : List (Ty S)} {L Δ : ℕ}
     (hRec : (r.eval ρ).2.2.1.1 ≤ (r.eval ρ).1.2.1) :
     GsEpSync ((cRecordE L Δ s p st' r isChall).eval ρ) := by
   obtain ⟨hIdA, hIdB, hTcA, hTcB, hTr⟩ := hs
-  simp only [cRecordE, pSet, cGsMk, cGsSt, cGsEpoch, cGsTrans, GsEpSync, gsStVal, gsEpochVal,
-    gsTransVal, Expr.eval, Expr.v0, Env.get_cons_zero] at hTc ⊢
+  unfold cRecordE; rw [letE_eval]
+  dsimp only [GsEpSync, gsStVal, gsEpochVal, gsTransVal, cGsMk, cGsSt, cGsEpoch, cGsTrans,
+    pSet, Expr.eval, Expr.v0, Env.get_cons_zero] at hTc ⊢
   exact gsEpSync_pSet hIdA hIdB hTcA hTcB hId hTc
     (fun r0 hr0 => (List.mem_cons.mp hr0).elim (fun h => h ▸ hRec) (hTr r0))
 private theorem cGsSetStP_sync {O' : Ops S} {Γ' : List (Ty S)} {s : Expr O' Γ' (cGsTy VPT)}
@@ -499,8 +575,9 @@ private theorem cGsSetStP_sync {O' : Ops S} {Γ' : List (Ty S)} {s : Expr O' Γ'
     (hTc : (st'.eval ρ).2.2.2.2.2.2 ≤ if p.eval ρ then (s.eval ρ).2.2.2.1.2 else (s.eval ρ).2.2.2.1.1) :
     GsEpSync ((cGsSetStP s p st').eval ρ) := by
   obtain ⟨hIdA, hIdB, hTcA, hTcB, hTr⟩ := hs
-  simp only [cGsSetStP, letE_eval, pSet, cGsMk, cGsSt, cGsEpoch, cGsTrans, GsEpSync, gsStVal,
-    gsEpochVal, gsTransVal, Expr.eval, Expr.v0, Env.get_cons_zero] at hTc ⊢
+  unfold cGsSetStP; rw [letE_eval]
+  dsimp only [GsEpSync, gsStVal, gsEpochVal, gsTransVal, cGsMk, cGsSt, cGsEpoch, cGsTrans,
+    pSet, Expr.eval, Expr.v0, Env.get_cons_zero] at hTc ⊢
   exact gsEpSync_pSet hIdA hIdB hTcA hTcB hId hTc hTr
 private theorem cAcceptE_sync {O' : Ops S} {Γ' : List (Ty S)} (L : ℕ)
     (s : Expr O' Γ' (cGsTy VPT)) (p : Expr O' Γ' .bool) (st' : Expr O' Γ' VPT)
@@ -511,16 +588,23 @@ private theorem cAcceptE_sync {O' : Ops S} {Γ' : List (Ty S)} (L : ℕ)
     GsEpSync s1 ∧ (if p.eval ρ then s1.2.2.2.1.2 else s1.2.2.2.1.1) =
       max (if p.eval ρ then (s.eval ρ).2.2.2.1.2 else (s.eval ρ).2.2.2.1.1) (pos.eval ρ).2.1 := by
   obtain ⟨hIdA, hIdB, hTcA, hTcB, hTr⟩ := hs
-  simp only [cAcceptE, cDeleteE, letE_eval, pSet, pGet, maxN_eval, posEpoch, cGsMk, cGsSt,
-    cGsEpoch, cGsTrans, GsEpSync, gsStVal, gsEpochVal, gsTransVal, vpIdVal, vpTcurVal,
-    vpId, vpTcurNat, Expr.eval, Expr.v0, Env.get_cons_zero] at hIdA hIdB hTcA hTcB hTc ⊢
+  obtain ⟨hD1, hD2, hD3⟩ := cDeleteE_proj L s pos ρ
+  unfold cAcceptE; dsimp only; rw [letE_eval]
+  have hPairEq : (Expr.pair (cDeleteE L s pos) (.pair p (.pair st' pos))).eval ρ =
+      ((cDeleteE L s pos).eval ρ, p.eval ρ, st'.eval ρ, pos.eval ρ) := rfl
+  rw [hPairEq]
+  generalize hdv : (cDeleteE L s pos).eval ρ = sd at hD1 hD2 hD3
+  dsimp only [GsEpSync, gsStVal, gsEpochVal, gsTransVal, vpIdVal, vpTcurVal, vpId, vpTcurNat,
+    cGsMk, cGsSt, cGsEpoch, cGsTrans, pSet, pGet, posEpoch, Expr.eval, Expr.v0,
+    Env.get_cons_zero] at hIdA hIdB hTcA hTcB hTr hD1 hD2 hD3 hTc ⊢
+  rw [maxN_eval]
+  dsimp only [pGet, cGsEpoch, posEpoch, Expr.eval, Expr.v0, Env.get_cons_zero]
+  rw [hD1, hD2]
   by_cases hp : p.eval ρ = true
   · simp only [hp, ↓reduceIte] at hId hTc ⊢
-    exact ⟨⟨hIdA, hId, hTcA, hTc,
-      fun r0 hr0 => hTr r0 (List.mem_of_mem_take (mem_foldr_cond_cons _ _ hr0))⟩, trivial⟩
+    exact ⟨⟨hIdA, hId, hTcA, hTc, fun r0 hr0 => hTr r0 (hD3 r0 hr0)⟩, trivial⟩
   · have hpF := Bool.eq_false_iff.mpr hp; simp only [hpF, Bool.false_eq_true, ↓reduceIte] at hId hTc ⊢
-    exact ⟨⟨hId, hIdB, hTc, hTcB,
-      fun r0 hr0 => hTr r0 (List.mem_of_mem_take (mem_foldr_cond_cons _ _ hr0))⟩, trivial⟩
+    exact ⟨⟨hId, hIdB, hTc, hTcB, fun r0 hr0 => hTr r0 (hD3 r0 hr0)⟩, trivial⟩
 end WithVPT
 private def isCsOrCrTag : FSHdrTag → Bool | .cs | .cr => true | _ => false
 section EngineWithOps
@@ -585,7 +669,7 @@ local macro "send_record_tail" vsOk:ident hHk:ident hqep:ident hEs:ident hS1:ide
               Env.get_cons_succ] using $hEs)) fun sc hsc => ?_
     obtain ⟨hStId, hStEp, hCtEp⟩ := hSendPost sc.1 sc.2 hsc
     simp only [Expr.eval, Expr.v1, Env.get_cons_zero, Env.get_cons_succ] at hStId
-    refine aqp_ret ?_; dsimp only [esMk, Expr.eval]
+    refine aqp_ret ?_; first | rw [pair_eval_snd, pair_eval_fst, esMk_eval_fst] | rw [pair_eval_snd, esMk_eval_fst]
     exact cRecordE_sync
       (by simpa [Expr.eval, Expr.v2, Env.get_cons_zero, Env.get_cons_succ] using $hS1)
       (by simpa [Expr.eval, Expr.v0, Expr.v3, Env.get_cons_zero, Env.get_cons_succ] using hStId)
@@ -875,7 +959,7 @@ local macro "corr_arm" u:ident syncLem:ident hHk:ident hEs:ident : tactic =>
       (aqp_ite' (aqp_ret (by simpa [esSetAbort, esMk, esG, Expr.eval, Expr.v0] using $hEs))
       (aqp_bind_q (($hHk).reveal _ _ _ _ _) fun _ =>
       aqp_caseOpt (fun _ => aqp_ret (by simpa [esMk, esG, Expr.eval, Expr.v0, Expr.v1] using $hEs))
-        fun _ _ => aqp_ret (by dsimp only [esMk, Expr.eval]; exact $syncLem (by simpa [esG, Expr.eval, Expr.v2] using $hEs)))))))
+        fun _ _ => aqp_ret (by rw [pair_eval_snd, esMk_eval_fst]; exact $syncLem (by simpa [esG, Expr.eval, Expr.v2] using $hEs)))))))
 private theorem corrECGen_ok (hHk : HkOK)
     (kind : Fin 3) {L l : ℕ} {π : Policy} {Γ' : List (Ty S)} {es : Expr OO Γ' (esTy VPT hsT)}
     {p : Expr OO Γ' .bool} {ρ : Env Γ'} (hEs : GsEpSync (es.eval ρ).1) :
@@ -985,12 +1069,12 @@ private theorem allGameQueries_onlyCsCr_uni {qep_cap : ℕ} {Γ' : List (Ty S)} 
     {c : Comp OOp II Γ' t} (ρ : Env Γ') (hc : onlyTagsB isCsOrCrTag c = true) :
     AllGameQueries (fsOK qep_cap) (c.eval ρ) :=
   allGameQueries_of_onlyTagsB (fun _ => rfl) isCsOrCrTag
-    (fun g _ hg _ henc => by cases g <;> try cases hg <;> (cases henc; exact trivial)) ρ hc
+    (fun g _ hg _ henc => by cases g with | cs | cr => cases henc; exact trivial | _ => cases hg) ρ hc
 private theorem allGameQueries_onlyCsCr_multi {qep_cap : ℕ} {Γ' : List (Ty S)} {t : Ty S}
     {c : Comp OOp IIM Γ' t} (ρ : Env Γ') (hc : onlyTagsB isCsOrCrTag c = true) :
     AllGameQueries (fsOKM qep_cap) (c.eval ρ) :=
   allGameQueries_of_onlyTagsB (fun _ => rfl) isCsOrCrTag
-    (fun g _ hg _ henc => by cases g <;> try cases hg <;> (cases henc; exact trivial)) ρ hc
+    (fun g _ hg _ henc => by cases g with | cs | cr => cases henc; exact trivial | _ => cases hg) ρ hc
 local macro "fs_send_inner" vPair:term:max hHdr:ident hMsg:ident hPair:ident : tactic =>
   `(tactic| (
     refine aq_ite (aq_ret _ _) (aq_bind (aq_caseOpt
@@ -1101,7 +1185,7 @@ local macro "bucket_corr" v1:term:max v2:term:max v3:term:max revQ:term:max hEs:
       (aqp_bind_q $revQ fun _ => aqp_caseOpt (fun _ => aqp_ret
         (by simpa [esMk, esG, Expr.eval, Expr.v0, $v2:term, Env.get_cons_zero, Env.get_cons_succ] using $hEs))
         fun _ _ => aqp_ret (by
-          dsimp only [esMk, Expr.eval]
+          rw [pair_eval_snd, pair_eval_fst, esMk_eval_fst]
           exact cAfterCorrE_sync (by simpa [esG, Expr.eval, Expr.v0, $v3:term, Env.get_cons_zero,
             Env.get_cons_succ] using $hEs)))))
 private theorem redFSPrivUniGen_fsFromFig8 (isCoin : Bool) (L B Δcka qep qep_cap maxSkip t : ℕ)
@@ -1233,8 +1317,11 @@ private theorem fsFromFig8_imp_natFit {Pt : Type} {ℓ qep_cap wNat : ℕ} (hCap
       (fun c : Header Pt × (ℕ × LCt) => c.1.1 < 2 ^ wNat ∧ c.2.1 < 2 ^ wNat) t) :
     natFieldsFit wNat (fsaeadPubCodec ℓ Pt).Q (fsaeadPubCodec ℓ Pt).qenc t := by
   rcases t with (((((⟨_, ⟨_, _⟩⟩ | ⟨_, ⟨_, _⟩, ⟨_, _⟩⟩) | ⟨⟩) | ⟨⟩) | ⟨_, _⟩) | ⟨_, _⟩) <;>
-    (simp [FsFromFig8, natFieldsFit, lctV, Ty.NatLeavesFit] at h ⊢
-     try first | exact Nat.lt_of_le_of_lt h hCap | exact h)
+    simp [FsFromFig8, natFieldsFit, lctV, Ty.NatLeavesFit] at h ⊢
+  · exact Nat.lt_of_le_of_lt h hCap
+  · exact Nat.lt_of_le_of_lt h hCap
+  · exact h
+  · exact h
 private theorem encode_header_len_le {Pt : Type} [BitCodec Pt]
     (hPtFixed : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
     (hdr : Header Pt) (hEp : hdr.1 < 2 ^ 32) : (BitCodec.encode hdr).length ≤ 581 := by

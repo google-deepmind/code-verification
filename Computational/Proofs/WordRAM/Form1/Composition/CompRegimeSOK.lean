@@ -54,6 +54,130 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.Composition.CompRegimeSOK
 
+private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin
+
+private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
+  let ty := ty.cleanupAnnotations
+  let h := ty.getAppFn
+  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
+     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
+    let args := ty.getAppArgs
+    args.size >= 1 && isNatLikeType args[0]!
+  else if h.isConstOf ``Not then
+    let args := ty.getAppArgs
+    args.size == 1 && isArithProp args[0]!
+  else if h.isConstOf ``And || h.isConstOf ``Or then
+    let args := ty.getAppArgs
+    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
+  else false
+
+private meta def hasRamAccess (e : Lean.Expr) : Bool :=
+  (e.find? fun t => match t with
+    | .const n _ => let s := n.getString!; s == "mem" || s == "regs" || s == "update"
+    | _ => false).isSome
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  if (← Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.refl; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
+  let g ← if isFalseGoal then pure g else do
+    let some g' ← g.falseOrByContra | return
+    pure g'
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    let mut negFVar? : Option Lean.FVarId := none
+    if !isFalseGoal then
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        negFVar? := some decl.fvarId
+    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if some decl.fvarId == negFVar? then continue
+      let ty := decl.type
+      let ty ← if ty.hasExprMVar then Lean.instantiateMVars ty else pure ty
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      let isRam := hasRamAccess ty
+      cands := cands.push (decl.toExpr, fvs, !isAnd, !isRam)
+    if let some negFVar := negFVar? then
+      let negExpr := Lean.mkFVar negFVar
+      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+      if (← tryFacts [negExpr]) then return
+      let goalRam := hasRamAccess negTy
+      let seed0 := (Lean.collectFVars {} negTy).fvarSet
+      let mut t1a : Array Lean.Expr := #[negExpr]
+      let mut t1b : Array Lean.Expr := #[negExpr]
+      let mut fvs1 := seed0
+      for (e, fvs, nonAnd, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs seed0 then
+          t1b := t1b.push e
+          if nonAnd then t1a := t1a.push e
+          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
+      if t1a.size > 1 && (← tryFacts t1a.toList) then return
+      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+      let mut t2 : Array Lean.Expr := #[negExpr]
+      for (e, fvs, _, nonRam) in cands do
+        if (nonRam || goalRam) && fvarsOverlap fvs fvs1 then
+          t2 := t2.push e
+      if t2.size > t1b.size && (← tryFacts t2.toList) then return
+      let mut t3 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > t2.size && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[negExpr]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if (← tryFacts t4.toList) then return
+    else
+      let mut t3 : Array Lean.Expr := #[]
+      for (e, _, _, nonRam) in cands do
+        if nonRam then t3 := t3.push e
+      if t3.size > 0 && (← tryFacts t3.toList) then return
+      let mut t4 : Array Lean.Expr := #[]
+      for (e, _, _, _) in cands do
+        t4 := t4.push e
+      if t4.size > 0 && (← tryFacts t4.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    let prf ← Lean.instantiateMVars g'
+    g.assign prf
+
+local syntax (name := pmOmegaTac) "pm_omega" : tactic
+
+@[local tactic pmOmegaTac]
+private meta def elabPmOmega : Lean.Elab.Tactic.Tactic
+  | `(tactic| pm_omega) => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+
 open scoped BigOperators ENNReal
 open _root_.MainSecurity (BitCodec Fits)
 open _root_.SignalPqxdh (QueryBudget Setup)
@@ -345,7 +469,7 @@ local macro "wire_op_pf" op:term "," ha:ident "," shp:term : tactic => do
     dsimp only [e2ePureOpLinOk]; e2e_dsimp_shapes1; e2e_dsimp_shapes2
     simp only [_root_.ReductionDsl.AtomicPureOp.cost, true_and]
     all_goals (try (repeat' fast_shp_step))
-    all_goals omega))
+    all_goals pm_omega))
 
 private theorem sokPre_e2e_parsePreKeyWire {a : Ex (B 32)} (ha : SokE a (WTB nIO (.bytes 32))) :
     SokE (e2ePureOp .parsePreKeyWire a)
@@ -377,7 +501,7 @@ private theorem sokPre_e2e_pbytesEq (m k : ℕ+) (hm : m.val ≤ 3168) (hk : k.v
     SokE (e2ePureOp (.pbytesEq m k) a) () := by
   refine SOK_P (.pbytesEq m k) ha ⟨⟨trivial, trivial⟩, trivial, ?_⟩ trivial
   e2e_io_lin_dsimp
-  exact (Nat.mul_le_mul (by omega : _ ≤ 300) (by omega : _ ≤ nIO / 8 + 2 ^ 31)).trans
+  exact (Nat.mul_le_mul (by pm_omega : _ ≤ 300) (by pm_omega : _ ≤ nIO / 8 + 2 ^ 31)).trans
     (ioLin_div_bound (by decide) (by decide))
 
 private theorem sokPre_e2e_finVal (N : ℕ) (hN : N ≤ 2 ^ 32)
@@ -386,15 +510,15 @@ private theorem sokPre_e2e_finVal (N : ℕ) (hN : N ≤ 2 ^ 32)
   have hnIO18 := H.hnIO_18
   refine SOK_P (.finVal N) ho ?_ (by e2e_pure_shp_dsimp; exact (Nat.sub_le N 1).trans hN)
   e2e_pure_lin_dsimp
-  exact ⟨trivial, ((Nat.sub_le N 1).trans (by omega : N ≤ 1000 * nIO)).trans (Nat.le_add_right _ _),
-    (by omega : (1 + 1) * (s.1 + 1 + 1) ≤ 2 ^ 48).trans (Nat.le_add_left _ _)⟩
+  exact ⟨trivial, ((Nat.sub_le N 1).trans (by pm_omega : N ≤ 1000 * nIO)).trans (Nat.le_add_right _ _),
+    (by pm_omega : (1 + 1) * (s.1 + 1 + 1) ≤ 2 ^ 48).trans (Nat.le_add_left _ _)⟩
 
 private theorem sokPre_e2e_pu32Eq {a : Ex (.prod PU32 PU32)}
     {s₁ s₂ : ℕ × ℕ} (hs₁ : s₁.1 ≤ 4) (hs₂ : s₂.1 ≤ 4) (ha : SokE a (s₁, s₂)) :
     SokE (e2ePureOp .pu32Eq a) () := by
   refine SOK_P .pu32Eq ha ⟨⟨trivial, trivial⟩, trivial, ?_⟩ trivial
   e2e_io_lin_dsimp
-  exact ((Nat.mul_le_mul_left 4 (by omega : max s₁.1 s₂.1 + 1 + 1 ≤ 6)).trans
+  exact ((Nat.mul_le_mul_left 4 (by pm_omega : max s₁.1 s₂.1 + 1 + 1 ≤ 6)).trans
     (by decide : 4 * 6 ≤ 2 ^ 48)).trans (Nat.le_add_left _ _)
 
 private theorem sokPre_e2e_pbytesLen (m : ℕ+) (hm : m.val ≤ 3168) {a : Ex (PB m)}
@@ -408,12 +532,12 @@ private theorem sokPre_e2e_pbytesLen (m : ℕ+) (hm : m.val ≤ 3168) {a : Ex (P
     have hA : 3168 * (nIO / 8) ≤ 400 * nIO :=
       (Nat.mul_le_mul_right _ (by decide : 3168 ≤ 400 * 8)).trans
         (by rw [Nat.mul_assoc]; exact Nat.mul_le_mul_left 400 (Nat.mul_div_le _ 8))
-    omega
+    pm_omega
   have hbits : _root_.ReductionDsl.bits m.val ≤ 16 := by
-    have h1 := Nat.log_mono_right (b := 2) (by omega : m.val ≤ 2 ^ 12)
-    rw [Nat.log_pow (by omega)] at h1; simp only [_root_.ReductionDsl.bits]; omega
+    have h1 := Nat.log_mono_right (b := 2) (by pm_omega : m.val ≤ 2 ^ 12)
+    rw [Nat.log_pow (by pm_omega)] at h1; simp only [_root_.ReductionDsl.bits]; pm_omega
   exact ⟨trivial, ((Nat.mul_le_mul hm hs₁).trans hcap).trans (Nat.le_add_right _ _),
-    (Nat.mul_le_mul (by omega : _ ≤ 150) (by omega : _ ≤ nIO / 8 + 2 ^ 21)).trans
+    (Nat.mul_le_mul (by pm_omega : _ ≤ 150) (by pm_omega : _ ≤ nIO / 8 + 2 ^ 21)).trans
       (ioLin_div_bound (by decide) (by decide))⟩
 
 private theorem sokPre_e2e_pbytesLit (m : ℕ+) (bs : List UInt8) (hm : m.val ≤ 64) (hbs : bs.length ≤ m.val)
@@ -421,10 +545,10 @@ private theorem sokPre_e2e_pbytesLit (m : ℕ+) (bs : List UInt8) (hm : m.val �
   have hnIO18 := H.hnIO_18
   refine SOK_P (.pbytesLit m bs) ha ?_ ?_
   · e2e_pure_lin_dsimp
-    exact ⟨trivial, by omega, (Nat.mul_le_mul (by omega : _ ≤ 10) (by omega : _ ≤ 200)).trans
+    exact ⟨trivial, by pm_omega, (Nat.mul_le_mul (by pm_omega : _ ≤ 10) (by pm_omega : _ ≤ 200)).trans
       ((by decide : 10 * 200 ≤ 2 ^ 48).trans (Nat.le_add_left _ _))⟩
   · e2e_pure_shp_dsimp; have hpos := m.pos
-    exact ⟨(Nat.min_le_left _ _).trans (Nat.lt_succ_iff.mp (Nat.div_lt_of_lt_mul (by omega))), by omega⟩
+    exact ⟨(Nat.min_le_left _ _).trans (Nat.lt_succ_iff.mp (Nat.div_lt_of_lt_mul (by pm_omega))), by pm_omega⟩
 
 private theorem sokPre_e2e_pbytesCat (m k : ℕ+) (hm : m.val ≤ 200) (hk : k.val ≤ 200) (hmk : 32 ≤ (m + k).val)
     {a : Ex (.prod (PB m) (PB k))} {s₁ s₂ : ℕ × ℕ}
@@ -433,12 +557,12 @@ private theorem sokPre_e2e_pbytesCat (m k : ℕ+) (hm : m.val ≤ 200) (hk : k.v
   have hnIO18 := H.hnIO_18
   refine SOK_P (.pbytesCat m k) ha ?_ ?_
   · e2e_pure_lin_dsimp; simp only [pnat_add_val]
-    exact ⟨⟨trivial, trivial⟩, (by omega : s₁.2 + s₂.2 - 1 ≤ 1000 * nIO).trans (Nat.le_add_right _ _),
-      (Nat.mul_le_mul (by omega : _ ≤ 40) (by omega : _ ≤ 21000)).trans
+    exact ⟨⟨trivial, trivial⟩, (by pm_omega : s₁.2 + s₂.2 - 1 ≤ 1000 * nIO).trans (Nat.le_add_right _ _),
+      (Nat.mul_le_mul (by pm_omega : _ ≤ 40) (by pm_omega : _ ≤ 21000)).trans
         ((by decide : 40 * 21000 ≤ 2 ^ 48).trans (Nat.le_add_left _ _))⟩
   · e2e_pure_shp_dsimp
     have hd2 : ((s₁.2 + s₂.2 - 1) / 9) / (m + k).val ≤ (2 ^ 21 / 9) / 32 :=
-      (Nat.div_le_div_right (Nat.div_le_div_right (by omega))).trans (Nat.div_le_div_left hmk (by decide))
+      (Nat.div_le_div_right (Nat.div_le_div_right (by pm_omega))).trans (Nat.div_le_div_left hmk (by decide))
     exact ⟨(Nat.min_le_right _ _).trans ((Nat.add_le_add_right hd2 1).trans (by decide)), le_rfl⟩
 
 private theorem sokPre_e2e_pbytesWiden (m k : ℕ+) (hm : m.val ≤ 200) (hk : k.val ≤ 1600)
@@ -447,8 +571,8 @@ private theorem sokPre_e2e_pbytesWiden (m k : ℕ+) (hm : m.val ≤ 200) (hk : k
   have hnIO18 := H.hnIO_18
   refine SOK_P (.pbytesWiden m k) ha ?_ (by e2e_pure_shp_dsimp; exact ⟨Nat.min_le_right _ _, le_rfl⟩)
   e2e_pure_lin_dsimp; simp only [pnat_add_val]
-  exact ⟨trivial, (by omega : s₁.2 ≤ 1000 * nIO).trans (Nat.le_add_right _ _),
-    (Nat.mul_le_mul (by omega : _ ≤ 70) (by omega : _ ≤ nIO / 288 + 21801)).trans
+  exact ⟨trivial, (by pm_omega : s₁.2 ≤ 1000 * nIO).trans (Nat.le_add_right _ _),
+    (Nat.mul_le_mul (by pm_omega : _ ≤ 70) (by pm_omega : _ ≤ nIO / 288 + 21801)).trans
       (ioLin_div_bound (by decide) (by decide))⟩
 
 private theorem sokPre_e2e_pbytesCons (tag : UInt8) (k : ℕ+) (hk32 : 32 ≤ k.val) (hk : k.val ≤ 1600)
@@ -457,21 +581,21 @@ private theorem sokPre_e2e_pbytesCons (tag : UInt8) (k : ℕ+) (hk32 : 32 ≤ k.
   have hnIO18 := H.hnIO_18
   refine SOK_P (.pbytesCons tag k) ha ?_ ?_
   · e2e_pure_lin_dsimp; simp only [pnat_add_val, pnat1_val]
-    exact ⟨trivial, (by omega : s₁.2 + 9 ≤ 1000 * nIO).trans (Nat.le_add_right _ _),
-      (Nat.mul_le_mul (by omega : _ ≤ 120) (by omega : _ ≤ nIO / 288 + 1604)).trans
+    exact ⟨trivial, (by pm_omega : s₁.2 + 9 ≤ 1000 * nIO).trans (Nat.le_add_right _ _),
+      (Nat.mul_le_mul (by pm_omega : _ ≤ 120) (by pm_omega : _ ≤ nIO / 288 + 1604)).trans
         (ioLin_div_bound (by decide) (by decide))⟩
   · e2e_pure_shp_dsimp; simp only [pnat_add_val, pnat1_val]
     refine ⟨(Nat.min_le_right _ _).trans ?_, le_rfl⟩
     rw [Nat.div_div_eq_div_mul]
     have h1 : (s₁.2 + 9) / (9 * (k.val + 1)) ≤ (nIO + 9) / (9 * 32) :=
-      (Nat.div_le_div_right (by omega)).trans (Nat.div_le_div_left (by omega) (by decide))
-    omega
+      (Nat.div_le_div_right (by pm_omega)).trans (Nat.div_le_div_left (by pm_omega) (by decide))
+    pm_omega
 
 private theorem sokPre_e2e_u32Lit (v : BitVec 32) {a : Ex .unit} (ha : SokE a ()) :
     SokE (e2ePureOp (.u32Lit v) a) (1, 32) := by
   have hnIO18 := H.hnIO_18
   refine SOK_P (.u32Lit v) ha ?_ (by e2e_pure_shp_dsimp; exact ⟨le_rfl, le_rfl⟩)
-  e2e_pure_lin_dsimp; exact ⟨trivial, by omega, by omega⟩
+  e2e_pure_lin_dsimp; exact ⟨trivial, by pm_omega, by pm_omega⟩
 
 local macro "u32_of_nat_pf" op:term "," ha:ident : tactic => do
   let mp := Lean.mkIdent `MP; let h := Lean.mkIdent `H; let h8 := Lean.mkIdent `hcap8ℓ
@@ -480,7 +604,7 @@ local macro "u32_of_nat_pf" op:term "," ha:ident : tactic => do
     have $hn := ($h).hnIO_18
     refine sokPre_e2e_pureOp $mp $h $h8 $hf $op $ha ?_ (by e2e_pure_shp_dsimp; exact ⟨le_rfl, le_rfl⟩)
     e2e_pure_lin_dsimp
-    exact ⟨(by omega : _ ≤ 1000 * _).trans (Nat.le_add_right _ _), by omega,
+    exact ⟨(by pm_omega : _ ≤ 1000 * _).trans (Nat.le_add_right _ _), by pm_omega,
       (by decide : (1 + 1) * (192 + 1 + 1) ≤ 2 ^ 48).trans (Nat.le_add_left _ _)⟩))
 
 private theorem sokPre_e2e_u32OfNat {a : Ex .nat} {s : ℕ} (hs : s ≤ 2 ^ 32) (ha : SokE a s) :
@@ -530,7 +654,7 @@ private theorem sokPre_sRandom64C :
   · e2e_pure_lin_dsimp
     simp only [Ext.wk, liftVar_zero, liftVar_succ, aenv_get_zero, aenv_get_succ, pnat_add_val]
     exact ⟨⟨trivial, trivial⟩,
-      (by omega : 577 + 577 - 1 ≤ 1000 * sessionIOBound ℓ qep n).trans (Nat.le_add_right _ _),
+      (by pm_omega : 577 + 577 - 1 ≤ 1000 * sessionIOBound ℓ qep n).trans (Nat.le_add_right _ _),
       (by decide : _ ≤ 2 ^ 48).trans (Nat.le_add_left _ _)⟩
   · e2e_pure_shp_dsimp; dsimp only [wireTightBaseShp]
     simp only [Ext.wk, liftVar_zero, liftVar_succ, aenv_get_zero, aenv_get_succ, pnat_add_val]
@@ -884,15 +1008,15 @@ private meta partial def closeShpLe (g : MVarId) (depth : Nat := 0) : TermElabM 
       if s1.isAppOf ``Shp.zero then
         if ← tryTac g (← `(tactic| exact shp_zero_le _ _)) then return
       let monoRules : Array (Name × Name × TSyntax `tactic) := #[
-        (``wireTightShp, ``wireTightShp, ← `(tactic| exact wireTightShp_mono (by omega) (by omega) (by omega) _)),
-        (``wireTightBaseShp, ``wireTightBaseShp, ← `(tactic| exact wireTightBaseShp_mono _ (by omega))),
-        (``stStepShp, ``stStepShp, ← `(tactic| exact stStepShp_mono _ _ _ _ (by omega))),
-        (``stPreRespShp, ``stStepShp, ← `(tactic| exact stPreRespShp_le_stStepShp _ _ _ _ (by omega))),
-        (``stStepShp, ``stPreRespShp, ← `(tactic| exact stStepShp_le_stPreRespShp _ _ _ _ (by omega))),
-        (``drvStepShp, ``drvStepShp, ← `(tactic| exact drvStepShp_mono _ _ _ _ _ (by omega))),
-        (``instElStepShp, ``instElStepShp, ← `(tactic| exact instElStepShp_mono (by omega))),
-        (``sessHStepShp, ``sessHStepShp, ← `(tactic| exact sessHStepShp_mono (by omega))),
-        (``gsStepShp, ``gsStepShp, ← `(tactic| exact gsStepShp_mono (by omega)))]
+        (``wireTightShp, ``wireTightShp, ← `(tactic| exact wireTightShp_mono (by pm_omega) (by pm_omega) (by pm_omega) _)),
+        (``wireTightBaseShp, ``wireTightBaseShp, ← `(tactic| exact wireTightBaseShp_mono _ (by pm_omega))),
+        (``stStepShp, ``stStepShp, ← `(tactic| exact stStepShp_mono _ _ _ _ (by pm_omega))),
+        (``stPreRespShp, ``stStepShp, ← `(tactic| exact stPreRespShp_le_stStepShp _ _ _ _ (by pm_omega))),
+        (``stStepShp, ``stPreRespShp, ← `(tactic| exact stStepShp_le_stPreRespShp _ _ _ _ (by pm_omega))),
+        (``drvStepShp, ``drvStepShp, ← `(tactic| exact drvStepShp_mono _ _ _ _ _ (by pm_omega))),
+        (``instElStepShp, ``instElStepShp, ← `(tactic| exact instElStepShp_mono (by pm_omega))),
+        (``sessHStepShp, ``sessHStepShp, ← `(tactic| exact sessHStepShp_mono (by pm_omega))),
+        (``gsStepShp, ``gsStepShp, ← `(tactic| exact gsStepShp_mono (by pm_omega)))]
       for (n1, n2, tac) in monoRules do
         if s1.isAppOf n1 && s2.isAppOf n2 then
           if ← tryTac g tac then return
@@ -906,7 +1030,7 @@ private meta partial def closeShpLe (g : MVarId) (depth : Nat := 0) : TermElabM 
             let g' ← mkChg s1 s2
             if s2.isMVar then
               if ← tryTac g' (← `(tactic| exact le_refl _ _)) then return
-            if ← tryTac g' (← `(tactic| (dsimp only [Shp.Le]; omega))) then return
+            if ← tryTac g' (← `(tactic| (dsimp only [Shp.Le]; pm_omega))) then return
             fail g' m!"could not close nat Shp.Le:\n{← g'.getType}"
         | (``Ty.opt, _) =>
             let [g1] ← applyConst (← mkChg s1 s2) ``shpLe_opt | fail g "shpLe_opt failed"
@@ -921,12 +1045,12 @@ private meta partial def closeShpLe (g : MVarId) (depth : Nat := 0) : TermElabM 
         | (``Ty.base, _) =>
             if ← tryTac g (← `(tactic| (
               dsimp only [Shp.Le, wireTightBaseShp, e2eCryptoOpShp]; try e2e_pnat_simp
-              (try simp only [Nat.div_div_eq_div_mul, Nat.reduceMul]); exact ⟨by omega, by omega⟩))) then return
+              (try simp only [Nat.div_div_eq_div_mul, Nat.reduceMul]); exact ⟨by pm_omega, by pm_omega⟩))) then return
         | _ => pure ()
     else
       if ty.isAppOfArity ``LE.le 4 && ty.getAppArgs[3]!.isMVar then
         if ← tryTac g (← `(tactic| exact Nat.le_refl _)) then return
-      for tac in #[← `(tactic| exact trivial), ← `(tactic| omega), ← `(tactic| exact shp_zero_le _ _)] do
+      for tac in #[← `(tactic| exact trivial), ← `(tactic| pm_omega), ← `(tactic| exact shp_zero_le _ _)] do
         if ← tryTac g tac then return
     if ← tryTac g (← `(tactic| e2e_shp_tail)) then return
     fail g m!"could not close Shp.Le goal:\n{← g.getType}"
@@ -943,7 +1067,7 @@ private meta def closeFits (H : Lean.Expr) (g : MVarId) : TermElabM Unit := do
   let hTac ← haveHTac hStx
   if ← tryTac g (← `(tactic| exact ($hStx).fits_const (by decide))) then return
   if ← tryTac g (← `(tactic| exact ($hStx).fits_linear (by
-    $hTac; (try simp only [Nat.min_le_left, Nat.min_le_right]); omega))) then return
+    $hTac; (try simp only [Nat.min_le_left, Nat.min_le_right]); pm_omega))) then return
   fail g m!"could not close Fits goal:\n{← g.getType}"
 
 private meta def closePureOpLin (H : Lean.Expr) (g : MVarId) : TermElabM Unit := do
@@ -964,7 +1088,7 @@ private meta def closePureOpLin (H : Lean.Expr) (g : MVarId) : TermElabM Unit :=
       SignalPqxdh.Setup.N_spk_tot, SignalPqxdh.Setup.N_opk_tot, SignalPqxdh.Setup.N_no_opk_tot,
       List.length_nil, List.length_cons, List.length_replicate, Nat.zero_le, true_and, and_true])
     all_goals (try (repeat' fast_shp_step))
-    all_goals (first | exact trivial | omega | ((try dsimp only [Shp.zero, e2eCryptoOpShp]); e2e_lin_tail))))) then return
+    all_goals (first | exact trivial | pm_omega | ((try dsimp only [Shp.zero, e2eCryptoOpShp]); e2e_lin_tail))))) then return
   fail g m!"could not close e2ePureOpLinOk goal:\n{← g.getType}"
 
 private meta structure SokCtx where
@@ -1186,7 +1310,7 @@ private meta partial def walkSOK (ctx : SokCtx) (g0 : MVarId) (depth : Nat := 0)
                 if sty.isAppOf ``Shp.Le then closeShpLe sg
                 else if sty.isAppOf ``Fits then closeFits ctx.H sg
                 else unless ← tryTac (← clearSokHyps sg) (← `(tactic| first
-                    | omega | (simp only [Nat.min_le_left, Nat.min_le_right]; omega) | assumption | rfl)) do
+                    | pm_omega | (simp only [Nat.min_le_left, Nat.min_le_right]; pm_omega) | assumption | rfl)) do
                   fail sg m!"unclosed hint side goal:\n{sty}") then
             return none
       if isSess && inner.isAppOf ``Comp.bind then
@@ -1200,7 +1324,7 @@ private meta partial def walkSOK (ctx : SokCtx) (g0 : MVarId) (depth : Nat := 0)
 where
   closeBound (g : MVarId) (isSynth : Bool) (msg : String) : TermElabM Unit := do
     if isSynth then let _ ← tryTac g (← `(tactic| exact Nat.le_refl _))
-    else unless ← tryTac (← clearSokHyps g) (← `(tactic| omega)) do fail g msg
+    else unless ← tryTac (← clearSokHyps g) (← `(tactic| pm_omega)) do fail g msg
 
   applySokMaybeMono (ctx : SokCtx) (g : MVarId) (nm : Name) (isSynth : Bool) :
       MetaM (List MVarId × Option MVarId) := do
@@ -1409,7 +1533,7 @@ where
       try e2e_pnat_simp
       try simp only [pnat_add_val, pnat1_val, List.length_nil, List.length_cons,
         List.length_replicate, Nat.div_div_eq_div_mul, Nat.reduceMul]
-      first | omega | decide | (elim_large_divs; omega) | ($hTac; omega)))) do
+      first | pm_omega | decide | (elim_large_divs; pm_omega) | ($hTac; pm_omega)))) do
       fail sg m!"{label} side goal failed:\n{← sg.getType}"
 
   walkPureOp (ctx : SokCtx) (g : MVarId) (op _U : Lean.Expr) (isSynth : Bool) (depth : Nat) :
@@ -1661,7 +1785,7 @@ private theorem sokPre_isTestableEFuel {nFuel u bSid : ℕ} {stE : Ex StT} {sidE
 
 private theorem sokPre_findHonestCFuel {nFuel L bPk : ℕ}
     {prinsE : Ex (.list (.prod .nat (e2ePrincipalEntryTy (ℓ := ℓ))))} {pkE : Ex (PB 32)}
-    (hnFuel : nFuel ≤ b.q_total) (hbPk : bPk ≤ B9)
+    (hnFuel : nFuel ≤ b.q_total) (_hbPk : bPk ≤ B9)
     (hprins : SokE prinsE (L, (2 ^ 32, prinEntryStepShp ℓ nIO Pt))) (hpk : SokE pkE (WTB bPk (.pbytes 32))) :
     SokC (findHonestCFuel (S := S) Hk nFuel prinsE pkE) (2 ^ 32, prinEntryStepShp ℓ nIO Pt) := by
   walk_def findHonestCFuel
@@ -1932,9 +2056,9 @@ theorem sokPre_localStartHaltedClampedC {b' : QueryBudget}
     (hsid : SokA ε sidE (wireTightShp ℓ (2 ^ 32) 0 (2 ^ 17)
       (liftTy (Pt := Pt) (CryptoVerification.E2E.Costed.sidT S)))) :
     SokP ε (localStartHaltedClampedC b' qStart bm σHE sidE) (prefixPauseShp qStart, PreS (u + 1)) := by
-  have hnInst1 : Fits w (min qStart (min b'.q_total S.N_send_tot) + 1) := H.fits_linear (by omega)
+  have hnInst1 : Fits w (min qStart (min b'.q_total S.N_send_tot) + 1) := H.fits_linear (by pm_omega)
   have hKL : min (min qStart (min b'.q_total S.N_send_tot) + 1) (min (qStart + 1) u + 1) ≤
-      min (qStart + 1) (u + 1) := by omega
+      min (qStart + 1) (u + 1) := by pm_omega
   have hSessLMono : Shp.Le (.list (sessHTy ℓ Pt))
       (min (qStart + 1) u, sessHStepShp ℓ u Pt) (min (qStart + 1) (u + 1), sessHStepShp ℓ (u + 1) Pt) :=
     ⟨min_le_min_left _ (Nat.le_succ u), sessHStepShp_mono (Nat.le_succ u)⟩

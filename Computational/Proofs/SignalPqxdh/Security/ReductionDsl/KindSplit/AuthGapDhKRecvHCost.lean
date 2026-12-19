@@ -543,6 +543,120 @@ private theorem min_K_on_N_send_tot_le_M_sess (S : Setup) (b : QueryBudget) :
   have hS : S.N_send_tot ≤ S.N_sess_tot := by unfold Setup.N_sess_tot; omega
   omega
 
+private theorem a1gRecvArm_sendH_wrap_bounds (K_on : ℕ)
+    (c : Comp pqxdhOps pqGapDhIface
+      [.prod fgSimTy (.prod AuthGapDhK.sessAuxLegTy (.prod AuthGapDhKRecv.m5RecvExtraTy
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.sendQTy))]
+      (.prod authRespTy (.prod fgSimTy (.prod AuthGapDhK.sessAuxLegTy AuthGapDhKRecv.m5RecvExtraTy))))
+    {Bc Bd Bp : ℕ}
+    (hC : (mapComp tlAuthSigDdh (liftGdhComp c)).cost ≤ Bc)
+    (hQd : (mapComp tlAuthSigDdh (liftGdhComp c)).queries authChalIfaceDdhQueryWeight (fun _ => 0) ≤ Bd)
+    (hQs : (mapComp tlAuthSigDdh (liftGdhComp c)).queries authChalIfaceSigQueryWeight (fun _ => 0) = 0)
+    (hQp : (mapComp tlAuthSigDdh (liftGdhComp c)).queries authChalIfacePrimQueryWeight (fun _ => 0) ≤ Bp) :
+    let arm : Comp pqAtomicOps pqAuthSigAndDdhIface [authSendQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy]
+        (.prod authRespAtomicTy a1g2RecvShadowStTy) :=
+      .ite (a1gHaltGuard2E K_on (.fst (.fst (.fst (.fst .v1)))) (.snd (.fst (.fst (.fst .v1)))))
+        (.ret (.pair aNoneAtomicE .v1))
+        (.bind
+          (liftGdh1 c
+            (.pair (.snd (.fst (.fst (.fst .v1))))
+              (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0))))
+          (.ret (.pair (.fst .v0)
+            (.pair
+              (.pair
+                (.pair (.pair (.fst (.fst (.fst (.fst .v2)))) (.fst (.snd .v0)))
+                  (.snd (.fst (.fst .v2))))
+                (auxPutSessSliceE (.snd (.fst .v2)) (.fst (.snd (.snd .v0)))))
+              (.snd (.snd (.snd .v0)))))))
+    arm.cost ≤ Bc + 60 * K_on + 200 ∧
+    arm.queries authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ Bd ∧
+    arm.queries authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 ∧
+    arm.queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ Bp := by
+  intro arm
+  have hHaltC := a1gHaltGuard2E_cost_le K_on
+    (.fst (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authSendQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
+    (.snd (.fst (.fst (.fst .v1))))
+  have hLiftC := liftGdh1_cost c
+    (.pair (.snd (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authSendQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
+      (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0)))
+  have hLiftQd := liftGdh1_queries c
+    (.pair (.snd (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authSendQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
+      (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0))) authChalIfaceDdhQueryWeight
+  have hLiftQs := liftGdh1_queries c
+    (.pair (.snd (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authSendQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
+      (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0))) authChalIfaceSigQueryWeight
+  have hLiftQp := liftGdh1_queries c
+    (.pair (.snd (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authSendQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
+      (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0))) authChalIfacePrimQueryWeight
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · dsimp only [arm, Comp.cost]; rw [hLiftC]
+    simp only [aNoneAtomicE, auxSessSliceE, auxPutSessSliceE,
+      auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE, auxFgRootRoAvlE,
+      auxRawAvlE, fgAuxMkE, Expr.cost, Expr.v0, Expr.v1, Expr.v2] at hHaltC ⊢
+    generalize (a1gHaltGuard2E K_on _ _).cost = ch at hHaltC ⊢
+    generalize (mapComp tlAuthSigDdh (liftGdhComp c)).cost = cl at hC ⊢
+    clear * - hHaltC hC; omega
+  · dsimp only [arm, Comp.queries]; rw [hLiftQd, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQd
+  · dsimp only [arm, Comp.queries]; rw [hLiftQs, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQs
+  · dsimp only [arm, Comp.queries]; rw [hLiftQp, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQp
+
+private theorem a1gRecvArm_recvH_wrap_bounds (K_on : ℕ)
+    (c : Comp pqxdhOps pqGapDhIface
+      [.prod fgSimTy (.prod AuthGapDhK.sessAuxLegTy (.prod AuthGapDhKRecv.m5RecvExtraTy
+        _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.recvQTy))]
+      (.prod authRespTy (.prod fgSimTy AuthGapDhK.sessAuxLegTy)))
+    {Bc Bd Bp : ℕ}
+    (hC : (mapComp tlAuthSigDdh (liftGdhComp c)).cost ≤ Bc)
+    (hQd : (mapComp tlAuthSigDdh (liftGdhComp c)).queries authChalIfaceDdhQueryWeight (fun _ => 0) ≤ Bd)
+    (hQs : (mapComp tlAuthSigDdh (liftGdhComp c)).queries authChalIfaceSigQueryWeight (fun _ => 0) = 0)
+    (hQp : (mapComp tlAuthSigDdh (liftGdhComp c)).queries authChalIfacePrimQueryWeight (fun _ => 0) ≤ Bp) :
+    let arm : Comp pqAtomicOps pqAuthSigAndDdhIface [authRecvQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy]
+        (.prod authRespAtomicTy a1g2RecvShadowStTy) :=
+      .ite (a1gHaltGuard2E K_on (.fst (.fst (.fst (.fst .v1)))) (.snd (.fst (.fst (.fst .v1)))))
+        (.ret (.pair aNoneAtomicE .v1))
+        (.bind
+          (liftGdh1 c
+            (.pair (.snd (.fst (.fst (.fst .v1))))
+              (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0))))
+          (.ret (.pair (.fst .v0)
+            (.pair
+              (.pair
+                (.pair (.pair (.fst (.fst (.fst (.fst .v2)))) (.fst (.snd .v0)))
+                  (.snd (.fst (.fst .v2))))
+                (auxPutSessSliceE (.snd (.fst .v2)) (.snd (.snd .v0))))
+              (.snd .v2)))))
+    arm.cost ≤ Bc + 60 * K_on + 200 ∧
+    arm.queries authChalIfaceDdhQueryWeight samplerZeroQueryWeight ≤ Bd ∧
+    arm.queries authChalIfaceSigQueryWeight samplerZeroQueryWeight = 0 ∧
+    arm.queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤ Bp := by
+  intro arm
+  have hHaltC := a1gHaltGuard2E_cost_le K_on
+    (.fst (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authRecvQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
+    (.snd (.fst (.fst (.fst .v1))))
+  have hLiftC := liftGdh1_cost c
+    (.pair (.snd (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authRecvQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
+      (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0)))
+  have hLiftQd := liftGdh1_queries c
+    (.pair (.snd (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authRecvQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
+      (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0))) authChalIfaceDdhQueryWeight
+  have hLiftQs := liftGdh1_queries c
+    (.pair (.snd (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authRecvQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
+      (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0))) authChalIfaceSigQueryWeight
+  have hLiftQp := liftGdh1_queries c
+    (.pair (.snd (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authRecvQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
+      (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0))) authChalIfacePrimQueryWeight
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · dsimp only [arm, Comp.cost]; rw [hLiftC]
+    simp only [aNoneAtomicE, auxSessSliceE, auxPutSessSliceE,
+      auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE, auxFgRootRoAvlE,
+      auxRawAvlE, fgAuxMkE, Expr.cost, Expr.v0, Expr.v1, Expr.v2] at hHaltC ⊢
+    generalize (a1gHaltGuard2E K_on _ _).cost = ch at hHaltC ⊢
+    generalize (mapComp tlAuthSigDdh (liftGdhComp c)).cost = cl at hC ⊢
+    clear * - hHaltC hC; omega
+  · dsimp only [arm, Comp.queries]; rw [hLiftQd, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQd
+  · dsimp only [arm, Comp.queries]; rw [hLiftQs, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQs
+  · dsimp only [arm, Comp.queries]; rw [hLiftQp, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQp
+
 theorem a1gRecvArm_sendH_bounds (S : Setup) (b : QueryBudget) (opk : Bool) :
     let F := AuthKindFuels.ofBudget S b
     (a1gRecvArm_sendH S F opk).cost ≤
@@ -552,36 +666,13 @@ theorem a1gRecvArm_sendH_bounds (S : Setup) (b : QueryBudget) (opk : Bool) :
     (a1gRecvArm_sendH S F opk).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤
       176 + 32 * S.N_dh + 16 * S.N_sess_tot := by
   intro F
-  have hHaltC := a1gHaltGuard2E_cost_le F.K_on
-    (.fst (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authSendQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
-    (.snd (.fst (.fst (.fst .v1))))
   have hC := fgM5RecvSendShadowLegCH_cost_le S F opk
   have hQ := fgM5RecvSendShadowLegCH_q_le S F opk
   have hMdh : min F.K_on S.N_dh = F.M_dh := AuthKindFuels.min_K_on_N_dh S b
   have hMdhLe : F.M_dh ≤ S.N_dh := Nat.min_le_right _ _
-  have hLiftC := liftGdh1_cost (fgM5RecvSendShadowLegCH S F opk)
-    (.pair (.snd (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authSendQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
-      (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0)))
-  have hLiftQd := liftGdh1_queries (fgM5RecvSendShadowLegCH S F opk)
-    (.pair (.snd (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authSendQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
-      (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0))) authChalIfaceDdhQueryWeight
-  have hLiftQs := liftGdh1_queries (fgM5RecvSendShadowLegCH S F opk)
-    (.pair (.snd (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authSendQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
-      (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0))) authChalIfaceSigQueryWeight
-  have hLiftQp := liftGdh1_queries (fgM5RecvSendShadowLegCH S F opk)
-    (.pair (.snd (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authSendQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
-      (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0))) authChalIfacePrimQueryWeight
   rw [hMdh] at hC hQ
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · dsimp only [a1gRecvArm_sendH, Comp.cost]
-    rw [hLiftC]
-    simp only [aNoneAtomicE, auxSessSliceE, auxPutSessSliceE,
-      auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE, auxFgRootRoAvlE,
-      auxRawAvlE, fgAuxMkE, Expr.cost, Expr.v0, Expr.v1, Expr.v2] at hHaltC ⊢
-    omega
-  · dsimp only [a1gRecvArm_sendH, Comp.queries]; rw [hLiftQd, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.1
-  · dsimp only [a1gRecvArm_sendH, Comp.queries]; rw [hLiftQs, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.2.1
-  · dsimp only [a1gRecvArm_sendH, Comp.queries]; rw [hLiftQp, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.2.2.trans (by omega)
+  have hW := a1gRecvArm_sendH_wrap_bounds F.K_on (fgM5RecvSendShadowLegCH S F opk) hC hQ.1 hQ.2.1 hQ.2.2
+  exact ⟨hW.1.trans (by omega), hW.2.1, hW.2.2.1, hW.2.2.2.trans (by omega)⟩
 
 theorem a1gRecvArm_recvH_bounds (S : Setup) (b : QueryBudget) (opk : Bool) :
     let F := AuthKindFuels.ofBudget S b
@@ -592,38 +683,15 @@ theorem a1gRecvArm_recvH_bounds (S : Setup) (b : QueryBudget) (opk : Bool) :
     (a1gRecvArm_recvH S F opk).queries authChalIfacePrimQueryWeight samplerZeroQueryWeight ≤
       176 + 32 * S.N_dh + 16 * S.N_sess_tot := by
   intro F
-  have hHaltC := a1gHaltGuard2E_cost_le F.K_on
-    (.fst (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authRecvQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
-    (.snd (.fst (.fst (.fst .v1))))
   have hC := fgM5RecvShadowBH_cost_le S F opk
   have hQ := fgM5RecvShadowBH_q_le S F opk
   have hMdh : min F.K_on S.N_dh = F.M_dh := AuthKindFuels.min_K_on_N_dh S b
   have hMdhLe : F.M_dh ≤ S.N_dh := Nat.min_le_right _ _
   have hSendLe : min F.K_on S.N_send_tot ≤ F.M_sess := min_K_on_N_send_tot_le_M_sess S b
   have hMsessLe : F.M_sess ≤ S.N_sess_tot := Nat.min_le_right _ _
-  have hLiftC := liftGdh1_cost (fgM5RecvShadowBH S F opk)
-    (.pair (.snd (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authRecvQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
-      (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0)))
-  have hLiftQd := liftGdh1_queries (fgM5RecvShadowBH S F opk)
-    (.pair (.snd (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authRecvQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
-      (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0))) authChalIfaceDdhQueryWeight
-  have hLiftQs := liftGdh1_queries (fgM5RecvShadowBH S F opk)
-    (.pair (.snd (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authRecvQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
-      (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0))) authChalIfaceSigQueryWeight
-  have hLiftQp := liftGdh1_queries (fgM5RecvShadowBH S F opk)
-    (.pair (.snd (.fst (.fst (.fst (.v1 : Expr pqAtomicOps [authRecvQAtomicTy, a1g2RecvShadowStTy, authQueryAtomicTy] _)))))
-      (.pair (auxSessSliceE (.snd (.fst .v1))) (.pair (.snd .v1) .v0))) authChalIfacePrimQueryWeight
   rw [hMdh] at hC hQ
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · dsimp only [a1gRecvArm_recvH, Comp.cost]
-    rw [hLiftC]
-    simp only [aNoneAtomicE, auxSessSliceE, auxPutSessSliceE,
-      auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE, auxFgRootRoAvlE,
-      auxRawAvlE, fgAuxMkE, Expr.cost, Expr.v0, Expr.v1, Expr.v2] at hHaltC ⊢
-    omega
-  · dsimp only [a1gRecvArm_recvH, Comp.queries]; rw [hLiftQd, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.1
-  · dsimp only [a1gRecvArm_recvH, Comp.queries]; rw [hLiftQs, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.2.1
-  · dsimp only [a1gRecvArm_recvH, Comp.queries]; rw [hLiftQp, Nat.add_zero, Nat.max_eq_right (Nat.zero_le _)]; exact hQ.2.2.trans (by omega)
+  have hW := a1gRecvArm_recvH_wrap_bounds F.K_on (fgM5RecvShadowBH S F opk) hC hQ.1 hQ.2.1 hQ.2.2
+  exact ⟨hW.1.trans (by omega), hW.2.1, hW.2.2.1, hW.2.2.2.trans (by omega)⟩
 
 /-! ## Non-session arm prim projection & whole-handle bounds -/
 

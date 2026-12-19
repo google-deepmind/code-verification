@@ -23,6 +23,8 @@ import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonPermuteBase
 import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonPermute
 import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon72Pad
 import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonBlockSim
+meta import Lean
+meta import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonPermute
 
 /-!
 # Dual-Lane NEON `keccak2<136, {0x06, 0x1f}>` (`SHA3-256` & `SHAKE-256`) V2 Proofs (`KeccakNeon136`)
@@ -177,10 +179,931 @@ private def spec1f_L2 : KeccakLoopSpec := {
 private def specL1 (is1f : Bool) : KeccakLoopSpec := if is1f then spec1f_L1 else spec06_L1
 private def specL2 (is1f : Bool) : KeccakLoopSpec := if is1f then spec1f_L2 else spec06_L2
 
+/-! ### Fast Primitive-Recursor Checker for `checkKeccakLoop` -/
+
+private noncomputable def fastNatCmp (a b : Nat) : Ordering :=
+  @Bool.rec (fun _ => Ordering)
+    (@Bool.rec (fun _ => Ordering) .gt .eq (Nat.beq a b))
+    .lt (Nat.blt a b)
+
+private theorem fastNatCmp_eq (a b : Nat) : fastNatCmp a b = compare a b := by
+  unfold fastNatCmp
+  change @Bool.rec (fun _ => Ordering) (@Bool.rec (fun _ => Ordering) .gt .eq (Nat.beq a b)) .lt (Nat.blt a b) =
+    compareOfLessAndEq a b
+  unfold compareOfLessAndEq
+  by_cases hlt : a < b
+  · have hb : Nat.blt a b = true := Nat.blt_eq.mpr hlt
+    rw [hb]; simp [hlt]
+  · have hb : Nat.blt a b = false := by
+      cases h : Nat.blt a b
+      · rfl
+      · exact absurd (Nat.blt_eq.mp h) hlt
+    rw [hb]; simp only [hlt, ↓reduceIte]
+    by_cases heq : a = b
+    · subst heq; rw [Nat.beq_refl]; simp
+    · have hne : Nat.beq a b = false := by
+        cases h : Nat.beq a b
+        · rfl
+        · exact absurd (Nat.eq_of_beq_eq_true h) heq
+      rw [hne]; simp [heq]
+
+private noncomputable def fastKExprTag : KeccakNeonPermute.KExpr → Nat :=
+  @KeccakNeonPermute.KExpr.rec (fun _ => Nat)
+    (fun _ => 0) 1 (fun _ => 2) (fun _ _ _ _ => 3) (fun _ _ _ _ => 4)
+    (fun _ _ _ _ => 5) (fun _ _ _ _ => 6) (fun _ _ _ => 7) (fun _ _ _ _ _ => 8) (fun _ _ _ => 9)
+
+private theorem fastKExprTag_eq (e : KeccakNeonPermute.KExpr) : fastKExprTag e = e.tag := by
+  cases e <;> rfl
+
+private noncomputable def fastKExprBeq : KeccakNeonPermute.KExpr → KeccakNeonPermute.KExpr → Bool :=
+  @KeccakNeonPermute.KExpr.rec (fun _ => KeccakNeonPermute.KExpr → Bool)
+    (fun k1 e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
+      (fun k2 => Nat.beq k1 k2) false (fun _ => false) (fun _ _ _ _ => false) (fun _ _ _ _ => false)
+      (fun _ _ _ _ => false) (fun _ _ _ _ => false) (fun _ _ _ => false) (fun _ _ _ _ _ => false) (fun _ _ _ => false) e2)
+    (fun e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
+      (fun _ => false) true (fun _ => false) (fun _ _ _ _ => false) (fun _ _ _ _ => false)
+      (fun _ _ _ _ => false) (fun _ _ _ _ => false) (fun _ _ _ => false) (fun _ _ _ _ _ => false) (fun _ _ _ => false) e2)
+    (fun k1 e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
+      (fun _ => false) false (fun k2 => Nat.beq k1 k2) (fun _ _ _ _ => false) (fun _ _ _ _ => false)
+      (fun _ _ _ _ => false) (fun _ _ _ _ => false) (fun _ _ _ => false) (fun _ _ _ _ _ => false) (fun _ _ _ => false) e2)
+    (fun _ _ iha ihb e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
+      (fun _ => false) false (fun _ => false) (fun a2 b2 _ _ => @Bool.rec (fun _ => Bool) false (ihb b2) (iha a2)) (fun _ _ _ _ => false)
+      (fun _ _ _ _ => false) (fun _ _ _ _ => false) (fun _ _ _ => false) (fun _ _ _ _ _ => false) (fun _ _ _ => false) e2)
+    (fun _ _ iha ihb e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
+      (fun _ => false) false (fun _ => false) (fun _ _ _ _ => false) (fun a2 b2 _ _ => @Bool.rec (fun _ => Bool) false (ihb b2) (iha a2))
+      (fun _ _ _ _ => false) (fun _ _ _ _ => false) (fun _ _ _ => false) (fun _ _ _ _ _ => false) (fun _ _ _ => false) e2)
+    (fun _ _ iha ihb e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
+      (fun _ => false) false (fun _ => false) (fun _ _ _ _ => false) (fun _ _ _ _ => false)
+      (fun a2 b2 _ _ => @Bool.rec (fun _ => Bool) false (ihb b2) (iha a2)) (fun _ _ _ _ => false) (fun _ _ _ => false) (fun _ _ _ _ _ => false) (fun _ _ _ => false) e2)
+    (fun _ _ iha ihb e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
+      (fun _ => false) false (fun _ => false) (fun _ _ _ _ => false) (fun _ _ _ _ => false)
+      (fun _ _ _ _ => false) (fun a2 b2 _ _ => @Bool.rec (fun _ => Bool) false (ihb b2) (iha a2)) (fun _ _ _ => false) (fun _ _ _ _ _ => false) (fun _ _ _ => false) e2)
+    (fun s1 _ iha e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
+      (fun _ => false) false (fun _ => false) (fun _ _ _ _ => false) (fun _ _ _ _ => false)
+      (fun _ _ _ _ => false) (fun _ _ _ _ => false) (fun s2 a2 _ => @Bool.rec (fun _ => Bool) false (iha a2) (Nat.beq s1 s2)) (fun _ _ _ _ _ => false) (fun _ _ _ => false) e2)
+    (fun s1 _ _ ihd ihn e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
+      (fun _ => false) false (fun _ => false) (fun _ _ _ _ => false) (fun _ _ _ _ => false)
+      (fun _ _ _ _ => false) (fun _ _ _ _ => false) (fun _ _ _ => false)
+      (fun s2 d2 n2 _ _ => @Bool.rec (fun _ => Bool) false (@Bool.rec (fun _ => Bool) false (ihn n2) (ihd d2)) (Nat.beq s1 s2)) (fun _ _ _ => false) e2)
+    (fun s1 _ iha e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Bool)
+      (fun _ => false) false (fun _ => false) (fun _ _ _ _ => false) (fun _ _ _ _ => false)
+      (fun _ _ _ _ => false) (fun _ _ _ _ => false) (fun _ _ _ => false) (fun _ _ _ _ _ => false)
+      (fun s2 a2 _ => @Bool.rec (fun _ => Bool) false (iha a2) (Nat.beq s1 s2)) e2)
+
+private theorem bool_rec_and (a b : Bool) : @Bool.rec (fun _ => Bool) false b a = (a && b) := by
+  cases a <;> rfl
+
+private theorem fastKExprBeq_eq (a b : KeccakNeonPermute.KExpr) : fastKExprBeq a b = a.beq b := by
+  induction a generalizing b with
+  | var k1 => cases b <;> rfl
+  | rc => cases b <;> rfl
+  | scratch k1 => cases b <;> rfl
+  | xor a1 b1 iha ihb =>
+    cases b <;> try rfl
+    change @Bool.rec (fun _ => Bool) false (fastKExprBeq b1 _) (fastKExprBeq a1 _) = _
+    rw [bool_rec_and, iha, ihb]; rfl
+  | bic a1 b1 iha ihb =>
+    cases b <;> try rfl
+    change @Bool.rec (fun _ => Bool) false (fastKExprBeq b1 _) (fastKExprBeq a1 _) = _
+    rw [bool_rec_and, iha, ihb]; rfl
+  | or a1 b1 iha ihb =>
+    cases b <;> try rfl
+    change @Bool.rec (fun _ => Bool) false (fastKExprBeq b1 _) (fastKExprBeq a1 _) = _
+    rw [bool_rec_and, iha, ihb]; rfl
+  | add2d a1 b1 iha ihb =>
+    cases b <;> try rfl
+    change @Bool.rec (fun _ => Bool) false (fastKExprBeq b1 _) (fastKExprBeq a1 _) = _
+    rw [bool_rec_and, iha, ihb]; rfl
+  | shl2d s1 a1 iha =>
+    cases b <;> try rfl
+    change @Bool.rec (fun _ => Bool) false (fastKExprBeq a1 _) (Nat.beq s1 _) = _
+    rw [bool_rec_and, iha]; rfl
+  | usra2d s1 d1 n1 ihd ihn =>
+    cases b <;> try rfl
+    change @Bool.rec (fun _ => Bool) false (@Bool.rec (fun _ => Bool) false (fastKExprBeq n1 _) (fastKExprBeq d1 _)) (Nat.beq s1 _) = _
+    rw [bool_rec_and, bool_rec_and, ihd, ihn, ← Bool.and_assoc]; rfl
+  | rot2d s1 a1 iha =>
+    cases b <;> try rfl
+    change @Bool.rec (fun _ => Bool) false (fastKExprBeq a1 _) (Nat.beq s1 _) = _
+    rw [bool_rec_and, iha]; rfl
+
+private noncomputable def fastOrdThen (o1 o2 : Ordering) : Ordering :=
+  @Ordering.rec (fun _ => Ordering) .lt o2 .gt o1
+
+private theorem fastOrdThen_eq (o1 o2 : Ordering) :
+    fastOrdThen o1 o2 = (match o1 with | .eq => o2 | o => o) := by
+  cases o1 <;> rfl
+
+private noncomputable def fastKExprCmp : KeccakNeonPermute.KExpr → KeccakNeonPermute.KExpr → Ordering :=
+  @KeccakNeonPermute.KExpr.rec (fun _ => KeccakNeonPermute.KExpr → Ordering)
+    (fun k1 e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
+      (fun k2 => fastNatCmp k1 k2) .lt (fun _ => .lt) (fun _ _ _ _ => .lt) (fun _ _ _ _ => .lt)
+      (fun _ _ _ _ => .lt) (fun _ _ _ _ => .lt) (fun _ _ _ => .lt) (fun _ _ _ _ _ => .lt) (fun _ _ _ => .lt) e2)
+    (fun e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
+      (fun _ => .gt) .eq (fun _ => .lt) (fun _ _ _ _ => .lt) (fun _ _ _ _ => .lt)
+      (fun _ _ _ _ => .lt) (fun _ _ _ _ => .lt) (fun _ _ _ => .lt) (fun _ _ _ _ _ => .lt) (fun _ _ _ => .lt) e2)
+    (fun k1 e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
+      (fun _ => .gt) .gt (fun k2 => fastNatCmp k1 k2) (fun _ _ _ _ => .lt) (fun _ _ _ _ => .lt)
+      (fun _ _ _ _ => .lt) (fun _ _ _ _ => .lt) (fun _ _ _ => .lt) (fun _ _ _ _ _ => .lt) (fun _ _ _ => .lt) e2)
+    (fun _ _ iha ihb e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
+      (fun _ => .gt) .gt (fun _ => .gt) (fun a2 b2 _ _ => fastOrdThen (iha a2) (ihb b2)) (fun _ _ _ _ => .lt)
+      (fun _ _ _ _ => .lt) (fun _ _ _ _ => .lt) (fun _ _ _ => .lt) (fun _ _ _ _ _ => .lt) (fun _ _ _ => .lt) e2)
+    (fun _ _ iha ihb e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
+      (fun _ => .gt) .gt (fun _ => .gt) (fun _ _ _ _ => .gt) (fun a2 b2 _ _ => fastOrdThen (iha a2) (ihb b2))
+      (fun _ _ _ _ => .lt) (fun _ _ _ _ => .lt) (fun _ _ _ => .lt) (fun _ _ _ _ _ => .lt) (fun _ _ _ => .lt) e2)
+    (fun _ _ iha ihb e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
+      (fun _ => .gt) .gt (fun _ => .gt) (fun _ _ _ _ => .gt) (fun _ _ _ _ => .gt)
+      (fun a2 b2 _ _ => fastOrdThen (iha a2) (ihb b2)) (fun _ _ _ _ => .lt) (fun _ _ _ => .lt) (fun _ _ _ _ _ => .lt) (fun _ _ _ => .lt) e2)
+    (fun _ _ iha ihb e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
+      (fun _ => .gt) .gt (fun _ => .gt) (fun _ _ _ _ => .gt) (fun _ _ _ _ => .gt)
+      (fun _ _ _ _ => .gt) (fun a2 b2 _ _ => fastOrdThen (iha a2) (ihb b2)) (fun _ _ _ => .lt) (fun _ _ _ _ _ => .lt) (fun _ _ _ => .lt) e2)
+    (fun s1 _ iha e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
+      (fun _ => .gt) .gt (fun _ => .gt) (fun _ _ _ _ => .gt) (fun _ _ _ _ => .gt)
+      (fun _ _ _ _ => .gt) (fun _ _ _ _ => .gt) (fun s2 a2 _ => fastOrdThen (fastNatCmp s1 s2) (iha a2)) (fun _ _ _ _ _ => .lt) (fun _ _ _ => .lt) e2)
+    (fun s1 _ _ ihd ihn e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
+      (fun _ => .gt) .gt (fun _ => .gt) (fun _ _ _ _ => .gt) (fun _ _ _ _ => .gt)
+      (fun _ _ _ _ => .gt) (fun _ _ _ _ => .gt) (fun _ _ _ => .gt)
+      (fun s2 d2 n2 _ _ => fastOrdThen (fastNatCmp s1 s2) (fastOrdThen (ihd d2) (ihn n2))) (fun _ _ _ => .lt) e2)
+    (fun s1 _ iha e2 => @KeccakNeonPermute.KExpr.rec (fun _ => Ordering)
+      (fun _ => .gt) .gt (fun _ => .gt) (fun _ _ _ _ => .gt) (fun _ _ _ _ => .gt)
+      (fun _ _ _ _ => .gt) (fun _ _ _ _ => .gt) (fun _ _ _ => .gt) (fun _ _ _ _ _ => .gt)
+      (fun s2 a2 _ => fastOrdThen (fastNatCmp s1 s2) (iha a2)) e2)
+
+private theorem fastKExprCmp_eq (a b : KeccakNeonPermute.KExpr) : fastKExprCmp a b = a.cmp b := by
+  induction a generalizing b with
+  | var k1 => cases b <;> first | exact fastNatCmp_eq _ _ | rfl
+  | rc => cases b <;> rfl
+  | scratch k1 => cases b <;> first | exact fastNatCmp_eq _ _ | rfl
+  | xor a1 b1 iha ihb =>
+    cases b <;> try rfl
+    change fastOrdThen (fastKExprCmp a1 _) (fastKExprCmp b1 _) = _
+    rw [fastOrdThen_eq, iha, ihb]; rfl
+  | bic a1 b1 iha ihb =>
+    cases b <;> try rfl
+    change fastOrdThen (fastKExprCmp a1 _) (fastKExprCmp b1 _) = _
+    rw [fastOrdThen_eq, iha, ihb]; rfl
+  | or a1 b1 iha ihb =>
+    cases b <;> try rfl
+    change fastOrdThen (fastKExprCmp a1 _) (fastKExprCmp b1 _) = _
+    rw [fastOrdThen_eq, iha, ihb]; rfl
+  | add2d a1 b1 iha ihb =>
+    cases b <;> try rfl
+    change fastOrdThen (fastKExprCmp a1 _) (fastKExprCmp b1 _) = _
+    rw [fastOrdThen_eq, iha, ihb]; rfl
+  | shl2d s1 a1 iha =>
+    cases b <;> try rfl
+    change fastOrdThen (fastNatCmp s1 _) (fastKExprCmp a1 _) = _
+    rw [fastOrdThen_eq, fastNatCmp_eq, iha]; rfl
+  | usra2d s1 d1 n1 ihd ihn =>
+    cases b <;> try rfl
+    change fastOrdThen (fastNatCmp s1 _) (fastOrdThen (fastKExprCmp d1 _) (fastKExprCmp n1 _)) = _
+    rw [fastOrdThen_eq, fastOrdThen_eq, fastNatCmp_eq, ihd, ihn]; rfl
+  | rot2d s1 a1 iha =>
+    cases b <;> try rfl
+    change fastOrdThen (fastNatCmp s1 _) (fastKExprCmp a1 _) = _
+    rw [fastOrdThen_eq, fastNatCmp_eq, iha]; rfl
+
+private noncomputable def fastFlattenXorAcc :
+    KeccakNeonPermute.KExpr → List KeccakNeonPermute.KExpr → List KeccakNeonPermute.KExpr :=
+  @KeccakNeonPermute.KExpr.rec (fun _ => List KeccakNeonPermute.KExpr → List KeccakNeonPermute.KExpr)
+    (fun k acc => .var k :: acc)
+    (fun acc => .rc :: acc)
+    (fun id acc => .scratch id :: acc)
+    (fun _ _ iha ihb acc => iha (ihb acc))
+    (fun a b _ _ acc => .bic a b :: acc)
+    (fun a b _ _ acc => .or a b :: acc)
+    (fun a b _ _ acc => .add2d a b :: acc)
+    (fun sh a _ acc => .shl2d sh a :: acc)
+    (fun sh vd vn _ _ acc => .usra2d sh vd vn :: acc)
+    (fun k a _ acc => .rot2d k a :: acc)
+
+private theorem fastFlattenXorAcc_eq (e : KeccakNeonPermute.KExpr) (acc : List KeccakNeonPermute.KExpr) :
+    fastFlattenXorAcc e acc = KeccakNeonPermute.flattenXor e ++ acc := by
+  induction e generalizing acc with
+  | xor a b iha ihb =>
+    change fastFlattenXorAcc a (fastFlattenXorAcc b acc) = _
+    rw [ihb, iha, KeccakNeonPermute.flattenXor, List.append_assoc]
+  | _ => rfl
+
+private noncomputable def fastInsertSorted (x : KeccakNeonPermute.KExpr) :
+    List KeccakNeonPermute.KExpr → List KeccakNeonPermute.KExpr :=
+  @List.rec KeccakNeonPermute.KExpr (fun _ => List KeccakNeonPermute.KExpr)
+    [x]
+    (fun y ys ih =>
+      @Ordering.rec (fun _ => List KeccakNeonPermute.KExpr)
+        (x :: y :: ys) (x :: y :: ys) (y :: ih) (fastKExprCmp x y))
+
+private theorem fastInsertSorted_eq (x : KeccakNeonPermute.KExpr) (xs : List KeccakNeonPermute.KExpr) :
+    fastInsertSorted x xs = KeccakNeonPermute.insertSorted x xs := by
+  induction xs with
+  | nil => rfl
+  | cons y ys ih =>
+    change @Ordering.rec (fun _ => List KeccakNeonPermute.KExpr) (x :: y :: ys) (x :: y :: ys)
+      (y :: fastInsertSorted x ys) (fastKExprCmp x y) = _
+    rw [fastKExprCmp_eq, ih]
+    conv => rhs; unfold KeccakNeonPermute.insertSorted
+    cases x.cmp y <;> rfl
+
+private noncomputable def fastSortKExprs :
+    List KeccakNeonPermute.KExpr → List KeccakNeonPermute.KExpr :=
+  @List.rec KeccakNeonPermute.KExpr (fun _ => List KeccakNeonPermute.KExpr)
+    []
+    (fun x _ ih => fastInsertSorted x ih)
+
+private theorem fastSortKExprs_eq (xs : List KeccakNeonPermute.KExpr) :
+    fastSortKExprs xs = KeccakNeonPermute.sortKExprs xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    change fastInsertSorted x (fastSortKExprs xs) = _
+    rw [ih, fastInsertSorted_eq]; rfl
+
+private noncomputable def fastRebuildXor : List KeccakNeonPermute.KExpr → KeccakNeonPermute.KExpr :=
+  @List.rec KeccakNeonPermute.KExpr (fun _ => KeccakNeonPermute.KExpr)
+    (.var 0)
+    (fun x rest ih =>
+      @List.rec KeccakNeonPermute.KExpr (fun _ => KeccakNeonPermute.KExpr) x (fun _ _ _ => .xor x ih) rest)
+
+private theorem fastRebuildXor_eq : ∀ xs : List KeccakNeonPermute.KExpr,
+    fastRebuildXor xs = KeccakNeonPermute.rebuildXor xs
+  | [] => rfl
+  | [_] => rfl
+  | x :: y :: rest => by
+    change KeccakNeonPermute.KExpr.xor x (fastRebuildXor (y :: rest)) = _
+    rw [fastRebuildXor_eq (y :: rest)]; rfl
+
+private noncomputable def fastMkXor (a b : KeccakNeonPermute.KExpr) : KeccakNeonPermute.KExpr :=
+  fastRebuildXor (fastSortKExprs (fastFlattenXorAcc a (fastFlattenXorAcc b [])))
+
+private theorem fastMkXor_eq (a b : KeccakNeonPermute.KExpr) :
+    fastMkXor a b = KeccakNeonPermute.mkXor a b := by
+  unfold fastMkXor KeccakNeonPermute.mkXor
+  rw [fastFlattenXorAcc_eq, fastFlattenXorAcc_eq, List.append_nil, fastSortKExprs_eq, fastRebuildXor_eq]
+
+private noncomputable def fastMkOr (a b : KeccakNeonPermute.KExpr) : KeccakNeonPermute.KExpr :=
+  @Bool.rec (fun _ => KeccakNeonPermute.KExpr) (.or a b) a (fastKExprBeq a b)
+
+private theorem fastMkOr_eq (a b : KeccakNeonPermute.KExpr) :
+    fastMkOr a b = KeccakNeonPermute.mkOr a b := by
+  unfold fastMkOr KeccakNeonPermute.mkOr; rw [fastKExprBeq_eq]; cases a.beq b <;> rfl
+
+private noncomputable def fastMkRot (k : Nat) (a : KeccakNeonPermute.KExpr) : KeccakNeonPermute.KExpr :=
+  @Bool.rec (fun _ => KeccakNeonPermute.KExpr) (.rot2d k a) a (Nat.beq k 0)
+
+private theorem fastMkRot_eq (k : Nat) (a : KeccakNeonPermute.KExpr) :
+    fastMkRot k a = KeccakNeonPermute.mkRot k a := by
+  unfold fastMkRot KeccakNeonPermute.mkRot
+  cases h : Nat.beq k 0
+  · have h' : (k == 0) = false := h
+    simp only [h', Bool.false_eq_true, ↓reduceIte]
+  · have h' : (k == 0) = true := h
+    simp only [h', ↓reduceIte]
+
+private noncomputable def fastMkUsra (sh : Nat) (vd vn : KeccakNeonPermute.KExpr) : KeccakNeonPermute.KExpr :=
+  match vd with
+  | .add2d x y =>
+    @Bool.rec (fun _ => KeccakNeonPermute.KExpr) (.usra2d sh (.add2d x y) vn) (.rot2d 1 vn)
+      (@Bool.rec (fun _ => Bool) false (@Bool.rec (fun _ => Bool) false (fastKExprBeq y vn) (fastKExprBeq x vn)) (Nat.beq sh 63))
+  | .shl2d k x =>
+    @Bool.rec (fun _ => KeccakNeonPermute.KExpr) (.usra2d sh (.shl2d k x) vn) (.rot2d k vn)
+      (@Bool.rec (fun _ => Bool) false
+        (@Bool.rec (fun _ => Bool) false
+          (@Bool.rec (fun _ => Bool) false (Nat.beq (Nat.add k sh) 64) (Nat.blt k 64))
+          (Nat.blt 0 k))
+        (fastKExprBeq x vn))
+  | _ => .usra2d sh vd vn
+
+private theorem fastMkUsra_eq (sh : Nat) (vd vn : KeccakNeonPermute.KExpr) :
+    fastMkUsra sh vd vn = KeccakNeonPermute.mkUsra sh vd vn := by
+  cases vd with
+  | add2d x y =>
+    unfold fastMkUsra KeccakNeonPermute.mkUsra; dsimp only
+    rw [bool_rec_and, bool_rec_and, fastKExprBeq_eq, fastKExprBeq_eq]
+    have h1 : (Nat.beq sh 63 && (x.beq vn && y.beq vn)) = ((sh == 63) && x.beq vn && y.beq vn) := by
+      rw [← Bool.and_assoc]; rfl
+    rw [h1]; cases ((sh == 63) && x.beq vn && y.beq vn) <;> rfl
+  | shl2d k x =>
+    unfold fastMkUsra KeccakNeonPermute.mkUsra; dsimp only
+    rw [bool_rec_and, bool_rec_and, bool_rec_and, fastKExprBeq_eq]
+    have h1 : (x.beq vn && (Nat.blt 0 k && (Nat.blt k 64 && Nat.beq (Nat.add k sh) 64))) =
+        (x.beq vn && Nat.blt 0 k && Nat.blt k 64 && (k + sh == 64)) := by
+      simp only [Bool.and_assoc]; rfl
+    rw [h1]; cases (x.beq vn && Nat.blt 0 k && Nat.blt k 64 && (k + sh == 64)) <;> rfl
+  | _ => rfl
+
+private noncomputable def fastKeccakCExpr (x : Nat) : KeccakNeonPermute.KExpr :=
+  fastMkXor (fastMkXor (fastMkXor (fastMkXor (.var x) (.var (x + 5))) (.var (x + 10))) (.var (x + 15)))
+    (.var (x + 20))
+
+private noncomputable def fastKeccakDExpr (x : Nat) : KeccakNeonPermute.KExpr :=
+  fastMkXor (fastKeccakCExpr ((x + 4) % 5)) (fastMkRot 1 (fastKeccakCExpr ((x + 1) % 5)))
+
+private noncomputable def fastKeccakAThetaExpr (idx : Nat) : KeccakNeonPermute.KExpr :=
+  fastMkXor (.var idx) (fastKeccakDExpr (idx % 5))
+
+private noncomputable def fastKeccakBRhoPiExpr (idx : Nat) : KeccakNeonPermute.KExpr :=
+  let x' := idx % 5
+  let y' := idx / 5
+  let x := (x' + 3 * y') % 5
+  let y := x'
+  fastMkRot (HookDischarge.CryptoMlKem.Spec.Keccak.keccakRhoOffset (5 * y + x)) (fastKeccakAThetaExpr (5 * y + x))
+
+private noncomputable def fastKeccakSpecRound (idx : Nat) : KeccakNeonPermute.KExpr :=
+  let x := idx % 5
+  let y := idx / 5
+  let chi := fastMkXor (fastKeccakBRhoPiExpr (5 * y + x))
+    (.bic (fastKeccakBRhoPiExpr (5 * y + (x + 2) % 5))
+          (fastKeccakBRhoPiExpr (5 * y + (x + 1) % 5)))
+  @Bool.rec (fun _ => KeccakNeonPermute.KExpr) chi (fastMkXor chi .rc) (Nat.beq idx 0)
+
+private theorem fastKeccakSpecRound_eq (idx : Nat) :
+    fastKeccakSpecRound idx = KeccakNeonPermute.keccakSpecRound idx := by
+  have hc : ∀ x, fastKeccakCExpr x = KeccakNeonPermute.keccakCExpr x := fun x => by
+    unfold fastKeccakCExpr KeccakNeonPermute.keccakCExpr; repeat rw [fastMkXor_eq]
+  have hd : ∀ x, fastKeccakDExpr x = KeccakNeonPermute.keccakDExpr x := fun x => by
+    unfold fastKeccakDExpr KeccakNeonPermute.keccakDExpr; rw [fastMkXor_eq, fastMkRot_eq, hc, hc]
+  have ha : ∀ i, fastKeccakAThetaExpr i = KeccakNeonPermute.keccakAThetaExpr i := fun i => by
+    unfold fastKeccakAThetaExpr KeccakNeonPermute.keccakAThetaExpr; rw [fastMkXor_eq, hd]
+  have hb : ∀ i, fastKeccakBRhoPiExpr i = KeccakNeonPermute.keccakBRhoPiExpr i := fun i => by
+    unfold fastKeccakBRhoPiExpr KeccakNeonPermute.keccakBRhoPiExpr; dsimp only; rw [fastMkRot_eq, ha]
+  unfold fastKeccakSpecRound KeccakNeonPermute.keccakSpecRound
+  dsimp only; rw [fastMkXor_eq, hb, hb, hb]
+  cases h : Nat.beq idx 0
+  · have h' : (idx == 0) = false := h
+    simp only [h', Bool.false_eq_true, ↓reduceIte]
+  · rw [fastMkXor_eq]
+    have h' : (idx == 0) = true := h
+    simp only [h', ↓reduceIte]
+
+private meta def kExprToExpr : KeccakNeonPermute.KExpr → Lean.Expr
+  | .var k => Lean.mkApp (Lean.mkConst ``KeccakNeonPermute.KExpr.var) (Lean.mkNatLit k)
+  | .rc => Lean.mkConst ``KeccakNeonPermute.KExpr.rc
+  | .scratch id => Lean.mkApp (Lean.mkConst ``KeccakNeonPermute.KExpr.scratch) (Lean.mkNatLit id)
+  | .xor a b => Lean.mkApp2 (Lean.mkConst ``KeccakNeonPermute.KExpr.xor) (kExprToExpr a) (kExprToExpr b)
+  | .bic a b => Lean.mkApp2 (Lean.mkConst ``KeccakNeonPermute.KExpr.bic) (kExprToExpr a) (kExprToExpr b)
+  | .or a b => Lean.mkApp2 (Lean.mkConst ``KeccakNeonPermute.KExpr.or) (kExprToExpr a) (kExprToExpr b)
+  | .add2d a b => Lean.mkApp2 (Lean.mkConst ``KeccakNeonPermute.KExpr.add2d) (kExprToExpr a) (kExprToExpr b)
+  | .shl2d sh a => Lean.mkApp2 (Lean.mkConst ``KeccakNeonPermute.KExpr.shl2d) (Lean.mkNatLit sh) (kExprToExpr a)
+  | .usra2d sh vd vn => Lean.mkApp3 (Lean.mkConst ``KeccakNeonPermute.KExpr.usra2d) (Lean.mkNatLit sh) (kExprToExpr vd) (kExprToExpr vn)
+  | .rot2d k a => Lean.mkApp2 (Lean.mkConst ``KeccakNeonPermute.KExpr.rot2d) (Lean.mkNatLit k) (kExprToExpr a)
+
+local syntax (name := keccakSpecListSyn) "keccak_spec_list%" : term
+
+@[local term_elab keccakSpecListSyn]
+private meta def elabKeccakSpecList : Lean.Elab.Term.TermElab := fun _ _ => do
+  let keTy := Lean.mkConst ``KeccakNeonPermute.KExpr
+  let mut acc := Lean.mkApp (Lean.mkConst ``List.nil [Lean.Level.zero]) keTy
+  for i in [0 : 25] do
+    let k := 24 - i
+    acc := Lean.mkApp3 (Lean.mkConst ``List.cons [Lean.Level.zero]) keTy
+      (kExprToExpr (KeccakNeonPermute.keccakSpecRound k)) acc
+  return acc
+
+private def kSpecList : List KeccakNeonPermute.KExpr := keccak_spec_list%
+
+private noncomputable def fastGetKExpr : List KeccakNeonPermute.KExpr → Nat → KeccakNeonPermute.KExpr :=
+  @List.rec KeccakNeonPermute.KExpr (fun _ => Nat → KeccakNeonPermute.KExpr)
+    (fun _ => .var 0)
+    (fun v _ ih i => @Nat.rec (fun _ => KeccakNeonPermute.KExpr) v (fun j _ => ih j) i)
+
+private noncomputable def fastSpecTbl (k : Nat) : KeccakNeonPermute.KExpr := fastGetKExpr kSpecList k
+
+private noncomputable def checkKSpecTblAux : Nat → List KeccakNeonPermute.KExpr → Bool :=
+  fun k xs => @List.rec KeccakNeonPermute.KExpr (fun _ => Nat → Bool)
+    (fun _ => true)
+    (fun e _ ih i => @Bool.rec (fun _ => Bool) false (ih (Nat.succ i)) (fastKExprBeq e (fastKeccakSpecRound i)))
+    xs k
+
+private theorem checkKSpecTblAux_sound : ∀ (xs : List KeccakNeonPermute.KExpr) (base k : Nat),
+    checkKSpecTblAux base xs = true → k < xs.length →
+    fastGetKExpr xs k = KeccakNeonPermute.keccakSpecRound (base + k)
+  | [], _, _, _, hk => by cases hk
+  | e :: rest, base, k, h, hk => by
+    change @Bool.rec (fun _ => Bool) false (checkKSpecTblAux (Nat.succ base) rest)
+      (fastKExprBeq e (fastKeccakSpecRound base)) = true at h
+    rw [bool_rec_and, Bool.and_eq_true, fastKExprBeq_eq] at h
+    cases k with
+    | zero =>
+      rw [Nat.add_zero]
+      exact (eq_of_beq h.1).trans (fastKeccakSpecRound_eq base)
+    | succ j =>
+      have hj : j < rest.length := Nat.lt_of_succ_lt_succ hk
+      have ih := checkKSpecTblAux_sound rest (base + 1) j h.2 hj
+      change fastGetKExpr rest j = _
+      rw [ih, show base + 1 + j = base + (j + 1) by omega]
+
+private theorem kSpecList_ok : checkKSpecTblAux 0 kSpecList = true := rfl
+
+private theorem fastSpecTbl_eq (k : Nat) (hk : Nat.blt k 25 = true) :
+    fastSpecTbl k = KeccakNeonPermute.keccakSpecRound k := by
+  have hlt : k < kSpecList.length := Nat.blt_eq.mp hk
+  have h := checkKSpecTblAux_sound kSpecList 0 k kSpecList_ok hlt
+  rw [Nat.zero_add] at h; exact h
+
+private noncomputable def fastKValBeq : KeccakNeonPermute.KVal → KeccakNeonPermute.KVal → Bool :=
+  @KeccakNeonPermute.KVal.rec (fun _ => KeccakNeonPermute.KVal → Bool)
+    (fun a v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun b => Nat.beq a.toFin.val b.toFin.val) (fun _ => false) false false false false false (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => false) v2)
+    (fun a v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun b => Nat.beq a.toFin.val b.toFin.val) false false false false false (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => false) v2)
+    (fun v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) true false false false false (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => false) v2)
+    (fun v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) false true false false false (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => false) v2)
+    (fun v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) false false true false false (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => false) v2)
+    (fun v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) false false false true false (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => false) v2)
+    (fun v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) false false false false true (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => false) v2)
+    (fun a v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) false false false false false (fun b => Nat.beq a.toFin.val b.toFin.val) (fun _ => false) (fun _ => false) (fun _ => false) v2)
+    (fun a v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) false false false false false (fun _ => false) (fun b => Nat.beq a.toFin.val b.toFin.val) (fun _ => false) (fun _ => false) v2)
+    (fun a v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) false false false false false (fun _ => false) (fun _ => false) (fun b => fastKExprBeq a b) (fun _ => false) v2)
+    (fun a v2 => @KeccakNeonPermute.KVal.rec (fun _ => Bool) (fun _ => false) (fun _ => false) false false false false false (fun _ => false) (fun _ => false) (fun _ => false) (fun b => Nat.beq a b) v2)
+
+private theorem bv_natBeq_eq {w : Nat} (a b : BitVec w) : Nat.beq a.toFin.val b.toFin.val = (a == b) := by
+  cases h : (a == b)
+  · cases hb : Nat.beq a.toFin.val b.toFin.val
+    · rfl
+    · have heq := BitVec.eq_of_toNat_eq (Nat.eq_of_beq_eq_true hb); subst heq; simp at h
+  · rw [beq_iff_eq] at h; subst h; exact Nat.beq_refl _
+
+private theorem fastKValBeq_eq (a b : KeccakNeonPermute.KVal) : fastKValBeq a b = a.beq b := by
+  cases a <;> cases b <;> first | rfl | exact fastKExprBeq_eq _ _
+
+private noncomputable def fastKValListBeq :
+    List KeccakNeonPermute.KVal → List KeccakNeonPermute.KVal → Bool :=
+  @List.rec KeccakNeonPermute.KVal (fun _ => List KeccakNeonPermute.KVal → Bool)
+    (fun ys => @List.rec KeccakNeonPermute.KVal (fun _ => Bool) true (fun _ _ _ => false) ys)
+    (fun x _ ih ys =>
+      @List.rec KeccakNeonPermute.KVal (fun _ => Bool) false
+        (fun y ys' _ => @Bool.rec (fun _ => Bool) false (ih ys') (fastKValBeq x y)) ys)
+
+private theorem fastKValListBeq_eq (xs ys : List KeccakNeonPermute.KVal) :
+    fastKValListBeq xs ys = (xs == ys) := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> rfl
+  | cons x xs ih =>
+    cases ys with
+    | nil => rfl
+    | cons y ys =>
+      change @Bool.rec (fun _ => Bool) false (fastKValListBeq xs ys) (fastKValBeq x y) = _
+      rw [bool_rec_and, fastKValBeq_eq, ih]; rfl
+
+private noncomputable def fastKEnvGet : List KeccakNeonPermute.KVal → Nat → KeccakNeonPermute.KVal :=
+  @List.rec KeccakNeonPermute.KVal (fun _ => Nat → KeccakNeonPermute.KVal)
+    (fun _ => .const64 0#64)
+    (fun v _ ih i => @Nat.rec (fun _ => KeccakNeonPermute.KVal) v (fun j _ => ih j) i)
+
+private theorem fastKEnvGet_eq (env : List KeccakNeonPermute.KVal) (i : Nat) :
+    fastKEnvGet env i = KeccakNeonPermute.kEnvGet env i := by
+  induction env generalizing i with
+  | nil => rfl
+  | cons v rest ih => cases i with | zero => rfl | succ j => exact ih j
+
+private noncomputable def fastSlotPull (offVal : Nat) :
+    List (BitVec 64 × KeccakNeonPermute.KExpr) →
+      Option (KeccakNeonPermute.KExpr × List (BitVec 64 × KeccakNeonPermute.KExpr)) :=
+  @List.rec (BitVec 64 × KeccakNeonPermute.KExpr)
+    (fun _ => Option (KeccakNeonPermute.KExpr × List (BitVec 64 × KeccakNeonPermute.KExpr)))
+    none
+    (fun kv rest ih =>
+      @Bool.rec (fun _ => Option (KeccakNeonPermute.KExpr × List (BitVec 64 × KeccakNeonPermute.KExpr)))
+        (@Option.rec (KeccakNeonPermute.KExpr × List (BitVec 64 × KeccakNeonPermute.KExpr))
+          (fun _ => Option (KeccakNeonPermute.KExpr × List (BitVec 64 × KeccakNeonPermute.KExpr)))
+          none (fun p => some (p.1, kv :: p.2)) ih)
+        (some (kv.2, rest))
+        (Nat.beq kv.1.toFin.val offVal))
+
+private theorem fastSlotPull_eq (off : BitVec 64) (slots : List (BitVec 64 × KeccakNeonPermute.KExpr)) :
+    fastSlotPull off.toFin.val slots = KeccakNeonPermute.slotPull off slots := by
+  induction slots with
+  | nil => rfl
+  | cons kv rest ih =>
+    rcases kv with ⟨k, v⟩
+    change @Bool.rec (fun _ => _)
+      (@Option.rec _ (fun _ => _) none (fun p => some (p.1, (k, v) :: p.2)) (fastSlotPull off.toFin.val rest))
+      (some (v, rest)) (Nat.beq k.toFin.val off.toFin.val) = _
+    rw [bv_natBeq_eq, ih]
+    conv => rhs; unfold KeccakNeonPermute.slotPull
+    cases h : (k == off)
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      cases KeccakNeonPermute.slotPull off rest <;> rfl
+    · simp only [↓reduceIte]
+
+private theorem bv4_3_append_toNat (a : BitVec 4) (b : BitVec 3) :
+    (a ++ b).toNat = Nat.add (Nat.mul a.toFin.val 8) b.toFin.val := by
+  rw [BitVec.toNat_append]
+  have h1 : a.toNat <<< 3 = a.toNat * 8 := by rw [Nat.shiftLeft_eq]
+  have hb : b.toNat < 8 := b.isLt
+  have h2 : a.toNat * 8 ||| b.toNat = a.toNat * 8 + b.toNat := by
+    apply Nat.eq_of_testBit_eq; intro i
+    rw [Nat.testBit_or, show a.toNat * 8 + b.toNat = 2 ^ 3 * a.toNat + b.toNat by omega,
+        Nat.testBit_two_pow_mul_add a.toNat hb i]
+    by_cases hi : i < 3
+    · have h0 : (a.toNat * 8).testBit i = false := by
+        rw [show a.toNat * 8 = 2 ^ 3 * a.toNat + 0 by omega, Nat.testBit_two_pow_mul_add _ (by decide) i]; simp [hi]
+      simp [hi, h0]
+    · have h0 : b.toNat.testBit i = false := Nat.testBit_lt_two_pow (by
+        have hpow : 2 ^ 3 ≤ 2 ^ i := Nat.pow_le_pow_right (by omega) (by omega); omega)
+      rw [show a.toNat * 8 = 2 ^ 3 * a.toNat + 0 by omega, Nat.testBit_two_pow_mul_add _ (by decide) i]
+      simp [hi, h0]
+  rw [h1, h2]; rfl
+
+private noncomputable def fastSimKeccakPure (op : VDec.IR.PureOp) (args : List KeccakNeonPermute.KVal) :
+    Option KeccakNeonPermute.KVal :=
+  match op with
+  | .allocaAddr slot n =>
+    @Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none
+      (@List.rec KeccakNeonPermute.KVal (fun _ => Option KeccakNeonPermute.KVal)
+        (some (.ab (BitVec.ofInt 64 n))) (fun _ _ _ => none) args)
+      (Nat.beq slot 0)
+  | .const64 v =>
+    @List.rec KeccakNeonPermute.KVal (fun _ => Option KeccakNeonPermute.KVal)
+      (some (.const64 v)) (fun _ _ _ => none) args
+  | .add64 =>
+    match args with
+    | [.ab off, .const64 c] => some (.ab (off + c))
+    | [.rcBase, .rcOff] => some .rcPtr
+    | [.rcOff, .const64 c] => @Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none (some .rcOffNext) (Nat.beq c.toFin.val 8)
+    | _ => none
+  | .sub64 =>
+    match args with | [.rcOffNext, .const64 c] => some (.subNext c) | _ => none
+  | .subFlags64 =>
+    match args with | [.rcOffNext, .const64 c] => some (.flagsSub c) | _ => none
+  | .simdReplicate q w =>
+    match q, w, args with | true, .X64, [.rcVal64] => some (.v128 .rc) | _, _, _ => none
+  | .simdThreeSame q u size opc =>
+    match args with
+    | [.v128 a, .v128 b] =>
+      @Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none
+        (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal)
+          (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal)
+            (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none
+              (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal)
+                (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none (some (.v128 (fastMkOr a b))) (Nat.beq size.toFin.val 2))
+                (some (.v128 (.bic a b))) (Nat.beq size.toFin.val 1))
+              (Nat.beq opc.toFin.val 3))
+            (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none (some (.v128 (.add2d a b))) (Nat.beq size.toFin.val 3))
+            (Nat.beq opc.toFin.val 16))
+          (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none
+            (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none (some (.v128 (fastMkXor a b))) (Nat.beq opc.toFin.val 3))
+            (Nat.beq size.toFin.val 0))
+          u)
+        q
+    | _ => none
+  | .simdImmShift q isOp immh immb opc =>
+    let imm := Nat.add (Nat.mul immh.toFin.val 8) immb.toFin.val
+    @Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none
+      (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none
+        (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal)
+          (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none
+            (match args with | [.v128 a] => some (.v128 (.shl2d (Nat.sub imm 64) a)) | _ => none)
+            (Nat.beq opc.toFin.val 10))
+          (@Bool.rec (fun _ => Option KeccakNeonPermute.KVal) none
+            (match args with | [.v128 vn, .v128 vd] => some (.v128 (fastMkUsra (Nat.sub 128 imm) vd vn)) | _ => none)
+            (Nat.beq opc.toFin.val 2))
+          isOp)
+        (Nat.ble 64 imm))
+      q
+  | _ => none
+
+private theorem fastSimKeccakPure_eq (op : VDec.IR.PureOp) (args : List KeccakNeonPermute.KVal) :
+    fastSimKeccakPure op args = KeccakNeonPermute.simKeccakPure op args := by
+  cases op with
+  | allocaAddr slot n =>
+    unfold fastSimKeccakPure KeccakNeonPermute.simKeccakPure; dsimp only
+    cases h : Nat.beq slot 0 <;> cases args <;>
+      simp [show (slot == 0) = _ from h]
+  | const64 v =>
+    unfold fastSimKeccakPure KeccakNeonPermute.simKeccakPure
+    cases args <;> rfl
+  | add64 =>
+    unfold fastSimKeccakPure KeccakNeonPermute.simKeccakPure
+    rcases args with _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩ <;> try (simp; done)
+    cases a1 <;> cases a2 <;> try rfl
+    rename_i c
+    have hc : Nat.beq c.toFin.val 8 = (c == 8#64) := bv_natBeq_eq c 8#64
+    dsimp only; rw [hc]; cases (c == 8#64) <;> rfl
+  | sub64 => rfl
+  | subFlags64 => rfl
+  | simdReplicate q w => rfl
+  | simdThreeSame q u size opc =>
+    unfold fastSimKeccakPure KeccakNeonPermute.simKeccakPure
+    rcases args with _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩ <;> try (simp; done)
+    cases a1 <;> cases a2 <;> try rfl
+    have hs0 : Nat.beq size.toFin.val 0 = (size == 0#2) := bv_natBeq_eq size 0#2
+    have hs1 : Nat.beq size.toFin.val 1 = (size == 1#2) := bv_natBeq_eq size 1#2
+    have hs2 : Nat.beq size.toFin.val 2 = (size == 2#2) := bv_natBeq_eq size 2#2
+    have hs3 : Nat.beq size.toFin.val 3 = (size == 3#2) := bv_natBeq_eq size 3#2
+    have ho3 : Nat.beq opc.toFin.val 3 = (opc == 3#5) := bv_natBeq_eq opc 3#5
+    have ho16 : Nat.beq opc.toFin.val 16 = (opc == 16#5) := bv_natBeq_eq opc 16#5
+    dsimp only
+    rw [hs0, hs1, hs2, hs3, ho3, ho16, fastMkXor_eq, fastMkOr_eq]
+    cases q <;> cases u <;> cases h0 : (size == 0#2) <;> cases h1 : (size == 1#2) <;>
+      cases h2 : (size == 2#2) <;> cases h3 : (size == 3#2) <;>
+      cases hc3 : (opc == 3#5) <;> cases hc16 : (opc == 16#5) <;> simp_all
+  | simdImmShift q isOp immh immb opc =>
+    unfold fastSimKeccakPure KeccakNeonPermute.simKeccakPure; dsimp only
+    rw [bv4_3_append_toNat immh immb]
+    have ho10 : Nat.beq opc.toFin.val 10 = (opc == 10#5) := bv_natBeq_eq opc 10#5
+    have ho2 : Nat.beq opc.toFin.val 2 = (opc == 2#5) := bv_natBeq_eq opc 2#5
+    rw [ho10, ho2]
+    cases q <;> cases hle : Nat.ble 64 (Nat.add (Nat.mul immh.toFin.val 8) immb.toFin.val) <;>
+      cases isOp <;> cases h10 : (opc == 10#5) <;> cases h2 : (opc == 2#5) <;>
+      try (simp_all; done)
+    · simp only [Bool.not_true, Bool.not_false, Bool.or_self, Bool.and_self,
+        Bool.false_eq_true, ↓reduceIte]
+      rcases args with _ | ⟨a1, _ | _⟩ <;> try (simp; done)
+      cases a1 <;> rfl
+    · simp only [Bool.not_true, Bool.or_self, Bool.and_self,
+        Bool.false_eq_true, ↓reduceIte]
+      rcases args with _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩ <;> try (simp; done)
+      cases a1 <;> cases a2 <;> try (simp; done)
+      dsimp only; rw [fastMkUsra_eq]; rfl
+  | _ => rfl
+
+private noncomputable def fastMapEnv (env : List KeccakNeonPermute.KVal) :
+    List Nat → List KeccakNeonPermute.KVal :=
+  @List.rec Nat (fun _ => List KeccakNeonPermute.KVal) [] (fun i _ ih => fastKEnvGet env i :: ih)
+
+private theorem fastMapEnv_eq (env : List KeccakNeonPermute.KVal) (idxs : List Nat) :
+    fastMapEnv env idxs = idxs.map (KeccakNeonPermute.kEnvGet env) := by
+  induction idxs with
+  | nil => rfl
+  | cons i rest ih =>
+    change fastKEnvGet env i :: fastMapEnv env rest = _
+    rw [fastKEnvGet_eq, ih]; rfl
+
+private noncomputable def fastSimKeccakOps :
+    List VDec.IR.Op → List KeccakNeonPermute.KVal → List (BitVec 64 × KeccakNeonPermute.KExpr) →
+      Option (List KeccakNeonPermute.KVal × List (BitVec 64 × KeccakNeonPermute.KExpr)) :=
+  @List.rec VDec.IR.Op
+    (fun _ => List KeccakNeonPermute.KVal → List (BitVec 64 × KeccakNeonPermute.KExpr) →
+      Option (List KeccakNeonPermute.KVal × List (BitVec 64 × KeccakNeonPermute.KExpr)))
+    (fun env slots => some (env, slots))
+    (fun op _ ih env slots =>
+      match op with
+      | .pure pOp argIdxs =>
+        match fastSimKeccakPure pOp (fastMapEnv env argIdxs) with
+        | some v => ih (v :: env) slots
+        | none => none
+      | .load .X64 false true addrIdx =>
+        match fastKEnvGet env addrIdx with
+        | .rcPtr => ih (.rcVal64 :: env) slots
+        | _ => none
+      | .loadQ addrIdx =>
+        match fastKEnvGet env addrIdx with
+        | .ab off =>
+          match fastSlotPull off.toFin.val slots with
+          | some (e, _) => ih (.v128 e :: env) slots
+          | none => none
+        | _ => none
+      | .loadPairQ addrIdx =>
+        match fastKEnvGet env addrIdx with
+        | .ab off =>
+          match fastSlotPull off.toFin.val slots with
+          | some (e1, rem1) =>
+            match fastSlotPull (off + 16#64).toFin.val rem1 with
+            | some (e2, _) => ih (.v128 e2 :: .v128 e1 :: env) slots
+            | none => none
+          | none => none
+        | _ => none
+      | .storeQ addrIdx valIdx =>
+        match fastKEnvGet env addrIdx, fastKEnvGet env valIdx with
+        | .ab off, .v128 eNew =>
+          match fastSlotPull off.toFin.val slots with
+          | some (_, rem) => ih env ((off, eNew) :: rem)
+          | none => none
+        | _, _ => none
+      | .storePairQ addrIdx v1Idx v2Idx =>
+        match fastKEnvGet env addrIdx, fastKEnvGet env v1Idx, fastKEnvGet env v2Idx with
+        | .ab off, .v128 e1New, .v128 e2New =>
+          match fastSlotPull off.toFin.val slots with
+          | some (_, rem1) =>
+            match fastSlotPull (off + 16#64).toFin.val rem1 with
+            | some (_, rem2) => ih env ((off, e1New) :: (off + 16#64, e2New) :: rem2)
+            | none => none
+          | none => none
+        | _, _, _ => none
+      | _ => none)
+
+private theorem fastSimKeccakOps_eq (ops : List VDec.IR.Op) (env : List KeccakNeonPermute.KVal)
+    (slots : List (BitVec 64 × KeccakNeonPermute.KExpr)) :
+    fastSimKeccakOps ops env slots = KeccakNeonPermute.simKeccakOps ops env slots := by
+  induction ops generalizing env slots with
+  | nil => rfl
+  | cons op rest ih =>
+    cases op with
+    | pure pOp argIdxs =>
+      change (match fastSimKeccakPure pOp (fastMapEnv env argIdxs) with
+        | some v => fastSimKeccakOps rest (v :: env) slots | none => none) = _
+      rw [fastMapEnv_eq, fastSimKeccakPure_eq]
+      conv => rhs; unfold KeccakNeonPermute.simKeccakOps
+      dsimp only
+      cases KeccakNeonPermute.simKeccakPure pOp (argIdxs.map (KeccakNeonPermute.kEnvGet env)) with
+      | none => rfl
+      | some v => exact ih (v :: env) slots
+    | load w sgn o64 addrIdx =>
+      cases w <;> cases sgn <;> cases o64 <;> try rfl
+      change (match fastKEnvGet env addrIdx with | .rcPtr => fastSimKeccakOps rest (.rcVal64 :: env) slots | _ => none) = _
+      rw [fastKEnvGet_eq]
+      conv => rhs; unfold KeccakNeonPermute.simKeccakOps
+      dsimp only
+      cases KeccakNeonPermute.kEnvGet env addrIdx <;> try rfl
+      exact ih (.rcVal64 :: env) slots
+    | loadQ addrIdx =>
+      change (match fastKEnvGet env addrIdx with
+        | .ab off => match fastSlotPull off.toFin.val slots with | some (e, _) => fastSimKeccakOps rest (.v128 e :: env) slots | none => none
+        | _ => none) = _
+      rw [fastKEnvGet_eq]
+      conv => rhs; unfold KeccakNeonPermute.simKeccakOps
+      dsimp only
+      cases KeccakNeonPermute.kEnvGet env addrIdx <;> try rfl
+      rename_i off; dsimp only; rw [fastSlotPull_eq]
+      cases KeccakNeonPermute.slotPull off slots with | none => rfl | some p => exact ih (.v128 p.1 :: env) slots
+    | loadPairQ addrIdx =>
+      change (match fastKEnvGet env addrIdx with
+        | .ab off => match fastSlotPull off.toFin.val slots with
+          | some (e1, rem1) => match fastSlotPull (off + 16#64).toFin.val rem1 with
+            | some (e2, _) => fastSimKeccakOps rest (.v128 e2 :: .v128 e1 :: env) slots | none => none
+          | none => none
+        | _ => none) = _
+      rw [fastKEnvGet_eq]
+      conv => rhs; unfold KeccakNeonPermute.simKeccakOps
+      dsimp only
+      cases KeccakNeonPermute.kEnvGet env addrIdx <;> try rfl
+      rename_i off; dsimp only; rw [fastSlotPull_eq]
+      cases KeccakNeonPermute.slotPull off slots with
+      | none => rfl
+      | some p1 =>
+        dsimp only; rw [fastSlotPull_eq]
+        cases KeccakNeonPermute.slotPull (off + 16#64) p1.2 with
+        | none => rfl
+        | some p2 => exact ih (.v128 p2.1 :: .v128 p1.1 :: env) slots
+    | storeQ addrIdx valIdx =>
+      change (match fastKEnvGet env addrIdx, fastKEnvGet env valIdx with
+        | .ab off, .v128 eNew => match fastSlotPull off.toFin.val slots with
+          | some (_, rem) => fastSimKeccakOps rest env ((off, eNew) :: rem) | none => none
+        | _, _ => none) = _
+      rw [fastKEnvGet_eq, fastKEnvGet_eq]
+      conv => rhs; unfold KeccakNeonPermute.simKeccakOps
+      dsimp only
+      cases KeccakNeonPermute.kEnvGet env addrIdx <;> cases KeccakNeonPermute.kEnvGet env valIdx <;> try rfl
+      rename_i off eNew; dsimp only; rw [fastSlotPull_eq]
+      cases KeccakNeonPermute.slotPull off slots with | none => rfl | some p => exact ih env ((off, eNew) :: p.2)
+    | storePairQ addrIdx v1Idx v2Idx =>
+      change (match fastKEnvGet env addrIdx, fastKEnvGet env v1Idx, fastKEnvGet env v2Idx with
+        | .ab off, .v128 e1New, .v128 e2New => match fastSlotPull off.toFin.val slots with
+          | some (_, rem1) => match fastSlotPull (off + 16#64).toFin.val rem1 with
+            | some (_, rem2) => fastSimKeccakOps rest env ((off, e1New) :: (off + 16#64, e2New) :: rem2) | none => none
+          | none => none
+        | _, _, _ => none) = _
+      rw [fastKEnvGet_eq, fastKEnvGet_eq, fastKEnvGet_eq]
+      conv => rhs; unfold KeccakNeonPermute.simKeccakOps
+      dsimp only
+      cases KeccakNeonPermute.kEnvGet env addrIdx <;> cases KeccakNeonPermute.kEnvGet env v1Idx <;>
+        cases KeccakNeonPermute.kEnvGet env v2Idx <;> try rfl
+      rename_i off e1New e2New; dsimp only; rw [fastSlotPull_eq]
+      cases KeccakNeonPermute.slotPull off slots with
+      | none => rfl
+      | some p1 =>
+        dsimp only; rw [fastSlotPull_eq]
+        cases KeccakNeonPermute.slotPull (off + 16#64) p1.2 with
+        | none => rfl
+        | some p2 => exact ih env ((off, e1New) :: (off + 16#64, e2New) :: p2.2)
+    | _ => rfl
+
+private noncomputable def fastParamNextKVal : KeccakNeonPermute.KParamDesc → KeccakNeonPermute.KVal
+  | .lane k => .v128 (fastSpecTbl k)
+  | .rcBase => .rcBase
+  | .rcOff => .rcOffNext
+  | .pass i => .pass i
+
+private noncomputable def fastExitNextKVal : KeccakNeonPermute.KExitDesc → KeccakNeonPermute.KVal
+  | .lane k => .v128 (fastSpecTbl k)
+  | .rcBase => .rcBase
+  | .pass i => .pass i
+
+private theorem map_fastParamNextKVal_eq (ps : List KeccakNeonPermute.KParamDesc)
+    (hbd : ps.all (fun | .lane k => Nat.blt k 25 | _ => true) = true) :
+    ps.map fastParamNextKVal = ps.map KeccakNeonPermute.KParamDesc.nextKVal := by
+  induction ps with
+  | nil => rfl
+  | cons p rest ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at hbd
+    cases p with
+    | lane k =>
+      simp only [List.map_cons, fastParamNextKVal, KeccakNeonPermute.KParamDesc.nextKVal,
+        fastSpecTbl_eq k hbd.1, ih hbd.2]
+    | _ => simp [fastParamNextKVal, KeccakNeonPermute.KParamDesc.nextKVal, ih hbd.2]
+
+private theorem map_fastExitNextKVal_eq (es : List KeccakNeonPermute.KExitDesc)
+    (hbd : es.all (fun | .lane k => Nat.blt k 25 | _ => true) = true) :
+    es.map fastExitNextKVal = es.map KeccakNeonPermute.KExitDesc.nextKVal := by
+  induction es with
+  | nil => rfl
+  | cons e rest ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at hbd
+    cases e with
+    | lane k =>
+      simp only [List.map_cons, fastExitNextKVal, KeccakNeonPermute.KExitDesc.nextKVal,
+        fastSpecTbl_eq k hbd.1, ih hbd.2]
+    | _ => simp [fastExitNextKVal, KeccakNeonPermute.KExitDesc.nextKVal, ih hbd.2]
+
+private noncomputable def fastCheckFinalSlots :
+    List (BitVec 64 × Option Nat) → List (BitVec 64 × KeccakNeonPermute.KExpr) → Bool :=
+  @List.rec (BitVec 64 × Option Nat) (fun _ => List (BitVec 64 × KeccakNeonPermute.KExpr) → Bool)
+    (fun cur => @List.rec _ (fun _ => Bool) true (fun _ _ _ => false) cur)
+    (fun p _ ih cur =>
+      match fastSlotPull p.1.toFin.val cur with
+      | none => false
+      | some (e, rem) =>
+        @Bool.rec (fun _ => Bool) false (ih rem)
+          (match p.2 with | none => true | some k => fastKExprBeq e (fastSpecTbl k)))
+
+private theorem fastCheckFinalSlots_eq (specSlots : List (BitVec 64 × Option Nat))
+    (cur : List (BitVec 64 × KeccakNeonPermute.KExpr))
+    (hbd : specSlots.all (fun | (_, some k) => Nat.blt k 25 | _ => true) = true) :
+    fastCheckFinalSlots specSlots cur = KeccakNeonPermute.checkFinalSlots specSlots cur := by
+  induction specSlots generalizing cur with
+  | nil => cases cur <;> rfl
+  | cons p rest ih =>
+    rcases p with ⟨off, optLane⟩
+    simp only [List.all_cons, Bool.and_eq_true] at hbd
+    unfold fastCheckFinalSlots; dsimp only
+    rw [fastSlotPull_eq]
+    conv => rhs; unfold KeccakNeonPermute.checkFinalSlots
+    cases KeccakNeonPermute.slotPull off cur with
+    | none => rfl
+    | some er =>
+      rcases er with ⟨e, rem⟩
+      dsimp only
+      change @Bool.rec (fun _ => Bool) false (fastCheckFinalSlots rest rem) _ = _
+      rw [bool_rec_and, ih rem hbd.2]
+      cases optLane with
+      | none => rfl
+      | some k =>
+        dsimp only at hbd ⊢
+        rw [fastKExprBeq_eq, fastSpecTbl_eq k hbd.1]; rfl
+
+private noncomputable def fastCheckKeccakLoop (fn : VDec.IR.IRFn) (bid exitBid : VDec.IR.BlockId)
+    (spec : KeccakLoopSpec) : Bool :=
+  if !KeccakNeonPermute.checkLaneBounds spec then false
+  else
+    match fn.blocks[bid]? with
+    | none => false
+    | some blk =>
+      match blk.term with
+      | .condBr (.flags .NE fIdx) tBid tArgs fBid fArgs =>
+        if tBid != bid || fBid != exitBid then false
+        else
+          let initEnv := (spec.params.map KeccakNeonPermute.KParamDesc.initKVal).reverse
+          let initSlots := KeccakNeonPermute.initSymSlots 0 spec.slots
+          match fastSimKeccakOps blk.ops initEnv initSlots with
+          | none => false
+          | some (env', slots') =>
+            @Bool.rec (fun _ => Bool) false
+              (@Bool.rec (fun _ => Bool) false
+                (@Bool.rec (fun _ => Bool) false
+                  (fastCheckFinalSlots spec.slots slots')
+                  (fastKValListBeq (fastMapEnv env' fArgs) (spec.exitArgs.map fastExitNextKVal)))
+                (fastKValListBeq (fastMapEnv env' tArgs) (spec.params.map fastParamNextKVal)))
+              (fastKValBeq (fastKEnvGet env' fIdx) (.flagsSub 0xc0#64))
+      | _ => false
+
+private theorem fastCheckKeccakLoop_sound {fn : VDec.IR.IRFn} {bid exitBid : VDec.IR.BlockId}
+    {spec : KeccakLoopSpec} (h : fastCheckKeccakLoop fn bid exitBid spec = true) :
+    checkKeccakLoop fn bid exitBid spec = true := by
+  unfold fastCheckKeccakLoop at h; unfold checkKeccakLoop
+  cases hbd : KeccakNeonPermute.checkLaneBounds spec
+  · simp [hbd] at h
+  · simp only [hbd, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h ⊢
+    unfold KeccakNeonPermute.checkLaneBounds at hbd
+    simp only [Bool.and_eq_true] at hbd
+    cases hblk : fn.blocks[bid]? with
+    | none => simp [hblk] at h
+    | some blk =>
+      simp only [hblk] at h ⊢
+      generalize blk.term = tm at h ⊢
+      cases tm with
+      | condBr c tBid tArgs fBid fArgs =>
+        cases c with
+        | flags cc fIdx =>
+          cases cc <;> try (simp at h)
+          dsimp only at h ⊢
+          rcases h with ⟨⟨rfl, rfl⟩, h⟩
+          simp only [bne_self_eq_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+          rw [fastSimKeccakOps_eq] at h
+          cases hsim : KeccakNeonPermute.simKeccakOps blk.ops _ _ with
+          | none => rw [hsim] at h; cases h
+          | some es =>
+            rw [hsim] at h; dsimp only at h ⊢
+            rw [bool_rec_and, bool_rec_and, bool_rec_and, fastKValBeq_eq, fastKEnvGet_eq,
+              fastKValListBeq_eq, fastKValListBeq_eq, fastMapEnv_eq, fastMapEnv_eq,
+              map_fastParamNextKVal_eq _ hbd.1.1, map_fastExitNextKVal_eq _ hbd.2,
+              fastCheckFinalSlots_eq _ _ hbd.1.2] at h
+            simpa only [Bool.and_assoc, BEq.beq] using h
+        | _ => simp at h
+      | _ => simp at h
+
 private theorem specL1_chk (is1f : Bool) : checkKeccakLoop (ir136 is1f) 3 4 (specL1 is1f) = true := by
-  cases is1f <;> decide +kernel
+  cases is1f <;> exact fastCheckKeccakLoop_sound rfl
 private theorem specL2_chk (is1f : Bool) : checkKeccakLoop (ir136 is1f) 7 8 (specL2 is1f) = true := by
-  cases is1f <;> decide +kernel
+  cases is1f <;> exact fastCheckKeccakLoop_sound rfl
 
 private theorem chkShape_06 :
     checkFnCallSpecShape mlkemKeccak2_136_06MachCFG mlkemKeccak2_136_06Hints mlkemKeccak2_136_06IR

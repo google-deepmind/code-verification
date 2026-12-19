@@ -106,6 +106,9 @@ attribute [local simp]
 
 /-! ## 1. `Handshake` Code & `.rodata` Atom Abbreviations -/
 
+-- Register under the underlying constant name (`Stepper` unfolds `abbrev` aliases before lookup).
+#derive_code_word_tree rNvCsluRIhIFoUaA_23libsignal_cli_handshake8initiateAtom
+
 abbrev handshakeInitiateAtom :=
   rNvCsluRIhIFoUaA_23libsignal_cli_handshake8initiateAtom
 
@@ -153,6 +156,7 @@ abbrev handshakeBytesMergeAtom :=
 
 abbrev handshakeMessageMergeChainAtom :=
   rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainQRShECsluRIhIFoUaA_23libsignal_cli_handshakeAtom
+#derive_code_word_tree handshakeMessageMergeChainAtom
 
 abbrev handshakeSkipFieldAtom :=
   rINvNtCslxaXlBbp2xk_5prost8encoding10skip_fieldQRShECsluRIhIFoUaA_23libsignal_cli_handshakeAtom

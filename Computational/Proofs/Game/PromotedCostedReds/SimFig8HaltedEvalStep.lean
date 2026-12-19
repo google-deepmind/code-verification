@@ -631,6 +631,117 @@ private theorem semSendHookHalted_mem_inv {qep q m : ℕ}
               exact ⟨by omega, semSendHook_preserves_sC_inv (P := paramsV1 C K idA idB)
                 Dh encPt encT lam idSem q m qep sC () Q m₀ chal r hSim _ hmem_sem, hExtra', hTr'⟩
 
+private theorem simHaltedStepDispatchC_run_tr (q : ℕ)
+    (cSend : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (fig8SmIface ℓ Pt)
+      [simHaltedT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simHaltedT ℓ Pt)))
+    (cCorr : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (fig8SmIface ℓ Pt)
+      [simFullT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simFullT ℓ Pt)))
+    (cRecv : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (fig8SmIface ℓ Pt)
+      [recvHookInpT ℓ Pt] (recvOutT ℓ Pt))
+    (Q : Party) (m₀ : Plain ℓ) (r : Option (BitVec 512))
+    (st : (simHaltedT ℓ Pt).denote) :
+    (handlerImpl (C := e2eSessionCodec ℓ Pt)
+        (simHaltedStepDispatchC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+          (decT := decT) (lam := lam) q cSend cCorr cRecv)
+        (.inr (.inl (.inl (.inl (.inl (Q, m₀, r))))))).run st =
+      (handlerImpl (C := e2eSessionCodec ℓ Pt) cSend
+        (.inr (.inl (.inl (.inl (.inl (Q, m₀, r))))))).run st := rfl
+
+private theorem simHaltedStepDispatchC_run_ch (q : ℕ)
+    (cSend : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (fig8SmIface ℓ Pt)
+      [simHaltedT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simHaltedT ℓ Pt)))
+    (cCorr : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (fig8SmIface ℓ Pt)
+      [simFullT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simFullT ℓ Pt)))
+    (cRecv : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (fig8SmIface ℓ Pt)
+      [recvHookInpT ℓ Pt] (recvOutT ℓ Pt))
+    (Q : Party) (m₀ m₁ : Plain ℓ) (r : Option (BitVec 512))
+    (st : (simHaltedT ℓ Pt).denote) :
+    (handlerImpl (C := e2eSessionCodec ℓ Pt)
+        (simHaltedStepDispatchC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+          (decT := decT) (lam := lam) q cSend cCorr cRecv)
+        (.inr (.inl (.inl (.inl (.inr (Q, m₀, m₁, r))))))).run st =
+      (handlerImpl (C := e2eSessionCodec ℓ Pt) cSend
+        (.inr (.inl (.inl (.inl (.inr (Q, m₀, m₁, r))))))).run st := rfl
+
+private theorem simHaltedStepDispatchC_run_corr (q : ℕ)
+    (cSend : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (fig8SmIface ℓ Pt)
+      [simHaltedT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simHaltedT ℓ Pt)))
+    (cCorr : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (fig8SmIface ℓ Pt)
+      [simFullT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simFullT ℓ Pt)))
+    (cRecv : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (fig8SmIface ℓ Pt)
+      [recvHookInpT ℓ Pt] (recvOutT ℓ Pt))
+    (Q : Party) (s_raw : (simFullT ℓ Pt).denote) (tr_raw : (kemTrackT ℓ Pt).denote) :
+    (handlerImpl (C := e2eSessionCodec ℓ Pt)
+        (simHaltedStepDispatchC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+          (decT := decT) (lam := lam) q cSend cCorr cRecv)
+        (.inr (.inr Q))).run (s_raw, tr_raw) =
+      (fun (g, s_raw') => (g, (s_raw', tr_raw))) <$>
+        ((handlerImpl (C := e2eSessionCodec ℓ Pt) cCorr (.inr (.inr Q))).run s_raw) := by
+  let qEnc : (smQT (ℓ := ℓ) (Pt := Pt)).denote := Sum.inr (Sum.inr (Sum.inr (Sum.inr (partyToBool Q))))
+  change (((callSub2C cCorr (.fst .v0) .v1).bind
+      (.ret (.pair (.fst .v0) (.pair (.snd .v0) (.snd .v1))))).eval
+      (.cons (s_raw, tr_raw) (.cons qEnc .nil)) >>= fun p => pure (p.1.2.2.map id, p.2)) = _
+  rw [Comp.eval, callSub2C_eval]
+  dsimp only [qEnc, handlerImpl, e2eSessionCodec, smQenc, smRdec, StateT.run, StateT.mk,
+    Comp.eval, Expr.eval, Expr.v0, Expr.v1, Env.get]
+  simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def]; rfl
+
+private theorem simHaltedStepDispatchC_run_del (q : ℕ)
+    (cSend : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (fig8SmIface ℓ Pt)
+      [simHaltedT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simHaltedT ℓ Pt)))
+    (cCorr : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (fig8SmIface ℓ Pt)
+      [simFullT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simFullT ℓ Pt)))
+    (cRecv : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (fig8SmIface ℓ Pt)
+      [recvHookInpT ℓ Pt] (recvOutT ℓ Pt))
+    (Q : Party) (w : Bytes) (st : (simHaltedT ℓ Pt).denote) :
+    (handlerImpl (C := e2eSessionCodec ℓ Pt)
+        (simHaltedStepDispatchC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+          (decT := decT) (lam := lam) q cSend cCorr cRecv)
+        (.inr (.inl (.inl (.inr (Q, w)))))).run st =
+      (((Comp.ret (.ite (.snd (.snd .v0))
+            (findRevHonestIdxE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+              (decT := decT) (lam := lam) q (ssHonest (scBase (.fst .v1))) (.fst .v0) (.fst (.snd .v0)))
+            .none)).bind
+          (.bind (callSub1C cRecv (.pair (.fst .v2) .v1))
+            (.ret (.pair (.pair (.none (t := B 32)) (.pair (.fst .v0) (.none (t := GhostStT (ℓ := ℓ) (Pt := Pt)))))
+              (.pair (.snd .v0) (kemOnDeliverPostAtomicE q (.fst .v2) .v1 (.fst .v0) (.snd .v3))))))).eval
+          (.cons (partyToBool Q, (w, true))
+            (.cons st (.cons (t := smQT (ℓ := ℓ) (Pt := Pt)) (Sum.inr (Sum.inr (Sum.inl (partyToBool Q, w)))) .nil))) >>=
+          fun p => pure (p.1.2.1.map recvResultDec, p.2)) := rfl
+
+private theorem simHaltedStepDispatchC_run_inj (q : ℕ)
+    (cSend : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (fig8SmIface ℓ Pt)
+      [simHaltedT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simHaltedT ℓ Pt)))
+    (cCorr : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (fig8SmIface ℓ Pt)
+      [simFullT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simFullT ℓ Pt)))
+    (cRecv : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (fig8SmIface ℓ Pt)
+      [recvHookInpT ℓ Pt] (recvOutT ℓ Pt))
+    (Q : Party) (w : Bytes) (st : (simHaltedT ℓ Pt).denote) :
+    (handlerImpl (C := e2eSessionCodec ℓ Pt)
+        (simHaltedStepDispatchC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+          (decT := decT) (lam := lam) q cSend cCorr cRecv)
+        (.inr (.inl (.inr (Q, w))))).run st =
+      (((Comp.ret (.ite (.snd (.snd .v0))
+            (findRevHonestIdxE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+              (decT := decT) (lam := lam) q (ssHonest (scBase (.fst .v1))) (.fst .v0) (.fst (.snd .v0)))
+            .none)).bind
+          (.bind (callSub1C cRecv (.pair (.fst .v2) .v1))
+            (.ret (.pair (.pair (.none (t := B 32)) (.pair (.fst .v0) (.none (t := GhostStT (ℓ := ℓ) (Pt := Pt)))))
+              (.pair (.snd .v0) (kemOnDeliverPostAtomicE q (.fst .v2) .v1 (.fst .v0) (.snd .v3))))))).eval
+          (.cons (partyToBool Q, (w, false))
+            (.cons st (.cons (t := smQT (ℓ := ℓ) (Pt := Pt)) (Sum.inr (Sum.inr (Sum.inr (Sum.inl (partyToBool Q, w))))) .nil))) >>=
+          fun p => pure (p.1.2.1.map recvResultDec, p.2)) := rfl
+
 private theorem simFig8HaltedRawStepC_step (hℓ : ℓ < 10 ^ 6) (qep q m : ℕ)
     (t : (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain)
     (st : SimSt Pt ℓ × KemFailTrackState C.F) (hInv : HaltedEvalInv C K q (m + 1) st) :
@@ -763,18 +874,20 @@ private theorem simFig8HaltedRawStepC_step (hℓ : ℓ < 10 ^ 6) (qep q m : ℕ)
       rcases res with _ | (_ | _) <;> cases j0 <;> rfl
   rcases t with (((⟨Q, m₀, r⟩ | ⟨Q, m₀, m₁, r⟩) | ⟨Q, w⟩) | ⟨Q, w⟩) | Q
   · refine ⟨?_, semSendHookHalted_mem_inv C K idA idB Dh encPt encT lam ⟨hm, hSim, hExtra, hTr⟩ Q m₀ none r⟩
-    dsimp only [simFig8HaltedRawStepC, simHaltedStepDispatchC, handlerImpl, e2eSessionCodec,
+    rw [simFig8HaltedRawStepC, simHaltedStepDispatchC_run_tr]
+    dsimp only [simFig8HaltedStepSendC, handlerImpl, e2eSessionCodec,
       smQenc, smRdec, simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAddSumHAddOracleSpec,
       QueryImpl.add, StateT.run, StateT.mk]
     exact hSendEval Q m₀ none r _
   · refine ⟨?_, semSendHookHalted_mem_inv C K idA idB Dh encPt encT lam ⟨hm, hSim, hExtra, hTr⟩ Q m₀ (some m₁) r⟩
-    dsimp only [simFig8HaltedRawStepC, simHaltedStepDispatchC, handlerImpl, e2eSessionCodec,
+    rw [simFig8HaltedRawStepC, simHaltedStepDispatchC_run_ch]
+    dsimp only [simFig8HaltedStepSendC, handlerImpl, e2eSessionCodec,
       smQenc, smRdec, simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAddSumHAddOracleSpec,
       QueryImpl.add, StateT.run, StateT.mk]
     exact hSendEval Q m₀ (some m₁) r _
   · refine ⟨?_, ?_⟩
-    · dsimp only [simFig8HaltedRawStepC, simHaltedStepDispatchC, handlerImpl, e2eSessionCodec,
-        smQenc, smRdec, simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAddSumHAddOracleSpec,
+    · rw [simFig8HaltedRawStepC, simHaltedStepDispatchC_run_del]
+      dsimp only [simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAddSumHAddOracleSpec,
         QueryImpl.add, StateT.run, StateT.mk]
       refine (hRecvEval Q w true _).trans ?_
       rw [← simFig8OracleSan_deliver_eq C K Dh encPt encT decT lam idA idB qep
@@ -802,8 +915,8 @@ private theorem simFig8HaltedRawStepC_step (hℓ : ℓ < 10 ^ 6) (qep q m : ℕ)
         · exact hTr.mono (by omega)
         · exact (kemTrackDeliverInv_step C.F K (q - (m + 1)) tr Q j hTr).mono (by omega)
   · refine ⟨?_, fun _ hr => hSimpleInv (.inl (.inr (Q, w))) hr⟩
-    dsimp only [simFig8HaltedRawStepC, simHaltedStepDispatchC, handlerImpl, e2eSessionCodec,
-      smQenc, smRdec, simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAddSumHAddOracleSpec,
+    rw [simFig8HaltedRawStepC, simHaltedStepDispatchC_run_inj]
+    dsimp only [simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAddSumHAddOracleSpec,
       QueryImpl.add, StateT.run, StateT.mk]
     refine (hRecvEval Q w false _).trans ?_
     rw [← simFig8OracleSan_inject_eq C K Dh encPt encT decT lam idA idB qep
@@ -813,12 +926,9 @@ private theorem simFig8HaltedRawStepC_step (hℓ : ℓ < 10 ^ 6) (qep q m : ℕ)
     dsimp only [Function.comp_def, Prod.map, id_eq, Bool.false_eq_true, ↓reduceIte]
     rcases res with _ | (_ | _) <;> rfl
   · refine ⟨?_, fun _ hr => hSimpleInv (.inr Q) hr⟩
-    dsimp only [simFig8HaltedRawStepC, simHaltedStepDispatchC, handlerImpl, e2eSessionCodec,
-      smQenc, smRdec, simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAddSumHAddOracleSpec,
+    rw [simFig8HaltedRawStepC, simHaltedStepDispatchC_run_corr]
+    dsimp only [simHaltedEnc, simFig8OracleSanHalted, HAdd.hAdd, QueryImpl.instHAddSumHAddOracleSpec,
       QueryImpl.add, StateT.run, StateT.mk]
-    let corrC := simFig8StepCorrC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q
-    let qEnc : (smQT (ℓ := ℓ) (Pt := Pt)).denote := Sum.inr (Sum.inr (Sum.inr (Sum.inr (partyToBool Q))))
     have hcorr0 := simFig8StepCorrC_run (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) idA idB qep q hℓ Q (simFullEnc sC)
       (by rwa [simFullDec_simFullEnc]) (by rwa [simFullDec_simFullEnc])
@@ -827,18 +937,9 @@ private theorem simFig8HaltedRawStepC_step (hℓ : ℓ < 10 ^ 6) (qep q m : ℕ)
     rw [Functor.map_map, show (fun a => Prod.map id (simFullEnc (ℓ := ℓ) (Pt := Pt))
         (Prod.map id simFullDec a)) = id from funext fun ⟨_, v⟩ => Prod.ext rfl (simFullEnc_simFullDec v),
       id_map] at hcorr
-    change (((callSub2C corrC (.fst .v0) .v1).bind
-        (.ret (.pair (.fst .v0) (.pair (.snd .v0) (.snd .v1))))).eval
-        (.cons (simHaltedEnc (sC, tr)) (.cons qEnc .nil)) >>= fun p => pure (p.1.2.2.map id, p.2)) = _
-    rw [Comp.eval, callSub2C_eval]
-    have hrun_corr : (((corrC.eval (.cons (simFullEnc sC) (.cons qEnc .nil)) >>=
-        fun x => pure ((x.1, (x.2, kemTrackAtomicEnc (ℓ := ℓ) (Pt := Pt) (kemTrackEnc tr))))) >>=
-        fun p => pure (p.1.2.2.map id, p.2)) : Fig8Comp Pt ℓ _) =
-        (fun (g, s_raw') => (g, (s_raw', kemTrackAtomicEnc (ℓ := ℓ) (Pt := Pt) (kemTrackEnc tr)))) <$>
-          ((handlerImpl (C := e2eSessionCodec ℓ Pt) corrC (.inr (.inr Q))).run (simFullEnc sC)) := by
-      dsimp only [qEnc, handlerImpl, e2eSessionCodec, smQenc, smRdec, StateT.run, StateT.mk]
-      simp only [map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def]
-    erw [hrun_corr]; rw [hcorr]; simp only [Functor.map_map]; congr 1
+    change (fun (g, s_raw') => (g, (s_raw', kemTrackAtomicEnc (ℓ := ℓ) (Pt := Pt) (kemTrackEnc tr)))) <$>
+      ((handlerImpl (C := e2eSessionCodec ℓ Pt) _ (.inr (.inr Q))).run (simFullEnc sC)) = _
+    rw [hcorr]; simp only [Functor.map_map]; congr 1
 
 end EvalHelpers
 

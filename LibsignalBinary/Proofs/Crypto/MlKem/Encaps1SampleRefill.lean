@@ -38,6 +38,7 @@ meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 meta import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopKeccakBase
+meta import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
 
 /-!
 # `SampleNTT` Extra-Block Refill Loop `E1#6..7` & Termination (`Encaps1SampleRefill`)
@@ -116,7 +117,162 @@ private theorem readReg64_gpr11 (r : MachineRegs) : r.readReg64 (.gpr 11#5) = r.
 private theorem hx26_norm1 (sp : BitVec 64) : sp + BitVec.ofNat 64 14027 = (sp + 0x36c0#64) + 11#64 := by
   rw [BitVec.add_assoc]; rfl
 
-private theorem parent_len_ser : encapsulate1SerializedAtom.bytes.length = 31732 := by decide +kernel
+private theorem parent_len_ser : encapsulate1SerializedAtom.bytes.length = 31732 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+
+private theorem e1r_fast_word32_eq {xs : List (BitVec 8)} {off : Nat} {w : BitVec 32}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off xs) = w) :
+    AsmCore.word32OfBytesLE xs off = w := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]; exact h
+
+private theorem e1r_fast_len_eq {xs : List (BitVec 8)} {n : Nat}
+    (h : AtomSep.Process.fastLenBytes xs = n) :
+    xs.length = n := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; exact h
+
+private meta def e1rEvalNatFast? (e : Lean.Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  match ec with
+  | .lit (.natVal n) => some n
+  | _ =>
+    if ec.isAppOfArity ``OfNat.ofNat 3 then
+      match (ec.getArg! 1).cleanupAnnotations with
+      | .lit (.natVal n) => some n
+      | _ => none
+    else none
+
+private meta def e1rEvalBv32Fast? (e : Lean.Expr) : Option Nat :=
+  let ec := e.cleanupAnnotations
+  if ec.isAppOfArity ``BitVec.ofNat 2 then
+    if e1rEvalNatFast? (ec.getArg! 0) == some 32 then e1rEvalNatFast? (ec.getArg! 1) else none
+  else if ec.isAppOfArity ``OfNat.ofNat 3 then e1rEvalNatFast? (ec.getArg! 1)
+  else none
+
+private meta partial def e1rRewriteFastStepProof (e : Lean.Expr) :
+    Lean.MonadCacheT Lean.ExprStructEq Lean.Expr Lean.MetaM Lean.Expr :=
+  Lean.checkCache (⟨e⟩ : Lean.ExprStructEq) fun _ => do
+    if e.isAppOfArity ``id 2 then
+      let ty := (e.getArg! 0).cleanupAnnotations
+      if let some (eqTy, lhs, rhs) := ty.eq? then
+        let lhsC := lhs.cleanupAnnotations
+        if lhsC.isAppOfArity ``Arm64.decode 1 then
+          let wArg := lhsC.getArg! 0
+          if let some wNat := e1rEvalBv32Fast? wArg then
+            let rhsC := rhs.cleanupAnnotations
+            if rhsC.isAppOfArity ``Option.some 2 then
+              if let some prf ← LibsignalBinary.Proofs.Crypto.MlKem.SimdStep.mkFastDecodeProofCore?
+                  wNat.toUInt32 wArg (rhsC.getArg! 1) then
+                return prf
+        else if lhsC.isAppOfArity ``AsmCore.word32OfBytesLE 2 then
+          let bsExpr := lhsC.getArg! 0; let offExpr := lhsC.getArg! 1
+          if !bsExpr.hasLooseBVars && !bsExpr.hasFVar && !offExpr.hasLooseBVars && !rhs.hasLooseBVars &&
+             (e1rEvalNatFast? offExpr).isSome then
+            let bv32Ty := Lean.mkApp (Lean.mkConst ``BitVec) (Lean.mkNatLit 32)
+            let hFast ← Lean.Meta.mkExpectedTypeHint
+              (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) bv32Ty rhs)
+              (← Lean.Meta.mkEq (Lean.mkApp (Lean.mkConst ``AtomSep.ObjLink.headWord4)
+                (Lean.mkApp2 (Lean.mkConst ``AtomSep.Process.fastDropBytes) offExpr bsExpr)) rhs)
+            return Lean.mkAppN (Lean.mkConst ``e1r_fast_word32_eq) #[bsExpr, offExpr, rhs, hFast]
+        else if eqTy.cleanupAnnotations.isConstOf ``Nat && lhsC.isAppOfArity ``List.length 2 then
+          let elemTy := (lhsC.getArg! 0).cleanupAnnotations
+          let bsExpr := lhsC.getArg! 1
+          if elemTy.isAppOfArity ``BitVec 1 && e1rEvalNatFast? (elemTy.getArg! 0) == some 8 &&
+             !bsExpr.hasLooseBVars && !bsExpr.hasFVar && !rhs.hasLooseBVars then
+            if let some nVal := e1rEvalNatFast? rhs then
+              if nVal > 16 then
+                let hFast ← Lean.Meta.mkExpectedTypeHint
+                  (Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one]) (Lean.mkConst ``Nat) rhs)
+                  (← Lean.Meta.mkEq (Lean.mkApp (Lean.mkConst ``AtomSep.Process.fastLenBytes) bsExpr) rhs)
+                return Lean.mkAppN (Lean.mkConst ``e1r_fast_len_eq) #[bsExpr, rhs, hFast]
+    match e with
+    | .app f a => return e.updateApp! (← e1rRewriteFastStepProof f) (← e1rRewriteFastStepProof a)
+    | .lam _ t b _ => return e.updateLambdaE! t (← e1rRewriteFastStepProof b)
+    | .letE _ t v b _ => return e.updateLetE! t (← e1rRewriteFastStepProof v) (← e1rRewriteFastStepProof b)
+    | .mdata _ b => return e.updateMData! (← e1rRewriteFastStepProof b)
+    | _ => return e
+
+local syntax (name := e1rFastNttTac) "e1r_fast_ntt768_to " num : tactic
+local syntax (name := e1rFastNttNoLatchTac) "e1r_fast_ntt768_nl_to " num : tactic
+
+@[local tactic e1rFastNttTac]
+private meta def elabE1rFastNtt : Lean.Elab.Tactic.Tactic
+  | `(tactic| e1r_fast_ntt768_to $stopStx:num) => Lean.Elab.Tactic.withMainContext do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let mSeg ← g.withContext do Lean.Meta.mkFreshExprSyntheticOpaqueMVar (← g.getType) (← g.getTag)
+    let gRem ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.ntt768ChunkStepsCore
+      mSeg.mvarId! (chunkSize := 64) (stopOff? := some stopStx.getNat) (latchMode := .auto)
+    g.withContext do
+      g.assign (← (e1rRewriteFastStepProof (← Lean.instantiateMVars mSeg)).run)
+    Lean.Elab.Tactic.replaceMainGoal [gRem]
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+@[local tactic e1rFastNttNoLatchTac]
+private meta def elabE1rFastNttNl : Lean.Elab.Tactic.Tactic
+  | `(tactic| e1r_fast_ntt768_nl_to $stopStx:num) => Lean.Elab.Tactic.withMainContext do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let mSeg ← g.withContext do Lean.Meta.mkFreshExprSyntheticOpaqueMVar (← g.getType) (← g.getTag)
+    let gRem ← LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step.ntt768ChunkStepsCore
+      mSeg.mvarId! (chunkSize := 64) (stopOff? := some stopStx.getNat) (latchMode := .never)
+    g.withContext do
+      g.assign (← (e1rRewriteFastStepProof (← Lean.instantiateMVars mSeg)).run)
+    Lean.Elab.Tactic.replaceMainGoal [gRem]
+  | _ => Lean.Elab.throwUnsupportedSyntax
+
+private noncomputable def checkSlicesE1Ref (xs : List (BitVec 8)) (pos : Nat) :
+    List (Nat × List (BitVec 8)) → Bool
+  | [] => true
+  | (start, target) :: rest =>
+    let xs' := AtomSep.Process.fastDropBytes (start - pos) xs
+    (AtomSep.Process.fastMatchBytes target xs').isSome && checkSlicesE1Ref xs' start rest
+
+private def SlicesMatchE1Ref (orig : List (BitVec 8)) : List (Nat × List (BitVec 8)) → Prop
+  | [] => True
+  | (start, target) :: rest =>
+    target = (orig.drop start).take target.length ∧ SlicesMatchE1Ref orig rest
+
+private def slicesSortedE1Ref (pos : Nat) : List (Nat × List (BitVec 8)) → Bool
+  | [] => true
+  | (start, _) :: rest => decide (pos ≤ start) && slicesSortedE1Ref start rest
+
+private theorem checkSlicesE1Ref_sound :
+    ∀ (orig : List (BitVec 8)) (pos : Nat) (slices : List (Nat × List (BitVec 8))),
+      slicesSortedE1Ref pos slices = true →
+      checkSlicesE1Ref (orig.drop pos) pos slices = true →
+      SlicesMatchE1Ref orig slices
+  | _, _, [], _, _ => trivial
+  | orig, pos, (start, target) :: rest, hsort, hchk => by
+    simp only [slicesSortedE1Ref, Bool.and_eq_true, decide_eq_true_eq] at hsort
+    simp only [checkSlicesE1Ref, Bool.and_eq_true] at hchk
+    have hdrop : AtomSep.Process.fastDropBytes (start - pos) (orig.drop pos) = orig.drop start := by
+      rw [AtomSep.Process.fastDropBytes_eq_drop, List.drop_drop, Nat.add_sub_cancel' hsort.1]
+    refine ⟨?_, ?_⟩
+    · have h1 := hchk.1
+      rw [hdrop] at h1
+      cases hm : AtomSep.Process.fastMatchBytes target (orig.drop start) with
+      | none => simp [hm] at h1
+      | some rem =>
+        have hs := AtomSep.Process.fastMatchBytes_sound target hm
+        rw [hs, List.take_left]
+    · exact checkSlicesE1Ref_sound orig start rest hsort.2 (hdrop ▸ hchk.2)
+
+private theorem slice_eq_of_len_e1ref {orig target : List (BitVec 8)} {start len : Nat}
+    (hm : target = (orig.drop start).take target.length)
+    (hl : AtomSep.Process.fastLenBytes target = len := by rfl) :
+    target = (orig.drop start).take len := by
+  rw [AtomSep.Process.fastLenBytes_eq_length] at hl; exact hl ▸ hm
+
+private theorem refill_norel_win :
+    encapsulate1SerializedAtom.relocs.all (fun r => decide (r.offset < 0x2580 ∨ 0x3280 ≤ r.offset)) = true := by
+  decide
+
+private theorem refill_norel {start len : Nat}
+    (hge : 0x2580 ≤ start := by decide) (hle : start + len ≤ 0x3280 := by decide) :
+    encapsulate1SerializedAtom.relocs.all (fun r => decide (r.offset < start ∨ start + len ≤ r.offset)) = true := by
+  have hwin := List.all_eq_true.mp refill_norel_win
+  rw [List.all_eq_true]
+  intro r hr
+  have h := of_decide_eq_true (hwin r hr)
+  exact decide_eq_true (by omega)
 
 private def b6Bytes : List (BitVec 8) :=
   slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x2580 0x60
@@ -131,24 +287,30 @@ private def rejRefHdrBytes : List (BitVec 8) :=
 private def clampRefBytes : List (BitVec 8) :=
   slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x31b8 0xc8
 
+set_option maxRecDepth 8000 in
+private theorem e1ref_all_slices : SlicesMatchE1Ref encapsulate1SerializedAtom.bytes
+    [(0x2580, b6Bytes), (0x2904, b7aBytes), (0x29c0, b7bBytes),
+     (0x2d78, uRefBytes), (0x2e84, rejRefHdrBytes), (0x31b8, clampRefBytes)] :=
+  checkSlicesE1Ref_sound encapsulate1SerializedAtom.bytes 0 _ (by decide) rfl
+
 private theorem cal_b6 (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢
     CodeAtomLoaded (subAtom 258 b6Bytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2580#64)) :=
-  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 258) (start := 0x2580) (len := 0x60) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide +kernel))
+  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 258) (start := 0x2580) (len := 0x60) (slice_eq_of_len_e1ref e1ref_all_slices.1) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) refill_norel)
 private theorem cal_b7a (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢
     CodeAtomLoaded (subAtom 259 b7aBytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2904#64)) :=
-  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 259) (start := 0x2904) (len := 0xbc) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide +kernel))
+  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 259) (start := 0x2904) (len := 0xbc) (slice_eq_of_len_e1ref e1ref_all_slices.2.1) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) refill_norel)
 private theorem cal_b7b (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢
     CodeAtomLoaded (subAtom 260 b7bBytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x29c0#64)) :=
-  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 260) (start := 0x29c0) (len := 0xb4) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide +kernel))
+  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 260) (start := 0x29c0) (len := 0xb4) (slice_eq_of_len_e1ref e1ref_all_slices.2.2.1) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) refill_norel)
 private theorem cal_uref (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢
     CodeAtomLoaded (subAtom 261 uRefBytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2d78#64)) :=
-  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 261) (start := 0x2d78) (len := 0x10c) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide +kernel))
+  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 261) (start := 0x2d78) (len := 0x10c) (slice_eq_of_len_e1ref e1ref_all_slices.2.2.2.1) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) refill_norel)
 private theorem cal_rej_ref_hdr (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢
     CodeAtomLoaded (subAtom 262 rejRefHdrBytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2e84#64)) :=
-  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 262) (start := 0x2e84) (len := 0x30) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide +kernel))
+  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 262) (start := 0x2e84) (len := 0x30) (slice_eq_of_len_e1ref e1ref_all_slices.2.2.2.2.1) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) refill_norel)
 private theorem cal_clamp_ref (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢
     CodeAtomLoaded (subAtom 263 clampRefBytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x31b8#64)) :=
-  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 263) (start := 0x31b8) (len := 0xc8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide +kernel))
+  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 263) (start := 0x31b8) (len := 0xc8) (slice_eq_of_len_e1ref e1ref_all_slices.2.2.2.2.2.1) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) refill_norel)
 
 private theorem rate_eq_shake128BlockAt (seed : List (BitVec 8)) (r c extra : Nat) :
     keccakExtractRate 21 (keccakF1600 (keccakPermuteN (extra + 2) (sAbs seed r c))) =
@@ -244,18 +406,18 @@ theorem step_sample_refill_cut {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   sponge_with_sub (ctx_rc pl); sponge_with_sub (ctx_ser pl); sponge_with_sub (cal_b6 pl)
   rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x2580#64 = (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2580#64)).atomAddr (subAtom 258 b6Bytes).id from rfl]
   sponge_focus_offs_ext sp [0x3f0, 0x460, 0x470, 0x480, 0x4a0, 0x670, 0x680, 0x720, 0x740, 0x7c0, 0x7f0, 0x800, 0x850, 0x890]
-  intro R_b6 hR_b6; ntt768_chunk_steps to 0x60
+  intro R_b6 hR_b6; e1r_fast_ntt768_to 0x60
   refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_b6
   rw [e1_end pl 258 0x2580 0x60 0x25e0 b6Bytes]; refine hcut _ fun post' hdone hnext => ?_
   sponge_step_loop step_e16_loop e16Regs e16EntryStack pl sp (keccakPermuteN (extra + 2) (sAbs seed r 0)) (keccakPermuteN (extra + 2) (sAbs seed r 1)) hsp
   · intro rbS6; dsimp only [e16Regs, e16ExitStack]; keccak_open_scratches; sponge_with_sub (cal_b7a pl)
     rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x2904#64 = (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2904#64)).atomAddr (subAtom 259 b7aBytes).id from rfl]
     sponge_focus_offs_ext sp [0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x460, 0x480, 0x490, 0x4a0, 0x560, 0x570, 0x580, 0x5b0, 0x650, 0x690, 0x6a0, 0x6d0, 0x6f0, 0x710, 0x720, 0x730, 0x750, 0x760, 0x770, 0x780, 0x7a0, 0x7b0, 0x7c0, 0x7d0, 0x7e0, 0x7f0, 0x800, 0x840, 0x850, 0x860, 0x870, 0x890]
-    intro R_b7a hR_b7a; ntt768_chunk_steps to 0xbc; refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_b7a
+    intro R_b7a hR_b7a; e1r_fast_ntt768_to 0xbc; refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_b7a
     rw [e1_end pl 259 0x2904 0xbc 0x29c0 b7aBytes]; sponge_with_sub (cal_b7b pl)
     rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x29c0#64 = (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x29c0#64)).atomAddr (subAtom 260 b7bBytes).id from rfl]
     sponge_focus_offs_ext sp [0x3f0, 0x470, 0x4e0, 0x4f0, 0x500, 0x510, 0x520, 0x530, 0x540, 0x550, 0x590, 0x5a0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x600, 0x610, 0x620, 0x630, 0x640, 0x660, 0x670, 0x680, 0x6b0, 0x6c0, 0x740, 0x790, 0x810, 0x820, 0x830]
-    intro R_b7b hR_b7b; ntt768_chunk_steps to 0xb4; refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_b7b
+    intro R_b7b hR_b7b; e1r_fast_ntt768_to 0xb4; refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_b7b
     rw [e1_end pl 260 0x29c0 0xb4 0x2a74 b7bBytes]
     sponge_step_loop step_e17_loop e17Regs e17EntryStack pl sp (keccakPermuteN (extra + 2) (sAbs seed r 2)) (keccakPermuteN (extra + 2) (sAbs seed r 2)) hsp
     · intro rbS7; dsimp only [e17Regs, e17ExitStack]
@@ -263,7 +425,7 @@ theorem step_sample_refill_cut {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       keccak_open_scratches; init_split_uninit_36c0 sp; sponge_with_sub (cal_uref pl)
       rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x2d78#64 = (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2d78#64)).atomAddr (subAtom 261 uRefBytes).id from rfl]
       sponge_focus_offs_ext sp [0x4e0, 0x4f0, 0x500, 0x510, 0x530, 0x540, 0x550, 0x560, 0x570, 0x580, 0x590, 0x5a0, 0x5c0, 0x5e0, 0x5f0, 0x600, 0x610, 0x630, 0x640, 0x660, 0x6f0, 0x710, 0x730, 0x36c0, 0x36d0, 0x36e0, 0x36f0, 0x3700, 0x3710, 0x3720, 0x3730, 0x3740, 0x3750, 0x3760, 0x3768, 0x3778, 0x3788, 0x3798, 0x37a8, 0x37b8, 0x37c8, 0x37d8, 0x37e8, 0x37f8, 0x3808, 0x3810, 0x3820, 0x3830, 0x3840, 0x3850, 0x3860, 0x3870, 0x3880, 0x3890, 0x38a0, 0x38b0]
-      intro R_ur hR_ur; ntt768_chunk_steps to 0x10c; refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_ur
+      intro R_ur hR_ur; e1r_fast_ntt768_to 0x10c; refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_ur
       rw [e1_end pl 261 0x2d78 0x10c 0x2e84 uRefBytes]
       sponge_norm_rate_stores_arr sp 0x36c0 0x38b8
       sponge_fold_rate168_arr sp 0x36c0 (keccakF1600 (keccakPermuteN (extra + 2) (sAbs seed r 0)))
@@ -273,7 +435,7 @@ theorem step_sample_refill_cut {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       sponge_focus_with_ctx sp [0x36c0, 0x3768, 0x3810, 0x10d0, 0x12f0, 0x1510, 0x30c0, 0x30c8, 0x30d0]
       intro R_rej hR_rej; sponge_with_sub (cal_rej_ref_hdr pl)
       rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x2e84#64 = (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2e84#64)).atomAddr (subAtom 262 rejRefHdrBytes).id from rfl]
-      sponge_focus_offs_ext sp [0x30c0]; intro R_rr0 hR_rr0; ntt768_chunk_steps to 0x2c; sym_step
+      sponge_focus_offs_ext sp [0x30c0]; intro R_rr0 hR_rr0; e1r_fast_ntt768_to 0x2c; sym_step
       refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; subst hR_rr0; rw [e1_rej_go pl]
       sponge_with_sub ((ctx_ser pl).trans (codeAtomLoaded_rejE1_extra pl)); grab_regs_own rbRej0
       refine reaches_of_entails (step_rej_chunks_ed_aligned (pl := shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2eb4#64))
@@ -287,11 +449,11 @@ theorem step_sample_refill_cut {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       rcases res0 with ⟨raw0, hws0'⟩; dsimp only at hraw0_inv ⊢
       have hraw0_le : raw0 ≤ 271 := by rcases hraw0_inv.2.1 with ⟨h, _⟩ | ⟨_, h, _⟩ <;> omega
       sponge_with_sub (cal_rej_ref_hdr pl); rw [e1_rej_ret pl]
-      sponge_focus_offs_ext sp [0x30c0, 0x30c8]; intro R_rr1 hR_rr1; ntt768_chunk_steps to 0x10; sym_branch hbr_c1
+      sponge_focus_offs_ext sp [0x30c0, 0x30c8]; intro R_rr1 hR_rr1; e1r_fast_ntt768_to 0x10; sym_branch hbr_c1
       · exfalso; change (1#64 == 3#64) = true at hbr_c1; exact absurd hbr_c1 (by decide)
-      · try rw [← off_30c8 sp]; ntt768_chunk_steps to 0x2c; try rw [off_30c8 sp]; sym_step
+      · rw [← off_30c8 sp]; e1r_fast_ntt768_to 0x2c; rw [off_30c8 sp]; sym_step
         refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; subst hR_rr1; rw [e1_rej_go pl]
-        repeat rw [add_eq_hadd]; repeat rw [BitVec.add_assoc]; try dsimp only [BitVec.reduceAdd]; grab_regs_own rbRej1
+        repeat rw [add_eq_hadd]; repeat rw [BitVec.add_assoc]; dsimp only [BitVec.reduceAdd]; grab_regs_own rbRej1
         refine reaches_of_entails (step_rej_chunks_ed_aligned (pl := shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2eb4#64))
           (dq := .full) (slotPtr := sp + 0x12f0#64) (bufPtr := sp + 0x3768#64) (sampled := c1) (hws := hws1)
           (buf := shake128BlockAt (seed ++ [BitVec.ofNat 8 r, 1#8]) (extra + 3)) rbRej1 6 (by dsimp only [rbRej1]) (by dsimp only [rbRej1])
@@ -304,9 +466,9 @@ theorem step_sample_refill_cut {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         have hraw1_le : raw1 ≤ 271 := by rcases hraw1_inv.2.1 with ⟨h, _⟩ | ⟨_, h, _⟩ <;> omega
         sponge_with_sub (cal_rej_ref_hdr pl); rw [e1_rej_ret pl]
         sponge_focus_offs_ext sp [0x30c8, 0x30d0]; intro R_rr2 hR_rr2
-        try rw [← off_30c8 sp]; ntt768_chunk_steps to 0x10; try rw [off_30c8 sp]; sym_branch hbr_c2
+        rw [← off_30c8 sp]; e1r_fast_ntt768_to 0x10; rw [off_30c8 sp]; sym_branch hbr_c2
         · exfalso; change (2#64 == 3#64) = true at hbr_c2; exact absurd hbr_c2 (by decide)
-        · try rw [← off_30d0 sp]; ntt768_chunk_steps to 0x2c; try rw [off_30d0 sp]; sym_step
+        · rw [← off_30d0 sp]; e1r_fast_ntt768_to 0x2c; rw [off_30d0 sp]; sym_step
           refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; subst hR_rr2; rw [e1_rej_go pl]
           repeat rw [add_eq_hadd]; repeat rw [BitVec.add_assoc]; try dsimp only [BitVec.reduceAdd]; grab_regs_own rbRej2
           refine reaches_of_entails (step_rej_chunks_ed_aligned (pl := shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x2eb4#64))
@@ -321,7 +483,7 @@ theorem step_sample_refill_cut {onExit : ProcessOutcome → Prop} {pl : LinkPlac
           have hraw2_le : raw2 ≤ 271 := by rcases hraw2_inv.2.1 with ⟨h, _⟩ | ⟨_, h, _⟩ <;> omega
           sponge_with_sub (cal_rej_ref_hdr pl); rw [e1_rej_ret pl]
           sponge_focus_offs_ext sp [0x30d0]; intro R_rr3 hR_rr3
-          try rw [← off_30d0 sp]; ntt768_chunk_steps to 0x10; try rw [off_30d0 sp]; sym_branch hbr_c3
+          rw [← off_30d0 sp]; e1r_fast_ntt768_to 0x10; rw [off_30d0 sp]; sym_branch hbr_c3
           · refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; subst hR_rr3; sponge_drop_rej_sub; subst hR_rej
             rw [e1_end pl 262 0x2e84 0x334 0x31b8 rejRefHdrBytes]
             sponge_norm_uninit_lits; sponge_free_range sp 0x36c0 0x38b8
@@ -332,17 +494,17 @@ theorem step_sample_refill_cut {onExit : ProcessOutcome → Prop} {pl : LinkPlac
             rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x31b8#64 = (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x31b8#64)).atomAddr (subAtom 263 clampRefBytes).id from rfl]
             sponge_focus_offs_ext sp [0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x490, 0x520, 0x5b0, 0x5d0, 0x620, 0x650, 0x690, 0x6a0, 0x6b0, 0x6c0, 0x6d0, 0x750, 0x760, 0x770, 0x780, 0x790, 0x7a0, 0x7b0, 0x810, 0x820, 0x830, 0x840, 0x850, 0x860, 0x870, 0x890, 0x30c0, 0x30c8, 0x30d0]
             intro R_clr hR_clr
-            ntt768_chunk_steps (latch := false) to 0x18; ntt768_chunk_steps (latch := false) to 0x38
+            e1r_fast_ntt768_nl_to 0x18; e1r_fast_ntt768_nl_to 0x38
             repeat rw [readReg64_gpr9]; repeat rw [readReg64_gpr10]; rw [csel_clampSampled hraw0_le, csel_clampSampled hraw1_le]
-            ntt768_chunk_steps (latch := false) to 0x60; ntt768_chunk_steps (latch := false) to 0x80
-            ntt768_chunk_steps (latch := false) to 0x9c; ntt768_chunk_steps (latch := false) to 0xa4
-            repeat rw [readReg64_gpr11]; rw [csel_clampSampled hraw2_le]; ntt768_chunk_steps (latch := false) to 0xb8
+            e1r_fast_ntt768_nl_to 0x60; e1r_fast_ntt768_nl_to 0x80
+            e1r_fast_ntt768_nl_to 0x9c; e1r_fast_ntt768_nl_to 0xa4
+            repeat rw [readReg64_gpr11]; rw [csel_clampSampled hraw2_le]; e1r_fast_ntt768_nl_to 0xb8
             sym_branch hbr_cl2 <;> repeat rw [readReg64_gpr11] at hbr_cl2
             · refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; subst hR_clr
               rw [e1_sub pl 263 0x31b8 0xc38 0x2580 clampRefBytes, keccakF1600_permuteN, keccakF1600_permuteN, keccakF1600_permuteN, show (extra + 2) + 1 = extra + 3 from rfl, hx26_norm1 sp]
               e1_match_next pl sp capSub seed r extra hws0' hws1' hws2' raw0 raw1 raw2 Q hnext (Or.inr (Or.inr (clamp_lt256_of_blo hraw2_le hbr_cl2))) hcl0 hcl1 hcl2
             · have hc2_eq := clamp_eq256_of_not_blo hraw2_le hbr_cl2
-              ntt768_chunk_steps (latch := false) to 0xc0
+              e1r_fast_ntt768_nl_to 0xc0
               sym_branch hbr_cl1 <;> repeat rw [readReg64_gpr10] at hbr_cl1
               · have hc1_eq := clamp_eq256_of_bhs hraw1_le hbr_cl1
                 refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; subst hR_clr

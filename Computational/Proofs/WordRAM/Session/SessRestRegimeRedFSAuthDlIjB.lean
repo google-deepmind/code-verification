@@ -1373,6 +1373,52 @@ private theorem cDeleteE_gsInv {u : ℕ} {Γ : List (Ty (FsSig ℓ Pt))}
     rw [hd8]; exact (foldr_filter_length_le _ _).trans
       (by rw [List.length_take]; exact (Nat.min_le_right _ _).trans hs0.chall_len)
 
+private theorem gsInv_cGsMk {u : ℕ} {Γ : List (Ty (FsSig ℓ Pt))}
+    (a1 : Expr (FO(B0)) Γ (.prod (FsVpRaw ℓ Pt) (FsVpRaw ℓ Pt)))
+    (a2 a3 : Expr (FO(B0)) Γ .bool)
+    (a4 a5 : Expr (FO(B0)) Γ (.prod .nat .nat)) (a6 : Expr (FO(B0)) Γ (.opt .nat))
+    (a7 : Expr (FO(B0)) Γ (.list _)) (a8 : Expr (FO(B0)) Γ (.list posTy))
+    (a9 : Expr (FO(B0)) Γ (.prod (.tbl (.tbl .bool)) (.tbl (.tbl .bool))))
+    (a10 : Expr (FO(B0)) Γ (.prod (.tbl .nat) (.tbl .nat)))
+    (a11 : Expr (FO(B0)) Γ (.list .nat)) (a12 : Expr (FO(B0)) Γ (.list (.prod .bool .nat)))
+    (ρ : Env (MCtx Γ))
+    (h1 : ∀ vp, (vp = ((compilePureAuxExpr Bnd a1).eval ρ).1 ∨ vp = ((compilePureAuxExpr Bnd a1).eval ρ).2) →
+      VpInv q qep' u u vp)
+    (h4 : ((compilePureAuxExpr Bnd a4).eval ρ).1 ≤ qep' + 2 ∧ ((compilePureAuxExpr Bnd a4).eval ρ).2 ≤ qep' + 2)
+    (h5 : ((compilePureAuxExpr Bnd a5).eval ρ).1 ≤ u ∧ ((compilePureAuxExpr Bnd a5).eval ρ).2 ≤ u)
+    (h6 : ∀ x, (compilePureAuxExpr Bnd a6).eval ρ = some x → x ≤ qep' + 2)
+    (h7l : ((compilePureAuxExpr Bnd a7).eval ρ).length ≤ u)
+    (h7o : ∀ rec ∈ (compilePureAuxExpr Bnd a7).eval ρ,
+      rec.1.2.1 ≤ qep' + 2 ∧ rec.1.2.2 ≤ u ∧
+      (BitCodec.encode (lpubOfV (ℓ := ℓ) (Pt := Pt) rec.2.1.1, rec.2.1.2)).length ≤ sessSendMaxF8 ℓ ∧
+      (BitCodec.encode rec.2.2.2.2.1.1).length ≤ 48 * ℓ + 2 ^ 25)
+    (h8 : ((compilePureAuxExpr Bnd a8).eval ρ).length ≤ u)
+    (h10 : ∀ e, ((compilePureAuxExpr Bnd a10).eval ρ).1 e ≤ idxCap q ∧
+      ((compilePureAuxExpr Bnd a10).eval ρ).2 e ≤ idxCap q)
+    (h11 : ((compilePureAuxExpr Bnd a11).eval ρ).length ≤ u)
+    (h12 : ((compilePureAuxExpr Bnd a12).eval ρ).length ≤ u) :
+    GsInv q qep' u ((compilePureAuxExpr Bnd
+      (CryptoGames.SM.Engine.cGsMk a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12)).eval ρ) :=
+  ⟨h1, h4, h5, h6, h7l, h7o, h8, h10, h11, h12⟩
+
+omit [BitCodec Pt] [Zero Pt] [SampleableType Pt] in
+private theorem noOpExpr_cDeleteE {Γ : List (Ty (FsSig ℓ Pt))} (L : ℕ)
+    (sE : Expr (FO(B0)) Γ (FsGsRaw ℓ Pt)) (posE : Expr (FO(B0)) Γ posTy)
+    (hs : noOpExpr sE = true) (hp : noOpExpr posE = true) :
+    noOpExpr (cDeleteE L sE posE) = true := by
+  change (noOpExpr sE && noOpExpr posE) && true = true
+  rw [hs, hp]; rfl
+
+omit [BitCodec Pt] [Zero Pt] [SampleableType Pt] in
+private theorem noOpExpr_cAcceptE {Γ : List (Ty (FsSig ℓ Pt))} (L : ℕ)
+    (sE : Expr (FO(B0)) Γ (FsGsRaw ℓ Pt)) (pE : Expr (FO(B0)) Γ .bool)
+    (newE : Expr (FO(B0)) Γ (FsVpRaw ℓ Pt)) (posE : Expr (FO(B0)) Γ posTy)
+    (hs : noOpExpr sE = true) (hp : noOpExpr pE = true)
+    (hnew : noOpExpr newE = true) (hpos : noOpExpr posE = true) :
+    noOpExpr (cAcceptE L sE pE newE posE) = true := by
+  change (noOpExpr (cDeleteE L sE posE) && (noOpExpr pE && (noOpExpr newE && noOpExpr posE))) && true = true
+  rw [noOpExpr_cDeleteE L sE posE hs hpos, hp, hnew, hpos]; rfl
+
 private theorem cAcceptE_gsInv {u : ℕ} {Γ : List (Ty (FsSig ℓ Pt))}
     (sE : Expr (FO(B0)) Γ (FsGsRaw ℓ Pt)) (pE : Expr (FO(B0)) Γ .bool)
     (newE : Expr (FO(B0)) Γ (FsVpRaw ℓ Pt)) (posE : Expr (FO(B0)) Γ posTy) (ρm : Env (MCtx Γ))
@@ -1400,14 +1446,16 @@ private theorem cAcceptE_gsInv {u : ℕ} {Γ : List (Ty (FsSig ℓ Pt))}
     dsimp only [posEpoch, ρ₁]; cpa_eval
   have hpi : (compilePureAuxExpr Bnd (posIdx (.snd (.snd (.snd .v0))))).eval ρ₁ = pos.2.2 := by
     dsimp only [posIdx, ρ₁]; cpa_eval
-  rw [eval_cpa_cGsMk, hf5, hf6, hf7, hf8, hf11, hf12]
-  refine ⟨?_, ?_, hdel.idx_le, hdel.tL_le, hdel.trans_len, hdel.trans_ok,
-    hdel.chall_len, ?_, hdel.leaks_len, hdel.corrs_len⟩
-  · intro vp hvp; dsimp only at hvp; rw [eval_cpa_pSet, hf1, hp0Eq, hst0Eq] at hvp
+  refine gsInv_cGsMk (q := q) (qep' := qep') (qR := qR) (B0 := B0) (u := u)
+    (Γ := .prod (FsGsRaw ℓ Pt) (.prod .bool (.prod (FsVpRaw ℓ Pt) posTy)) :: Γ)
+    _ _ _ _ _ _ _ _ _ _ _ _ ρ₁ ?_ ?_ (hf5 ▸ hdel.idx_le) (hf6 ▸ hdel.tL_le)
+    (hf7 ▸ hdel.trans_len) (hf7 ▸ hdel.trans_ok) (hf8 ▸ hdel.chall_len) ?_ (hf11 ▸ hdel.leaks_len)
+    (hf12 ▸ hdel.corrs_len)
+  · intro vp hvp; rw [eval_cpa_pSet, hf1, hp0Eq, hst0Eq] at hvp
     cases p0 <;> simp only [Bool.false_eq_true, ↓reduceIte] at hvp
     · rcases hvp with rfl | rfl <;> [exact hnew; exact hdel.vp_ok _ (Or.inr rfl)]
     · rcases hvp with rfl | rfl <;> [exact hdel.vp_ok _ (Or.inl rfl); exact hnew]
-  · dsimp only; rw [eval_cpa_pSet, hf4, hp0Eq]
+  · rw [eval_cpa_pSet, hf4, hp0Eq]
     have hmEp : (compilePureAuxExpr Bnd
         (maxN (pGet (cGsEpoch (.fst .v0)) (.fst (.snd .v0)))
           (posEpoch (.snd (.snd (.snd .v0)))))).eval ρ₁ ≤ qep' + 2 := by
@@ -1415,7 +1463,7 @@ private theorem cAcceptE_gsInv {u : ℕ} {Γ : List (Ty (FsSig ℓ Pt))}
       split_ifs <;> [exact hdel.ep_le.2; exact hdel.ep_le.1]
     cases p0 <;> simp only [Bool.false_eq_true, ↓reduceIte] <;>
       [exact ⟨hmEp, hdel.ep_le.2⟩; exact ⟨hdel.ep_le.1, hmEp⟩]
-  · intro e; dsimp only
+  · intro e
     have hmMa : (compilePureAuxExpr Bnd
         (maxN (maxAccGet (cGsMaxAcc (.fst .v0)) (.fst (.snd .v0)) (posEpoch (.snd (.snd (.snd .v0)))))
           (posIdx (.snd (.snd (.snd .v0)))))).eval ρ₁ ≤ idxCap q := by
@@ -1470,17 +1518,15 @@ private theorem commitEC_ok {used : ℕ} (ctx : DCtx)
         VpInv q qep' (used + 1) (used + 1) v.1.2.2.2.2 ∧
         GsInv q qep' (used + 1) v.1.2.1 ∧ v.2 = rExpr.eval ρ) 0 :=
     sRet henv hr
-      (by simp [cAcceptE, cDeleteE, CryptoGames.SM.Engine.cCompDeleteE,
-        CryptoGames.SM.Engine.cCompSetE, CryptoGames.SM.Engine.cGsMk, cGsSt,
-        CryptoGames.SM.Engine.cGsB, cGsWin, cGsEpoch, CryptoGames.SM.Engine.cGsIdx,
-        cGsTL, cGsTrans, CryptoGames.SM.Engine.cGsChall, CryptoGames.SM.Engine.cGsComp,
-        cGsMaxAcc, CryptoGames.SM.Engine.cGsLeaks, CryptoGames.SM.Engine.cGsCorrs,
-        pSet, pGet, maxAccSet, maxAccGet, maxN, CryptoGames.SM.leN, CryptoGames.SM.posEq,
-        CryptoGames.SM.boolEq, cRecPos, CryptoGames.SM.posSender, posEpoch, posIdx,
-        noOpExpr, Expr.v0, Expr.v1, Expr.v2, noOpExpr_of_isWireOnly _ hesW,
-        noOpExpr_of_isWireOnly _ hsW, noOpExpr_of_isWireOnly _ hpW,
-        noOpExpr_of_isWireOnly _ holdW, noOpExpr_of_isWireOnly _ hnewW,
-        noOpExpr_of_isWireOnly _ hposW])
+      (by
+        change noOpExpr esE && (noOpExpr (cAcceptE (q + 1) sE pE newE posE) &&
+          (noOpExpr pE && (noOpExpr oldE && noOpExpr newE))) = true
+        rw [noOpExpr_of_isWireOnly _ hesW,
+          noOpExpr_cAcceptE (q + 1) sE pE newE posE (noOpExpr_of_isWireOnly _ hsW)
+            (noOpExpr_of_isWireOnly _ hpW) (noOpExpr_of_isWireOnly _ hnewW)
+            (noOpExpr_of_isWireOnly _ hposW),
+          noOpExpr_of_isWireOnly _ hpW, noOpExpr_of_isWireOnly _ holdW,
+          noOpExpr_of_isWireOnly _ hnewW]; rfl)
       (fun ρ _ _ => let ρm := evalEnvMap envMap ρ
         ⟨exprFitsW_compile_wire Bnd esE hesW ρm,
          ⟨exprFitsW_cAcceptE Bnd (q + 1) ctx.hb.wf.fitL ctx.hb.wf.fitL1 sE pE newE posE ρm

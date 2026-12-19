@@ -160,7 +160,7 @@ theorem pubHandle_cost {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
   have hd : (atomicFsOps ℓ Pt C encT).cost (Sum.inl (.bytesLit 8 (List.replicate 8 0#8))) = 16 := rfl
   have he : (atomicFsOps ℓ Pt C encT).cost (Sum.inl .bytesAppend8) = 2 := rfl
   have hf : (atomicFsOps ℓ Pt C encT).cost (Sum.inl .signalMsgParse) = ℓ / 32 + 18 := rfl
-  rw [hd, he, hf]; omega
+  rw [hd, he, hf]; clear * - ℓ; omega
 
 theorem gsupp_pure_eq' {S : Sig} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     (A : AnsPred I) {α : Type} (a : α) :
@@ -207,6 +207,74 @@ theorem pub_EC_queryX {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] 
 
 end
 
+private theorem exactX_wrap_caseSum_inl_le
+    {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂} {ι ι' : Type}
+    {T : OracleSpec.{0, 0} ι} {T' : OracleSpec.{0, 0} ι'}
+    {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
+    (M : Computational.Proofs.ReductionDsl.FsAtomicMacros.PureMacroBundle O₁ O₂ I₁ I₂)
+    (sf : Computational.Proofs.WordRAM.Compile.ReSamp.SampFn I₂)
+    (Emb : TEmbed T T') (tbl : OpQTbl O₂ T')
+    (stbl : SampQTbl (Computational.Proofs.WordRAM.Compile.ReSamp.reSampI I₂ sf) T')
+    (IR : Computational.Proofs.ReductionDsl.OpQuery.RestQ S₂ T')
+    (A : AnsPred (Computational.Proofs.ReductionDsl.OpQuery.Iface.addRest
+      (Computational.Proofs.ReductionDsl.OpQuery.withOpQ
+        (Computational.Proofs.WordRAM.Compile.ReSamp.reSampI I₂ sf) Emb tbl stbl) IR))
+    (E : ExtCode O₂)
+    (EC : Computational.Proofs.WordRAM.Compile.CompCompile.ExtCodeC O₂
+      (Computational.Proofs.ReductionDsl.OpQuery.Iface.addRest
+        (Computational.Proofs.ReductionDsl.OpQuery.withOpQ
+          (Computational.Proofs.WordRAM.Compile.ReSamp.reSampI I₂ sf) Emb tbl stbl) IR))
+    {Γ : List (Ty S₁)} {a b t : Ty S₁}
+    (e : Expr O₁ Γ (.sum a b)) (l : Comp O₁ I₁ (a :: Γ) t) (r : Comp O₁ I₁ (b :: Γ) t)
+    (ρ : Env (Computational.Proofs.ReductionDsl.FsAtomicMacros.mapPureCtx M.baseTy Γ))
+    {x : (Computational.Proofs.ReductionDsl.MacroLift.mapTy M.baseTy a).denote} {B : ℕ}
+    (hq : qFree tbl (compilePureExpr M e) = true)
+    (hex : exprExtra E (compilePureExpr M e) ρ = 0)
+    (hev : (compilePureExpr M e).eval ρ = .inl x)
+    (hl : exactX A E EC (Comp.inlR _ IR (liftC (Computational.Proofs.WordRAM.Compile.ReSamp.reSampI I₂ sf)
+      Emb tbl stbl (Computational.Proofs.WordRAM.Compile.ReSamp.reSampC sf
+        (compilePureComp M l)))) (.cons x ρ) ≤ B) :
+    exactX A E EC (Comp.inlR _ IR (liftC (Computational.Proofs.WordRAM.Compile.ReSamp.reSampI I₂ sf)
+      Emb tbl stbl (Computational.Proofs.WordRAM.Compile.ReSamp.reSampC sf
+        (compilePureComp M (.caseSum e l r))))) ρ ≤ B := by
+  dsimp only [compilePureComp, Computational.Proofs.WordRAM.Compile.ReSamp.reSampC, liftC]
+  simp only [hq, ↓reduceIte, Comp.inlR, exactX, hex, hev, Nat.zero_add, Sum.elim]
+  exact hl
+
+private theorem exactX_wrap_caseSum_inr_le
+    {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂} {ι ι' : Type}
+    {T : OracleSpec.{0, 0} ι} {T' : OracleSpec.{0, 0} ι'}
+    {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
+    (M : Computational.Proofs.ReductionDsl.FsAtomicMacros.PureMacroBundle O₁ O₂ I₁ I₂)
+    (sf : Computational.Proofs.WordRAM.Compile.ReSamp.SampFn I₂)
+    (Emb : TEmbed T T') (tbl : OpQTbl O₂ T')
+    (stbl : SampQTbl (Computational.Proofs.WordRAM.Compile.ReSamp.reSampI I₂ sf) T')
+    (IR : Computational.Proofs.ReductionDsl.OpQuery.RestQ S₂ T')
+    (A : AnsPred (Computational.Proofs.ReductionDsl.OpQuery.Iface.addRest
+      (Computational.Proofs.ReductionDsl.OpQuery.withOpQ
+        (Computational.Proofs.WordRAM.Compile.ReSamp.reSampI I₂ sf) Emb tbl stbl) IR))
+    (E : ExtCode O₂)
+    (EC : Computational.Proofs.WordRAM.Compile.CompCompile.ExtCodeC O₂
+      (Computational.Proofs.ReductionDsl.OpQuery.Iface.addRest
+        (Computational.Proofs.ReductionDsl.OpQuery.withOpQ
+          (Computational.Proofs.WordRAM.Compile.ReSamp.reSampI I₂ sf) Emb tbl stbl) IR))
+    {Γ : List (Ty S₁)} {a b t : Ty S₁}
+    (e : Expr O₁ Γ (.sum a b)) (l : Comp O₁ I₁ (a :: Γ) t) (r : Comp O₁ I₁ (b :: Γ) t)
+    (ρ : Env (Computational.Proofs.ReductionDsl.FsAtomicMacros.mapPureCtx M.baseTy Γ))
+    {y : (Computational.Proofs.ReductionDsl.MacroLift.mapTy M.baseTy b).denote} {B : ℕ}
+    (hq : qFree tbl (compilePureExpr M e) = true)
+    (hex : exprExtra E (compilePureExpr M e) ρ = 0)
+    (hev : (compilePureExpr M e).eval ρ = .inr y)
+    (hr : exactX A E EC (Comp.inlR _ IR (liftC (Computational.Proofs.WordRAM.Compile.ReSamp.reSampI I₂ sf)
+      Emb tbl stbl (Computational.Proofs.WordRAM.Compile.ReSamp.reSampC sf
+        (compilePureComp M r)))) (.cons y ρ) ≤ B) :
+    exactX A E EC (Comp.inlR _ IR (liftC (Computational.Proofs.WordRAM.Compile.ReSamp.reSampI I₂ sf)
+      Emb tbl stbl (Computational.Proofs.WordRAM.Compile.ReSamp.reSampC sf
+        (compilePureComp M (.caseSum e l r))))) ρ ≤ B := by
+  dsimp only [compilePureComp, Computational.Proofs.WordRAM.Compile.ReSamp.reSampC, liftC]
+  simp only [hq, ↓reduceIte, Comp.inlR, exactX, hex, hev, Nat.zero_add, Sum.elim]
+  exact hr
+
 private theorem pub_xStep_query_le {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
     [Zero Pt] [SampleableType Pt] {ℓ w n q : ℕ} (hw0 : 0 < w) (hw192 : w ≤ 192) (C : Crypto)
     (idA idB : IdentityKey) (encT : Pt → PublicKey) (g : FSAEADTag)
@@ -234,21 +302,41 @@ private theorem pub_xStep_simple_arms {Pt : Type} [BitCodec Pt] [Inhabited Pt] [
       (.cons s (.cons ((fsaeadPubCodec ℓ Pt).qenc t) .nil)) ≤ fsPubXMax ℓ n q := by
   dsimp only [fsLiftRest1, liftRestRed, liftRed, reSampR, ReductionDsl.OpQuery.inlRed,
     fsPubRedAtomic, compilePureRed, CryptoGames.FSAEAD.Costed.pubRedProg,
-    CryptoGames.FSAEAD.Costed.pubHandle, pubMacroBundle, compilePureComp, compilePureExpr,
+    CryptoGames.FSAEAD.Costed.pubHandle, fsaeadPubTargetIfaceR,
     Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandle]
   rcases ht with ⟨⟨a, p, msg⟩ | ⟨a, ⟨p0, m0⟩, ⟨p1, m1⟩⟩, rfl⟩ | ⟨⟨⟩, rfl⟩ | ⟨⟨⟩, rfl⟩
+  on_goal 1 =>
+    refine exactX_wrap_caseSum_inl_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl ?_
+  on_goal 2 =>
+    refine exactX_wrap_caseSum_inr_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl
+      (exactX_wrap_caseSum_inl_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl ?_)
+  on_goal 3 =>
+    refine exactX_wrap_caseSum_inr_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl
+      (exactX_wrap_caseSum_inr_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl
+        (exactX_wrap_caseSum_inl_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl ?_))
+  on_goal 4 =>
+    refine exactX_wrap_caseSum_inr_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl
+      (exactX_wrap_caseSum_inr_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl
+        (exactX_wrap_caseSum_inr_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl
+          (exactX_wrap_caseSum_inl_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl ?_)))
   all_goals
-    simp only [liftC, liftE, guardQ, qFree, fsTbl,
+    simp only [pubMacroBundle, compilePureComp, compilePureExpr,
+      Computational.Proofs.ReductionDsl.FsAtomicMacros.mapPureCtx,
+      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
+      ReductionDsl.FsAtomicBundles.pubBaseTy,
+      liftC, liftE, guardQ, qFree, fsTbl,
       Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.sum,
       Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.none', Option.map_none,
-      Option.isSome_none, Bool.not_false, ↓reduceIte,
+      ↓reduceIte,
       Computational.Proofs.WordRAM.Compile.ReSamp.reSampC, Comp.inlR, lPubOfExpr, opPure,
-      compilePureExpr, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v7,
-      CryptoGames.FSAEAD.Costed.withPubE, ReductionDsl.FsAtomicMacros.compWkTop1, Comp.renameM,
+      Expr.v0, Expr.v2, Expr.v3, Expr.v4, Expr.v5, 
+      ReductionDsl.FsAtomicMacros.compWkTop1, Comp.renameM,
       Expr.renameM, Bool.and_self]
     dsimp only [fsQueryFit] at hqf
-    simp only [exactX, exprExtra, Expr.eval, Sum.elim, wireEval,
-      ReductionDsl.FsAtomicMacros.mapPureVar, Env.get, zero_add, add_zero, sSup_image_const_zero]
+    simp only [exactX, exprExtra, Expr.eval, wireEval,
+      ReductionDsl.FsAtomicMacros.mapPureVar, ReductionDsl.FsAtomicBundles.pubBaseTy,
+      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
+      zero_add, add_zero, sSup_image_const_zero]
   · refine csSup_le' ?_; rintro _ ⟨r, hr, rfl⟩; cases mem_gsupp_pure hr
     have hbits : ((fsaeadPubChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] .tr).bits
         ((a, lpubV p), msg)).length ≤ 2 * sessQueryMaxFs ℓ n + 16 := by
@@ -315,7 +403,7 @@ private theorem pub_xStep_dl_ij_arm {Pt : Type} [BitCodec Pt] [Inhabited Pt] [De
       (.cons s (.cons ((fsaeadPubCodec ℓ Pt).qenc t) .nil)) ≤ fsPubXMax ℓ n q := by
   dsimp only [fsLiftRest1, liftRestRed, liftRed, reSampR, ReductionDsl.OpQuery.inlRed,
     fsPubRedAtomic, compilePureRed, CryptoGames.FSAEAD.Costed.pubRedProg,
-    CryptoGames.FSAEAD.Costed.pubHandle, pubMacroBundle, compilePureComp, compilePureExpr,
+    CryptoGames.FSAEAD.Costed.pubHandle, fsaeadPubTargetIfaceR,
     Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandle]
   have hqVF := valFitsW_fsPubQenc hWin hℓ hW t hqf hNat
   have hEv : ∀ (c : ℕ × LCt) {Γ : List (Ty (atomicSig ℓ Pt))} (ρ : Env Γ),
@@ -326,16 +414,32 @@ private theorem pub_xStep_dl_ij_arm {Pt : Type} [BitCodec Pt] [Inhabited Pt] [De
   have hcE : ∀ c : ℕ × LCt, 9 * c.2.1.1.length + 1 ≤ (BitCodec.encode c).length := fun c => by
     rw [encode_prod_len c, encode_prod_len c.2, encode_prod_len c.2.1, encode_bytes_length]; omega
   rcases ht with ⟨⟨a, c⟩, rfl⟩ | ⟨⟨a, c⟩, rfl⟩
+  on_goal 1 =>
+    refine exactX_wrap_caseSum_inr_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl
+      (exactX_wrap_caseSum_inr_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl
+        (exactX_wrap_caseSum_inr_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl
+          (exactX_wrap_caseSum_inr_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl
+            (exactX_wrap_caseSum_inl_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl ?_))))
+  on_goal 2 =>
+    refine exactX_wrap_caseSum_inr_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl
+      (exactX_wrap_caseSum_inr_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl
+        (exactX_wrap_caseSum_inr_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl
+          (exactX_wrap_caseSum_inr_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl
+            (exactX_wrap_caseSum_inr_le _ _ _ _ _ _ _ _ _ _ _ _ _ rfl rfl rfl ?_))))
   all_goals
-    simp only [liftC, liftE, guardQ, qFree, fsTbl, ↓reduceIte,
-      Computational.Proofs.WordRAM.Compile.ReSamp.reSampC, Comp.inlR, compilePureExpr, Expr.wkTop1,
-      lPubOfExpr_renameM, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v7,
+    simp only [pubMacroBundle, compilePureComp, compilePureExpr,
+      Computational.Proofs.ReductionDsl.FsAtomicMacros.mapPureCtx,
+      Computational.Proofs.ReductionDsl.MacroLift.mapTy,
+      ReductionDsl.FsAtomicBundles.pubBaseTy,
+      liftC, liftE, guardQ, qFree, fsTbl, ↓reduceIte,
+      Computational.Proofs.WordRAM.Compile.ReSamp.reSampC, Expr.wkTop1,
+      lPubOfExpr_renameM, Expr.v0, Expr.v1, Expr.v5, Expr.v7,
       CryptoGames.FSAEAD.Costed.withPubE, ReductionDsl.FsAtomicMacros.compWkTop1, Comp.renameM,
       Expr.renameM, Bool.and_self]
     split; swap; · exact absurd rfl ‹_›
     simp only [Comp.inlR]; dsimp only [fsQueryFit] at hqf
     simp only [exactX, exprExtra, Expr.eval, Sum.elim, wireEval,
-      ReductionDsl.FsAtomicMacros.mapPureVar, Env.get, zero_add, add_zero, sSup_image_const_zero]
+      ReductionDsl.FsAtomicMacros.mapPureVar, zero_add, add_zero]
     simp only [encode_sum_inl_len, encode_sum_inr_len, encode_prod_len (a, c)] at hqf
     have hcLen : 9 * c.2.1.1.length + 1 ≤ sessQueryMaxFs ℓ n := by have := hcE c; omega
     obtain ⟨_, hPubX⟩ := lPubOfExpr_fits_and_x C encT hWin hℓ hW a (lctV c) s hqVF.1 hqVF.2 hcLen

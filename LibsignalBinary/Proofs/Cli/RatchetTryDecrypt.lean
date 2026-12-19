@@ -178,9 +178,82 @@ private def notHsTarget : TargetRef → Bool
 private def notHsRelocs (rs : List RelocSite) : Bool :=
   rs.all (fun r => notHsTarget r.target)
 
+private def notRatchetAtom (id : AtomId) : Bool :=
+  id.unit != "libsignal_cli_ratchet"
+
+private def notRatchetTarget : TargetRef → Bool
+  | .atom id _ => notRatchetAtom id
+  | .sym _ _ => true
+
+private def notRatchetRelocs (rs : List RelocSite) : Bool :=
+  rs.all (fun r => notRatchetTarget r.target)
+
 private theorem tryDecPairs_all_hs :
-    tryDecPairs.all (fun p => p.1.unit == "libsignal_cli_handshake") = true := by
-  decide
+    tryDecPairs.all (fun p => p.1.unit == "libsignal_cli_handshake") = true := rfl
+
+private theorem tryDecPairs_all_ratchet :
+    tryDecPairs.all (fun p => p.2.unit == "libsignal_cli_ratchet") = true := rfl
+
+private def tryDecPairsInj : Bool :=
+  tryDecPairs.all fun p1 => tryDecPairs.all fun p2 =>
+    !(p1.2 == p2.2) || (p1.1 == p2.1)
+
+private theorem tryDecPairsInj_true : tryDecPairsInj = true := rfl
+
+private theorem remapAtomId_inj_of_notRatchet {id1 id2 : AtomId}
+    (h1 : notRatchetAtom id1 = true) (h2 : notRatchetAtom id2 = true)
+    (heq : remapAtomId tryDecPairs id1 = remapAtomId tryDecPairs id2) : id1 = id2 := by
+  unfold remapAtomId at heq
+  cases hf1 : tryDecPairs.find? (fun p => p.1 == id1) with
+  | none =>
+    cases hf2 : tryDecPairs.find? (fun p => p.1 == id2) with
+    | none => simpa [hf1, hf2] using heq
+    | some p2 =>
+      simp only [hf1, hf2] at heq
+      have hp2m : p2 ∈ tryDecPairs := List.mem_of_find?_eq_some hf2
+      have hru : p2.2.unit = "libsignal_cli_ratchet" :=
+        beq_iff_eq.mp ((List.all_eq_true.mp tryDecPairs_all_ratchet) p2 hp2m)
+      have hne1 : id1.unit ≠ "libsignal_cli_ratchet" := by unfold notRatchetAtom at h1; simpa using h1
+      exact absurd (heq ▸ hru) hne1
+  | some p1 =>
+    cases hf2 : tryDecPairs.find? (fun p => p.1 == id2) with
+    | none =>
+      simp only [hf1, hf2] at heq
+      have hp1m : p1 ∈ tryDecPairs := List.mem_of_find?_eq_some hf1
+      have hru : p1.2.unit = "libsignal_cli_ratchet" :=
+        beq_iff_eq.mp ((List.all_eq_true.mp tryDecPairs_all_ratchet) p1 hp1m)
+      have hne2 : id2.unit ≠ "libsignal_cli_ratchet" := by unfold notRatchetAtom at h2; simpa using h2
+      exact absurd (heq.symm ▸ hru) hne2
+    | some p2 =>
+      simp only [hf1, hf2] at heq
+      have hp1m : p1 ∈ tryDecPairs := List.mem_of_find?_eq_some hf1
+      have hp2m : p2 ∈ tryDecPairs := List.mem_of_find?_eq_some hf2
+      have hp1e : p1.1 = id1 := beq_iff_eq.mp (List.find?_some (p := fun p : AtomId × AtomId => p.1 == id1) hf1)
+      have hp2e : p2.1 = id2 := beq_iff_eq.mp (List.find?_some (p := fun p : AtomId × AtomId => p.1 == id2) hf2)
+      have hinj := List.all_eq_true.mp (List.all_eq_true.mp tryDecPairsInj_true p1 hp1m) p2 hp2m
+      rw [heq, beq_self_eq_true, Bool.not_true, Bool.false_or] at hinj
+      exact hp1e.symm.trans ((beq_iff_eq.mp hinj).trans hp2e)
+
+private theorem remapTargetInj_of_notRatchet {rs : List RelocSite}
+    (h : notRatchetRelocs rs = true) : remapTargetInj tryDecPairs rs = true := by
+  unfold remapTargetInj
+  rw [List.all_eq_true]; intro r1 hr1
+  rw [List.all_eq_true]; intro r2 hr2
+  have h1 : notRatchetTarget r1.target = true := (List.all_eq_true.mp h) r1 hr1
+  have h2 : notRatchetTarget r2.target = true := (List.all_eq_true.mp h) r2 hr2
+  cases hbm : (remapTarget tryDecPairs r1.target == remapTarget tryDecPairs r2.target) with
+  | false => rfl
+  | true =>
+    have heq := beq_iff_eq.mp hbm
+    have hteq : r1.target = r2.target := by
+      cases ht1 : r1.target <;> cases ht2 : r2.target
+      · simp only [ht1, ht2, remapTarget] at heq h1 h2
+        injection heq with hid hoff
+        rw [remapAtomId_inj_of_notRatchet h1 h2 hid, hoff]
+      · simp only [ht1, ht2, remapTarget] at heq; cases heq
+      · simp only [ht1, ht2, remapTarget] at heq; cases heq
+      · simp only [ht1, ht2, remapTarget] at heq; exact heq
+    rw [hteq, beq_self_eq_true]; rfl
 
 private theorem list_find?_none_of_false {α : Type} (l : List α) (f : α → Bool)
     (h : ∀ x ∈ l, f x = false) : l.find? f = none := by
@@ -409,12 +482,12 @@ private theorem tryDecryptLoadedCtx_rebind {pl : LinkPlacement} {ctx : SepProp} 
       rINvNtCsaH01afIOROt_18libsignal_protocol18session_management22try_decrypt_with_stateNtCsluRIhIFoUaA_23libsignal_cli_handshake5CoinsEB1mAtom
       (rebindPlAtoms pl tryDecPairs) :=
     Entails.trans (ctx_try_decrypt_code htry)
-      (codeAtomLoaded_rebindAtoms _ _ pl tryDecPairs rfl (by decide) (by decide) (by decide) (by decide))
+      (codeAtomLoaded_rebindAtoms _ _ pl tryDecPairs rfl rfl rfl rfl (remapTargetInj_of_notRatchet rfl))
   have hdc : ctx ⊢ CodeAtomLoaded
       rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainECsluRIhIFoUaA_23libsignal_cli_handshakeAtom
       (rebindPlAtoms pl tryDecPairs) :=
     Entails.trans (ctx_drop_chain_code hctx)
-      (codeAtomLoaded_rebindAtoms _ _ pl tryDecPairs rfl (by decide) (by decide) (by decide) (by decide))
+      (codeAtomLoaded_rebindAtoms _ _ pl tryDecPairs rfl rfl rfl rfl (remapTargetInj_of_notRatchet rfl))
   have hmc : ctx ⊢ CodeAtomLoaded memcpyAtom (rebindPlAtoms pl tryDecPairs) :=
     Entails.trans (ctx_memcpy_code hctx) (codeAtomLoaded_rebind_id _ _)
   have hmm : ctx ⊢ CodeAtomLoaded memmoveAtom (rebindPlAtoms pl tryDecPairs) :=
@@ -425,7 +498,7 @@ private theorem tryDecryptLoadedCtx_rebind {pl : LinkPlacement} {ctx : SepProp} 
       (rebindPlAtoms pl tryDecPairs) :=
     Entails.trans (ctx_ratchet_data hctx)
       (Entails.trans (by unfold CliRatchetDataCtx CliRatchetDataCtxPart2; sep_cancel)
-        (roDataAtomLoaded_rebindAtoms _ _ pl tryDecPairs rfl (by decide) (by decide) (by decide) (by decide)))
+        (roDataAtomLoaded_rebindAtoms _ _ pl tryDecPairs rfl rfl rfl rfl rfl))
   unfold TryDecryptLoadedCtx
   exact pers_pair htd (pers_pair hdc (pers_pair hmc (pers_pair hmm (pers_pair hco hro5))))
 

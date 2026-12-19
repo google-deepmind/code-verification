@@ -27,6 +27,8 @@ import Computational.Proofs.SessionCostedFig8.BundlesAdapters
 import Computational.Proofs.SessionCostedFig8.BundlesCompilers
 import Computational.Proofs.SessionCostedHalt
 import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
+import Computational.Proofs.WordRAM.Compile.Auto.AstMetric
+meta import Computational.Proofs.WordRAM.Compile.Auto.AstTactic
 import Computational.Proofs.WordRAM.Compile.CanonQueries
 import Computational.Proofs.WordRAM.Compile.CodeSizeDepth
 import Computational.Proofs.WordRAM.Compile.CompCompileOn
@@ -194,7 +196,7 @@ open Computational.Proofs.WordRAM.Session.Fig8DynTightOutAndQDomDefs (DynFig8Tig
 open Computational.Proofs.WordRAM.Session.Fig8LiftReSOK (LiftQFree liftReC_caseOpt_of_qFree
   liftReC_caseSum_of_qFree liftReC_ite_of_qFree liftReC_query_of_qFree liftReC_ret_of_qFree
   liftReC_sample_bool_of_qFree liftReX liftReX_eval)
-open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (envHd envTl wireEval_renameM)
+open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK envHd envTl wireEval_renameM)
 open Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs (Fig8RMatch fig8SmRTSer
   fig8SmRTSer_bits_arm0 fig8SmRTSer_bits_arm1 fig8SmRTSer_bits_arm2)
 open Computational.Proofs.WordRAM.Session.Fig8PhaseCost (clamped_fig8_cases)
@@ -206,11 +208,13 @@ open Computational.Proofs.WordRAM.Session.Fig8SimCertOfPkgCka (ckaCertAns prngCe
 open Computational.Proofs.WordRAM.Session.Fig8RegimeSimPrng (fig8QinOf_valFitsW
   fig8SplitIn_sessOK_prngQC fits_prngBmax_head healEpoch_le_of_admissible opt_tL_le_of_admissible
   prngBmax prngBmax_eq prngCtOK prngHandleOutOK prngHsOK prngMB prngMCap prngMOutCap prngPsOK
-  prngRawCap prngRrMsgOK prngRsvCost prngRsvOK prngSsvOK prng_adaptR_match_and_outBound
-  q_le_prngBmax redPRNGPriv_coreHandle_sessOK redPRNGPriv_coreInit_sessOK sessOK_withValFitsW)
+  prngRawCap prngReAns prngRrMsgOK prngRsvCost prngRsvOK prngSiteD prngSsvOK
+  prng_adaptR_match_and_outBound q_le_prngBmax redPRNGPriv_coreHandle_sessOK
+  redPRNGPriv_coreInit_sessOK sessOK_withValFitsW)
 open Computational.Proofs.WordRAM.Session.Fig8SimResidualInst (fig8CertAns)
 open Computational.Proofs.WordRAM.Session.Fig8WireBij (ckaWireBij fig8OfQ fig8SmWireBij fig8ToQ
   prngWireBij)
+open Computational.Proofs.WordRAM.Session.KitLiftRe (kitLiftC)
 open Computational.Proofs.WordRAM.Session.LiftReC (liftReC liftReC_bind liftReC_renameM liftReE
   liftReE_renameM)
 open Computational.Proofs.WordRAM.Session.LinkInst (pos_of_ramWordWindow)
@@ -499,6 +503,79 @@ private abbrev PrngShallowRed (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt]
 
 section Leaf46PrngPriv
 
+private theorem active_prngPriv_of_coreSessOK {ℓ w n qep q B Binit Bhdl : ℕ} {Pt : Type} [BitCodec Pt]
+    [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (hLaw : LawfulBitCodec Pt) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512)
+    (C : Crypto) (K : MlKem) (idOf : Party → IdentityKey) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+    (opMacro : (o : (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B).Op) →
+      Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+        [mapTy (fSortCKA ℓ Pt) ((fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B).dom o), .prod IdKey IdKey]
+        (mapTy (fSortCKA ℓ Pt) ((fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B).cod o)))
+    (sampMacro : (s : (PrngIface' ℓ Pt).smp.Samp) →
+      Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp (prngTargetIface ℓ Pt))
+        [mapTy (fSortCKA ℓ Pt) ((PrngIface' ℓ Pt).smp.sDom s), .prod IdKey IdKey]
+        (mapTy (fSortCKA ℓ Pt) ((PrngIface' ℓ Pt).smp.sTy s)))
+    (queryMacro : (g : (PrngIface' ℓ Pt).Tag) →
+      Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp (prngTargetIface ℓ Pt))
+        [mapTy (fSortCKA ℓ Pt) ((PrngIface' ℓ Pt).dom g), .prod IdKey IdKey]
+        (mapTy (fSortCKA ℓ Pt) ((PrngIface' ℓ Pt).cod g)))
+    (R : PrngShallowRed ℓ Pt C Dh encPt encT idOf lam B)
+    (EsP : ℕ → (mapTy (fSortCKA ℓ Pt) R.σ).denote → Prop)
+    (hInitCore : SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
+      (prngSiteD hWin hLaw C K Dh encPt encT decT lam)
+      (fun ρ => envHd (envTl ρ) = (idOf .A, idOf .B))
+      (kitLiftC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
+        (compilePureAuxComp ⟨fSortCKA ℓ Pt, opMacro, sampMacro, queryMacro⟩ R.init))
+      (fun _ y => EsP 0 y.2) Binit)
+    (hHdlCore : ∀ (k : ℕ), k < q → ∀ (t : (Fig8G Pt ℓ).Domain), fig8QinOf Pt ℓ w n t →
+      SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
+        (prngSiteD hWin hLaw C K Dh encPt encT decT lam)
+        (fun ρ => EsP (q - (k + 1)) (envHd ρ) ∧
+          envHd (envTl ρ) = adaptQVal ((fig8SmCodec ℓ Pt).qenc t) ∧
+          envHd (envTl (envTl ρ)) = (idOf .A, idOf .B))
+        (kitLiftC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) (pos_of_ramWordWindow hWin)
+          (compilePureAuxComp ⟨fSortCKA ℓ Pt, opMacro, sampMacro, queryMacro⟩ R.handle))
+        (fun _ y => EsP (q - k) y.2 ∧
+          prngHandleOutOK q n y.1 ∧ ValFitsW w (aEnc ℓ Pt) (fig8SrcRT ℓ Pt) y.1) Bhdl) :
+    IdFig8TightExtra (n := n) (q := q) hWin C K Dh encPt encT decT lam
+      (prngWireBij ℓ Pt) (prngCertAns C K Dh encPt encT decT lam) (fun _ => True) 1024 (fun _ => True)
+      (guardRed (ℓ < 10 ^ 6)
+        (compilePureAuxRed ⟨fSortCKA ℓ Pt, opMacro, sampMacro, queryMacro⟩
+          (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R)
+        .unit (.inl .none) (.bool false)) := by
+  have hw0 := pos_of_ramWordWindow hWin
+  let M : PureAuxBundle (Fig8CkaSig ℓ Pt) (atomicSig ℓ Pt)
+      (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B)
+      (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+      (PrngIface' ℓ Pt) (withAtomicSmp (prngTargetIface ℓ Pt)) (.prod IdKey IdKey) :=
+    ⟨fSortCKA ℓ Pt, opMacro, sampMacro, queryMacro⟩
+  let R₀ := compilePureAuxRed M (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R
+  refine IdFig8TightExtra.guardRed (ℓ < 10 ^ 6) false fun _ => ?_
+  let Reach : ℕ → R₀.σ.denote → Prop := fun m s => EsP (q - m) s.1 ∧ s.2 = (idOf .A, idOf .B)
+  refine ⟨⟨Reach, wireQDom_prng_uncond hw0 hPt _ _, ?_, ?_, fun _ _ _ _ _ _ => wireQDom_prng_uncond hw0 hPt _ _⟩⟩
+  · intro v hv; rw [liftReC_eq_kitLiftC] at hv
+    have hInit := ckaCompilePureAuxRed_init_sessOK (W := PrngG Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+      (I := prngTargetIface ℓ Pt) (hw0 := hw0) idOf opMacro sampMacro queryMacro R (Pin := fun _ => True)
+      (Qc := fun y => EsP 0 y.2) (Qout := fun y => EsP 0 y.2.1 ∧ y.2.2 = (idOf .A, idOf .B))
+      (by rw [← liftReE_eq_kitLiftE]; exact fig8SplitIn_sessOK_prngQC hWin hLaw C K Dh encPt encT decT idOf lam)
+      hInitCore (fun _ hs => ⟨hs, rfl⟩)
+    dsimp only [Reach]; rw [Nat.sub_self]; exact hInit.post (.cons () .nil) trivial ⟨trivial, trivial⟩ v hv
+  · intro k hk t ht_qin _ s hs_vf hsR
+    refine ⟨wireQDom_prng_uncond hw0 hPt _ _, fun v hv hv_vf _ _ => ?_⟩; rw [liftReC_eq_kitLiftC] at hv
+    have hAd := ckaCompilePureAuxRed_handle_sessOK (W := PrngG Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+      (I := prngTargetIface ℓ Pt) (hw0 := hw0) idOf opMacro sampMacro queryMacro R
+      (Pst := fun es => EsP (q - (k + 1)) es) (q := (fig8SmCodec ℓ Pt).qenc t)
+      (Qc := fun _ y => EsP (q - k) y.2 ∧ prngHandleOutOK q n y.1 ∧ ValFitsW w (aEnc ℓ Pt) (fig8SrcRT ℓ Pt) y.1)
+      (Qout := fun v => (EsP (q - k) v.2.1 ∧ v.2.2 = (idOf .A, idOf .B)) ∧
+        (∃ r : CSMR ℓ Pt, v.1 = adaptRVal r ((fig8SmCodec ℓ Pt).qenc t) ∧ prngHandleOutOK q n r ∧ Fig8RMatch t v.1))
+      (hHdlCore k hk t ht_qin)
+      (fun _ r _ _ ⟨hes', hOut, hValR⟩ => let ⟨hmR, _⟩ := prng_adaptR_match_and_outBound hWin.2 hPt t r hOut hValR; ⟨⟨hes', rfl⟩, ⟨r, rfl, hOut, hmR⟩⟩)
+    obtain ⟨hReach', r, hrEq, hOut, hmR⟩ := hAd.post (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil)) ⟨hsR.1, hsR.2, rfl⟩ ⟨hs_vf, fig8QinOf_valFitsW hWin hℓ hW t ht_qin, trivial⟩ v hv
+    have hv1_vf : ValFitsW w (aEnc ℓ Pt) (fig8SmCodec ℓ Pt).R v.1 := hv_vf.1
+    rw [hrEq] at hv1_vf hmR ⊢; exact ⟨hReach', fig8Tight_of_prngHandleOutOK hWin.2 hPt t r hOut hmR hv1_vf⟩
+
 private theorem active_redPRNGPriv_idTightExtra {ℓ w n qep q qep' i : ℕ} {Pt : Type} [BitCodec Pt]
     [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
@@ -509,45 +586,36 @@ private theorem active_redPRNGPriv_idTightExtra {ℓ w n qep q qep' i : ℕ} {Pt
     IdFig8TightExtra (n := n) (q := q) hWin C K Dh encPt encT decT lam
       (prngWireBij ℓ Pt) (prngCertAns C K Dh encPt encT decT lam) (fun _ => True) 1024 (fun _ => True)
       ((fig8RedsInst Dh encPt C protoSignalCodec ℓ encT idOf lam qep' q).redPRNGPriv tL i) := by
-  have hw0 := pos_of_ramWordWindow hWin; let mo : Mode := ⟨false, tL, i⟩
-  let R : PrngShallowRed ℓ Pt C Dh encPt encT idOf lam (prngBmax q) := redPRNGPrivProg (q + 1) (prngBmax q) 1 qep' maxForwardJumps tL i
-  let M := prngMB ℓ Pt C Dh encPt encT idOf lam (prngBmax q)
-  let R₀ := compilePureAuxRed M (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R
-  have hB := fits_prngBmax_head hWin hW; have hB_eq := prngBmax_eq q; have hq_le_B := q_le_prngBmax q; have hmfj : maxForwardJumps = 25000 := rfl
+  let mo : Mode := ⟨false, tL, i⟩
+  have hB := fits_prngBmax_head hWin hW; have hq_le_B := q_le_prngBmax q; have hmfj : maxForwardJumps = 25000 := rfl
   have hi_le : i ≤ qep' + 2 := by omega
   have htL_lt := opt_tL_le_of_admissible (by decide) htL
   have htL_le : ∀ l, tL = some l → l ≤ qep' + 2 := fun l hl => by have := htL_lt l hl; omega
   have htH_le : healEpoch tL ≤ i + 3 := healEpoch_le_of_admissible htL
   have htStarFit : Fits w mo.tStar := lt_of_le_of_lt (show i ≤ prngBmax q + 2 * maxForwardJumps + 100 by omega) hB
   have htHFit : Fits w mo.tH := lt_of_le_of_lt (show healEpoch tL ≤ prngBmax q + 2 * maxForwardJumps + 100 by omega) hB
-  have hRedEq : (fig8RedsInst Dh encPt C protoSignalCodec ℓ encT idOf lam qep' q).redPRNGPriv tL i =
-      guardRed (ℓ < 10 ^ 6) R₀ .unit (.inl .none) (.bool false) := rfl
-  rw [hRedEq]
-  refine IdFig8TightExtra.guardRed (ℓ < 10 ^ 6) false fun _ => ?_
-  let EsP (k : ℕ) (es : (mapTy (fSortCKA ℓ Pt) R.σ).denote) : Prop :=
-    EsInv (fun _ _ => True) (fun _ _ => True) prngSsvOK prngRsvOK prngRsvCost prngHsOK 0 maxForwardJumps qep' k (prngRawCap ℓ) (prngMCap ℓ) 512 (prngBmax q) es
-  let Reach : ℕ → R₀.σ.denote → Prop := fun m s => EsP (q - m) s.1 ∧ s.2 = (idOf .A, idOf .B)
-  refine ⟨⟨Reach, wireQDom_prng_uncond hw0 hPt _ _, ?_, ?_, fun _ _ _ _ _ _ => wireQDom_prng_uncond hw0 hPt _ _⟩⟩
-  · intro v hv; rw [liftReC_eq_kitLiftC] at hv
-    have hInit := ckaCompilePureAuxRed_init_sessOK (W := PrngG Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-      (I := prngTargetIface ℓ Pt) (hw0 := hw0) idOf M.opMacro M.sampMacro M.queryMacro R (Pin := fun _ => True)
-      (Qc := fun y => EsP 0 y.2) (Qout := fun y => EsP 0 y.2.1 ∧ y.2.2 = (idOf .A, idOf .B))
-      (by rw [← liftReE_eq_kitLiftE]; exact fig8SplitIn_sessOK_prngQC hWin hLaw C K Dh encPt encT decT idOf lam)
-      (redPRNGPriv_coreInit_sessOK hWin hLaw hPt C K idOf Dh encPt encT decT lam htStarFit htHFit) (fun _ hs => ⟨hs, rfl⟩)
-    dsimp only [Reach]; rw [Nat.sub_self]; exact hInit.post (.cons () .nil) trivial ⟨trivial, trivial⟩ v hv
-  · intro k hk t ht_qin _ s hs_vf hsR
-    refine ⟨wireQDom_prng_uncond hw0 hPt _ _, fun v hv hv_vf _ _ => ?_⟩; rw [liftReC_eq_kitLiftC] at hv
-    have hAd := ckaCompilePureAuxRed_handle_sessOK (W := PrngG Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-      (I := prngTargetIface ℓ Pt) (hw0 := hw0) idOf M.opMacro M.sampMacro M.queryMacro R
-      (Pst := fun es => EsP (q - (k + 1)) es) (q := (fig8SmCodec ℓ Pt).qenc t)
-      (Qc := fun _ y => EsP (q - k) y.2 ∧ prngHandleOutOK q n y.1 ∧ ValFitsW w (aEnc ℓ Pt) (fig8SrcRT ℓ Pt) y.1)
-      (Qout := fun v => (EsP (q - k) v.2.1 ∧ v.2.2 = (idOf .A, idOf .B)) ∧
-        (∃ r : CSMR ℓ Pt, v.1 = adaptRVal r ((fig8SmCodec ℓ Pt).qenc t) ∧ prngHandleOutOK q n r ∧ Fig8RMatch t v.1))
-      (redPRNGPriv_coreHandle_sessOK hWin hℓ hW hLaw hPt C K idOf Dh encPt encT decT lam hqep' hi_le htL_le htStarFit htHFit hk t ht_qin)
-      (fun _ r _ _ ⟨hes', hOut, hValR⟩ => let ⟨hmR, _⟩ := prng_adaptR_match_and_outBound hWin.2 hPt t r hOut hValR; ⟨⟨hes', rfl⟩, ⟨r, rfl, hOut, hmR⟩⟩)
-    obtain ⟨hReach', r, hrEq, hOut, hmR⟩ := hAd.post (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil)) ⟨hsR.1, hsR.2, rfl⟩ ⟨hs_vf, fig8QinOf_valFitsW hWin hℓ hW t ht_qin, trivial⟩ v hv
-    have hv1_vf : ValFitsW w (aEnc ℓ Pt) (fig8SmCodec ℓ Pt).R v.1 := hv_vf.1
-    rw [hrEq] at hv1_vf hmR ⊢; exact ⟨hReach', fig8Tight_of_prngHandleOutOK hWin.2 hPt t r hOut hmR hv1_vf⟩
+  dsimp only [fig8RedsInst, compilePrngAtomic]
+  suffices ∀ (b : ℕ), prngBmax q = b →
+      IdFig8TightExtra (n := n) (q := q) hWin C K Dh encPt encT decT lam
+        (prngWireBij ℓ Pt) (prngCertAns C K Dh encPt encT decT lam) (fun _ => True) 1024 (fun _ => True)
+        (guardRed (ℓ < 10 ^ 6)
+          (compilePureAuxRed (prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam b ($ᵗ (BitVec 256)))
+            (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
+            (redPRNGPrivProg (q + 1) b 1 qep' maxForwardJumps tL i))
+          .unit (.inl .none) (.bool false)) by
+    exact this ((q + 1) * (maxForwardJumps + 1)) (prngBmax_eq q)
+  rintro _ rfl
+  let EsP : ℕ → (mapTy (fSortCKA ℓ Pt) (redPRNGPrivProg (q + 1) (prngBmax q) 1 qep' maxForwardJumps tL i :
+      PrngShallowRed ℓ Pt C Dh encPt encT idOf lam (prngBmax q)).σ).denote → Prop :=
+    fun k es => EsInv (fun _ _ => True) (fun _ _ => True) prngSsvOK prngRsvOK prngRsvCost prngHsOK
+      0 maxForwardJumps qep' k (prngRawCap ℓ) (prngMCap ℓ) 512 (prngBmax q) es
+  exact active_prngPriv_of_coreSessOK hWin hℓ hW hLaw hPt C K idOf Dh encPt encT decT lam
+    (prngMB ℓ Pt C Dh encPt encT idOf lam (prngBmax q)).opMacro
+    (prngMB ℓ Pt C Dh encPt encT idOf lam (prngBmax q)).sampMacro
+    (prngMB ℓ Pt C Dh encPt encT idOf lam (prngBmax q)).queryMacro
+    (redPRNGPrivProg (q + 1) (prngBmax q) 1 qep' maxForwardJumps tL i) EsP
+    (redPRNGPriv_coreInit_sessOK hWin hLaw hPt C K idOf Dh encPt encT decT lam htStarFit htHFit)
+    (fun k hk t ht_qin => redPRNGPriv_coreHandle_sessOK hWin hℓ hW hLaw hPt C K idOf Dh encPt encT decT lam hqep' hi_le htL_le htStarFit htHFit hk t ht_qin)
 
 theorem dynRedPRNGPriv_tightExtra {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -633,6 +701,205 @@ private theorem liftQFree_letE {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt
     (ha : LiftQFree (W := W) C K Dh encPt encT decT lam ea)
     (hb : LiftQFree (W := W) C K Dh encPt encT decT lam eb) :
     LiftQFree (W := W) C K Dh encPt encT decT lam (.letE ea eb) := bool_and_true ha hb
+
+private theorem liftQFree_ite {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    {ιW : Type} {W : OracleSpec ιW}
+    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ Pt)}
+    {ec : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ .bool}
+    {et ef : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ a}
+    (hc : LiftQFree (W := W) C K Dh encPt encT decT lam ec)
+    (ht : LiftQFree (W := W) C K Dh encPt encT decT lam et)
+    (hf : LiftQFree (W := W) C K Dh encPt encT decT lam ef) :
+    LiftQFree (W := W) C K Dh encPt encT decT lam (.ite ec et ef) :=
+  bool_and_true (bool_and_true hc ht) hf
+
+private theorem exprHasNoOps_of_exprOps {S : Sig} {O : Ops S} :
+    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t),
+      Computational.Proofs.WordRAM.Compile.CodeSizeDepth.ExprOps (fun _ => false = true) e →
+      AutoSessFig8FsDynSessOK.exprHasNoOps e = true := by
+  intro Γ t e h
+  induction e with
+  | var _ | unit | bool _ | nat _ | none | nil => rfl
+  | op _ _ => exact Bool.noConfusion h.1
+  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
+  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => exact ih h
+  | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2 | and _ _ ih1 ih2
+  | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | take _ _ ih1 ih2 | appendL _ _ _ ih1 ih2
+  | tget _ _ ih1 ih2 | letE _ _ ih1 ih2 | findB _ _ _ ih1 ih2 | anyB _ _ _ ih1 ih2
+  | mapB _ _ _ ih1 ih2 =>
+      change (AutoSessFig8FsDynSessOK.exprHasNoOps _ && AutoSessFig8FsDynSessOK.exprHasNoOps _) = true
+      rw [ih1 h.1, ih2 h.2]; rfl
+  | ite _ _ _ ih1 ih2 ih3 | caseOpt _ _ _ ih1 ih2 ih3 | caseSum _ _ _ ih1 ih2 ih3
+  | tset _ _ _ ih1 ih2 ih3 | foldrB _ _ _ _ ih1 ih2 ih3 =>
+      change ((AutoSessFig8FsDynSessOK.exprHasNoOps _ && AutoSessFig8FsDynSessOK.exprHasNoOps _) && AutoSessFig8FsDynSessOK.exprHasNoOps _) = true
+      rw [ih1 h.1, ih2 h.2.1, ih3 h.2.2]; rfl
+
+private theorem exprHasNoOps_of_badOp_zero {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    (I : Iface S T) {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t)
+    (h : Computational.Proofs.WordRAM.Compile.Auto.AstMetric.astExprM
+      (Computational.Proofs.WordRAM.Compile.Auto.AstMetric.badOpSpec I (fun _ => false)) e ≤ 0) :
+    AutoSessFig8FsDynSessOK.exprHasNoOps e = true :=
+  exprHasNoOps_of_exprOps e
+    (Computational.Proofs.WordRAM.Compile.Auto.AstMetric.exprOps_of_badOp_zero (I := I) (fun _ => false) e h)
+
+private theorem hasNoOps_pGet {S : Sig} {O : Ops S} {a : Ty S} {Γ : List (Ty S)}
+    {pr : Expr O Γ (.prod a a)} {p : Expr O Γ .bool}
+    (hpr : AutoSessFig8FsDynSessOK.exprHasNoOps pr = true) (hp : AutoSessFig8FsDynSessOK.exprHasNoOps p = true) :
+    AutoSessFig8FsDynSessOK.exprHasNoOps (pGet pr p) = true := by
+  change ((AutoSessFig8FsDynSessOK.exprHasNoOps pr && AutoSessFig8FsDynSessOK.exprHasNoOps p) && true) = true
+  rw [hpr, hp]; rfl
+
+private theorem hasNoOps_esMk {T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12 : Type}
+    {O : Ops (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)}
+    {vpT hsT : Ty (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)}
+    {Γ : List (Ty _)} {g : Expr O Γ (cGsTy vpT)} {h : Expr O Γ hsT} {ab : Expr O Γ .bool}
+    (hg : AutoSessFig8FsDynSessOK.exprHasNoOps g = true) (hh : AutoSessFig8FsDynSessOK.exprHasNoOps h = true) (hab : AutoSessFig8FsDynSessOK.exprHasNoOps ab = true) :
+    AutoSessFig8FsDynSessOK.exprHasNoOps (esMk g h ab) = true := by
+  change (AutoSessFig8FsDynSessOK.exprHasNoOps g && (AutoSessFig8FsDynSessOK.exprHasNoOps h && AutoSessFig8FsDynSessOK.exprHasNoOps ab)) = true
+  rw [hg, hh, hab]; rfl
+
+private theorem hasNoOps_cEpMgmtE {T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12 : Type}
+    {O : Ops (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)} {ι : Type} {T : OracleSpec ι}
+    (I : Iface (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12) T)
+    {vpT : Ty (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)} {Γ : List (Ty _)}
+    (Δ qep : ℕ) {sE : Expr O Γ (cGsTy vpT)} {pE badE : Expr O Γ .bool}
+    (hs : AutoSessFig8FsDynSessOK.exprHasNoOps sE = true) (hp : AutoSessFig8FsDynSessOK.exprHasNoOps pE = true) (hb : AutoSessFig8FsDynSessOK.exprHasNoOps badE = true) :
+    AutoSessFig8FsDynSessOK.exprHasNoOps (cEpMgmtE Δ qep sE pE badE) = true := by
+  unfold cEpMgmtE
+  change ((AutoSessFig8FsDynSessOK.exprHasNoOps sE && (AutoSessFig8FsDynSessOK.exprHasNoOps pE && AutoSessFig8FsDynSessOK.exprHasNoOps badE)) && AutoSessFig8FsDynSessOK.exprHasNoOps _) = true
+  rw [hs, hp, hb, Bool.and_self, Bool.and_self, Bool.true_and]
+  exact exprHasNoOps_of_badOp_zero I _ (by auto_ast)
+
+private theorem hasNoOps_cRecordE {T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12 : Type}
+    {O : Ops (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)} {ι : Type} {T : OracleSpec ι}
+    (I : Iface (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12) T)
+    {vpT : Ty (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)} {Γ : List (Ty _)}
+    (L Δ : ℕ) {sE : Expr O Γ (cGsTy vpT)} {pE : Expr O Γ .bool} {stE : Expr O Γ vpT}
+    {rE : Expr O Γ (@cRecTy T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)}
+    {chE : Expr O Γ .bool}
+    (hs : AutoSessFig8FsDynSessOK.exprHasNoOps sE = true) (hp : AutoSessFig8FsDynSessOK.exprHasNoOps pE = true) (hst : AutoSessFig8FsDynSessOK.exprHasNoOps stE = true)
+    (hr : AutoSessFig8FsDynSessOK.exprHasNoOps rE = true) (hch : AutoSessFig8FsDynSessOK.exprHasNoOps chE = true) :
+    AutoSessFig8FsDynSessOK.exprHasNoOps (cRecordE L Δ sE pE stE rE chE) = true := by
+  unfold cRecordE
+  change ((AutoSessFig8FsDynSessOK.exprHasNoOps sE && (AutoSessFig8FsDynSessOK.exprHasNoOps pE && (AutoSessFig8FsDynSessOK.exprHasNoOps stE && (AutoSessFig8FsDynSessOK.exprHasNoOps rE && AutoSessFig8FsDynSessOK.exprHasNoOps chE)))) && AutoSessFig8FsDynSessOK.exprHasNoOps _) = true
+  rw [hs, hp, hst, hr, hch, Bool.and_self, Bool.and_self, Bool.and_self, Bool.and_self, Bool.true_and]
+  exact exprHasNoOps_of_badOp_zero I _ (by auto_ast)
+
+private theorem hasNoOps_cGsSetWin {T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12 : Type}
+    {O : Ops (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)}
+    {vpT : Ty (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)} {Γ : List (Ty _)}
+    {sE : Expr O Γ (cGsTy vpT)} {wE : Expr O Γ .bool}
+    (hs : AutoSessFig8FsDynSessOK.exprHasNoOps sE = true) (hw : AutoSessFig8FsDynSessOK.exprHasNoOps wE = true) :
+    AutoSessFig8FsDynSessOK.exprHasNoOps (cGsSetWin sE wE) = true := by
+  unfold cGsSetWin cGsMk cGsSt cGsB cGsEpoch cGsIdx cGsTL cGsTrans cGsChall cGsComp cGsMaxAcc cGsLeaks cGsCorrs Expr.v0
+  simp only [AutoSessFig8FsDynSessOK.exprHasNoOps] at hs hw ⊢
+  simp only [hs, hw, Bool.and_self]
+
+private theorem hasNoOps_cGsSetStP {T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12 : Type}
+    {O : Ops (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)}
+    {vpT : Ty (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)} {Γ : List (Ty _)}
+    {sE : Expr O Γ (cGsTy vpT)} {pE : Expr O Γ .bool} {newE : Expr O Γ vpT}
+    (hs : AutoSessFig8FsDynSessOK.exprHasNoOps sE = true) (hp : AutoSessFig8FsDynSessOK.exprHasNoOps pE = true) (hnew : AutoSessFig8FsDynSessOK.exprHasNoOps newE = true) :
+    AutoSessFig8FsDynSessOK.exprHasNoOps (cGsSetStP sE pE newE) = true := by
+  unfold cGsSetStP cGsMk pSet cGsSt cGsB cGsWin cGsEpoch cGsIdx cGsTL cGsTrans cGsChall cGsComp cGsMaxAcc cGsLeaks cGsCorrs Expr.v0
+  simp only [AutoSessFig8FsDynSessOK.exprHasNoOps] at hs hp hnew ⊢
+  simp only [hs, hp, hnew, Bool.and_self]
+
+private theorem hasNoOps_cAfterCorrE_poly {T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12 : Type}
+    {O : Ops (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)} {ι : Type} {T : OracleSpec ι}
+    (I : Iface (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12) T)
+    {vpT : Ty (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)} {Γ : List (Ty _)}
+    (L : ℕ) {sE : Expr O Γ (cGsTy vpT)} {pE : Expr O Γ .bool}
+    (hs : AutoSessFig8FsDynSessOK.exprHasNoOps sE = true) (hp : AutoSessFig8FsDynSessOK.exprHasNoOps pE = true) :
+    AutoSessFig8FsDynSessOK.exprHasNoOps (cAfterCorrE L sE pE) = true := by
+  unfold cAfterCorrE
+  change ((AutoSessFig8FsDynSessOK.exprHasNoOps sE && AutoSessFig8FsDynSessOK.exprHasNoOps pE) && AutoSessFig8FsDynSessOK.exprHasNoOps _) = true
+  rw [hs, hp, Bool.and_self, Bool.true_and]
+  exact exprHasNoOps_of_badOp_zero I _ (by auto_ast)
+
+private theorem hasNoOps_vpSetVS {T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12 : Type}
+    {O : Ops (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)}
+    {γvT svT ssT rsT : Ty (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)} {Γ : List (Ty _)}
+    {vp : Expr O Γ (@vpTblTy T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12 γvT svT ssT rsT)} {vs : Expr O Γ (.opt ssT)}
+    (hvp : AutoSessFig8FsDynSessOK.exprHasNoOps vp = true) (hvs : AutoSessFig8FsDynSessOK.exprHasNoOps vs = true) :
+    AutoSessFig8FsDynSessOK.exprHasNoOps (vpSetVS vp vs) = true := by
+  unfold vpSetVS vpMk vpId vpRoot vpVR vpΓ vpTcur vpTcurNat Expr.v0
+  simp only [AutoSessFig8FsDynSessOK.exprHasNoOps] at hvp hvs ⊢
+  simp only [hvp, hvs, Bool.and_self]
+
+private theorem hasNoOps_vpSetVR {T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12 : Type}
+    {O : Ops (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)}
+    {γvT svT ssT rsT : Ty (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)} {Γ : List (Ty _)}
+    {vp : Expr O Γ (@vpTblTy T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12 γvT svT ssT rsT)} {vr : Expr O Γ (.tbl (.opt rsT))}
+    (hvp : AutoSessFig8FsDynSessOK.exprHasNoOps vp = true) (hvr : AutoSessFig8FsDynSessOK.exprHasNoOps vr = true) :
+    AutoSessFig8FsDynSessOK.exprHasNoOps (vpSetVR vp vr) = true := by
+  unfold vpSetVR vpMk vpId vpRoot vpVS vpΓ vpTcur vpTcurNat Expr.v0
+  simp only [AutoSessFig8FsDynSessOK.exprHasNoOps] at hvp hvr ⊢
+  simp only [hvp, hvr, Bool.and_self]
+
+private theorem hasNoOps_vpSetΓ {T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12 : Type}
+    {O : Ops (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)}
+    {γvT svT ssT rsT : Ty (ckaSig T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12)} {Γ : List (Ty _)}
+    {vp : Expr O Γ (@vpTblTy T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12 γvT svT ssT rsT)} {γv : Expr O Γ γvT}
+    (hvp : AutoSessFig8FsDynSessOK.exprHasNoOps vp = true) (hγ : AutoSessFig8FsDynSessOK.exprHasNoOps γv = true) :
+    AutoSessFig8FsDynSessOK.exprHasNoOps (vpSetΓ vp γv) = true := by
+  unfold vpSetΓ vpMk vpId vpRoot vpVS vpVR vpTcur vpTcurNat Expr.v0
+  simp only [AutoSessFig8FsDynSessOK.exprHasNoOps] at hvp hγ ⊢
+  simp only [hvp, hγ, Bool.and_self]
+
+private theorem hasNoOps_mEpMgmtE {K St A M C_ R Ct : Type}
+    {O : Ops (CryptoGames.SM.smSig K St A M C_ R Ct)} {ι : Type} {T : OracleSpec ι}
+    (I : Iface (CryptoGames.SM.smSig K St A M C_ R Ct) T) {Γ : List (Ty _)}
+    (Δ qep : ℕ) {sE : Expr O Γ mirrorTy} {pE badE : Expr O Γ .bool}
+    (hs : AutoSessFig8FsDynSessOK.exprHasNoOps sE = true) (hp : AutoSessFig8FsDynSessOK.exprHasNoOps pE = true) (hb : AutoSessFig8FsDynSessOK.exprHasNoOps badE = true) :
+    AutoSessFig8FsDynSessOK.exprHasNoOps (mEpMgmtE Δ qep sE pE badE) = true := by
+  unfold mEpMgmtE
+  change ((AutoSessFig8FsDynSessOK.exprHasNoOps sE && (AutoSessFig8FsDynSessOK.exprHasNoOps pE && AutoSessFig8FsDynSessOK.exprHasNoOps badE)) && AutoSessFig8FsDynSessOK.exprHasNoOps _) = true
+  rw [hs, hp, hb, Bool.and_self, Bool.and_self, Bool.true_and]
+  exact exprHasNoOps_of_badOp_zero I _ (by auto_ast)
+
+private theorem hasNoOps_mRecordE {K St A M C_ R Ct : Type}
+    {O : Ops (CryptoGames.SM.smSig K St A M C_ R Ct)} {ι : Type} {T : OracleSpec ι}
+    (I : Iface (CryptoGames.SM.smSig K St A M C_ R Ct) T) {Γ : List (Ty _)}
+    (Δ : ℕ) {sE : Expr O Γ mirrorTy} {pE : Expr O Γ .bool}
+    {rE : Expr O Γ (@CryptoGames.SM.recTy K St A M C_ R Ct)}
+    {chE : Expr O Γ .bool}
+    (hs : AutoSessFig8FsDynSessOK.exprHasNoOps sE = true) (hp : AutoSessFig8FsDynSessOK.exprHasNoOps pE = true) (hr : AutoSessFig8FsDynSessOK.exprHasNoOps rE = true)
+    (hch : AutoSessFig8FsDynSessOK.exprHasNoOps chE = true) :
+    AutoSessFig8FsDynSessOK.exprHasNoOps (mRecordE Δ sE pE rE chE) = true := by
+  unfold mRecordE
+  change ((AutoSessFig8FsDynSessOK.exprHasNoOps sE && (AutoSessFig8FsDynSessOK.exprHasNoOps pE && (AutoSessFig8FsDynSessOK.exprHasNoOps rE && AutoSessFig8FsDynSessOK.exprHasNoOps chE))) && AutoSessFig8FsDynSessOK.exprHasNoOps _) = true
+  rw [hs, hp, hr, hch, Bool.and_self, Bool.and_self, Bool.and_self, Bool.true_and]
+  exact exprHasNoOps_of_badOp_zero I _ (by auto_ast)
+
+private theorem hasNoOps_mAcceptE {K St A M C_ R Ct : Type}
+    {O : Ops (CryptoGames.SM.smSig K St A M C_ R Ct)} {ι : Type} {T : OracleSpec ι}
+    (I : Iface (CryptoGames.SM.smSig K St A M C_ R Ct) T) {Γ : List (Ty _)}
+    (L : ℕ) {sE : Expr O Γ mirrorTy} {pE : Expr O Γ .bool} {posE : Expr O Γ posTy}
+    (hs : AutoSessFig8FsDynSessOK.exprHasNoOps sE = true) (hp : AutoSessFig8FsDynSessOK.exprHasNoOps pE = true) (hpos : AutoSessFig8FsDynSessOK.exprHasNoOps posE = true) :
+    AutoSessFig8FsDynSessOK.exprHasNoOps (mAcceptE L sE pE posE) = true := by
+  have hdel : AutoSessFig8FsDynSessOK.exprHasNoOps (CryptoGames.SM.mDeleteE L sE posE) = true := by
+    unfold CryptoGames.SM.mDeleteE
+    change ((AutoSessFig8FsDynSessOK.exprHasNoOps sE && AutoSessFig8FsDynSessOK.exprHasNoOps posE) && AutoSessFig8FsDynSessOK.exprHasNoOps _) = true
+    rw [hs, hpos, Bool.and_self, Bool.true_and]
+    exact exprHasNoOps_of_badOp_zero I _ (by auto_ast)
+  unfold mAcceptE
+  change ((AutoSessFig8FsDynSessOK.exprHasNoOps (CryptoGames.SM.mDeleteE L sE posE) && (AutoSessFig8FsDynSessOK.exprHasNoOps pE && AutoSessFig8FsDynSessOK.exprHasNoOps posE)) && AutoSessFig8FsDynSessOK.exprHasNoOps _) = true
+  rw [hdel, hp, hpos, Bool.and_self, Bool.and_self, Bool.true_and]
+  exact exprHasNoOps_of_badOp_zero I _ (by auto_ast)
+
+private theorem hasNoOps_mAfterCorrE {K St A M C_ R Ct : Type}
+    {O : Ops (CryptoGames.SM.smSig K St A M C_ R Ct)} {ι : Type} {T : OracleSpec ι}
+    (I : Iface (CryptoGames.SM.smSig K St A M C_ R Ct) T) {Γ : List (Ty _)}
+    (L : ℕ) {sE : Expr O Γ mirrorTy} {pE : Expr O Γ .bool}
+    (hs : AutoSessFig8FsDynSessOK.exprHasNoOps sE = true) (hp : AutoSessFig8FsDynSessOK.exprHasNoOps pE = true) :
+    AutoSessFig8FsDynSessOK.exprHasNoOps (mAfterCorrE L sE pE) = true := by
+  unfold mAfterCorrE
+  change ((AutoSessFig8FsDynSessOK.exprHasNoOps sE && AutoSessFig8FsDynSessOK.exprHasNoOps pE) && AutoSessFig8FsDynSessOK.exprHasNoOps _) = true
+  rw [hs, hp, Bool.and_self, Bool.true_and]
+  exact exprHasNoOps_of_badOp_zero I _ (by auto_ast)
 
 private abbrev smQTagToSMTag {ℓ : ℕ} {Pt : Type} : (SmSrcIface ℓ Pt).Tag → SMTag
   | .tr => .tr | .ch => .ch | .dl => .dl | .ij => .ij | .cr => .cr
@@ -769,7 +1036,7 @@ private theorem simDlIj_gsuppQDom (isIj : Bool) (t : (Fig8G Pt ℓ).Domain) (htP
             (smRet SmW rfl fun _ _ => fig8SmRTSer_arm1_rejected_le_ansCap w q n _)
             (AutoSessFig8FsDynQDomBase.GsuppQDom.liftReC_caseOpt_any_triv SmW _
               (smRet SmW rfl fun ρ5 hp5 => by peel ρ5 1; exact hp5.2)
-              (smRet SmW (liftQFree_sm_of_hasNoOps _ rfl) fun ρ6 hp6 => by rcases ρ6 with _ | ⟨_, _ | ⟨⟨t', i', m⟩, _⟩⟩; exact (fig8SmRTSer_arm1_mask_le_opt w t' i' _ m).trans hp6.2)))))
+              (smRet SmW (liftQFree_sm_of_hasNoOps _ (by dsimp only [exprHasNoOps, AutoSessFig8FsDynSessOK.exprHasNoOps]; rw [hasNoOps_mAcceptE (SmSrcIface ℓ Pt) _ rfl rfl rfl]; rfl)) fun ρ6 hp6 => by rcases ρ6 with _ | ⟨_, _ | ⟨⟨t', i', m⟩, _⟩⟩; exact (fig8SmRTSer_arm1_mask_le_opt w t' i' _ m).trans hp6.2)))))
   · rcases t with (((⟨_, _, (_ | _)⟩ | ⟨_, _, _, (_ | _)⟩) | ⟨_, _⟩) | ⟨p₀, c₀⟩) | _ <;>
       try (refine AutoSessFig8FsDynQDomBase.GsuppQDom.of_false fun ρ hp => ?_; obtain ⟨_, hsq, _⟩ := hArg ρ hp; dsimp only [SmSQ, smCodec, toVal, toDenSM] at hsq; cases hsq; done)
     dsimp only [↓reduceIte, CryptoGames.SM.simInjectC, compilePureAuxComp]
@@ -787,7 +1054,7 @@ private theorem simDlIj_gsuppQDom (isIj : Bool) (t : (Fig8G Pt ℓ).Domain) (htP
           (smSum SmW rfl (Qa := fun _ _ => True) (Qb := fun _ tim => ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits (.inr (.inl (some (.inr tim))))).length ≤ fig8AnsCap ℓ q n .ij)
             (fun _ _ _ _ => trivial) (fun ρ4 tim hp4 htim => by peel ρ4 1; change _ = Sum.inr tim at htim; subst htim; exact hp4.2)
             (smRet SmW rfl fun _ _ => fig8SmRTSer_arm1_rejected_le_ansCap w q n _)
-            (smRet SmW (liftQFree_sm_of_hasNoOps _ rfl) fun ρ5 hp5 => by peel ρ5 1; exact hp5.2))))
+            (smRet SmW (liftQFree_sm_of_hasNoOps _ (by dsimp only [exprHasNoOps, AutoSessFig8FsDynSessOK.exprHasNoOps]; rw [hasNoOps_mAcceptE (SmSrcIface ℓ Pt) _ rfl rfl rfl]; rfl)) fun ρ5 hp5 => by peel ρ5 1; exact hp5.2))))
 
 private theorem simCorrC_gsuppQDom (t : (Fig8G Pt ℓ).Domain) (htPred : sessFig8QPred ℓ n t)
     {Γ : List (Ty _)} (sE : Expr (fig8SmOpsShallow ℓ Pt) Γ mirrorTy) (pE : Expr (fig8SmOpsShallow ℓ Pt) Γ .bool)
@@ -807,7 +1074,7 @@ private theorem simCorrC_gsuppQDom (t : (Fig8G Pt ℓ).Domain) (htPred : sessFig
         have hqEq : SmEv (.snd (.var .zero)) ρ'' = partyEnc p₀ := by peel ρ'' 1; exact hpair.trans hsq.symm
         dsimp only [smDomToFig8, smQTagToSMTag]; rw [hqEq]; simp only [fig8ToQ, ← partyToBool_eq_partyEnc, boolToParty_partyToBool]; exact ⟨htPred.1, htPred⟩)
         (fun _ y _ hy => by dsimp only [fig8CodToSm, smQTagToSMTag] at y hy ⊢; erw [fig8SmRTSer_bits_arm2]; exact hy.1))
-      (smIte SmW (liftQFree_sm_of_hasNoOps _ rfl) (smRet SmW (liftQFree_sm_of_hasNoOps _ rfl) fun ρ3 hp3 => by peel ρ3 1; exact hp3.1.2)
+      (smIte SmW (liftQFree_sm_of_hasNoOps _ rfl) (smRet SmW (liftQFree_sm_of_hasNoOps _ (by dsimp only [exprHasNoOps, AutoSessFig8FsDynSessOK.exprHasNoOps]; rw [hasNoOps_mAfterCorrE (SmSrcIface ℓ Pt) _ rfl rfl]; rfl)) fun ρ3 hp3 => by peel ρ3 1; exact hp3.1.2)
         (smRet SmW rfl fun ρ3 hp3 => by peel ρ3 1; exact hp3.1.2)))
 
 omit [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
@@ -843,9 +1110,9 @@ private theorem simTransmitC_gsuppQDom {qep' : ℕ} (t : (Fig8G Pt ℓ).Domain) 
         (smOpt SmW rfl (Qa := fun _ c => (BitCodec.encode (some (fig8CtOfV c))).length ≤ fig8AnsCap ℓ q n .tr)
           (fun ρ'' c hp'' hc => by peel ρ'' 1; change _ = some c at hc; subst hc; exact hp''.2)
           (smRet SmW rfl fun _ _ => fig8SmRTSer_inl_none_le_ansCap w q n _)
-          (smOpt SmW (liftQFree_sm_of_hasNoOps _ rfl) (fun _ _ _ _ => trivial)
+          (smOpt SmW (liftQFree_sm_of_hasNoOps _ (hasNoOps_mEpMgmtE (SmSrcIface ℓ Pt) _ _ rfl rfl rfl)) (fun _ _ _ _ => trivial)
             (smRet SmW rfl fun ρ3 hp3 => by peel ρ3 1; change ((fig8SmRTSer w).bits (.inl (some _))).length ≤ _; rw [fig8SmRTSer_bits_arm0]; exact hp3.1.2)
-            (smRet SmW (liftQFree_sm_of_hasNoOps _ rfl) fun ρ4 hp4 => by peel ρ4 2; change ((fig8SmRTSer w).bits (.inl (some _))).length ≤ _; rw [fig8SmRTSer_bits_arm0]; exact hp4.1.2))))
+            (smRet SmW (liftQFree_sm_of_hasNoOps _ (by dsimp only [exprHasNoOps, AutoSessFig8FsDynSessOK.exprHasNoOps]; rw [hasNoOps_mRecordE (SmSrcIface ℓ Pt) _ rfl rfl (by dsimp only [AutoSessFig8FsDynSessOK.exprHasNoOps]; rw [hasNoOps_pGet rfl rfl, hasNoOps_pGet rfl rfl]; rfl) rfl]; rfl)) fun ρ4 hp4 => by peel ρ4 2; change ((fig8SmRTSer w).bits (.inl (some _))).length ≤ _; rw [fig8SmRTSer_bits_arm0]; exact hp4.1.2))))
   all_goals exact AutoSessFig8FsDynQDomBase.GsuppQDom.of_false fun ρ hp => by obtain ⟨_, hsq, _⟩ := hArg ρ hp; dsimp only [SmSQ, smCodec, toVal, toDenSM] at hsq; cases hsq
 
 private theorem simChallC_gsuppQDom {qep' : ℕ} (realEpoch : Option ℕ) (t : (Fig8G Pt ℓ).Domain) (htPred : sessFig8QPred ℓ n t)
@@ -861,12 +1128,12 @@ private theorem simChallC_gsuppQDom {qep' : ℕ} (realEpoch : Option ℕ) (t : (
   dsimp only [CryptoGames.SM.simChallC, compilePureAuxComp]
   refine smBind SmW (Qa := fun _ (pair : (mapTy (fSortSM ℓ Pt) mirrorTy).denote × _) => ∃ x0, SqVal (.inl (.inl (.inl (.inr (p₀, m₀, m₁, r₀))))) = .inl (.inl (.inl (.inr x0))) ∧ pair.2 = x0)
     (smRet SmW (liftQFree_pair hsQF hqQF) hArg)
-    (smOpt SmW (liftQFree_sm_of_hasNoOps _ rfl) (fun _ _ _ _ => trivial) (smRet SmW rfl fun _ _ => fig8SmRTSer_inl_none_le_ansCap w q n _)
+    (smOpt SmW (liftQFree_sm_of_hasNoOps _ (hasNoOps_mEpMgmtE (SmSrcIface ℓ Pt) _ _ rfl rfl rfl)) (fun _ _ _ _ => trivial) (smRet SmW rfl fun _ _ => fig8SmRTSer_inl_none_le_ansCap w q n _)
       (smIte SmW (liftQFree_sm_of_hasNoOps _ rfl) (smRet SmW rfl fun _ _ => fig8SmRTSer_inl_none_le_ansCap w q n _)
         (smBind SmW (Qa := fun _ cOpt => (BitCodec.encode (Option.map fig8CtOfV cOpt)).length ≤ 48 * ℓ + 2 ^ 25 + 2 ^ 16)
           (smSendC_gsuppQDom (pE := Expr.v1.snd.fst) (epE := pGet (mEpoch Expr.v0) Expr.v1.snd.fst)
             (mbE := (mB Expr.v1.fst).ite Expr.v1.snd.snd.snd.fst Expr.v1.snd.snd.fst) (rE := Expr.v1.snd.snd.snd.snd)
-            realEpoch rfl (liftQFree_sm_of_hasNoOps _ rfl) (liftQFree_sm_of_hasNoOps _ rfl) rfl
+            realEpoch rfl (liftQFree_sm_of_hasNoOps _ (hasNoOps_pGet rfl rfl)) (liftQFree_sm_of_hasNoOps _ rfl) rfl
             p₀ m₀ m₁ r₀ htPred.2.1 htPred.1 fun ρ''' hp''' => by
               rcases ρ''' with _ | ⟨_, _ | ⟨⟨_, qv⟩, _⟩⟩; obtain ⟨_, hsq, hpair⟩ := hp'''.1.1.2
               rw [smCodec_toVal_ch] at hsq; injection hsq with hsq; injection hsq with hsq; injection hsq with hsq; injection hsq with hsq
@@ -878,7 +1145,7 @@ private theorem simChallC_gsuppQDom {qep' : ℕ} (realEpoch : Option ℕ) (t : (
           (smOpt SmW rfl (Qa := fun _ c => (BitCodec.encode (some (fig8CtOfV c))).length ≤ 48 * ℓ + 2 ^ 25 + 2 ^ 16)
             (fun ρ4 c hp4 hc => by peel ρ4 1; change _ = some c at hc; subst hc; exact hp4.2)
             (smRet SmW rfl fun _ _ => fig8SmRTSer_inl_none_le_ansCap w q n _)
-            (smRet SmW (liftQFree_sm_of_hasNoOps _ rfl) fun ρ5 hp5 => by
+            (smRet SmW (liftQFree_sm_of_hasNoOps _ (by dsimp only [exprHasNoOps, AutoSessFig8FsDynSessOK.exprHasNoOps]; rw [hasNoOps_mRecordE (SmSrcIface ℓ Pt) _ rfl rfl (by dsimp only [AutoSessFig8FsDynSessOK.exprHasNoOps]; rw [hasNoOps_pGet rfl rfl, hasNoOps_pGet rfl rfl]; rfl) rfl]; rfl)) fun ρ5 hp5 => by
               peel ρ5 1; change ((fig8SmRTSer w).bits (.inl (some _))).length ≤ _; rw [fig8SmRTSer_bits_arm0]; exact hp5.2)))))
 
 private theorem simHandleC_gsuppQDom {qep' : ℕ} (realEpoch : Option ℕ) (t : (Fig8G Pt ℓ).Domain) (htPred : sessFig8QPred ℓ n t) :
@@ -1285,6 +1552,53 @@ omit [BitCodec Pt] in
 private theorem liftQFree_cka_letE {Γ' : List (Ty (Fig8CkaSig ℓ Pt))} {a b : Ty (Fig8CkaSig ℓ Pt)} {ea : Expr CkaO Γ' a} {eb : Expr CkaO (a :: Γ') b} (ha : QFr ea) (hb : QFr eb) : QFr (.letE ea eb) :=
   liftQFree_letE ha hb
 
+omit [BitCodec Pt] in
+private theorem liftQFree_cDeleteE {Γ'} (L : ℕ) (sE : Expr CkaO Γ' (cGsTy VpT)) (posE : Expr CkaO Γ' (CkaPosTy ℓ Pt))
+    (hsQF : QFr sE) (hposQF : QFr posE) : QFr (cDeleteE L sE posE) :=
+  liftQFree_cka_letE sampMacro queryMacro
+    (liftQFree_cka_pair sampMacro queryMacro hsQF hposQF)
+    (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (exprHasNoOps_of_badOp_zero I₁ _ (by auto_ast)))
+
+omit [BitCodec Pt] in
+private theorem liftQFree_cAcceptE {Γ'} (L : ℕ) (sE : Expr CkaO Γ' (cGsTy VpT)) (pE : Expr CkaO Γ' .bool)
+    (newE : Expr CkaO Γ' VpT) (posE : Expr CkaO Γ' (CkaPosTy ℓ Pt))
+    (hsQF : QFr sE) (hpQF : QFr pE) (hnewQF : QFr newE) (hposQF : QFr posE) :
+    QFr (cAcceptE L sE pE newE posE) :=
+  liftQFree_cka_letE sampMacro queryMacro
+    (liftQFree_cka_pair sampMacro queryMacro (liftQFree_cDeleteE sampMacro queryMacro L sE posE hsQF hposQF)
+      (liftQFree_cka_pair sampMacro queryMacro hpQF (liftQFree_cka_pair sampMacro queryMacro hnewQF hposQF)))
+    (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (exprHasNoOps_of_badOp_zero I₁ _ (by auto_ast)))
+
+omit [BitCodec Pt] in
+private theorem eval_esMk_fst {Γ'} (gE : Expr CkaO Γ' (cGsTy VpT)) (hE : Expr CkaO Γ' hsT)
+    (abE : Expr CkaO Γ' .bool) (ρ : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ')) :
+    (Ev (esMk gE hE abE) ρ).1 = Ev gE ρ := rfl
+
+omit [BitCodec Pt] in
+private theorem eval_cDeleteE_fst {Γ'} (L : ℕ) (sE : Expr CkaO Γ' (cGsTy VpT))
+    (posE : Expr CkaO Γ' (CkaPosTy ℓ Pt)) (ρ : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ')) :
+    (Ev (cDeleteE L sE posE) ρ).1 = (Ev sE ρ).1 := by
+  unfold cDeleteE; dsimp only [compilePureAuxExpr]; rw [expr_eval_letE]; rfl
+
+omit [BitCodec Pt] in
+private theorem eval_cAcceptE_fst {Γ'} (L : ℕ) (sE : Expr CkaO Γ' (cGsTy VpT)) (pE : Expr CkaO Γ' .bool)
+    (newE : Expr CkaO Γ' VpT) (posE : Expr CkaO Γ' (CkaPosTy ℓ Pt))
+    (ρ : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ')) :
+    (Ev (cAcceptE L sE pE newE posE) ρ).1 =
+      if Ev pE ρ then ((Ev sE ρ).1.1, Ev newE ρ) else (Ev newE ρ, (Ev sE ρ).1.2) := by
+  unfold cAcceptE; dsimp only [compilePureAuxExpr]; rw [expr_eval_letE]
+  change (if Ev pE ρ then ((Ev (cDeleteE L sE posE) ρ).1.1, Ev newE ρ)
+    else (Ev newE ρ, (Ev (cDeleteE L sE posE) ρ).1.2)) = _
+  rw [eval_cDeleteE_fst]
+
+omit [BitCodec Pt] in
+private theorem eval_cRecordE_fst {Γ'} (L Δ : ℕ) (sE : Expr CkaO Γ' (cGsTy VpT)) (pE : Expr CkaO Γ' .bool)
+    (stE : Expr CkaO Γ' VpT) (rE : Expr CkaO Γ' (CkaRecTy ℓ Pt)) (chE : Expr CkaO Γ' .bool)
+    (ρ : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ')) :
+    (Ev (cRecordE L Δ sE pE stE rE chE) ρ).1 =
+      if Ev pE ρ then ((Ev sE ρ).1.1, Ev stE ρ) else (Ev stE ρ, (Ev sE ρ).1.2) := by
+  unfold cRecordE; dsimp only [compilePureAuxExpr]; rw [expr_eval_letE]; rfl
+
 private def HooksTightOK (wCap : ℕ) : Prop :=
   (∀ {Γ'} (hE : Expr CkaO Γ' hsT) (ctxE : Expr CkaO Γ' (cGsTy VpT)) (pE : Expr CkaO Γ' .bool) (tE : Expr CkaO Γ' .nat) (γvE : Expr CkaO Γ' γvT) (σE : Expr CkaO Γ' svT) (tnE : Expr CkaO Γ' (.base .t)) {P : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ') → Prop},
     GP P (hk.startRecv hE ctxE pE tE γvE σE tnE) (fun _ y => ∀ γ' σ' rs, y.1 = some (some (γ', σ', rs)) → rs.2.2 = [])) ∧
@@ -1332,7 +1646,7 @@ private theorem vSendC_gpost {wCap k : ℕ} (hans : PrimAnsOk C K Dh encPt encT 
       (fun _ _ _ ⟨⟨_, hx, hs1, _, hct⟩, _⟩ _ _ heq => by rw [hx] at heq; injection heq with heq; subst heq; exact ⟨hs1, hct⟩)
   · refine gpB (hHk.2.1 _ _ _ _ _ _ _ _) (gpO (a := .prod (fsSendStT (ℓ := ℓ) (Pt := Pt)) (lctT (ℓ := ℓ) (Pt := Pt)))
       (Qa := fun _ vc => vc.2.2.1.1.length ≤ sessOpByteCap ℓ) rfl (fun ρ5 vc hp5 hvc => by peel ρ5 1; exact hp5.2 vc.1 vc.2 hvc)
-      (gpR rfl fun _ _ _ _ h => by cases h) (gpR (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) fun ρ6 hp6 st' ct heq => by
+      (gpR rfl fun _ _ _ _ h => by cases h) (gpR (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (by dsimp only [exprHasNoOps, AutoSessFig8FsDynSessOK.exprHasNoOps]; rw [hasNoOps_vpSetVS rfl rfl]; rfl)) fun ρ6 hp6 st' ct heq => by
         peel ρ6 4; dsimp only [ckaAuxBundle, vpSetVS, vpMk, vpId, vpRoot, vpVR, vpΓ, vpTcur, vpTcurNat, Expr.v0, Expr.v1, Expr.v2, Expr.v3, compilePureAuxExpr, mapVarAux, Expr.eval, envGet_zero, envGet_succ, envHd_cons, envTl_cons] at heq hp6
         injection heq with heq; rcases heq with ⟨rfl, rfl⟩; exact ⟨hp6.1.1.2, hp6.2⟩))
 
@@ -1397,7 +1711,7 @@ private theorem vRecvC_gpost {wCap k : ℕ} (hHk : HooksTightOK (idOf := idOf) (
       (Qa := fun ρ6 vim => vim.1.2.2.length ≤ (envHd (envTl ρ6) : (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote).2.2.length + maxForwardJumps ∧ vim.2.2.1.2.1.length + optBytesLen vim.2.2.1.2.2.2 ≤ wCap + 8) rfl
       (fun ρ6 vim hp6 hvim => by peel ρ6 2; exact hp6.2 vim.1 vim.2.1 vim.2.2 hvim)
       (gpR rfl fun _ _ _ _ _ _ h => by cases h) (gpR rfl fun _ _ _ _ _ _ h => by cases h)
-      (gpR (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) fun ρ8 hp8 s2 t0' idx' mOut' heq => by
+      (gpR (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (by dsimp only [exprHasNoOps, AutoSessFig8FsDynSessOK.exprHasNoOps]; rw [hasNoOps_vpSetVR rfl rfl]; rfl)) fun ρ8 hp8 s2 t0' idx' mOut' heq => by
         rcases ρ8 with _ | ⟨⟨v', idx0, mOut0⟩, _ | ⟨_, _ | ⟨_, _ | ⟨v0, _ | ⟨s1, _ | ⟨_, _ | ⟨_, _ | ⟨⟨h0, ctx0, p0, s0, c0, rec0⟩, _⟩⟩⟩⟩⟩⟩⟩⟩
         dsimp only [ckaAuxBundle, vpSetVR, vpMk, vpId, vpRoot, vpVS, vpVR, vpΓ, vpTcur, vpTcurNat, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v7, compilePureAuxExpr, mapVarAux, Expr.eval, envGet_zero, envGet_succ, envHd_cons, envTl_cons] at heq hp8 ⊢
         injection heq with heq; injection heq with heq; rcases heq with ⟨rfl, rfl, rfl, rfl⟩
@@ -1412,18 +1726,19 @@ private theorem commitEC_gpost {wCap k : ℕ} (hHk : HooksTightOK (idOf := idOf)
     {P : Env (mapCtx (fSortCKA ℓ Pt) (.prod IdKey IdKey) Γ') → Prop} (hPre : ∀ ρ, P ρ → GsC k (Ev (esG esE) ρ) ∧ GsC k (Ev sE ρ) ∧ VpC (k + 1) (Ev newE ρ)) :
     GP P (commitEC hk L esE sE pE oldE newE posE) (fun _ y => GsC (k + 1) y.2.1 ∧ ∀ s_acc, y.1 = some s_acc → GsC (k + 1) s_acc) := by
   dsimp only [commitEC, compilePureAuxComp]
-  have haccQF : QFr (cAcceptE L sE pE newE posE) := by
-    dsimp only [cAcceptE, cDeleteE, cCompDeleteE, CryptoGames.SM.Engine.cCompSetE, cGsMk, cGsSt, cGsB, cGsWin, cGsEpoch, cGsIdx, cGsTL, cGsTrans, cGsChall, cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs, CryptoGames.SM.maxAccGet, CryptoGames.SM.maxAccSet, maxN, leN, cRecPos, CryptoGames.SM.posEq, CryptoGames.SM.posSender, posEpoch, posIdx, boolEq, pGet, pSet, Expr.v0, Expr.v1, Expr.v2, Expr.v3, compilePureAuxExpr, LiftQFree, liftReX, inlOpsE, qFree] at hsQF hpQF hnewQF hposQF ⊢
-    simp only [hsQF, hpQF, hnewQF, hposQF, Bool.and_self]
+  have haccQF : QFr (cAcceptE L sE pE newE posE) :=
+    liftQFree_cAcceptE sampMacro queryMacro L sE pE newE posE hsQF hpQF hnewQF hposQF
   refine gpB (gpR (liftQFree_pair hesQF (liftQFree_pair haccQF (liftQFree_pair hpQF (liftQFree_pair holdQF hnewQF))))
       (Post := fun _ tup => GsC k tup.1.1 ∧ GsC (k + 1) tup.2.1 ∧ VpC (k + 1) tup.2.2.2.2) fun ρ hp => by
         obtain ⟨hesC, hsC, hnewC⟩ := hPre ρ hp; have hsC' := hsC.mono (Nat.le_succ k)
-        refine ⟨hesC, ?_, hnewC⟩; dsimp only [cAcceptE, cDeleteE, cGsMk, cGsSt, pSet, Expr.v0, Expr.v1, Expr.v2, Expr.v3, compilePureAuxExpr, mapVarAux, Expr.eval, envGet_zero, envGet_succ]
+        refine ⟨hesC, ?_, hnewC⟩
+        dsimp only [GsCap, compilePureAuxExpr, Expr.eval]
+        rw [eval_cAcceptE_fst]
         cases Ev pE ρ; exact ⟨hnewC, hsC'.2⟩; exact ⟨hsC'.1, hnewC⟩)
     (gpB (hHk.2.2.2.1 (k + 1) _ _ _ _ _ rfl _ fun ρ1 hp1 => by peel ρ1 1; exact hp1.2.2.2)
       (gpO (Qa := fun _ new' => VpC (k + 1) new') rfl (fun ρ2 new' hp2 hnew' => by peel ρ2 1; exact hp2.2 new' hnew')
         (gpR rfl fun ρ2 hp2 => by peel ρ2 2; exact ⟨hp2.1.1.2.1.mono (Nat.le_succ k), fun _ h => by cases h⟩)
-        (gpR (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) fun ρ3 hp3 => by
+        (gpR (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (by dsimp only [exprHasNoOps, AutoSessFig8FsDynSessOK.exprHasNoOps]; rw [hasNoOps_esMk rfl rfl rfl, hasNoOps_cGsSetStP rfl rfl rfl]; rfl)) fun ρ3 hp3 => by
           rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨es0, s1, p0, old0, new0⟩, _⟩⟩⟩
           dsimp only [ckaAuxBundle, cGsSetStP, cGsMk, cGsSt, pSet, esMk, esG, esAbort, Expr.v0, Expr.v1, Expr.v2, Expr.v3, compilePureAuxExpr, mapVarAux, Expr.eval, envGet_zero, envGet_succ, envHd_cons, envTl_cons] at hp3 ⊢
           refine ⟨hp3.1.1.2.1.mono (Nat.le_succ k), fun s_acc hs => ?_⟩
@@ -1451,19 +1766,23 @@ private theorem transmitEC_gpost {wCap k : ℕ} (hans : PrimAnsOk C K Dh encPt e
   dsimp only [transmitEC, compilePureAuxComp]
   refine gpB (gpR (liftQFree_pair hesQF hargQF) (Post := fun _ tup => GsC k tup.1.1) hPre)
     (gpI (gpR rfl fun ρ1 hp1 => by peel ρ1 1; exact ⟨hp1.2.mono (Nat.le_succ k), fun _ h => by cases h⟩)
-      (gpO (Qa := fun _ s1 => GsC k s1) (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl)
+      (gpO (Qa := fun _ s1 => GsC k s1) (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_cEpMgmtE I₁ _ _ rfl rfl rfl))
         (fun ρ1 s1 hp1 hs1 => gsCap_of_cEpMgmtE_eq_some (Γ' := _ :: Γ') sampMacro queryMacro Δ qep (esG (.fst (.var .zero))) (.fst (.snd (.var .zero))) (isSomeE (.snd (.snd (.snd (.var .zero))))) ρ1 hs1 (by peel ρ1 1; exact hp1.2))
         (gpR rfl fun ρ1 hp1 => by peel ρ1 1; exact ⟨hp1.1.2.mono (Nat.le_succ k), fun _ h => by cases h⟩)
         (gpI (gpR rfl fun ρ2 hp2 => by peel ρ2 2; exact ⟨hp2.1.2.mono (Nat.le_succ k), fun _ h => by cases h⟩)
-          (gpB (vSendC_gpost sampMacro queryMacro hk hans hHk _ _ _ _ _ _ _ rfl rfl rfl (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) rfl rfl rfl fun ρ2 hp2 => by peel ρ2 2; exact hp2.2.pGet_vpCap _)
+          (gpB (vSendC_gpost sampMacro queryMacro hk hans hHk _ _ _ _ _ _ _ rfl rfl rfl (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_pGet rfl rfl)) rfl rfl rfl fun ρ2 hp2 => by peel ρ2 2; exact hp2.2.pGet_vpCap _)
             (gpO (a := mapTy (S₁ := Fig8CkaSig ℓ Pt) (fSortCKA ℓ Pt) (.prod VpT (CkaHdrCtTy ℓ Pt)))
               (Qa := fun _ sc => VpC (k + 1) sc.1 ∧ sc.2.2.2.1.1.length ≤ sessOpByteCap ℓ) rfl (fun ρ3 sc hp3 hsc => by peel ρ3 1; exact hp3.2 sc.1 sc.2 hsc)
               (gpR rfl fun ρ3 hp3 => by peel ρ3 3; exact ⟨hp3.1.1.1.2.mono (Nat.le_succ k), fun _ h => by cases h⟩)
-              (gpR (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) fun ρ4 hp4 => by
+              (gpR (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (by dsimp only [exprHasNoOps, AutoSessFig8FsDynSessOK.exprHasNoOps]; rw [hasNoOps_esMk (hasNoOps_cRecordE I₁ _ _ rfl rfl rfl (by dsimp only [exprHasNoOps, AutoSessFig8FsDynSessOK.exprHasNoOps]; rw [hasNoOps_pGet rfl rfl, hasNoOps_pGet rfl rfl]; rfl) rfl) rfl rfl]; rfl)) fun ρ4 hp4 => by
                 rcases ρ4 with _ | ⟨sc0, _ | ⟨_, _ | ⟨s1, _ | ⟨tup0, _⟩⟩⟩⟩; have hsCap : GsC (k + 1) s1 := hp4.1.1.2.mono (Nat.le_succ k)
                 refine ⟨?_, fun hc hhc => by injection hhc with hhc; subst hhc; exact hp4.2.2⟩
-                dsimp only [ckaAuxBundle, esMk, cRecordE, cGsMk, cGsSt, pSet, Expr.v0, Expr.v2, Expr.v3, compilePureAuxExpr, mapVarAux, Expr.eval, envGet_zero, envGet_succ, GsCap]
-                cases tup0.2.1; exact ⟨hp4.2.1, hsCap.2⟩; exact ⟨hsCap.1, hp4.2.1⟩))))))
+                change GsC (k + 1) (Ev (esMk (cRecordE _ _ _ _ _ _ _) _ _) _).1
+                rw [eval_esMk_fst]; dsimp only [GsCap]; rw [eval_cRecordE_fst]
+                dsimp only [ckaAuxBundle, Expr.v0, Expr.v2, Expr.v3, compilePureAuxExpr, mapVarAux, Expr.eval, envGet_zero, envGet_succ]
+                by_cases hb : (tup0.2.1 : Bool) = true
+                · simp only [hb, ↓reduceIte]; exact ⟨hsCap.1, hp4.2.1⟩
+                · simp only [hb]; exact ⟨hp4.2.1, hsCap.2⟩))))))
 
 private theorem challEC_gpost {wCap k : ℕ} (hans : PrimAnsOk C K Dh encPt encT decT lam I hw0 A (sessOpByteCap ℓ) (sessOpByteCap ℓ))
     (hHk : HooksTightOK (idOf := idOf) (B0 := B0) (A := A) sampMacro queryMacro hk wCap) (L Δ qep : ℕ) (cfg : ConfigEC CkaO) (π : Policy)
@@ -1474,21 +1793,25 @@ private theorem challEC_gpost {wCap k : ℕ} (hans : PrimAnsOk C K Dh encPt encT
   dsimp only [challEC, compilePureAuxComp]
   refine gpB (gpR (liftQFree_pair hesQF hargQF) (Post := fun _ tup => GsC k tup.1.1) hPre)
     (gpI (gpR rfl fun ρ1 hp1 => by peel ρ1 1; exact ⟨hp1.2.mono (Nat.le_succ k), fun _ h => by cases h⟩)
-      (gpO (Qa := fun _ s1 => GsC k s1) (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl)
+      (gpO (Qa := fun _ s1 => GsC k s1) (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_cEpMgmtE I₁ _ _ rfl rfl rfl))
         (fun ρ1 s1 hp1 hs1 => gsCap_of_cEpMgmtE_eq_some (Γ' := _ :: Γ') sampMacro queryMacro Δ qep (esG (.fst (.var .zero))) (.fst (.snd (.var .zero))) (isSomeE (.snd (.snd (.snd (.snd (.var .zero)))))) ρ1 hs1 (by peel ρ1 1; exact hp1.2))
         (gpR rfl fun ρ1 hp1 => by peel ρ1 1; exact ⟨hp1.1.2.mono (Nat.le_succ k), fun _ h => by cases h⟩)
         (gpI (gpR rfl fun ρ2 hp2 => by peel ρ2 2; exact ⟨hp2.1.2.mono (Nat.le_succ k), fun _ h => by cases h⟩)
           (gpI (gpR rfl fun ρ3 hp3 => by peel ρ3 2; exact ⟨hp3.1.2.mono (Nat.le_succ k), fun _ h => by cases h⟩)
-            (gpB (vSendC_gpost sampMacro queryMacro hk hans hHk _ _ _ _ _ _ _ rfl rfl rfl (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) (hcfgMsg _ _ _ _ (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) rfl rfl rfl) rfl rfl fun ρ3 hp3 => by peel ρ3 2; exact hp3.2.pGet_vpCap _)
+            (gpB (vSendC_gpost sampMacro queryMacro hk hans hHk _ _ _ _ _ _ _ rfl rfl rfl (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_pGet rfl rfl)) (hcfgMsg _ _ _ _ (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_pGet rfl rfl)) rfl rfl rfl) rfl rfl fun ρ3 hp3 => by peel ρ3 2; exact hp3.2.pGet_vpCap _)
               (gpO (a := mapTy (S₁ := Fig8CkaSig ℓ Pt) (fSortCKA ℓ Pt) (.prod VpT (CkaHdrCtTy ℓ Pt)))
                 (Qa := fun _ sc => VpC (k + 1) sc.1 ∧ sc.2.2.2.1.1.length ≤ sessOpByteCap ℓ) rfl (fun ρ4 sc hp4 hsc => by peel ρ4 1; exact hp4.2 sc.1 sc.2 hsc)
                 (gpR rfl fun ρ4 hp4 => by peel ρ4 3; exact ⟨hp4.1.1.1.2.mono (Nat.le_succ k), fun _ h => by cases h⟩)
-                (gpR (by unfold esMk cRecordE; exact liftQFree_cka_pair _ _ rfl (liftQFree_cka_pair _ _ (liftQFree_cka_letE _ _ (liftQFree_cka_pair _ _ rfl (liftQFree_cka_pair _ _ rfl (liftQFree_cka_pair _ _ rfl (liftQFree_cka_pair _ _ (liftQFree_cka_pair _ _ (liftQFree_cka_of_hasNoOps _ _ _ rfl) (liftQFree_cka_pair _ _ (hcfgMsg _ _ _ _ (liftQFree_cka_of_hasNoOps _ _ _ rfl) rfl rfl rfl) rfl)) rfl)))) (liftQFree_cka_of_hasNoOps _ _ _ rfl)) rfl))
+                (gpR (by unfold esMk cRecordE; exact liftQFree_cka_pair _ _ rfl (liftQFree_cka_pair _ _ (liftQFree_cka_letE _ _ (liftQFree_cka_pair _ _ rfl (liftQFree_cka_pair _ _ rfl (liftQFree_cka_pair _ _ rfl (liftQFree_cka_pair _ _ (liftQFree_cka_pair _ _ (liftQFree_cka_of_hasNoOps _ _ _ (by dsimp only [exprHasNoOps, AutoSessFig8FsDynSessOK.exprHasNoOps]; rw [hasNoOps_pGet rfl rfl, hasNoOps_pGet rfl rfl]; rfl)) (liftQFree_cka_pair _ _ (hcfgMsg _ _ _ _ (liftQFree_cka_of_hasNoOps _ _ _ (hasNoOps_pGet rfl rfl)) rfl rfl rfl) rfl)) rfl)))) (liftQFree_cka_of_hasNoOps _ _ _ (exprHasNoOps_of_badOp_zero I₁ _ (by auto_ast)))) rfl))
                   fun ρ5 hp5 => by
                     rcases ρ5 with _ | ⟨sc0, _ | ⟨_, _ | ⟨s1, _ | ⟨tup0, _⟩⟩⟩⟩; have hsCap : GsC (k + 1) s1 := hp5.1.1.2.mono (Nat.le_succ k)
                     refine ⟨?_, fun hc hhc => by injection hhc with hhc; subst hhc; exact hp5.2.2⟩
-                    dsimp only [ckaAuxBundle, esMk, cRecordE, cGsMk, cGsSt, pSet, Expr.v0, Expr.v2, Expr.v3, compilePureAuxExpr, mapVarAux, Expr.eval, envGet_zero, envGet_succ, GsCap]
-                    cases tup0.2.1; exact ⟨hp5.2.1, hsCap.2⟩; exact ⟨hsCap.1, hp5.2.1⟩)))))))
+                    change GsC (k + 1) (Ev (esMk (cRecordE _ _ _ _ _ _ _) _ _) _).1
+                    rw [eval_esMk_fst]; dsimp only [GsCap]; rw [eval_cRecordE_fst]
+                    dsimp only [ckaAuxBundle, Expr.v0, Expr.v2, Expr.v3, compilePureAuxExpr, mapVarAux, Expr.eval, envGet_zero, envGet_succ]
+                    by_cases hb : (tup0.2.1 : Bool) = true
+                    · simp only [hb, ↓reduceIte]; exact ⟨hsCap.1, hp5.2.1⟩
+                    · simp only [hb]; exact ⟨hp5.2.1, hsCap.2⟩)))))))
 
 private theorem deliverEC_gpost {wCap k : ℕ} (hHk : HooksTightOK (idOf := idOf) (B0 := B0) (A := A) sampMacro queryMacro hk wCap)
     (L maxSkip : ℕ) (cfg : ConfigEC CkaO) {Γ'} (esE : Expr CkaO Γ' (esTy VpT hsT)) (argE : Expr CkaO Γ' (.prod .bool (CkaHdrCtTy ℓ Pt)))
@@ -1500,7 +1823,7 @@ private theorem deliverEC_gpost {wCap k : ℕ} (hHk : HooksTightOK (idOf := idOf
   refine gpB (gpR (liftQFree_pair hesQF hargQF) (Post := fun _ tup => GsC k tup.1.1 ∧ tup.2.2.2.2.1.1.length ≤ wCap) hPre)
     (gpI (gpR rfl fun ρ1 hp1 => by peel ρ1 1; exact ⟨hp1.2.1.mono (Nat.le_succ k), fun _ _ _ _ _ h => by cases h⟩)
       (gpOt (gpR rfl fun ρ1 hp1 => by peel ρ1 1; exact ⟨hp1.2.1.mono (Nat.le_succ k), fun _ _ _ _ _ h => by cases h⟩)
-        (gpB (vRecvC_gpost sampMacro queryMacro hk hHk _ _ _ _ _ _ rfl rfl rfl (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) rfl rfl fun ρ2 hp2 => by peel ρ2 2; exact ⟨hp2.2.1.pGet_vpCap _, hp2.2.2⟩)
+        (gpB (vRecvC_gpost sampMacro queryMacro hk hHk _ _ _ _ _ _ rfl rfl rfl (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_pGet rfl rfl)) rfl rfl fun ρ2 hp2 => by peel ρ2 2; exact ⟨hp2.2.1.pGet_vpCap _, hp2.2.2⟩)
           (gpO2 (a := mapTy (S₁ := Fig8CkaSig ℓ Pt) (fSortCKA ℓ Pt) (.prod VpT (.prod .nat (.prod .nat (.base .msg)))))
             (Qa := fun _ stim => VpC (k + 1) stim.1 ∧ stim.2.2.2.1.2.1.length + optBytesLen stim.2.2.2.1.2.2.2 ≤ wCap + 8) rfl
             (fun ρ3 stim hp3 hstim => by peel ρ3 1; exact hp3.2 stim.1 stim.2.1 stim.2.2.1 stim.2.2.2 hstim)
@@ -1509,7 +1832,7 @@ private theorem deliverEC_gpost {wCap k : ℕ} (hHk : HooksTightOK (idOf := idOf
               rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨tup0, _⟩⟩⟩⟩; have hs0 : GsC (k + 1) tup0.1.1 := hp4.1.2.1.mono (Nat.le_succ k)
               refine ⟨?_, fun _ _ _ _ _ h hr => by injection h with h; subst h; cases hr⟩
               dsimp only [ckaAuxBundle, esMk, esG, cGsSetWin, cGsMk, cGsSt, Expr.v0, Expr.v3, Expr.v4, compilePureAuxExpr, mapVarAux, expr_eval_ite, Expr.eval, envGet_zero, envGet_succ]; exact gsCap_ite_of_both _ hs0 hs0) ?_))))
-  exact gpB (commitEC_gpost sampMacro queryMacro hk hHk L _ _ _ _ _ _ rfl rfl rfl (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) rfl rfl fun ρ5 hp5 => by
+  exact gpB (commitEC_gpost sampMacro queryMacro hk hHk L _ _ _ _ _ _ rfl rfl rfl (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_pGet rfl rfl)) rfl rfl fun ρ5 hp5 => by
         peel ρ5 5; dsimp only [ckaAuxBundle, esSetH, esMk, esG, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, compilePureAuxExpr, mapVarAux, Expr.eval, envGet_zero, envGet_succ, envHd_cons, envTl_cons] at hp5 ⊢; exact ⟨hp5.1.1.2.1, hp5.1.1.2.1, hp5.2.1⟩)
     (GPost.liftReC_caseOpt (Qa := fun _ s_acc => GsC (k + 1) s_acc) (gpEq _ rfl fun _ _ => rfl) (fun ρ6 s_acc hp6 hs => by peel ρ6 1; exact hp6.2.2 s_acc hs)
       (gpR rfl fun ρ6 hp6 => by peel ρ6 1; exact ⟨hp6.1.2.1, fun _ _ _ _ _ h => by cases h⟩)
@@ -1517,7 +1840,7 @@ private theorem deliverEC_gpost {wCap k : ℕ} (hHk : HooksTightOK (idOf := idOf
         (Qa := fun _ (opt : Option (smRrT (.prod (lpubT (ℓ := ℓ) (Pt := Pt)) (PlainT (ℓ := ℓ) (Pt := Pt)))).denote) =>
           ∃ x, opt = some x ∧ ∀ ep idx mo mOut, x = .inr (ep, idx, mo) → mo = some mOut → mOut.1.2.1.length + optBytesLen mOut.1.2.2.2 ≤ wCap + 8)
         (Qb := fun _ (esOut : (mapTy (S₁ := Fig8CkaSig ℓ Pt) (fSortCKA ℓ Pt) (esTy VpT hsT)).denote) => GsC (k + 1) esOut.1)
-        (gpEs (gpEq _ (by exact liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl)
+        (gpEs (gpEq _ (by exact liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (exprHasNoOps_of_badOp_zero I₁ _ (by auto_ast)))
           (Post := fun _ (rr : (smRrT (.prod (lpubT (ℓ := ℓ) (Pt := Pt)) (PlainT (ℓ := ℓ) (Pt := Pt)))).denote) => ∀ ep idx mo mOut, rr = .inr (ep, idx, mo) → mo = some mOut → mOut.1.2.1.length + optBytesLen mOut.1.2.2.2 ≤ wCap + 8)
           fun ρ7 hp7 ep idx mo mOut hrr hmo => by
             dsimp only [ckaAuxBundle, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v5, Expr.v6, compilePureAuxExpr, mapVarAux, expr_eval_ite, Expr.eval] at hrr
@@ -1527,7 +1850,7 @@ private theorem deliverEC_gpost {wCap k : ℕ} (hHk : HooksTightOK (idOf := idOf
             · intro hmo; injection hmo with hmo; subst hmo; exact hp7.1.1.2.2))
         (GPost.liftReE_letE (Qa := fun _ (eg : (mapTy (S₁ := Fig8CkaSig ℓ Pt) (fSortCKA ℓ Pt) (.prod (esTy VpT hsT) (cGsTy VpT))).denote) => True ∧ GsC (k + 1) eg.2)
           (gpEp (Qa := fun _ _ => True) (Qb := fun _ g0 => GsC (k + 1) g0) gpT
-            (GPost.liftReE_ite gpT (gpEq _ (by exact liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) fun ρ7 hp7 => by
+            (GPost.liftReE_ite gpT (gpEq _ (by exact liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_cGsSetWin rfl rfl)) fun ρ7 hp7 => by
                 rcases ρ7 with _ | ⟨s_acc, _⟩; have hsAcc : GsC (k + 1) s_acc := hp7.1.2
                 dsimp only [ckaAuxBundle, cGsSetWin, cGsMk, cGsSt, Expr.v0, compilePureAuxExpr, mapVarAux, Expr.eval, envGet_zero, GsCap] at hsAcc ⊢; exact hsAcc)
               (gpEq _ rfl fun ρ7 hp7 => by peel ρ7 1; exact hp7.1.2)))
@@ -1544,21 +1867,23 @@ private theorem injectEC_gpost {wCap k : ℕ} (hHk : HooksTightOK (idOf := idOf)
   dsimp only [injectEC, compilePureAuxComp]
   refine gpB (gpR (liftQFree_pair hesQF hargQF) (Post := fun _ tup => GsC k tup.1.1 ∧ tup.2.2.2.2.1.1.length ≤ wCap) hPre)
     (gpI (gpR rfl fun ρ1 hp1 => by peel ρ1 1; exact ⟨hp1.2.1.mono (Nat.le_succ k), fun _ _ _ _ _ h => by cases h⟩)
-      (gpB (vRecvC_gpost sampMacro queryMacro hk hHk _ _ _ _ _ _ rfl rfl rfl (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) rfl rfl fun ρ1 hp1 => by peel ρ1 1; exact ⟨hp1.2.1.pGet_vpCap _, hp1.2.2⟩)
+      (gpB (vRecvC_gpost sampMacro queryMacro hk hHk _ _ _ _ _ _ rfl rfl rfl (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_pGet rfl rfl)) rfl rfl fun ρ1 hp1 => by peel ρ1 1; exact ⟨hp1.2.1.pGet_vpCap _, hp1.2.2⟩)
         (gpO2 (a := mapTy (S₁ := Fig8CkaSig ℓ Pt) (fSortCKA ℓ Pt) (.prod VpT (.prod .nat (.prod .nat (.base .msg)))))
           (Qa := fun _ stim => VpC (k + 1) stim.1 ∧ stim.2.2.2.1.2.1.length + optBytesLen stim.2.2.2.1.2.2.2 ≤ wCap + 8) rfl
           (fun ρ2 stim hp2 hstim => by peel ρ2 1; exact hp2.2 stim.1 stim.2.1 stim.2.2.1 stim.2.2.2 hstim)
           (gpR rfl fun ρ2 hp2 => by peel ρ2 2; exact ⟨hp2.1.2.1.mono (Nat.le_succ k), fun _ _ _ _ _ h => by cases h⟩)
           (gpR rfl fun ρ3 hp3 => by peel ρ3 3; exact ⟨hp3.1.2.1.mono (Nat.le_succ k), fun _ _ _ _ _ h hr => by injection h with h; subst h; cases hr⟩)
           (gpI (gpR rfl fun ρ4 hp4 => by peel ρ4 4; exact ⟨hp4.1.1.2.1.mono (Nat.le_succ k), fun _ _ _ _ _ h hr => by injection h with h; subst h; cases hr⟩)
-            (gpI (gpB (commitEC_gpost sampMacro queryMacro hk hHk L _ _ _ _ _ _ rfl rfl rfl (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) rfl (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) fun ρ4 hp5 => by peel ρ4 4; exact ⟨hp5.1.1.2.1, hp5.1.1.2.1, hp5.2.1⟩)
+            (gpI (gpB (commitEC_gpost sampMacro queryMacro hk hHk L _ _ _ _ _ _ rfl rfl rfl (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_pGet rfl rfl)) rfl (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) fun ρ4 hp5 => by peel ρ4 4; exact ⟨hp5.1.1.2.1, hp5.1.1.2.1, hp5.2.1⟩)
                 (gpO (Qa := fun _ s_acc => GsC (k + 1) s_acc) rfl (fun ρ6 s_acc hp6 hs => by peel ρ6 1; exact hp6.2.2 s_acc hs)
                   (gpR rfl fun ρ6 hp6 => by peel ρ6 1; exact ⟨hp6.1.2.1, fun _ _ _ _ _ h => by cases h⟩)
                   (gpR rfl fun ρ7 hp7 => by rcases ρ7 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, _⟩, _⟩⟩⟩; refine ⟨hp7.2, fun rr ep idx mo mOut h1 h2 h3 => ?_⟩; injection h1 with h1; subst h1; injection h2 with h2; rcases h2 with ⟨rfl, rfl, rfl⟩; injection h3 with h3; subst h3; exact hp7.1.1.2.2)))
               (gpR (by
                   have hinj := hcfgInj (Γ' := .prod VpT (.prod .nat (.prod .nat (.base .msg))) :: .opt (.prod VpT (.prod .nat (.prod .nat (.base .msg)))) :: .prod (.opt (.opt (.prod VpT (.prod .nat (.prod .nat (.base .msg)))))) hsT :: .prod (esTy VpT hsT) (.prod .bool (CkaHdrCtTy ℓ Pt)) :: Γ') (.fst (.snd (.var .zero))) rfl
-                  dsimp only [LiftQFree, Fig8CkaSig, esSetG, esSetH, esMk, esG, esH, esAbort, cGsSetWin, cGsMk, cGsSt, cGsB, cGsWin, cGsEpoch, cGsIdx, cGsTL, cGsTrans, cGsChall, cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs, Expr.v0, Expr.v1, Expr.v2, Expr.v3, compilePureAuxExpr, liftReX, inlOpsE, qFree] at hinj ⊢
-                  simp only [hinj, Bool.and_self])
+                  dsimp only [esSetG, compilePureAuxExpr]
+                  exact liftQFree_pair rfl (liftQFree_letE (liftQFree_pair rfl (liftQFree_ite hinj
+                    (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_cGsSetWin rfl rfl)) rfl))
+                    (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_esMk rfl rfl rfl))))
                 (fun ρ5 hp5 => by
                   rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨tup0, _⟩⟩⟩⟩; have hs0 := hp5.1.1.2.1.mono (Nat.le_succ k)
                   refine ⟨?_, fun _ _ _ _ _ h hr => by injection h with h; subst h; cases hr⟩
@@ -1579,12 +1904,12 @@ private theorem corrEC_gpost {wCap k : ℕ} (hHk : HooksTightOK (idOf := idOf) (
   refine gpB (gpR (liftQFree_pair hesQF hpQF) (Post := fun _ tup => GsC k tup.1.1) hPre)
     (gpI (gpR rfl fun ρ1 hp1 => by peel ρ1 1; exact ⟨hp1.2.mono (Nat.le_succ k), fun _ h => by cases h⟩)
       (gpI (gpR rfl fun ρ2 hp2 => by peel ρ2 1; exact ⟨hp2.2.mono (Nat.le_succ k), fun _ h => by cases h⟩)
-        (gpB (hHk.2.2.2.2 k _ _ _ _ (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) _ fun ρ2 hp2 => by peel ρ2 1; exact hp2.2.pGet_vpCap _)
+        (gpB (hHk.2.2.2.2 k _ _ _ _ (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_pGet rfl rfl)) _ fun ρ2 hp2 => by peel ρ2 1; exact hp2.2.pGet_vpCap _)
           (gpO (a := mapTy (S₁ := Fig8CkaSig ℓ Pt) (fSortCKA ℓ Pt) (CkaPsTy ℓ Pt))
             (Qa := fun _ st => st.2.2.2.2.2.2 ≤ k ∧ VrSum st.2.2.2.2.2.2 st.2.2.2.1 ≤ k * maxForwardJumps) rfl
             (fun ρ3 st hp3 hst => by peel ρ3 1; exact hp3.2 st hst)
             (gpR rfl fun ρ3 hp3 => by peel ρ3 2; exact ⟨hp3.1.1.2.mono (Nat.le_succ k), fun _ h => by cases h⟩)
-            (gpR (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) fun ρ4 hp4 => by
+            (gpR (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (by dsimp only [exprHasNoOps, AutoSessFig8FsDynSessOK.exprHasNoOps]; rw [hasNoOps_esMk (hasNoOps_cAfterCorrE_poly I₁ _ rfl rfl) rfl rfl]; rfl)) fun ρ4 hp4 => by
               dsimp only [esMk, compilePureAuxExpr, Expr.eval]
               exact ⟨gsCap_cAfterCorrE sampMacro queryMacro L _ _ ρ4 (by peel ρ4 3; exact hp4.1.1.2.mono (Nat.le_succ k)),
                 fun st0 hst0 => by peel ρ4 1; injection hst0 with hst0; subst hst0; exact hp4.2⟩)))))
@@ -1781,7 +2106,7 @@ private theorem cka_commit_gpost {k : ℕ} (Δcka : ℕ) (mo : Mode) {hsT : Ty (
   refine gpB (gpEp gpT (gpEp gpT (gpEp gpT (gpEq _ hnewQF (Post := fun _ x => VpCap (γvT := .opt (.base .γ)) (svT := .base .sig) k x) hP))))
     (gpI (gpB gpT (gpOt (gpR rfl fun _ _ _ h => by cases h)
         (gpI (gpB gpT (gpOt (gpR rfl fun _ _ _ h => by cases h)
-            (gpR (by dsimp only [vpSetΓ, vpMk, vpId, vpRoot, vpVS, vpVR, vpTcur, vpTcurNat, Expr.v0, Expr.v1, Expr.v2, Expr.v3, compilePureAuxExpr, LiftQFree, liftReX, inlOpsE, qFree]; rfl)
+            (gpR (liftQFree_of_hasNoOps C K Dh encPt encT decT lam _ (compilePureAuxExpr_hasNoOps CkaM _ (by dsimp only [exprHasNoOps, AutoSessFig8FsDynSessOK.exprHasNoOps]; rw [hasNoOps_vpSetΓ rfl rfl]; rfl)))
               fun ρ5 hp5 new' hnew' => by peel ρ5 5; dsimp only [vpSetΓ, vpMk, vpId, vpRoot, vpVS, vpVR, vpTcur, vpTcurNat, Expr.v0, Expr.v1, Expr.v2, Expr.v3, compilePureAuxExpr, mapVarAux, Expr.eval, envGet_zero, envGet_succ] at hnew'; injection hnew' with hnew'; subst hnew'; exact hp5.1.1.2.2.2.2)))
           (gpR rfl fun ρ3 hp3 new' hnew' => by peel ρ3 3; dsimp only [Expr.v0, Expr.v1, Expr.v2, compilePureAuxExpr, mapVarAux, Expr.eval, envGet_zero, envGet_succ] at hnew'; injection hnew' with hnew'; subst hnew'; exact hp3.1.2.2.2.2))))
       (gpR rfl fun ρ1 hp1 new' hnew' => by peel ρ1 1; dsimp only [Expr.v0, compilePureAuxExpr, mapVarAux, Expr.eval, envGet_zero] at hnew'; injection hnew' with hnew'; subst hnew'; exact hp1.2.2.2.2))
@@ -2027,7 +2352,7 @@ private theorem bucketAuthArmMatch_gpost {qep' : ℕ} (hkDone : kDone < q) (tL :
           refine gpB gpT (gpI (gpR (liftQFree_pair rfl (hmkSt_qf _ _ rfl)) fun ρ6 hp6 => by
               refine ⟨?_, CsmrTightOK.of_tr fun _ h => by cases h⟩; dsimp only [compilePureAuxExpr, Expr.eval]; rw [hmkSt_eval]
               dsimp only [ckaAuxBundle, v5, v4, v3, v2, v1, compilePureAuxExpr, mapVarAux, Expr.eval]; simp only [envGet_succ_eq_tl, envGet_zero_eq_hd]; exact (hPre _ hp6.1.1.1.1.1).1.mono (Nat.le_succ kDone))
-            (gpO (Qa := fun _ s1 => GsC kDone s1) (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl)
+            (gpO (Qa := fun _ s1 => GsC kDone s1) (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_cEpMgmtE I₁ _ _ rfl rfl rfl))
               (fun ρ6 s1 hp6 hs1 => by
                 let trA : Ty (Fig8CkaSig ℓ Pt) := .prod .bool (.prod (.base .msg) (.opt (.base .ccoins)))
                 let chA : Ty (Fig8CkaSig ℓ Pt) := .prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins))))
@@ -2038,18 +2363,21 @@ private theorem bucketAuthArmMatch_gpost {qep' : ℕ} (hkDone : kDone < q) (tL :
               (gpR (liftQFree_pair rfl (hmkSt_qf _ _ rfl)) fun ρ6 hp6 => by
                 refine ⟨?_, CsmrTightOK.of_tr fun _ h => by cases h⟩; dsimp only [compilePureAuxExpr, Expr.eval]; rw [hmkSt_eval]
                 dsimp only [ckaAuxBundle, v5, v4, v3, v2, v1, compilePureAuxExpr, mapVarAux, Expr.eval]; simp only [envGet_succ_eq_tl, envGet_zero_eq_hd]; exact (hPre _ hp6.1.1.1.1.1.1).1.mono (Nat.le_succ kDone))
-              (gpB (vSendC_gpost sampMacro queryMacro hk hans hHk _ _ _ _ _ _ _ rfl rfl rfl (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) rfl rfl rfl fun ρ7 hp7 => by peel ρ7 2; exact hp7.2.pGet_vpCap _)
+              (gpB (vSendC_gpost sampMacro queryMacro hk hans hHk _ _ _ _ _ _ _ rfl rfl rfl (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_pGet rfl rfl)) rfl rfl rfl fun ρ7 hp7 => by peel ρ7 2; exact hp7.2.pGet_vpCap _)
                 (gpO (a := mapTy (S₁ := Fig8CkaSig ℓ Pt) (fSortCKA ℓ Pt) (.prod VpT (CkaHdrCtTy ℓ Pt)))
                   (Qa := fun _ sc => VpCap (γvT := γvT) (svT := svT) (kDone + 1) sc.1 ∧ sc.2.2.2.1.1.length ≤ sessOpByteCap ℓ) rfl (fun ρ8 sc hp8 hsc => by peel ρ8 1; exact hp8.2 sc.1 sc.2 hsc)
                   (gpR (liftQFree_pair rfl (hmkSt_qf _ _ rfl)) fun ρ8 hp8 => by
                     refine ⟨?_, CsmrTightOK.of_tr fun _ h => by cases h⟩; dsimp only [compilePureAuxExpr, Expr.eval]; rw [hmkSt_eval]
                     dsimp only [ckaAuxBundle, esMk, esG, v7, v6, v5, v4, v3, v2, v1, compilePureAuxExpr, mapVarAux, Expr.eval]; simp only [envGet_succ_eq_tl, envGet_zero_eq_hd]; exact (hPre _ hp8.1.1.1.1.1.1.1.1).1.mono (Nat.le_succ kDone))
-                  (gpR (liftQFree_pair rfl (hmkSt_qf _ _ (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl))) fun ρ9 hp9 => by
+                  (gpR (liftQFree_pair rfl (hmkSt_qf _ _ (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_esMk (hasNoOps_cRecordE I₁ _ _ rfl rfl rfl (by dsimp only [exprHasNoOps, AutoSessFig8FsDynSessOK.exprHasNoOps]; rw [hasNoOps_pGet rfl rfl, hasNoOps_pGet rfl rfl]; rfl) rfl) rfl rfl)))) fun ρ9 hp9 => by
                     have hsCap : GsC (kDone + 1) (envHd (envTl (envTl ρ9))) := hp9.1.1.2.mono (Nat.le_succ kDone)
                     refine ⟨?_, CsmrTightOK.of_tr fun hc h => by dsimp only [ckaAuxBundle, compilePureAuxExpr, mapVarAux, Expr.eval] at h; simp only [envGet_zero_eq_hd] at h; injection h with h; subst h; exact hp9.2.2⟩
                     dsimp only [compilePureAuxExpr, Expr.eval]; rw [hmkSt_eval]
-                    dsimp only [ckaAuxBundle, esMk, cRecordE, cGsMk, cGsSt, pSet, Expr.v0, compilePureAuxExpr, mapVarAux, Expr.eval, envGet_zero, GsCap]; simp only [envGet_succ_eq_tl, envGet_zero_eq_hd]
-                    cases (envHd (envTl (envTl (envTl ρ9)))).1; exact ⟨hp9.2.1, hsCap.2⟩; exact ⟨hsCap.1, hp9.2.1⟩)))))
+                    rw [eval_esMk_fst]; dsimp only [GsCap]; rw [eval_cRecordE_fst]
+                    dsimp only [ckaAuxBundle, Expr.v0, compilePureAuxExpr, mapVarAux, Expr.eval, envGet_zero]; simp only [envGet_succ_eq_tl, envGet_zero_eq_hd]
+                    by_cases hb : ((envHd (envTl (envTl (envTl ρ9)))).1 : Bool) = true
+                    · simp only [hb, ↓reduceIte]; exact ⟨hsCap.1, hp9.2.1⟩
+                    · simp only [hb]; exact ⟨hp9.2.1, hsCap.2⟩)))))
         · dsimp only [compilePureAuxComp]
           exact gpR (liftQFree_pair rfl (hmkSt_qf _ _ rfl)) fun ρ5 hp5 => by
             refine ⟨?_, CsmrTightOK.of_ch fun _ h => by cases h⟩; dsimp only [compilePureAuxExpr, Expr.eval]; rw [hmkSt_eval]
@@ -2070,7 +2398,7 @@ private theorem bucketAuthArmMatch_gpost {qep' : ℕ} (hkDone : kDone < q) (tL :
     exact gpI (gpR (liftQFree_pair rfl (hmkSt_qf _ _ rfl)) fun ρ2 hp2 => by
         refine ⟨?_, CsmrTightOK.of_cr fun _ h => by cases h⟩; dsimp only [compilePureAuxExpr, Expr.eval]; rw [hmkSt_eval]
         dsimp only [ckaAuxBundle, v1, compilePureAuxExpr, mapVarAux, Expr.eval]; simp only [envGet_succ_eq_tl, envGet_zero_eq_hd]; exact (hPre _ hp2.1).1.mono (Nat.le_succ kDone))
-      (gpB (hHk.2.2.2.2 kDone _ _ _ _ (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl) _ fun ρ2 hp2 => by
+      (gpB (hHk.2.2.2.2 kDone _ _ _ _ (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_pGet rfl rfl)) _ fun ρ2 hp2 => by
           dsimp only [ckaAuxBundle, pGet, cGsSt, esG, v1, Expr.v0, Expr.v1, compilePureAuxExpr, mapVarAux, Expr.eval]; simp only [envGet_succ_eq_tl, envGet_zero_eq_hd]; exact (hPre _ hp2.1).1.pGet_vpCap _)
         (gpO (a := mapTy (S₁ := Fig8CkaSig ℓ Pt) (fSortCKA ℓ Pt) (CkaPsTy ℓ Pt))
           (Qa := fun _ st => st.2.2.2.2.2.2 ≤ kDone ∧ vrCostSum (fun rs : (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote => rs.2.2.length) st.2.2.2.2.2.2 st.2.2.2.1 ≤ kDone * maxForwardJumps) rfl
@@ -2078,8 +2406,8 @@ private theorem bucketAuthArmMatch_gpost {qep' : ℕ} (hkDone : kDone < q) (tL :
           (gpR (liftQFree_pair rfl (hmkSt_qf _ _ rfl)) fun ρ3 hp3 => by
             refine ⟨?_, CsmrTightOK.of_cr fun _ h => by cases h⟩; dsimp only [compilePureAuxExpr, Expr.eval]; rw [hmkSt_eval]
             dsimp only [ckaAuxBundle, esMk, esG, v2, v1, compilePureAuxExpr, mapVarAux, Expr.eval]; simp only [envGet_succ_eq_tl, envGet_zero_eq_hd]; exact (hPre _ hp3.1.1.1).1.mono (Nat.le_succ kDone))
-          (gpR (liftQFree_pair rfl (hmkSt_qf _ _ (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ rfl))) fun ρ4 hp4 => by
-            dsimp only [compilePureAuxExpr, Expr.eval]; rw [hmkSt_eval]; dsimp only [esMk, compilePureAuxExpr, Expr.eval]
+          (gpR (liftQFree_pair rfl (hmkSt_qf _ _ (liftQFree_cka_of_hasNoOps sampMacro queryMacro _ (hasNoOps_esMk (hasNoOps_cAfterCorrE_poly I₁ _ rfl rfl) rfl rfl)))) fun ρ4 hp4 => by
+            dsimp only [compilePureAuxExpr, Expr.eval]; rw [hmkSt_eval, eval_esMk_fst]
             exact ⟨gsCap_cAfterCorrE sampMacro queryMacro (q + 1) _ _ ρ4 (by dsimp only [ckaAuxBundle, esG, v3, v2, v1, compilePureAuxExpr, mapVarAux, Expr.eval]; simp only [envGet_succ_eq_tl, envGet_zero_eq_hd]; exact (hPre _ hp4.1.1.1).1.mono (Nat.le_succ kDone)),
               CsmrTightOK.of_cr fun st h => by dsimp only [ckaAuxBundle, compilePureAuxExpr, mapVarAux, Expr.eval] at h; simp only [envGet_zero_eq_hd] at h; injection h with h; subst h; exact ⟨hp4.2.1.trans (Nat.le_of_lt hkDone), hp4.2.2.trans (Nat.mul_le_mul_right _ (Nat.le_of_lt hkDone))⟩⟩)))
 

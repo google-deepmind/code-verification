@@ -835,6 +835,14 @@ private theorem ite_bool_le {a b M : ℕ} (c : Bool) (ha : a ≤ M) (hb : b ≤ 
   cases c <;> assumption
 
 omit [SampleableType Pt] in
+private theorem exprFitsW_mMk_updateCorrs {w : ℕ} {Δ : List (Ty sSig)}
+    {s2 : Expr aSessOps Δ (simMirT ℓ Pt)} {c : Expr aSessOps Δ (.prod .bool .nat)} {ρ : Env Δ}
+    (hs2 : exprFitsW w sEnc s2 ρ) (hc : exprFitsW w sEnc c ρ)
+    (hlen : (s2.eval ρ).2.2.2.2.2.2.2.2.2.2.length + 1 < 2 ^ w) :
+    exprFitsW w sEnc (mMk (mB s2) (mWin s2) (mEpoch s2) (mIdx s2) (mTL s2) (mTrans s2) (mChall s2)
+      (mComp s2) (mMaxAcc s2) (mLeaks s2) (.cons c (mCorrs s2))) ρ :=
+  ⟨hs2, hs2, hs2, hs2, hs2, hs2, hs2, hs2, hs2, hs2, ⟨hc, hs2, hlen⟩⟩
+
 theorem mAfterCorrFastE_fitsW {j : ℕ}
  (hw64 : 64 ≤ w)
  (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32) (hj : j < q)
@@ -846,6 +854,7 @@ theorem mAfterCorrFastE_fitsW {j : ℕ}
  (hpFit : exprFitsW w (sEnc) pE ρ)
  (hmir : SatE (simMirT ℓ Pt) (simMirShp ℓ q j) (sE.eval ρ)) :
     exprFitsW w (sEnc) (mAfterCorrFastE q sE pE) ρ := by
+  let _ := ‹SampleableType Pt›
   have h10 : Fits w 10 := fits_of_lt64 hw64 (by norm_num)
   have hqFits : Fits w q := fits_of_lt64 hw64 (by omega)
   have hq10 : Fits w (q + 10) := fits_of_lt64 hw64 (by omega)
@@ -895,7 +904,8 @@ theorem mAfterCorrFastE_fitsW {j : ℕ}
       exact ⟨⟨hs1Fit, hmaxFit⟩, exprFitsW_of_noOpArithCons sEnc h10 (maxOptE (mTL (.fst .v0)) (.snd .v0)) (by unfold maxOptE maxN CryptoGames.SM.leN mTL; dsimp only [exprNoOpArithCons]; repeat' first | refine ⟨?_, ?_⟩ | exact trivial) _,
         trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, ⟨trivial, trivial, hleaksL⟩, trivial⟩
     have hpGetFit : exprFitsW w sEnc (pGet (mEpoch s0') (.snd .v1)) (.cons comp' ρm) := exprFitsW_of_noOpArithCons sEnc h10 _ (by unfold s0' pGet mEpoch; dsimp only [exprNoOpArithCons]; repeat' first | refine ⟨?_, ?_⟩ | exact trivial) _
-    exact ⟨hs2Fit, hs2Fit, hs2Fit, hs2Fit, hs2Fit, hs2Fit, hs2Fit, hs2Fit, hs2Fit, hs2Fit, ⟨⟨trivial, hpGetFit⟩, hs2Fit, hcorrsL⟩⟩
+    have hs2Corrs : (s2.eval (.cons comp' ρm)).2.2.2.2.2.2.2.2.2.2.length + 1 < 2 ^ w := hcorrsL
+    exact exprFitsW_mMk_updateCorrs hs2Fit ⟨trivial, hpGetFit⟩ hs2Corrs
 
 omit [SampleableType Pt] in
 theorem mAfterCorrFastE_sat {j : ℕ}
@@ -2169,21 +2179,30 @@ local notation "SatE" => Sat (aEnc ℓ Pt)
 local notation "sSig" => atomicSig ℓ Pt
 local notation "sEnc" => aEnc ℓ Pt
 
+private theorem natCap_le_succ (j : ℕ) : natCap j ≤ natCap (j + 1) :=
+  Nat.add_le_add_left (Nat.mul_le_mul_right 25010 (Nat.le_succ j)) (2 ^ 60)
+
+private theorem natCap_add_one_le_succ (j : ℕ) : natCap j + 1 ≤ natCap (j + 1) := by
+  dsimp only [natCap]; rw [Nat.succ_mul, Nat.add_assoc]
+  exact Nat.add_le_add_left (Nat.add_le_add_left (by decide) _) _
+
 omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem fig8StShp_mono_mid (q j : ℕ) :
     Shp.Le (fig8StT (ℓ := ℓ) (Pt := Pt)) (keptShp q j).1 (fig8StMidShp q j) := by
-  have hnc : natCap j ≤ natCap (j + 1) := by dsimp only [natCap]; omega
-  exact ⟨trivial, ⟨le_rfl, le_rfl⟩, ⟨⟨le_rfl, le_rfl⟩, le_rfl⟩,
-    ⟨⟨le_rfl, le_rfl⟩, le_rfl, le_rfl, le_rfl, ⟨le_rfl, le_rfl⟩⟩,
-    ⟨⟨le_rfl, le_rfl⟩, ⟨le_rfl, le_rfl⟩⟩, ⟨le_rfl, le_rfl⟩, hnc⟩
+  have hnc : natCap j ≤ natCap (j + 1) := natCap_le_succ j
+  dsimp only [keptShp, fig8StMidShp, Shp.Le]
+  exact ⟨trivial, ⟨Nat.le_refl _, Nat.le_refl _⟩, ⟨⟨Nat.le_refl _, Nat.le_refl _⟩, Nat.le_refl _⟩,
+    ⟨⟨Nat.le_refl _, Nat.le_refl _⟩, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, ⟨Nat.le_refl _, Nat.le_refl _⟩⟩,
+    ⟨⟨Nat.le_refl _, Nat.le_refl _⟩, ⟨Nat.le_refl _, Nat.le_refl _⟩⟩, ⟨Nat.le_refl _, Nat.le_refl _⟩, hnc⟩
 
 omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem fig8StMidShp_mono_succ (q j : ℕ) :
     Shp.Le (fig8StT (ℓ := ℓ) (Pt := Pt)) (fig8StMidShp q j) (keptShp q (j + 1)).1 := by
-  have hnc : natCap j ≤ natCap (j + 1) := by dsimp only [natCap]; omega
-  exact ⟨trivial, ⟨le_rfl, le_rfl⟩, ⟨⟨le_rfl, le_rfl⟩, hnc⟩,
-    ⟨⟨le_rfl, le_rfl⟩, hnc, le_rfl, hnc, ⟨le_rfl, le_rfl⟩⟩,
-    ⟨⟨le_rfl, le_rfl⟩, ⟨le_rfl, le_rfl⟩⟩, ⟨le_rfl, le_rfl⟩, le_rfl⟩
+  have hnc : natCap j ≤ natCap (j + 1) := natCap_le_succ j
+  dsimp only [keptShp, fig8StMidShp, Shp.Le]
+  exact ⟨trivial, ⟨Nat.le_refl _, Nat.le_refl _⟩, ⟨⟨Nat.le_refl _, Nat.le_refl _⟩, hnc⟩,
+    ⟨⟨Nat.le_refl _, Nat.le_refl _⟩, hnc, Nat.le_refl _, hnc, ⟨Nat.le_refl _, Nat.le_refl _⟩⟩,
+    ⟨⟨Nat.le_refl _, Nat.le_refl _⟩, ⟨Nat.le_refl _, Nat.le_refl _⟩⟩, ⟨Nat.le_refl _, Nat.le_refl _⟩, Nat.le_refl _⟩
 
 private theorem sendsInPlus1_poly_sessOK
  (hw64 : 64 ≤ w)
@@ -2258,12 +2277,14 @@ theorem fig8SendStepAtomicE_none_poly_sessOK {q j : ℕ}
     refine SessOK.ret A _ (fun ρP hpP _ => ?_) (fun ρP hpP _ => ?_) (fun ρP _ _ => by rw [exprWork_of_exprNoOp _ _ rfl ρP])
     · have htc1 : Fits w ((envHd (envTl (envTl ρP))).1.2.2.2.2.2.2 + 1) :=
         fits_of_lt64 hw64 (lt_trans (Nat.add_lt_add_right (lt_of_le_of_lt hpP.1.1.2.1.2.2.2.2.2.2 hncjLt62) 1) (by norm_num))
-      simp only [f8Mk, f8Id, f8VR, f8Tcur, Expr.v0, Expr.v1, Expr.v2, exprFitsW, Expr.eval, env_get_succ_tl, env_get_zero_hd]
+      dsimp only [f8Mk, f8Id, f8VR, f8Tcur, Expr.v0, Expr.v1, Expr.v2, exprFitsW, Expr.eval]
+      simp only [env_get_succ_tl, env_get_zero_hd]
       exact ⟨trivial, trivial, ⟨trivial, Nat.two_pow_pos w⟩, trivial, trivial, trivial, ⟨trivial, fits_of_lt64 hw64 (by norm_num), htc1⟩⟩
     · have htc0 : (envHd (envTl (envTl ρP))).1.2.2.2.2.2.2 ≤ natCap j := hpP.1.1.2.1.2.2.2.2.2.2
       have htcLe : (envHd (envTl (envTl ρP))).1.2.2.2.2.2.2 + 1 ≤ natCap (j + 1) :=
-        (Nat.add_le_add_right htc0 1).trans (by dsimp only [natCap]; omega)
-      simp only [f8Mk, f8Id, f8VR, f8Tcur, Expr.v0, Expr.v1, Expr.v2, Expr.eval, env_get_succ_tl, env_get_zero_hd]
+        (Nat.add_le_add_right htc0 1).trans (natCap_add_one_le_succ j)
+      dsimp only [f8Mk, f8Id, f8VR, f8Tcur, Expr.v0, Expr.v1, Expr.v2, Expr.eval]
+      simp only [env_get_succ_tl, env_get_zero_hd]
       exact ⟨trivial, hpP.2.1, ⟨hpP.2.2, Nat.zero_le _⟩, hpP.1.1.2.1.2.2.2.1, hpP.1.2.1, hpP.1.2.2.1, htcLe⟩
   have hS1True : SOKw A (WD16 (by omega) qc) P₀ _ (fun _ s1 => SatE (fig8StT (ℓ := ℓ) (Pt := Pt)) (fig8StMidShp q j) s1) (2 ^ 26) :=
     (liftSessReE_letE_sessOK (t := fig8StT (ℓ := ℓ) (Pt := Pt)) (Qb := fun _ s1 => SatE (fig8StT (ℓ := ℓ) (Pt := Pt)) (fig8StMidShp q j) s1)
@@ -2500,7 +2521,8 @@ theorem mEpMgmtE_poly_sessOK {qep q j : ℕ}
       let ρL := Env.cons (t := .prod (simMirT ℓ Pt) .nat) (s0v, (if p0v then s0v.2.2.1.2 else s0v.2.2.1.1) + 1) ρ₀
       have hmaxOptF : exprFitsW w sEnc (maxOptE (mTL (.fst (.v0 (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)))) (.snd .v0)) ρL :=
         exprFitsW_of_noOpArithCons sEnc h10 _ (exprNoOpArithCons_of_B rfl) ρL
-      simp only [mLeakE, eLet, mMk, mB, mWin, mEpoch, mIdx, mTL, mTrans, mChall, mComp, mMaxAcc, mLeaks, mCorrs, Expr.v0, exprFitsW, Expr.eval, env_get_zero, ρ₀]
+      dsimp only [mLeakE, eLet, mMk, mB, mWin, mEpoch, mIdx, mTL, mTrans, mChall, mComp, mMaxAcc, mLeaks, mCorrs, Expr.v0, exprFitsW, Expr.eval, ρ₀]
+      simp only [env_get_zero]
       exact ⟨⟨trivial, hepNextExprF⟩, hmaxOptF, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
         ⟨trivial, trivial, fits_of_lt64 hw64 (lt_of_le_of_lt (Nat.add_le_add_right hmir.2.2.2.2.2.2.2.2.2.1.1 1) hlcLt63)⟩, trivial⟩
     let sLeaked := (Expr.ite (.and (.snd (.snd (.v0 (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)))) (.not (mSafeChE (.fst .v0) (.fst (.snd .v0)))))
@@ -2510,8 +2532,7 @@ theorem mEpMgmtE_poly_sessOK {qep q j : ℕ}
     let ρ₁ := Env.cons (t := simMirT ℓ Pt) sLeaked ρ₀
     have hpSetEp1F : exprFitsW w sEnc (pSet (mEpoch (.v0 (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam))) (.fst (.snd .v1)) (.add (pGet (mEpoch .v0) (.fst (.snd .v1))) (.nat 1))) ρ₁ :=
       ⟨⟨trivial, trivial, ⟨exprFitsW_of_noOpArithCons sEnc h10 _ (exprNoOpArithCons_of_B rfl) ρ₁, fits_of_lt64 hw64 (by norm_num), by
-        have hpEq : (pGet (mEpoch (.v0 (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam))) (.fst (.snd .v1))).eval ρ₁ = (if p0v then sLeaked.2.2.1.2 else sLeaked.2.2.1.1) := by
-          simp only [pGet, mEpoch, Expr.eval, Expr.v0, Expr.v1, env_get_zero, env_get_succ, ρ₁, ρ₀]; rfl
+        have hpEq : (pGet (mEpoch (.v0 (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam))) (.fst (.snd .v1))).eval ρ₁ = (if p0v then sLeaked.2.2.1.2 else sLeaked.2.2.1.1) := rfl
         change Fits w ((pGet (mEpoch .v0) (.fst (.snd .v1))).eval ρ₁ + 1); rw [hpEq, hsLeakedEp]; exact hepNextF⟩⟩,
        exprFitsW_ite_sd trivial (fun _ => ⟨trivial, trivial⟩) (fun _ => ⟨trivial, trivial⟩)⟩
     exact ⟨exprFitsW_ite_sd ⟨trivial, hsafe0F⟩ (fun _ => hleakF) (fun _ => trivial), trivial, trivial, hpSetEp1F,
@@ -2529,18 +2550,18 @@ theorem mEpMgmtE_poly_sessOK {qep q j : ℕ}
         have hepNLe : (if p0v then s0v.2.2.1.2 else s0v.2.2.1.1) + 1 ≤ natCap j + 1 := by
           cases p0v; exact Nat.add_le_add_right hmir.2.2.1.1 1; exact Nat.add_le_add_right hmir.2.2.1.2 1
         have hEpUp : SatE (.prod .nat .nat) (natCap j + 1, natCap j + 1) (if pE.eval ρ = true then ((sE.eval ρ).2.2.1.1, (if pE.eval ρ = true then (sE.eval ρ).2.2.1.2 else (sE.eval ρ).2.2.1.1) + 1) else ((if pE.eval ρ = true then (sE.eval ρ).2.2.1.2 else (sE.eval ρ).2.2.1.1) + 1, (sE.eval ρ).2.2.1.2)) := by
-          by_cases hp0 : pE.eval ρ = true <;> simp only [hp0, Bool.false_eq_true, ↓reduceIte]
-          · exact ⟨hmir.2.2.1.1.trans (Nat.le_succ _), Nat.add_le_add_right hmir.2.2.1.2 1⟩
+          cases pE.eval ρ <;> simp only [Bool.false_eq_true, ↓reduceIte]
           · exact ⟨Nat.add_le_add_right hmir.2.2.1.1 1, hmir.2.2.1.2.trans (Nat.le_succ _)⟩
+          · exact ⟨hmir.2.2.1.1.trans (Nat.le_succ _), Nat.add_le_add_right hmir.2.2.1.2 1⟩
         have hIdxUp : SatE (.prod .nat .nat) (natCap j, natCap j) (if pE.eval ρ = true then ((sE.eval ρ).2.2.2.1.1, 0) else (0, (sE.eval ρ).2.2.2.1.2)) := by
-          by_cases hp0 : pE.eval ρ = true <;> simp only [hp0, Bool.false_eq_true, ↓reduceIte]
-          · exact ⟨hmir.2.2.2.1.1, Nat.zero_le _⟩
+          cases pE.eval ρ <;> simp only [Bool.false_eq_true, ↓reduceIte]
           · exact ⟨Nat.zero_le _, hmir.2.2.2.1.2⟩
+          · exact ⟨hmir.2.2.2.1.1, Nat.zero_le _⟩
         by_cases hlk : (badE.eval ρ && !(mSafeChE v0E.fst v0E.snd.fst).eval ρ₀) = true
         · dsimp only [v0E, ρ₀, s0v, p0v] at hlk; simp only [hlk, ↓reduceIte] at hs1; injection hs1 with hs1'; subst hs1'
           have htlSat : ∀ v, (sE.eval ρ).2.2.2.2.1 = some v → v ≤ natCap j := fun v hv => by have := hmir.2.2.2.2.1; rw [hv] at this; exact this
-          simp only [mLeakE, maxOptE, maxN, CryptoGames.SM.leN, mMk, mB, mWin, mEpoch, mIdx, mTL, mTrans, mChall, mComp, mMaxAcc, mLeaks, mCorrs, pSet, pGet, eLet, Expr.eval, Expr.v0, Expr.v1, env_get_zero, env_get_succ]
-          dsimp only [simMirMidShp, Sat]
+          dsimp only [mLeakE, maxOptE, maxN, CryptoGames.SM.leN, mMk, mB, mWin, mEpoch, mIdx, mTL, mTrans, mChall, mComp, mMaxAcc, mLeaks, mCorrs, pSet, pGet, eLet, Expr.eval, Expr.v0, Expr.v1, simMirMidShp, Sat]
+          simp only [env_get_zero, env_get_succ]
           refine ⟨trivial, trivial, hEpUp, hIdxUp, ?_, hmir.2.2.2.2.2.1, hmir.2.2.2.2.2.2.1, hmir.2.2.2.2.2.2.2.1, hmir.2.2.2.2.2.2.2.2.1,
             ⟨Nat.add_le_add_right hmir.2.2.2.2.2.2.2.2.2.1.1 1, fun l hl => by
               rcases List.mem_cons.mp hl with rfl | hm
@@ -2553,7 +2574,8 @@ theorem mEpMgmtE_poly_sessOK {qep q j : ℕ}
           | none => exact hepNLe
           | some v => exact ite_bool_le _ hepNLe ((htlSat v htl).trans (Nat.le_succ _))
         · dsimp only [v0E, ρ₀, s0v, p0v] at hlk; simp only [hlk, Bool.false_eq_true, ↓reduceIte] at hs1; injection hs1 with hs1'; subst hs1'
-          simp only [mMk, mB, mWin, mEpoch, mIdx, mTL, mTrans, mChall, mComp, mMaxAcc, mLeaks, mCorrs, pSet, pGet, Expr.eval, Expr.v0, env_get_zero, env_get_succ]
+          dsimp only [mMk, mB, mWin, mEpoch, mIdx, mTL, mTrans, mChall, mComp, mMaxAcc, mLeaks, mCorrs, pSet, pGet, Expr.eval, Expr.v0]
+          simp only [env_get_zero, env_get_succ]
           exact ⟨trivial, trivial, hEpUp, hIdxUp,
             by have hv := hmir.2.2.2.2.1; cases htl : s0v.2.2.2.2.1 with | none => exact trivial | some v => rw [htl] at hv; exact hv.trans (Nat.le_succ _),
             hmir.2.2.2.2.2.1, hmir.2.2.2.2.2.2.1, hmir.2.2.2.2.2.2.2.1, hmir.2.2.2.2.2.2.2.2.1,

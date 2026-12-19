@@ -43,6 +43,7 @@ import LibsignalBinary.Proofs.Protocol.AutoArm64W1S7Defs
 import LibsignalBinary.Proofs.Protocol.VDecV2Base
 import LibsignalBinary.Proofs.Protocol.ProtoVDecCommon
 import GeneratedLean.ProtocolAtoms
+meta import Lean
 
 /-!
 # `SessionRecord::deserialize` Top-Level Proofs (`P055`, `Protocol.SessionRecord6`)
@@ -177,6 +178,119 @@ open GeneratedLean.VDec.SessionRecordDeserDecomp (
 
 attribute [local irreducible] sessDeserSubStack chainMergeSubStack
 
+private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin || h.isConstOf ``BitVec
+
+private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
+  let ty := ty.cleanupAnnotations
+  let h := ty.getAppFn
+  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
+     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
+    let args := ty.getAppArgs
+    args.size >= 1 && isNatLikeType args[0]!
+  else if h.isConstOf ``Not then
+    let args := ty.getAppArgs
+    args.size == 1 && isArithProp args[0]!
+  else if h.isConstOf ``And || h.isConstOf ``Or then
+    let args := ty.getAppArgs
+    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
+  else false
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  if (← Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.refl; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
+  let g ← if isFalseGoal then pure g else do
+    let some g' ← g.falseOrByContra | return
+    pure g'
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    let mut negFVar? : Option Lean.FVarId := none
+    if !isFalseGoal then
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        negFVar? := some decl.fvarId
+    let mut cands : Array (Lean.Expr × Lean.FVarIdSet × Bool) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if some decl.fvarId == negFVar? then continue
+      let ty ← Lean.instantiateMVars decl.type
+      if !(← Lean.Meta.isProp ty) then continue
+      if !isArithProp ty then continue
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      let isAnd := ty.cleanupAnnotations.getAppFn.isConstOf ``And
+      cands := cands.push (decl.toExpr, fvs, !isAnd)
+    if let some negFVar := negFVar? then
+      let negExpr := Lean.mkFVar negFVar
+      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+      if (← tryFacts [negExpr]) then return
+      let seed0 := (Lean.collectFVars {} negTy).fvarSet
+      let mut t1a : Array Lean.Expr := #[negExpr]
+      let mut t1b : Array Lean.Expr := #[negExpr]
+      let mut fvs1 := seed0
+      for (e, fvs, nonAnd) in cands do
+        if fvarsOverlap fvs seed0 then
+          t1b := t1b.push e
+          if nonAnd then t1a := t1a.push e
+          fvs1 := fvs.foldl (init := fvs1) fun acc fv => acc.insert fv
+      if t1a.size > 1 && (← tryFacts t1a.toList) then return
+      if t1b.size > t1a.size && (← tryFacts t1b.toList) then return
+      let mut t2 : Array Lean.Expr := #[negExpr]
+      for (e, fvs, _) in cands do
+        if fvarsOverlap fvs fvs1 then
+          t2 := t2.push e
+      if t2.size > t1b.size && (← tryFacts t2.toList) then return
+      let mut t3 : Array Lean.Expr := #[negExpr]
+      for (e, _, _) in cands do
+        t3 := t3.push e
+      if (← tryFacts t3.toList) then return
+    else
+      let mut t3 : Array Lean.Expr := #[]
+      for (e, _, _) in cands do
+        t3 := t3.push e
+      if t3.size > 0 && (← tryFacts t3.toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    let prf ← Lean.instantiateMVars g'
+    g.assign prf
+
+local elab "pm_omega" : tactic => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+
+private theorem bv64_ofNat_succ_sub_one (n : Nat) :
+    BitVec.ofNat 64 (n + 1) - 1#64 = BitVec.ofNat 64 n := by
+  rw [BitVec.ofNat_add, BitVec.sub_eq_add_neg, BitVec.add_assoc,
+      show (1#64 + -1#64) = 0#64 from rfl, BitVec.add_zero]
+
+private theorem bv64_mul_24 (n : Nat) :
+    BitVec.ofNat 64 n * 24#64 = BitVec.ofNat 64 (24 * n) := by
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.toNat_mul, Nat.mul_comm]
+
 /-! ## 1. `P055` Call Setup, `Mod16` Lift Bridge, Helpers, & Shared Context -/
 
 private abbrev p055Cfg (pl : LinkPlacement) (mcs : Nat) : VDec.V2.CallCfg :=
@@ -198,6 +312,24 @@ local macro "wp_steps_off_once" : tactic => `(tactic| (
   (try rw [p055_off_1800]); (try rw [p055_off_1032]); wp_steps))
 
 local macro "wp_steps_off" : tactic => `(tactic| (wp_steps; wp_steps_off_once; wp_steps_off_once))
+
+private theorem p055_le_pow64 {k : Nat} (h : k ≤ 10000 := by decide) : k ≤ 2 ^ 64 := by omega
+
+local macro "p055_close_uninit_split" : tactic => `(tactic| (
+  try simp only [← AtomSep.sepConj_assoc, Nat.reduceAdd]
+  repeat' (
+    rw [ProtoVDecCommon.uninit_join_eq
+      (by first | (rw [BitVec.add_assoc]; rfl) | rfl)
+      (by exact p055_le_pow64 (by decide))]
+    try simp only [Nat.reduceAdd])))
+
+private theorem p055_u_split (p : BitVec 64) (m n : Nat) (h : m + n ≤ 10000 := by decide) :
+    ptsToUninit p (m + n) ⊢ ptsToUninit p m ∗ ptsToUninit (p + BitVec.ofNat 64 m) n :=
+  u_split p m n (p055_le_pow64 h)
+
+private theorem p055_u_join (p : BitVec 64) (m n : Nat) (h : m + n ≤ 10000 := by decide) :
+    (ptsToUninit p m ∗ ptsToUninit (p + BitVec.ofNat 64 m) n) ⊢ ptsToUninit p (m + n) :=
+  u_join p m n (p055_le_pow64 h)
 
 set_option hygiene false in
 local macro "p055_memcpy" hpl:term:max hrt:term:max bs:ident hlen:term:max dst:term:max src:term:max
@@ -231,7 +363,7 @@ local macro "p055_call_err_from" kb:term:max pa:term:max sa:term:max hb48:term:m
     stack (dsimp only [prostDecodeErrorFromCallSpec]; exact stk_from m)
   dsimp only [prostDecodeErrorFromCallSpec]
   iSplitL [h48 hheap]
-  · iSplit; · exact ⟨rfl, $hb48, $hlen48, by omega, by omega⟩
+  · iSplit; · exact ⟨rfl, $hb48, $hlen48, by pm_omega, by pm_omega⟩
     iFrame
   iIntros %errBox [h48 [herr hheap]]))
 
@@ -260,7 +392,7 @@ private theorem p055_lift_v2_mod16 {onExit : ProcessOutcome → Prop} {pl : Link
   have hchkShape : VDec.V2.checkFnCallSpecShape sessionRecordDeserMachCFG sessionRecordDeserHints
       sessionRecordDeserIR gs2 g0 = true := by decide +kernel
   have hnonnull := FrameLayout.allAllocasNonNull_withMaxCalleeStack sessionRecordDeserHints.layout
-    (mcs := sessDeserSubStack m) (by have := (sessDeserSubStack_bounds m).2.1; omega)
+    (mcs := sessDeserSubStack m) (by have := (sessDeserSubStack_bounds m).2.1; pm_omega)
   unfold VDec.V2.checkFnCallSpecShape at hchkShape
   simp only [Bool.and_eq_true, beq_iff_eq] at hchkShape
   rcases hchkShape with ⟨⟨⟨⟨hall64, _⟩, _⟩, _⟩, hentry⟩
@@ -319,7 +451,7 @@ private theorem p055_lift_v2_mod16 {onExit : ProcessOutcome → Prop} {pl : Link
       hbridge
       (fun sp0 hv hc hs hva =>
         ⟨fun i sz hi => ⟨(VDec.Lift.allocaBaseOf_nonNull hv hnonnull hc hi).2, hva i sz hi⟩,
-          VDec.Lift.allocaBaseOf_mod16 hv (by omega) hs⟩)
+          VDec.Lift.allocaBaseOf_mod16 hv (by pm_omega) hs⟩)
       hirOk (fun _ => VDec.V2.v2CalleeEnv_calleeAddrOk)
     rw [hentry0, BitVec.add_zero] at habi; rw [AbiCallOk.def_iff] at habi ⊢
     intro rb cap hsp hcap
@@ -331,9 +463,9 @@ private theorem bv64_add_off_le {p : BitVec 64} {off len tot : Nat}
     (hp : p.toNat + tot ≤ 2 ^ 64) (h : off + len ≤ tot) :
     (p + BitVec.ofNat 64 off).toNat + len ≤ 2 ^ 64 := by
   by_cases h0 : len = 0
-  · subst h0; have := (p + BitVec.ofNat 64 off).isLt; omega
+  · subst h0; have := (p + BitVec.ofNat 64 off).isLt; pm_omega
   · have := p.isLt
-    rw [BitVec.toNat_add, ofNat64_toNat (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+    rw [BitVec.toNat_add, ofNat64_toNat (by pm_omega), Nat.mod_eq_of_lt (by pm_omega)]; pm_omega
 
 private theorem p055_ab0_off_bound {ab : AllocaId → BitVec 64}
     (hab : AllocaBaseBoundsMod16Ok [1808] [0] ab) {off len : Nat} (hle : off + len ≤ 1808) :
@@ -350,9 +482,9 @@ private theorem p055_ab0_1040_props {ab : AllocaId → BitVec 64}
   have hva : Arm64.USER_VA_LIMIT < 2 ^ 64 := by decide
   have hbd := (hab.toBoundsOk 0 1808 rfl).2
   have hadd : (ab 0 + 1040#64).toNat = (ab 0).toNat + 1040 := by
-    rw [BitVec.toNat_add, show (1040#64 : BitVec 64).toNat = 1040 from rfl, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_add, show (1040#64 : BitVec 64).toNat = 1040 from rfl, Nat.mod_eq_of_lt (by pm_omega)]
   exact ⟨fun hz => by have := congrArg BitVec.toNat hz; rw [hadd] at this; simp at this,
-    by omega, by omega, by omega, by omega⟩
+    by pm_omega, by pm_omega, by pm_omega, by pm_omega⟩
 
 private theorem cst250_bytes_eq :
     cst16_off250Atom.bytes = leBytes128 (word128OfBytesLE cst16_off250Atom.bytes 0) := by decide
@@ -372,14 +504,14 @@ private theorem p055_pack_cursor {ab0 dataPtr : BitVec 64} {cur : List (BitVec 8
      ptsTo (ab0 + 1032#64) .full (leBytes64 (BitVec.ofNat 64 cur.length))) ⊢
     ProstBufCursorOwn (ab0 + 1776#64) (ab0 + 1024#64) dataPtr cur := by
   dsimp only [ProstBufCursorOwn, ptsToU64]
-  rw [show (ab0 + 1024#64) + 8#64 = ab0 + 1032#64 by bv_omega]
+  rw [show (ab0 + 1024#64) + 8#64 = ab0 + 1032#64 by rw [BitVec.add_assoc]; rfl]
   iStart as [a [b d]]; iSplit; · exact ⟨h1776, h1024, hbnd⟩
   iFrame
 
 private theorem p055_forget_slice16 (ab0 w0 w1 : BitVec 64) :
     (ptsTo (ab0 + 1024#64) .full (leBytes64 w0) ∗ ptsTo (ab0 + 1032#64) .full (leBytes64 w1)) ⊢
       |==> ptsToUninit (ab0 + 1024#64) 16 := by
-  rw [show ab0 + 1032#64 = (ab0 + 1024#64) + 8#64 by bv_omega]
+  rw [show ab0 + 1032#64 = (ab0 + 1024#64) + 8#64 by rw [BitVec.add_assoc]; rfl]
   exact forget_u64_pair (ab0 + 1024#64) w0 w1
 
 private theorem p055_forget_u368_24 (ab0 w0 w1 : BitVec 64) {bs8 : List (BitVec 8)} (h8 : bs8.length = 8) :
@@ -391,7 +523,7 @@ private theorem p055_forget_u368_24 (ab0 w0 w1 : BitVec 64) {bs8 : List (BitVec 
   iMod (forget_u64 _ _) with [h1] as u1
   iMod (forget_ptsTo h8) with [h2] as u2
   iModIntro
-  iApply (Entails.of_eq (by close_uninit_split :
+  iApply (Entails.of_eq (by p055_close_uninit_split :
     (ptsToUninit (ab0 + 1408#64) 8 ∗ ptsToUninit (ab0 + 1416#64) 8 ∗
       ptsToUninit (ab0 + 1424#64) 8 ∗ ptsToUninit (ab0 + 1432#64) 344) = ptsToUninit (ab0 + 1408#64) 368))
   iFrame
@@ -409,7 +541,7 @@ private theorem p055_pack_rec_some (blk : BitVec 64 → Nat → SepProp) (ab0 : 
     (RustVecVecU8Own blk (ab0 + 1040#64) .full prev ∗ SessionStructureOwn blk (ab0 + 1064#64) .full sd) ⊢
     SessionRecordRawOwn blk (ab0 + 1040#64) .full prev (some sd) := by
   dsimp only [SessionRecordRawOwn, OptSessionStructureOwn]
-  rw [show (ab0 + 1040#64) + 0x18#64 = ab0 + 1064#64 by bv_omega]
+  rw [show (ab0 + 1040#64) + 0x18#64 = ab0 + 1064#64 by rw [BitVec.add_assoc]; rfl]
   iStart as [x0 x1]; iSplit; · exact h1040
   iFrame
 
@@ -430,7 +562,7 @@ private theorem p055_pack_ss_from_li (blk : BitVec 64 → Nat → SepProp) (p cB
   iSplit; · exact hp344
   iSplitR [x4]; swap; · iExact x4
   have hli := pack_rustVecU8Src (block := blk) (ptr := p) (bufPtr := cBuf)
-    (dq := .full) (cap := cCap) (bs := sd.localIdentityPublic) ⟨by omega, hcLe, hc63, hcNe, hcBnd⟩
+    (dq := .full) (cap := cCap) (bs := sd.localIdentityPublic) ⟨by pm_omega, hcLe, hc63, hcNe, hcBnd⟩
   simp only [↓reduceIte, ptsToU64] at hli; iApply (hli); iFrame
 
 private structure P055Ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -539,7 +671,7 @@ private abbrev P055Ctx.tag2State (pCap : Nat) (pBuf : BitVec 64)
     ptsToUninit c.sretPtr 368 ∗ ptsTo c.slicePtr c.dqSlice c.bs ∗ R.Heap pa sa)
 
 private theorem P055Ctx.hbs_cap : c.bs.length ≤ PROTO_LEN_CAP := by
-  have := c.hbs_fc; unfold FILE_CAP at this; unfold PROTO_LEN_CAP; omega
+  have := c.hbs_fc; unfold FILE_CAP at this; unfold PROTO_LEN_CAP; pm_omega
 private theorem P055Ctx.hbs64 : c.bs.length < 2 ^ 64 := proto_cap_lt64 c.hbs_cap
 private theorem P055Ctx.ab0_off {off len : Nat} (hle : off + len ≤ 1808) :
     (c.ab 0 + BitVec.ofNat 64 off).toNat + len ≤ 2 ^ 64 := p055_ab0_off_bound c.hab hle
@@ -565,7 +697,7 @@ private theorem stk_growR : 112 + Nat.max 64 m.reallocStackNeed ≤ sessDeserSub
 private theorem stk_dropSS : 128 + m.freeStackNeed ≤ sessDeserSubStack m :=
   (sessDeserSubStack_bounds m).2.2.2.2.2.2.2.2.2.2.2.2.1
 private theorem stk_dropErr : 32 + m.freeStackNeed ≤ sessDeserSubStack m := by
-  have := (sessDeserSubStack_bounds m).2.2.2.2.2.2.2.2.2.2.2.2.2.1; omega
+  have := (sessDeserSubStack_bounds m).2.2.2.2.2.2.2.2.2.2.2.2.2.1; pm_omega
 private theorem stk_free : m.freeStackNeed ≤ sessDeserSubStack m :=
   (sessDeserSubStack_bounds m).2.2.2.2.2.2.2.2.2.2.2.2.2.2
 end P055StkBounds
@@ -578,37 +710,37 @@ local macro "p055_apply" e:term : tactic => `(tactic| (iApply ($e); p055_unfold;
 
 set_option hygiene false in
 local macro "p055_pack_cur" hbndV:ident : tactic => `(tactic| (
-  iDestruct (p055_pack_cursor (c.ab0_off (off := 1776) (len := 8) (by omega))
-    (c.ab0_off (off := 1024) (len := 16) (by omega)) $hbndV) with [hbp hs0 hs1] as hcur))
+  iDestruct (p055_pack_cursor (c.ab0_off (off := 1776) (len := 8) (by pm_omega))
+    (c.ab0_off (off := 1024) (len := 16) (by pm_omega)) $hbndV) with [hbp hs0 hs1] as hcur))
 
 set_option hygiene false in
 local macro "p055_tier0_err" tier:num boxV:ident : tactic => `(tactic| (
   iDestruct (R.exit_err_from_tier (t := 0) (errPIn := paCur - R.err72P) (errSIn := saCur - R.err72S)
-    (by decide) (by omega) (by omega)) with [hheap] as ⟨%paE, %saE, %hpaE, hheap⟩
+    (by decide) (by pm_omega) (by pm_omega)) with [hheap] as ⟨%paE, %saE, %hpaE, hheap⟩
   obtain ⟨hpaE, hsaE⟩ := hpaE
   iDestruct (prostDecodeErrLe_of_err0 m.Block $tier $boxV) with [herr] as herr))
 
 -- Shared proof for prost's `decode_varint_slice` into `ab0+1408` (`b41`, `b31`, `b6`).
 set_option hygiene false in
 local macro "p055_lo_step" v32:term:max hv:term:max : tactic => `(tactic| (
-  rw [show (c.ab 0 + 1408#64) + 8#64 = c.ab 0 + 1416#64 by bv_omega,
-      show (c.ab 0 + 1408#64) + 16#64 = c.ab 0 + 1424#64 by bv_omega]
+  rw [show (c.ab 0 + 1408#64) + 8#64 = c.ab 0 + 1416#64 by rw [BitVec.add_assoc]; rfl,
+      show (c.ab 0 + 1408#64) + 16#64 = c.ab 0 + 1424#64 by rw [BitVec.add_assoc]; rfl]
   dsimp only [ptsToU64]
   iDestruct (Entails.of_eq (ptsToU64_lo_split (c.ab 0 + 1408#64) $v32 $hv)) with [h1408] as [h1408lo h1408hi]
   wp_steps
-  try rw [show c.ab 0 + BitVec.ofNat 64 (1408 + 4) = (c.ab 0 + 1408#64) + 4#64 by bv_omega]
+  try rw [show c.ab 0 + BitVec.ofNat 64 (1408 + 4) = (c.ab 0 + 1408#64) + 4#64 by rw [BitVec.add_assoc]; rfl]
   iDestruct (Entails.of_eq (ptsToU64_lo_split (c.ab 0 + 1408#64) $v32 $hv).symm) with [h1408lo h1408hi] as h1408))
 
 set_option hygiene false in
 local macro "p055_adv_1024_step" : tactic => `(tactic| (
-  wp_steps; wp_jump; rw [show c.ab 0 + 1032#64 = (c.ab 0 + 1024#64) + 8#64 by bv_omega]
+  wp_steps; wp_jump; rw [show c.ab 0 + 1032#64 = (c.ab 0 + 1024#64) + 8#64 by rw [BitVec.add_assoc]; rfl]
   generalize h1024 : c.ab 0 + 1024#64 = p1024; wp_steps; wp_jump; subst h1024))
 
 set_option hygiene false in
 local macro "p055_varint_slice" curV:ident hne:ident hle:ident hdrop:ident
     is85:ident tier:num currV:term:max hstep_some:tactic hcont_some:tactic : tactic => `(tactic| (
-  iDestruct (u_split (c.ab 0 + 1408#64) 24 344) with [ha1408] as [h1408_24 h1432]
-  rw [show (c.ab 0 + 1408#64) + 24#64 = c.ab 0 + 1432#64 by bv_omega]
+  iDestruct (p055_u_split (c.ab 0 + 1408#64) 24 344) with [ha1408] as [h1408_24 h1432]
+  rw [show (c.ab 0 + 1408#64) + 24#64 = c.ab 0 + 1432#64 by rw [BitVec.add_assoc]; rfl]
   iDestruct (Entails.rfl) with [ha0 ha16 hrec h1432 hbp hs0 hs1 ha1784 hsret] as hfr
   wp_steps
   v2_call_c (sessDeserSubStack m) 11 g3 g0
@@ -619,7 +751,7 @@ local macro "p055_varint_slice" curV:ident hne:ident hle:ident hdrop:ident
   dsimp only [uSubDecodeVarintSliceSpec]
   iSplitL [h1408_24 hslice hheap]
   · iSplit; · exact ⟨rfl, rfl, rfl, ⟨$hne, hcond⟩, $hle, $hdrop, c.hbs_cap,
-      c.ab0_off (off := 1408) (len := 24) (by omega), c.hbnd, herrP_le, herrS_le⟩
+      c.ab0_off (off := 1408) (len := 24) (by pm_omega), c.hbnd, herrP_le, herrS_le⟩
     iFrame
   iIntros hdvPost
   iDestruct hfr as [ha0 ha16 hrec h1432 hbp hs0 hs1 ha1784 hsret]
@@ -633,27 +765,27 @@ local macro "p055_varint_slice" curV:ident hne:ident hle:ident hdrop:ident
     wp_branch hb0; swap; · exfalso; simp at hb0
     p055_tier0_err $tier errBox; iMod (p055_forget_slice16 (c.ab 0) _ _) with [hs0 hs1] as ha1024
     p055_apply (p055_b85_88_ok c $is85 errBox pad8 prev $currV paE saE hpad8 hres_n
-      (by simp only [Bool.false_eq_true, ↓reduceIte]; omega)
-      (by simp only [Bool.false_eq_true, ↓reduceIte]; omega))
+      (by simp only [Bool.false_eq_true, ↓reduceIte]; pm_omega)
+      (by simp only [Bool.false_eq_true, ↓reduceIte]; pm_omega))
   | some p =>
     rcases p with ⟨vOut, curNext⟩; dsimp only
     iDestruct hdvPost as [h1408 [h1416 [h1424 [hslice hheap]]]]
     obtain ⟨_, hcurN_lt, hcurN_drop1⟩ := decodeVarint_len_drop hdv
-    have hcurN_le : curNext.length ≤ c.bs.length := by omega
+    have hcurN_le : curNext.length ≤ c.bs.length := by pm_omega
     have hcurN_drop : curNext = c.bs.drop (c.bs.length - curNext.length) :=
-      (drop_chain $hle $hdrop (by omega) hcurN_drop1).2
+      (drop_chain $hle $hdrop (by pm_omega) hcurN_drop1).2
     p055_lo_step 0#32 (Or.inl rfl)
     wp_branch hb0; · exfalso; simp at hb0
     wp_steps_off
     wp_branch hcc
     · exfalso
-      have hlt := bv64_lt_of_cc (by have := c.hbs64; omega) hcc
-      rw [ofNat64_toNat (by have := c.hbs64; omega)] at hlt; omega
+      have hlt := bv64_lt_of_cc (by have := c.hbs64; pm_omega) hcc
+      rw [ofNat64_toNat (by have := c.hbs64; pm_omega)] at hlt; pm_omega
     · $hstep_some
-      rw [show c.bs.length - ($curV).length + (($curV).length - curNext.length) = c.bs.length - curNext.length by omega,
-          cursor_sub_len_eq $curV curNext (by omega) (by have := c.hbs64; omega)]
+      rw [show c.bs.length - ($curV).length + (($curV).length - curNext.length) = c.bs.length - curNext.length by pm_omega,
+          cursor_sub_len_eq $curV curNext (by pm_omega) (by have := c.hbs64; pm_omega)]
       iMod (p055_forget_u368_24 (c.ab 0) _ _ (AtomSep.Pure.leBytes64_length _)) with [h1408 h1416 h1424 h1432] as ha1408
-      have hcurN_bnd := cur_tail_bound c.hbnd (cur := curNext) (by omega)
+      have hcurN_bnd := cur_tail_bound c.hbnd (cur := curNext) (by pm_omega)
       $hcont_some))
 
 -- Shared proof for prost's 3-path varint decoder (`b36`, `b17`, `b2`).
@@ -673,7 +805,7 @@ local macro "p055_varint_3path" hjoin:ident hne:ident hle:ident hdrop:ident hbnd
     · have hge11 : 11 ≤ (b0 :: rest).length := by
         have h' : (10#64 : BitVec 64).toNat < (BitVec.ofNat 64 (b0 :: rest).length).toNat := by
           simpa [AtomSep.conditionHolds_HI_subPState] using hhi10
-        rw [show (10#64 : BitVec 64).toNat = 10 from rfl, ofNat64_toNat (by have := c.hbs64; omega)] at h'; omega
+        rw [show (10#64 : BitVec 64).toNat = 10 from rfl, ofNat64_toNat (by have := c.hbs64; pm_omega)] at h'; pm_omega
       p055_apply ($hjoin (Or.inl hge11))
     · have hlast := ptsTo_focus_cur_last c.slicePtr c.dqSlice c.bs (b0 :: rest) $hne $hle $hdrop c.hbs64
       iDestruct (Entails.of_eq hlast) with [hslice] as [hpreL hlastB]
@@ -683,8 +815,8 @@ local macro "p055_varint_3path" hjoin:ident hne:ident hle:ident hdrop:ident hbnd
         simp only [BitVec.ofNat_add, BitVec.add_assoc]]
       iDestruct (Entails.of_eq hlast.symm) with [hpreL hlastB] as hslice
       wp_branch hlast31
-      · iDestruct (p055_pack_cursor (c.ab0_off (off := 1776) (len := 8) (by omega))
-            (c.ab0_off (off := 1024) (len := 16) (by omega)) $hbndC) with [hbp hs0 hs1] as hcur
+      · iDestruct (p055_pack_cursor (c.ab0_off (off := 1776) (len := 8) (by pm_omega))
+            (c.ab0_off (off := 1024) (len := 16) (by pm_omega)) $hbndC) with [hbp hs0 hs1] as hcur
         iDestruct (Entails.rfl) with [ha0 ha16 hrec ha1408 ha1784 hsret] as hfr
         wp_steps
         v2_call_c (sessDeserSubStack m) 0 g1 g2
@@ -716,56 +848,56 @@ local macro "p055_varint_3path" hjoin:ident hne:ident hle:ident hdrop:ident hbnd
           rw [← sext8_zext32_bit31_eq]; simpa using hlast31
         p055_apply ($hjoin (Or.inr hb7))
   · have hdv := decodeVarint_fast1 (rest := rest) (by simpa using hmsb)
-    have hr_le : rest.length ≤ c.bs.length := by have hle' := $hle; simp only [List.length_cons] at hle'; omega
+    have hr_le : rest.length ≤ c.bs.length := by have hle' := $hle; simp only [List.length_cons] at hle'; pm_omega
     have hr_drop : rest = c.bs.drop (c.bs.length - rest.length) := (drop_chain $hle $hdrop (by simp) (by simp)).2
-    have hr_bnd := cur_tail_bound c.hbnd (cur := rest) (by omega)
+    have hr_bnd := cur_tail_bound c.hbnd (cur := rest) (by pm_omega)
     $hfast_step
     rw [show c.bs.length - (b0 :: rest).length + 1 = c.bs.length - rest.length by
-          have hle' := $hle; simp only [List.length_cons] at hle' ⊢; omega,
+          have hle' := $hle; simp only [List.length_cons] at hle' ⊢; pm_omega,
         show BitVec.ofNat 64 (b0 :: rest).length - 1#64 = BitVec.ofNat 64 rest.length by
-          simp only [List.length_cons, BitVec.ofNat_add]; bv_omega];
+          exact bv64_ofNat_succ_sub_one rest.length];
     $hcont_fast))
 
 -- Shared error-exit helpers for `b66`/`b72` word errors and `decodeKey` validation.
 set_option hygiene false in
 local macro "p055_err_word_u64" is66:ident wVal:term:max kindNum:num currVal:term:max : tactic => `(tactic| (
-  iDestruct (R.exit_err_from_heap (paCur := paCur) (saCur := saCur) (by omega) (by omega))
+  iDestruct (R.exit_err_from_heap (paCur := paCur) (saCur := saCur) (by pm_omega) (by pm_omega))
     with [hheap] as ⟨%paE, %saE, %hpaE, hheap⟩
   obtain ⟨hpaE, hsaE⟩ := hpaE
   iMod (forget_cursor _ _ _ _) with [hcur] as [ha1776 ha1024]
-  iDestruct (Entails.of_eq (by symm; close_uninit_split :
+  iDestruct (Entails.of_eq (by symm; p055_close_uninit_split :
     ptsToUninit (c.ab 0 + 1408#64) 368 = (ptsToUninit (c.ab 0 + 1408#64) 8 ∗
       ptsToUninit (c.ab 0 + 1416#64) 8 ∗ ptsToUninit (c.ab 0 + 1424#64) 32 ∗
       ptsToUninit (c.ab 0 + 1456#64) 320))) with [ha1408] as [h1408 [h1416 [h1424 h1456]]]
   iMaterialize h1424 as ⟨%t32, %ht32, h1424⟩
   wp_steps; wp_jump
-  have hj := ptsTo_join_u64 (c.ab 0 + 1416#64) $wVal t32 (by omega)
-  rw [show (c.ab 0 + 1416#64) + 8#64 = c.ab 0 + 1424#64 by bv_omega] at hj
+  have hj := ptsTo_join_u64 (c.ab 0 + 1416#64) $wVal t32 (by pm_omega)
+  rw [show (c.ab 0 + 1416#64) + 8#64 = c.ab 0 + 1424#64 by rw [BitVec.add_assoc]; rfl] at hj
   iDestruct (Entails.of_eq hj) with [h1416 h1424] as h40
   p055_apply (p055_b66_72_ok c $is66 _ (leBytes64 $wVal ++ t32) prev $currVal paE saE (by simp [ht32])
     (prostKindNonOwning_of_word (leBytes64 $wVal ++ t32) (by simp [ht32]) (k := $kindNum) (by decide) rfl)
-    hres_n (by simp only [Bool.false_eq_true, ↓reduceIte]; omega)
-    (by simp only [Bool.false_eq_true, ↓reduceIte]; omega))))
+    hres_n (by simp only [Bool.false_eq_true, ↓reduceIte]; pm_omega)
+    (by simp only [Bool.false_eq_true, ↓reduceIte]; pm_omega))))
 
 set_option hygiene false in
 local macro "p055_err_word_t40" is66:ident kindNum:num currVal:term:max : tactic => `(tactic| (
-  iDestruct (R.exit_err_from_heap (paCur := paCur) (saCur := saCur) (by omega) (by omega))
+  iDestruct (R.exit_err_from_heap (paCur := paCur) (saCur := saCur) (by pm_omega) (by pm_omega))
     with [hheap] as ⟨%paE, %saE, %hpaE, hheap⟩
   obtain ⟨hpaE, hsaE⟩ := hpaE
-  iDestruct (Entails.of_eq (by symm; close_uninit_split :
+  iDestruct (Entails.of_eq (by symm; p055_close_uninit_split :
     ptsToUninit (c.ab 0 + 1408#64) 368 = (ptsToUninit (c.ab 0 + 1408#64) 8 ∗
       ptsToUninit (c.ab 0 + 1416#64) 40 ∗ ptsToUninit (c.ab 0 + 1456#64) 320)))
     with [ha1408] as [h1408 [h1416 h1456]]
   iMaterialize h1416 as ⟨%t40, %ht40, h1416⟩
   p055_apply (p055_b66_72_ok c $is66 _ t40 prev $currVal paE saE ht40
     (prostKindNonOwning_of_word t40 ht40 (k := $kindNum) (by decide) rfl) hres_n
-    (by simp only [Bool.false_eq_true, ↓reduceIte]; omega)
-    (by simp only [Bool.false_eq_true, ↓reduceIte]; omega))))
+    (by simp only [Bool.false_eq_true, ↓reduceIte]; pm_omega)
+    (by simp only [Bool.false_eq_true, ↓reduceIte]; pm_omega))))
 
 set_option hygiene false in
 local macro "p055_split_wt_1408" : tactic => `(tactic| (
   iMod (forget_cursor _ _ _ _) with [hcur] as [ha1776 ha1024]
-  iDestruct (Entails.of_eq (by symm; close_uninit_split :
+  iDestruct (Entails.of_eq (by symm; p055_close_uninit_split :
     ptsToUninit (c.ab 0 + 1408#64) 368 = (ptsToUninit (c.ab 0 + 1408#64) 8 ∗
       ptsToUninit (c.ab 0 + 1416#64) 1 ∗ ptsToUninit (c.ab 0 + 1417#64) 1 ∗
       ptsToUninit (c.ab 0 + 1418#64) 38 ∗ ptsToUninit (c.ab 0 + 1456#64) 320)))
@@ -833,10 +965,10 @@ private theorem p055_b60_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       (p055RetPost m ab sretPtr slicePtr dqSlice bs physOut slotsOut)
       60 [.i64 cWord, .i64 sretPtr, .i64 (BitVec.ofNat 64 pCap), .i64 pBuf, .i64 (BitVec.ofNat 64 prev.length)]
       (p055TailPost m sretPtr slicePtr dqSlice bs physOut slotsOut) := by
-  have h16 := p055_ab0_off_bound hab (off := 16) (len := 336) (by omega)
-  have h352 := p055_ab0_off_bound hab (off := 352) (len := 336) (by omega)
-  have h688 := p055_ab0_off_bound hab (off := 688) (len := 336) (by omega)
-  have hsret32 := bv64_add_off_le hsret368 (off := 32) (len := 336) (by omega)
+  have h16 := p055_ab0_off_bound hab (off := 16) (len := 336) (by pm_omega)
+  have h352 := p055_ab0_off_bound hab (off := 352) (len := 336) (by pm_omega)
+  have h688 := p055_ab0_off_bound hab (off := 688) (len := 336) (by pm_omega)
+  have hsret32 := bv64_add_off_le hsret368 (off := 32) (len := 336) (by pm_omega)
   have hfinish : ∀ (mid336 : List (BitVec 8)), mid336.length = 336 → (curr = none ∨ mid336 = tail336) →
       (□ ctx ∗ (ptsToUninit (ab 0) 16 ∗ ptsTo (ab 0 + 16#64) .full tail336 ∗
         ptsTo (ab 0 + 352#64) .full mid336 ∗ ptsTo (ab 0 + 688#64) .full tail336 ∗
@@ -847,7 +979,7 @@ private theorem p055_b60_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         62 [.i64 sretPtr, .i64 (BitVec.ofNat 64 pCap), .i64 pBuf, .i64 (BitVec.ofNat 64 prev.length), .i64 cWord]
         (p055TailPost m sretPtr slicePtr dqSlice bs physOut slotsOut) := fun mid336 hmid hcond_mid => by
     iStart as [#hctx [ha0 [ha16 [ha352 [ha688 [ha1024 [hsret [hslice [hheap hF]]]]]]]]]
-    iDestruct (Entails.of_eq (by symm; close_uninit_split :
+    iDestruct (Entails.of_eq (by symm; p055_close_uninit_split :
       ptsToUninit sretPtr 368 = (ptsToUninit sretPtr 16 ∗ ptsToUninit (sretPtr + 16#64) 16 ∗
         ptsToUninit (sretPtr + 32#64) 336))) with [hsret] as [hs0 [hs16 hs32]]
     iDestruct (Entails.rfl) with [ha0 ha16 ha688 ha1024 hslice hheap hF] as hfr
@@ -862,7 +994,7 @@ private theorem p055_b60_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     iMod (forget_ptsTo htail336) with [ha16] as ua16; iMod (forget_ptsTo hmid) with [ha352] as ua352
     iMod (forget_ptsTo htail336) with [ha688] as ua688
     wp_ret_raw
-    iDestruct (Entails.of_eq (by close_uninit_split :
+    iDestruct (Entails.of_eq (by p055_close_uninit_split :
       (ptsToUninit (ab 0) 16 ∗ ptsToUninit (ab 0 + 16#64) 336 ∗ ptsToUninit (ab 0 + 352#64) 336 ∗
         ptsToUninit (ab 0 + 688#64) 336 ∗ ptsToUninit (ab 0 + 1024#64) 784) = ptsToUninit (ab 0) 1808))
       with [ha0 ua16 ua352 ua688 ha1024] as hab0
@@ -913,7 +1045,7 @@ private theorem p055_pack_rec_ok (blk : BitVec 64 → Nat → SepProp) (p pBuf :
   iSplit; · exact hp368
   iSplitR [hc]; swap; · iExact hc
   iExists pCap, pBuf; simp only [↓reduceIte]
-  iSplit; · exact ⟨by omega, hpLe, hp63, hp24c, hpNe, hpAl, hpBnd⟩
+  iSplit; · exact ⟨by pm_omega, hpLe, hp63, hp24c, hpNe, hpAl, hpBnd⟩
   iFrame
 
 private theorem p055_b86_ok
@@ -921,21 +1053,21 @@ private theorem p055_b86_ok
     (hres : sessDec c.bs = some (prev, curr)) (hflP : R.floorP ≤ paCur) (hflS : R.floorS ≤ saCur) :
     (□ ctx ∗ (c.errBase prev curr ∗ ptsToUninit (c.ab 0 + 1408#64) 368 ∗ R.Heap paCur saCur)) ⊢
     c.wp 86 [.i64 c.sretPtr] := by
-  have h16 := c.ab0_off (off := 16) (len := 336) (by omega)
-  have h1072 := c.ab0_off (off := 1072) (len := 336) (by omega)
-  have hsret24_344 := bv64_add_off_le c.hsret368 (off := 24) (len := 344) (by omega)
+  have h16 := c.ab0_off (off := 16) (len := 336) (by pm_omega)
+  have h1072 := c.ab0_off (off := 1072) (len := 336) (by pm_omega)
+  have hsret24_344 := bv64_add_off_le c.hsret368 (off := 24) (len := 344) (by pm_omega)
   p055_unfold
   iStart as [#hctx [[ha0 [ha16 [ha1024 [hrec [ha1776 [ha1784 [hsret hslice]]]]]]] [ha1408 hheap]]]
   iDestruct (R.exit_ok hflP hflS) with [hheap] as ⟨%paE, %saE, %hpaE, hheap⟩; obtain ⟨hpaE, hsaE⟩ := hpaE
   dsimp only [SessionRecordRawOwn, RustVecVecU8Own, ptsToU64]
   iDestruct hrec as [%_h368 [⟨%pCap, %pBuf, %hpPure, hpCap, hpBuf, hpLen, hpRest⟩ hcurr]]
   obtain ⟨_, hpLe, hp63, hp24c, hpNe, hpAl, hpBnd⟩ := hpPure
-  iDestruct (Entails.of_eq (by symm; close_uninit_split :
+  iDestruct (Entails.of_eq (by symm; p055_close_uninit_split :
     ptsToUninit (c.ab 0 + 16#64) 1008 = (ptsToUninit (c.ab 0 + 16#64) 336 ∗
       ptsToUninit (c.ab 0 + 352#64) 336 ∗ ptsToUninit (c.ab 0 + 688#64) 336))) with [ha16] as [ha16 [ha352 ha688]]
-  rw [show (c.ab 0 + 1040#64) + 8#64 = c.ab 0 + 0x418#64 by bv_omega,
-      show (c.ab 0 + 1040#64) + 16#64 = c.ab 0 + 0x420#64 by bv_omega,
-      show (c.ab 0 + 1040#64) + 0x18#64 = c.ab 0 + 0x428#64 by bv_omega]
+  rw [show (c.ab 0 + 1040#64) + 8#64 = c.ab 0 + 0x418#64 by rw [BitVec.add_assoc]; rfl,
+      show (c.ab 0 + 1040#64) + 16#64 = c.ab 0 + 0x420#64 by rw [BitVec.add_assoc]; rfl,
+      show (c.ab 0 + 1040#64) + 0x18#64 = c.ab 0 + 0x428#64 by rw [BitVec.add_assoc]; rfl]
   let hpR_prop : SepProp :=
     if pCap = 0 then emp else RustVecU8SliceOwn m.Block pBuf .full prev ∗
       ptsToUninit (pBuf + BitVec.ofNat 64 (24 * prev.length)) (24 * (pCap - prev.length)) ∗ m.Block pBuf (24 * pCap)
@@ -966,12 +1098,12 @@ private theorem p055_b86_ok
     dsimp only [b86Fixed]
     iDestruct hfix as [ha0 [ha352 [ha688 [ha1024 [ha1408 [ha1776 [ha1784 [hsret [hslice [hheap hpR]]]]]]]]]]
     iMod (forget_ptsTo (AtomSep.Pure.leBytes128_length _)) with [ha0] as ua0
-    rw [show c.ab 0 + 0x418#64 = (c.ab 0 + 1040#64) + 8#64 by bv_omega,
-        show c.ab 0 + 0x420#64 = (c.ab 0 + 1040#64) + 16#64 by bv_omega]
+    rw [show c.ab 0 + 0x418#64 = (c.ab 0 + 1040#64) + 8#64 by rw [BitVec.add_assoc]; rfl,
+        show c.ab 0 + 0x420#64 = (c.ab 0 + 1040#64) + 16#64 by rw [BitVec.add_assoc]; rfl]
     iMod (forget_vec_hdr (c.ab 0 + 1040#64) _ _ _) with [hpCap hpBuf hpLen] as u1040
     iMod (forget_u64 _ _) with [hcW] as u1064; iMod (forget_ptsTo htail336) with [htMem] as u1072
     iMod (forget_u64 _ _) with [ha1776] as u1776
-    iDestruct (Entails.of_eq (by close_uninit_split :
+    iDestruct (Entails.of_eq (by p055_close_uninit_split :
       (ptsToUninit (c.ab 0 + 1024#64) 16 ∗ ptsToUninit (c.ab 0 + 1040#64) 24 ∗
         ptsToUninit (c.ab 0 + 0x428#64) 8 ∗ ptsToUninit (c.ab 0 + 1072#64) 336 ∗
         ptsToUninit (c.ab 0 + 1408#64) 368 ∗ ptsToUninit (c.ab 0 + 1776#64) 8 ∗
@@ -981,7 +1113,7 @@ private theorem p055_b86_ok
       pCap pBuf cWord tail336 (hpR_prop ∗ F_curr) paE saE physOut slotsOut c.hsret368 hres htail336 hpaE hsaE hcw
       (fun mid336 hmid hcm => by
         iStart as [s0 [s8 [s16 [s24 [s32 [hpR hFc]]]]]]
-        rw [show c.sretPtr + BitVec.ofNat 64 (16 + 8) = c.sretPtr + 0x18#64 by bv_omega]
+        rw [show c.sretPtr + BitVec.ofNat 64 (16 + 8) = c.sretPtr + 0x18#64 by rfl]
         iDestruct (hpackC mid336 hmid hcm) with [s24 s32 hFc] as hcOwn
         dsimp only [SessionRecordDeserResultOwn]
         iApply (p055_pack_rec_ok m.Block c.sretPtr pBuf pCap prev curr c.hsret368 hpLe hp63 hp24c hpNe hpAl hpBnd)
@@ -990,10 +1122,10 @@ private theorem p055_b86_ok
   | none =>
     dsimp only [OptSessionStructureOwn, ptsToU64]
     iDestruct hcurr as ⟨%tail336, %htPure, hcTag, hcTail⟩; obtain ⟨_, htail336⟩ := htPure
-    rw [show (c.ab 0 + 0x428#64) + 8#64 = c.ab 0 + 1072#64 by bv_omega]
+    rw [show (c.ab 0 + 0x428#64) + 8#64 = c.ab 0 + 1072#64 by rw [BitVec.add_assoc]; rfl]
     iApply (hfinish vecNoneNicheWord tail336 emp htail336 rfl fun mid336 hmid _ => by
       iStart as [s24 [s32 hemp]]; iClear hemp
-      rw [show c.sretPtr + 32#64 = (c.sretPtr + 0x18#64) + 8#64 by bv_omega]
+      rw [show c.sretPtr + 32#64 = (c.sretPtr + 0x18#64) + 8#64 by rw [BitVec.add_assoc]; rfl]
       iApply (p055_pack_opt_none m.Block (c.sretPtr + 0x18#64) mid336 hsret24_344 hmid); iFrame)
     dsimp only [b86Fixed, hpR_prop]; simp only [↓reduceIte]; iFrame
   | some sd =>
@@ -1003,11 +1135,11 @@ private theorem p055_b86_ok
     iDestruct (unpack_vec_u8 m.Block (c.ab 0 + 0x428#64) sd.localIdentityPublic)
       with [hcli] as ⟨%cCap, %cBuf, %hcPure, hcCap, hcBuf, hcLen, hcRest⟩
     obtain ⟨_, hcLe, hc63, hcNe, hcBnd⟩ := hcPure
-    rw [show (c.ab 0 + 0x428#64) + 8#64 = c.ab 0 + 1072#64 by bv_omega,
-        show (c.ab 0 + 0x428#64) + 16#64 = c.ab 0 + 1080#64 by bv_omega,
-        show (c.ab 0 + 0x428#64) + 0x18#64 = c.ab 0 + 1088#64 by bv_omega]
+    rw [show (c.ab 0 + 0x428#64) + 8#64 = c.ab 0 + 1072#64 by rw [BitVec.add_assoc]; rfl,
+        show (c.ab 0 + 0x428#64) + 16#64 = c.ab 0 + 1080#64 by rw [BitVec.add_assoc]; rfl,
+        show (c.ab 0 + 0x428#64) + 0x18#64 = c.ab 0 + 1088#64 by rw [BitVec.add_assoc]; rfl]
     iDestruct (reloc_sessionTail320 m.Block .full sd (c.ab 0 + 1088#64) (c.sretPtr + 48#64)
-      (bv64_add_off_le c.hsret368 (off := 48) (len := 320) (by omega)))
+      (bv64_add_off_le c.hsret368 (off := 48) (len := 320) (by pm_omega)))
       with [hctail] as ⟨%t320, %ht320, ht320Mem, htailBack⟩
     let tail336 := leBytes64 cBuf ++ leBytes64 (BitVec.ofNat 64 sd.localIdentityPublic.length) ++ t320
     have htail336 : tail336.length = 336 := by dsimp only [tail336]; simp [ht320]
@@ -1026,9 +1158,9 @@ private theorem p055_b86_ok
           have h := p055_tail336_eq (c.sretPtr + 32#64) cBuf sd.localIdentityPublic.length t320 ht320
           simp only [BitVec.add_assoc, BitVec.reduceAdd] at h; exact h)) with [s32] as [s32a [s40a s48a]]
         iApplyWand htb s48a as hstail; dsimp only [OptSessionStructureOwn]
-        rw [show c.sretPtr + 32#64 = (c.sretPtr + 0x18#64) + 8#64 by bv_omega,
-            show c.sretPtr + 40#64 = (c.sretPtr + 0x18#64) + 16#64 by bv_omega,
-            show c.sretPtr + 48#64 = (c.sretPtr + 0x18#64) + 0x18#64 by bv_omega]
+        rw [show c.sretPtr + 32#64 = (c.sretPtr + 0x18#64) + 8#64 by rw [BitVec.add_assoc]; rfl,
+            show c.sretPtr + 40#64 = (c.sretPtr + 0x18#64) + 16#64 by rw [BitVec.add_assoc]; rfl,
+            show c.sretPtr + 48#64 = (c.sretPtr + 0x18#64) + 0x18#64 by rw [BitVec.add_assoc]; rfl]
         iApply (p055_pack_ss_from_li m.Block (c.sretPtr + 0x18#64) cBuf cCap sd hsret24_344 hcLe hc63 hcNe hcBnd); iFrame)
     dsimp only [b86Fixed, hpR_prop]; simp only [↓reduceIte]; iFrame
 
@@ -1055,7 +1187,7 @@ private theorem p055_b83_ok
   iDestruct hfr as [ha0 ha16 ha1024 ha1040 ha1408 ha1776 ha1784 hsret hslice]
   iDestruct (Entails.trans c.hro (cst16_off260_extract c.hpl)) with [#hctx] as h260
   rw [cst260_bytes_eq]
-  iDestruct (Entails.of_eq (by symm; close_uninit_split :
+  iDestruct (Entails.of_eq (by symm; p055_close_uninit_split :
     ptsToUninit c.sretPtr 368 = (ptsToUninit c.sretPtr 16 ∗ ptsToUninit (c.sretPtr + 16#64) 16 ∗
       ptsToUninit (c.sretPtr + 32#64) 24 ∗ ptsToUninit (c.sretPtr + 56#64) 312))) with [hsret] as [hs0 [hs16 [hs32 hs56]]]
   iDestruct (Entails.rfl) with [ha0 ha16 ha1024 ha1040 ha1408 ha1776 ha1784 hslice hheap hs32 hs56] as hfr2
@@ -1073,7 +1205,7 @@ private theorem p055_b83_ok
   iDestruct hfr2 as [ha0 ha16 ha1024 ha1040 ha1408 ha1776 ha1784 hslice hheap hs32 hs56]
   iMaterialize hs32 as ⟨%u24, %hu24, hs32⟩
   iMaterialize hs56 as ⟨%t312, %ht312, hs56⟩
-  rw [cst16_off260_le128, show c.sretPtr + BitVec.ofNat 64 (16 + 8) = (c.sretPtr + 16#64) + 8#64 by bv_omega,
+  rw [cst16_off260_le128, show c.sretPtr + BitVec.ofNat 64 (16 + 8) = (c.sretPtr + 16#64) + 8#64 by rw [BitVec.add_assoc]; rfl,
       show (BitVec.zeroExtend 64 40#32 : BitVec 64) = 40#64 from rfl]
   iDestruct (Entails.of_eq (ptsToU64_pair_eq (c.sretPtr + 16#64) _ 40#64)) with [hs16a hs24a] as hs16p
   iDestruct (pack_deser_err_result m.Block c.sretPtr (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_181AtomId)
@@ -1082,7 +1214,7 @@ private theorem p055_b83_ok
   iMod (forget_ptsTo hraw368) with [ha1040] as ua1040
   iMod (forget_u64 _ _) with [ha1776] as ua1776
   wp_ret_raw
-  iDestruct (Entails.of_eq (by close_uninit_split :
+  iDestruct (Entails.of_eq (by p055_close_uninit_split :
     (ptsToUninit (c.ab 0) 16 ∗ ptsToUninit (c.ab 0 + 16#64) 1008 ∗ ptsToUninit (c.ab 0 + 1024#64) 16 ∗
       ptsToUninit (c.ab 0 + 1040#64) 368 ∗ ptsToUninit (c.ab 0 + 1408#64) 368 ∗
       ptsToUninit (c.ab 0 + 1776#64) 8 ∗ ptsToUninit (c.ab 0 + 1784#64) 24) = ptsToUninit (c.ab 0) 1808))
@@ -1114,28 +1246,28 @@ private theorem p055_b79_loop_ok (errBox pBuf : BitVec 64) (paCur saCur : Nat) :
       dsimp only [P055Ctx.wp]; iStart as [#hctx [hu24 [hslR [hheap hF]]]]
       wp_steps
       wp_branch hrem1
-      · have hrest_nil : rest = [] := by simpa using bv64_eq_of_eq (by omega) (by decide) hrem1
+      · have hrest_nil : rest = [] := by simpa using bv64_eq_of_eq (by pm_omega) (by decide) hrem1
         subst hrest_nil; dsimp only [RustVecU8SliceOwn]; iClear hslR
         iApply (hdone81); iFrame
       · simp only [AtomSep.conditionHolds_EQ_subPState, beq_eq_false_iff_ne] at hrem1
         have hlen_cons : (v :: rest).length = rest.length + 1 := rfl
         have hrest_ne : rest ≠ [] := fun hnil => by subst hnil; exact hrem1 rfl
-        have hsub1 : BitVec.ofNat 64 (v :: rest).length - 1#64 = BitVec.ofNat 64 rest.length := by
-          rw [hlen_cons, BitVec.ofNat_add]; bv_omega
-        rw [hsub1, show curPtr + BitVec.ofNat 64 (8 + 24) = (curPtr + 24#64) + 8#64 by bv_omega]
-        iApply (ih (curPtr + 24#64) (ptsToUninit curPtr 24 ∗ F_done) hrest_ne (by rw [hlen_cons] at hlen24; omega)
-          (bv64_add_off_le (tot := 24 * (v :: rest).length) hcur_bnd (off := 24) (by rw [hlen_cons]; omega)) ?_)
+        have hsub1 : BitVec.ofNat 64 (v :: rest).length - 1#64 = BitVec.ofNat 64 rest.length :=
+          bv64_ofNat_succ_sub_one rest.length
+        rw [hsub1, show curPtr + BitVec.ofNat 64 (8 + 24) = (curPtr + 24#64) + 8#64 by rw [BitVec.add_assoc]; rfl]
+        iApply (ih (curPtr + 24#64) (ptsToUninit curPtr 24 ∗ F_done) hrest_ne (by rw [hlen_cons] at hlen24; pm_omega)
+          (bv64_add_off_le (tot := 24 * (v :: rest).length) hcur_bnd (off := 24) (by rw [hlen_cons]; pm_omega)) ?_)
         · iFrame
         · iStart as [#hctx [huRest [hheap [hu24 hF]]]]
-          iDestruct (u_join curPtr 24 (24 * rest.length)) with [hu24 huRest] as huAll
-          rw [show 24 + 24 * rest.length = 24 * (v :: rest).length by rw [hlen_cons]; omega]
+          iDestruct (u_join curPtr 24 (24 * rest.length) (by pm_omega)) with [hu24 huRest] as huAll
+          rw [show 24 + 24 * rest.length = 24 * (v :: rest).length by rw [hlen_cons]; pm_omega]
           iApply (hdone81); iFrame
     wp_steps
     rw [show BitVec.ofNat 64 (8 + 18446744073709551608) = 0#64 from rfl, BitVec.add_zero]
     wp_steps
     wp_branch hv0
     on_goal 1 =>
-      have hvc0 : vCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hv0
+      have hvc0 : vCap = 0 := (ofNat64_eq_zero_iff (by pm_omega)).mp hv0
       subst hvc0; simp only [↓reduceIte]; iClear hvRest
     on_goal 2 =>
       have hvc_ne : vCap ≠ 0 := fun h0 => by subst h0; simp at hv0
@@ -1161,8 +1293,8 @@ private theorem p055_b76_ok
   dsimp only [RustVecVecU8Own, ptsToU64]
   iDestruct hprev as ⟨%pCap, %pBuf, %hpPure, hpCap, hpBuf, hpLen, hpRest⟩
   obtain ⟨_, hpLe, hp63, hp24c, hpNe, _hpAl, hpBnd⟩ := hpPure
-  rw [show (c.ab 0 + 1408#64) + 8#64 = c.ab 0 + 0x588#64 by bv_omega,
-      show (c.ab 0 + 1408#64) + 16#64 = c.ab 0 + 0x590#64 by bv_omega]
+  rw [show (c.ab 0 + 1408#64) + 8#64 = c.ab 0 + 0x588#64 by rw [BitVec.add_assoc]; rfl,
+      show (c.ab 0 + 1408#64) + 16#64 = c.ab 0 + 0x590#64 by rw [BitVec.add_assoc]; rfl]
   let Ftail : SepProp :=
     c.errRawBase raw368 (ptsTo (c.ab 0 + 1408#64) .full (leBytes64 (BitVec.ofNat 64 pCap)) ∗
       ptsTo (c.ab 0 + 0x588#64) .full (leBytes64 pBuf) ∗
@@ -1175,7 +1307,7 @@ private theorem p055_b76_ok
     wp_steps
     wp_branch hcap0
     on_goal 1 =>
-      have hp0 : pCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hcap0
+      have hp0 : pCap = 0 := (ofNat64_eq_zero_iff (by pm_omega)).mp hcap0
       subst hp0; simp only [↓reduceIte]; iClear hpU
     on_goal 2 =>
       have hp_ne0 : pCap ≠ 0 := fun h0 => by subst h0; simp at hcap0
@@ -1183,20 +1315,20 @@ private theorem p055_b76_ok
       iDestruct (Entails.rfl) with [ha0 ha16 ha1024 ha1040 hpCap hpBuf hpLen ha598 ha1776 ha1784 hsret hslice herr] as hfr
       wp_steps
       rw [show (BitVec.ofNat 64 pCap + (BitVec.ofNat 64 pCap <<< 1)) <<< 3 = BitVec.ofNat 64 (24 * pCap) from
-        BitVec.eq_of_toNat_eq (by rw [mul24_shl_eq (by omega), ofNat64_toNat (by omega)])]
+        BitVec.eq_of_toNat_eq (by rw [mul24_shl_eq (by pm_omega), ofNat64_toNat (by pm_omega)])]
       p055_free_block pBuf (24 * pCap) paCur saCur hpNe hpU hpBlk
       wp_jump; iDestruct hfr as [ha0 ha16 ha1024 ha1040 hpCap hpBuf hpLen ha598 ha1776 ha1784 hsret hslice herr]
     all_goals
-      rw [show c.ab 0 + 0x588#64 = (c.ab 0 + 1408#64) + 8#64 by bv_omega,
-          show c.ab 0 + 0x590#64 = (c.ab 0 + 1408#64) + 16#64 by bv_omega]
+      rw [show c.ab 0 + 0x588#64 = (c.ab 0 + 1408#64) + 8#64 by rw [BitVec.add_assoc]; rfl,
+          show c.ab 0 + 0x590#64 = (c.ab 0 + 1408#64) + 16#64 by rw [BitVec.add_assoc]; rfl]
       iMod (forget_vec_hdr (c.ab 0 + 1408#64) _ _ _) with [hpCap hpBuf hpLen] as u1408
-      iDestruct (Entails.of_eq (by close_uninit_split :
+      iDestruct (Entails.of_eq (by p055_close_uninit_split :
         (ptsToUninit (c.ab 0 + 1408#64) 24 ∗ ptsToUninit (c.ab 0 + 0x598#64) 344) =
           ptsToUninit (c.ab 0 + 1408#64) 368)) with [u1408 ha598] as ha1408
       p055_apply (p055_b83_ok c errBox raw368 paCur saCur hraw368 hres hpa_out hsa_out)
   wp_steps
   wp_branch hlen0
-  · have hp_nil : prev = [] := List.eq_nil_of_length_eq_zero ((ofNat64_eq_zero_iff (by omega)).mp hlen0)
+  · have hp_nil : prev = [] := List.eq_nil_of_length_eq_zero ((ofNat64_eq_zero_iff (by pm_omega)).mp hlen0)
     subst hp_nil
     by_cases hc0 : pCap = 0
     on_goal 1 => subst hc0; simp only [↓reduceIte, List.length_nil]; iClear hpRest
@@ -1204,17 +1336,17 @@ private theorem p055_b76_ok
       simp only [hc0, ↓reduceIte, List.length_nil, Nat.mul_zero, Nat.sub_zero, BitVec.add_zero]
       iDestruct hpRest as [hslEmpty [hpU hpBlk]]; dsimp only [RustVecU8SliceOwn]; iClear hslEmpty
     all_goals (iApply (hb81); dsimp only [Ftail]; p055_unfold; simp only [↓reduceIte, List.length_nil, emp_sepConj]; (try simp only [hc0, ↓reduceIte]); iFrame)
-  · have hp_pos : 0 < prev.length := by by_contra h0; simp [show prev.length = 0 by omega] at hlen0
-    have hpc_ne0 : pCap ≠ 0 := by omega
+  · have hp_pos : 0 < prev.length := by by_contra h0; simp [show prev.length = 0 by pm_omega] at hlen0
+    have hpc_ne0 : pCap ≠ 0 := by pm_omega
     simp only [hpc_ne0, ↓reduceIte]; iDestruct hpRest as [hsliceP [hpU hpBlk]]
     wp_steps; wp_jump
     iApply (p055_b79_loop_ok c errBox pBuf paCur saCur prev pBuf
       (Ftail ∗ ptsToUninit (pBuf + BitVec.ofNat 64 (24 * prev.length)) (24 * (pCap - prev.length)) ∗
-        m.Block pBuf (24 * pCap)) (List.ne_nil_of_length_pos hp_pos) (by omega) (by omega) ?_)
+        m.Block pBuf (24 * pCap)) (List.ne_nil_of_length_pos hp_pos) (by pm_omega) (by pm_omega) ?_)
     · dsimp only [Ftail]; p055_unfold; iFrame
     · iStart as [#hctx [huPrev [hheap [hFt [hpU hpBlk]]]]]
       iDestruct (Entails.of_eq (by
-        rw [← ptsToUninit_add (by omega), show 24 * prev.length + 24 * (pCap - prev.length) = 24 * pCap by omega] :
+        rw [← ptsToUninit_add (by pm_omega), show 24 * prev.length + 24 * (pCap - prev.length) = 24 * pCap by pm_omega] :
         (ptsToUninit pBuf (24 * prev.length) ∗
           ptsToUninit (pBuf + BitVec.ofNat 64 (24 * prev.length)) (24 * (pCap - prev.length))) =
           ptsToUninit pBuf (24 * pCap))) with [huPrev hpU] as hpUAll
@@ -1227,8 +1359,8 @@ private theorem p055_b74_ok
     (□ ctx ∗ (c.errBase prev curr ∗ ptsToUninit (c.ab 0 + 1408#64) 368 ∗
       ProstDecodeErrLeOwn m.Block 4 errBox ∗ m.Heap paCur saCur)) ⊢
     c.wp 74 [.i64 errBox, .i64 c.sretPtr] := by
-  have h1040 := c.ab0_off (off := 1040) (len := 368) (by omega)
-  have h1408 := c.ab0_off (off := 1408) (len := 368) (by omega)
+  have h1040 := c.ab0_off (off := 1040) (len := 368) (by pm_omega)
+  have h1408 := c.ab0_off (off := 1408) (len := 368) (by pm_omega)
   p055_unfold
   iStart as [#hctx [[ha0 [ha16 [ha1024 [hrec [ha1776 [ha1784 [hsret hslice]]]]]]] [ha1408 [herr hheap]]]]
   iDestruct (reloc_sessionRecordRaw m.Block .full prev curr (c.ab 0 + 1040#64) (c.ab 0 + 1408#64) h1408)
@@ -1239,15 +1371,15 @@ private theorem p055_b74_ok
   iDestruct hfr1 as [ha0 ha16 ha1024 ha1776 ha1784 hsret hslice herr hheap hrecBack]
   iApplyWand hrecBack ha1408 as hrec1408
   dsimp only [SessionRecordRawOwn]; iDestruct hrec1408 as [%_h1408 [hprev hcurr]]
-  rw [show (c.ab 0 + 1408#64) + 0x18#64 = c.ab 0 + 0x598#64 by bv_omega]
+  rw [show (c.ab 0 + 1408#64) + 0x18#64 = c.ab 0 + 0x598#64 by rw [BitVec.add_assoc]; rfl]
   cases curr with
   | none =>
     dsimp only [OptSessionStructureOwn, ptsToU64]
     iDestruct hcurr as ⟨%cTail, %hcPure, hcTag, hcTail⟩; obtain ⟨_, hcTailLen⟩ := hcPure
     wp_steps; wp_branch hcond; swap; · exfalso; simp [vecNoneNicheWord] at hcond
     iMod (forget_u64 _ _) with [hcTag] as u598; iMod (forget_ptsTo hcTailLen) with [hcTail] as u5a0
-    rw [show c.ab 0 + BitVec.ofNat 64 (1432 + 8) = (c.ab 0 + 0x598#64) + 8#64 by bv_omega]
-    iDestruct (u_join (c.ab 0 + 0x598#64) 8 336) with [u598 u5a0] as ha598
+    rw [show c.ab 0 + BitVec.ofNat 64 (1432 + 8) = (c.ab 0 + 0x598#64) + 8#64 by rw [BitVec.add_assoc]; rfl]
+    iDestruct (p055_u_join (c.ab 0 + 0x598#64) 8 336) with [u598 u5a0] as ha598
     p055_apply (p055_b76_ok c errBox raw368 prev paCur saCur hraw368 hres hpa_out hsa_out)
   | some sd =>
     dsimp only [OptSessionStructureOwn]
@@ -1258,12 +1390,12 @@ private theorem p055_b74_ok
     obtain ⟨hc24, hcLe, hc63, hcNe, hcBnd⟩ := hcPure
     wp_steps
     wp_branch hcond; · exfalso; rw [AtomSep.conditionHolds_EQ_addPState, ofNat64_add_one_ne_zero hc63] at hcond; cases hcond
-    rw [show c.ab 0 + BitVec.ofNat 64 (1432 + 8) = (c.ab 0 + 0x598#64) + 8#64 by bv_omega,
-        show c.ab 0 + BitVec.ofNat 64 (1432 + 16) = (c.ab 0 + 0x598#64) + 16#64 by bv_omega,
-        show c.ab 0 + BitVec.ofNat 64 (1432 + 24) = (c.ab 0 + 0x598#64) + 0x18#64 by bv_omega]
+    rw [show c.ab 0 + BitVec.ofNat 64 (1432 + 8) = (c.ab 0 + 0x598#64) + 8#64 by rw [BitVec.add_assoc]; rfl,
+        show c.ab 0 + BitVec.ofNat 64 (1432 + 16) = (c.ab 0 + 0x598#64) + 16#64 by rw [BitVec.add_assoc]; rfl,
+        show c.ab 0 + BitVec.ofNat 64 (1432 + 24) = (c.ab 0 + 0x598#64) + 0x18#64 by rw [BitVec.add_assoc]; rfl]
     simp only [↓reduceIte]
     iDestruct (p055_pack_ss_from_li m.Block (c.ab 0 + 0x598#64) cBuf cCap sd
-      (c.ab0_off (off := 1432) (len := 344) (by omega)) hcLe hc63 hcNe hcBnd)
+      (c.ab0_off (off := 1432) (len := 344) (by pm_omega)) hcLe hc63 hcNe hcBnd)
       with [hcCap hcBuf hcLen hcRest hctail] as hss
     iDestruct (Entails.rfl) with [ha0 ha16 ha1024 ha1040 hprev ha1776 ha1784 hsret hslice herr] as hfr2
     wp_steps
@@ -1292,7 +1424,7 @@ private theorem p055_b68_ok
   obtain ⟨hno, hcap_le, hlen_le⟩ := hePure
   have hbud := prostPushBudget_of_errLe (cap := cap) (len := es.length) (physAvail := paCur) (slotsAvail := saCur)
     hcap_le (fun h0 => hlen_le.1 (List.eq_nil_of_length_eq_zero h0))
-    (fun hne => hlen_le.2 (fun h => hne (by simp [h]))) (by split <;> omega) (by split <;> omega)
+    (fun hne => hlen_le.2 (fun h => hne (by simp [h]))) (by split <;> pm_omega) (by split <;> pm_omega)
   let entry : ProstStackEntry := ⟨msgPtr, msgLen, fldPtr, fldLen⟩
   wp_steps
   v2_call_c (sessDeserSubStack m) 2 g5 g0
@@ -1305,13 +1437,13 @@ private theorem p055_b68_ok
   · iSplit; · exact ⟨rfl, rfl, rfl, rfl, rfl, hbud.1⟩
     iFrame
   iIntros [h1408 [herr hheap]]; wp_steps; wp_jump
-  iDestruct (prostDecodeErrLe_after_push m.Block 4 errBox kindBytes cap es entry hno (by omega) hbud.2.1) with [herr] as herr
+  iDestruct (prostDecodeErrLe_after_push m.Block 4 errBox kindBytes cap es entry hno (by pm_omega) hbud.2.1) with [herr] as herr
   iMod (forget_u64 _ _) with [h1408] as u1408
-  iDestruct (Entails.of_eq (by close_uninit_split :
+  iDestruct (Entails.of_eq (by p055_close_uninit_split :
     (ptsToUninit (c.ab 0 + 1408#64) 8 ∗ ptsToUninit (c.ab 0 + 1416#64) 360) =
       ptsToUninit (c.ab 0 + 1408#64) 368)) with [u1408 h1416] as ha1408
   iApply (p055_b74_ok c errBox prev curr (prostPushPhysAfter cap es.length paCur) (prostPushSlotsAfter cap es.length saCur)
-    hres (by have := hbud.2.2.1; split at this <;> omega) (by have := hbud.2.2.2; split at this <;> omega)); iFrame
+    hres (by have := hbud.2.2.1; split at this <;> pm_omega) (by have := hbud.2.2.2; split at this <;> pm_omega)); iFrame
 
 private theorem p055_b67_94_ok (is94 : Bool) (errBox : BitVec 64)
     (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData) (paCur saCur : Nat)
@@ -1321,7 +1453,7 @@ private theorem p055_b67_94_ok (is94 : Bool) (errBox : BitVec 64)
       ProstDecodeErrLeOwn m.Block 3 errBox ∗ m.Heap paCur saCur)) ⊢
     c.wp (if is94 then 94 else 67) [.i64 errBox, .i64 c.sretPtr] := by
   dsimp only [P055Ctx.wp]; iStart as [#hctx [hbase [ha1408 [herr hheap]]]]
-  iDestruct (Entails.of_eq (by symm; close_uninit_split :
+  iDestruct (Entails.of_eq (by symm; p055_close_uninit_split :
     ptsToUninit (c.ab 0 + 1408#64) 368 =
       (ptsToUninit (c.ab 0 + 1408#64) 8 ∗ ptsToUninit (c.ab 0 + 1416#64) 360)))
     with [ha1408] as [h1408 h1416]
@@ -1339,22 +1471,22 @@ private theorem p055_b66_72_ok (is66 : Bool) (kindWord : BitVec 64) (tail40 : Li
     c.wp (if is66 then 66 else 72) [.i64 kindWord, .i64 c.sretPtr] := by
   have hlen48 : (leBytes64 kindWord ++ tail40).length = 48 := by simp [ht40]
   dsimp only [P055Ctx.wp]; iStart as [#hctx [hbase [h1408 [h1416 [h1456 hheap]]]]]
-  have hj := ptsTo_join_u64 (c.ab 0 + 1408#64) kindWord tail40 (by omega)
-  rw [show (c.ab 0 + 1408#64) + 8#64 = c.ab 0 + 1416#64 by bv_omega] at hj
-  have hpa72 : mallocPhysCost 72 ≤ paCur := by split at hpa_from <;> omega
-  have hsa72 : mallocSlotsCost 72 ≤ saCur := by split at hsa_from <;> omega
+  have hj := ptsTo_join_u64 (c.ab 0 + 1408#64) kindWord tail40 (by pm_omega)
+  rw [show (c.ab 0 + 1408#64) + 8#64 = c.ab 0 + 1416#64 by rw [BitVec.add_assoc]; rfl] at hj
+  have hpa72 : mallocPhysCost 72 ≤ paCur := by split at hpa_from <;> pm_omega
+  have hsa72 : mallocSlotsCost 72 ≤ saCur := by split at hsa_from <;> pm_omega
   cases is66 <;> (
     wp_steps; iDestruct (Entails.of_eq hj) with [h1408 h1416] as h48
-    p055_call_err_from (leBytes64 kindWord ++ tail40) paCur saCur (c.ab0_off (off := 1408) (len := 48) (by omega)) hlen48
+    p055_call_err_from (leBytes64 kindWord ++ tail40) paCur saCur (c.ab0_off (off := 1408) (len := 48) (by pm_omega)) hlen48
     wp_jump; iMod (forget_ptsTo hlen48) with [h48] as u48
-    rw [show c.ab 0 + 1456#64 = (c.ab 0 + 1408#64) + 48#64 by bv_omega]
-    iDestruct (u_join (c.ab 0 + 1408#64) 48 320) with [u48 h1456] as ha1408)
+    rw [show c.ab 0 + 1456#64 = (c.ab 0 + 1408#64) + 48#64 by rw [BitVec.add_assoc]; rfl]
+    iDestruct (p055_u_join (c.ab 0 + 1408#64) 48 320) with [u48 h1456] as ha1408)
   · wp_steps; wp_jump; iDestruct (prostDecodeErrLe_of_inner0 m.Block 4 errBox _ hno) with [herr] as herr
     iApply (p055_b74_ok c errBox prev curr (paCur - mallocPhysCost 72) (saCur - mallocSlotsCost 72)
-      hres (by simp at hpa_from; omega) (by simp at hsa_from; omega)); iFrame
+      hres (by simp at hpa_from; pm_omega) (by simp at hsa_from; pm_omega)); iFrame
   · iDestruct (prostDecodeErrLe_of_inner0 m.Block 3 errBox _ hno) with [herr] as herr
     iApply (p055_b67_94_ok c false errBox prev curr (paCur - mallocPhysCost 72) (saCur - mallocSlotsCost 72)
-      hres (by simp at hpa_from; omega) (by simp at hsa_from; omega)); iFrame
+      hres (by simp at hpa_from; pm_omega) (by simp at hsa_from; pm_omega)); iFrame
 
 private theorem p055_b85_88_ok (is85 : Bool) (errBox : BitVec 64) (pad8 : List (BitVec 8))
     (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData) (paCur saCur : Nat)
@@ -1378,7 +1510,7 @@ end P055Proofs1
 set_option hygiene false in
 local macro "p055_b0_prologue" abVal:term:max hroV:term:max hplV:term:max : tactic => `(tactic| (
   iDestruct (Entails.trans $hroV (cst16_off250_extract $hplV)) with [#hctx] as h250
-  iDestruct (Entails.of_eq (by symm; close_uninit_split :
+  iDestruct (Entails.of_eq (by symm; p055_close_uninit_split :
     ptsToUninit ($abVal) 1808 = (ptsToUninit ($abVal) 8 ∗ ptsToUninit ($abVal + 8#64) 8 ∗
       ptsToUninit ($abVal + 16#64) 1008 ∗ ptsToUninit ($abVal + 1024#64) 8 ∗ ptsToUninit ($abVal + 1032#64) 8 ∗
       ptsToUninit ($abVal + 1040#64) 8 ∗ ptsToUninit ($abVal + 1048#64) 8 ∗ ptsToUninit ($abVal + 1056#64) 16 ∗
@@ -1393,7 +1525,7 @@ local macro "p055_b0_prologue" abVal:term:max hroV:term:max hplV:term:max : tact
   wp_step; generalize hw250 : word128OfBytesLE raw250 0 = w250; iClear h250
   wp_step; wp_step; wp_step
   iMod (forget_u64 _ _) with [u0] as u0f
-  iDestruct (u_join ($abVal) 8 8) with [u0f u8] as u0_16
+  iDestruct (p055_u_join ($abVal) 8 8) with [u0f u8] as u0_16
   wp_steps_off; subst hw250; subst hraw250
   iDestruct hfr as [u16 [u1072 [u1784 [hsret [hslice hheap]]]]]))
 
@@ -1413,16 +1545,16 @@ private theorem p055_empty_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
   iStart as [#hctx [[hsret [hslice hheap]] hab0]]
   p055_b0_prologue (ab 0) hro hpl
   wp_branch hlen0; swap; · exfalso; simp at hlen0
-  iDestruct (Entails.of_eq (by symm; close_uninit_split :
+  iDestruct (Entails.of_eq (by symm; p055_close_uninit_split :
     ptsToUninit (ab 0 + 16#64) 1008 = (ptsToUninit (ab 0 + 16#64) 336 ∗
       ptsToUninit (ab 0 + 352#64) 336 ∗ ptsToUninit (ab 0 + 688#64) 336))) with [u16] as [u16 [u352 u688]]
   iMod (forget_ptsTo (AtomSep.Pure.leBytes128_length _)) with [u0_16] as ua0
   iMod (p055_forget_slice16 (ab 0) _ _) with [u1024 u1032] as ua1024
-  rw [show ab 0 + 1048#64 = (ab 0 + 1040#64) + 8#64 by bv_omega]
+  rw [show ab 0 + 1048#64 = (ab 0 + 1040#64) + 8#64 by rw [BitVec.add_assoc]; rfl]
   iMod (forget_u64_pair (ab 0 + 1040#64) _ _) with [u1040 u1048] as ua1040
   iMod (forget_ptsTo (AtomSep.Pure.leBytes128_length _)) with [u1056] as ua1056
   iMod (forget_u64 _ _) with [u1776] as ua1776
-  iDestruct (Entails.of_eq (by close_uninit_split :
+  iDestruct (Entails.of_eq (by p055_close_uninit_split :
     (ptsToUninit (ab 0 + 1024#64) 16 ∗ ptsToUninit (ab 0 + 1040#64) 16 ∗ ptsToUninit (ab 0 + 1056#64) 16 ∗
       ptsToUninit (ab 0 + 1072#64) 704 ∗ ptsToUninit (ab 0 + 1776#64) 8 ∗ ptsToUninit (ab 0 + 1784#64) 24) =
     ptsToUninit (ab 0 + 1024#64) 784)) with [ua1024 ua1040 ua1056 u1072 ua1776 u1784] as ua1024All
@@ -1434,10 +1566,10 @@ private theorem p055_empty_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
     iFrame
   · intro mid336 hmid _
     iStart as [s0 [s8 [s16 [s24 [s32 hemp]]]]]; iClear hemp; dsimp only [SessionRecordDeserResultOwn]
-    rw [show sretPtr + BitVec.ofNat 64 (16 + 8) = sretPtr + 0x18#64 by bv_omega,
-        show sretPtr + 32#64 = (sretPtr + 0x18#64) + 8#64 by bv_omega]
+    rw [show sretPtr + BitVec.ofNat 64 (16 + 8) = sretPtr + 0x18#64 by rfl,
+        show sretPtr + 32#64 = (sretPtr + 0x18#64) + 8#64 by rw [BitVec.add_assoc]; rfl]
     iDestruct (p055_pack_opt_none m.Block (sretPtr + 0x18#64) mid336
-      (bv64_add_off_le hsret368 (off := 24) (len := 344) (by omega)) hmid) with [s24 s32] as hcurr
+      (bv64_add_off_le hsret368 (off := 24) (len := 344) (by pm_omega)) hmid) with [s24 s32] as hcurr
     iApply (p055_pack_rec_ok m.Block sretPtr 8#64 0 [] none hsret368 (Nat.le_refl _) (by decide)
       (by decide) (by decide) (by decide) (by decide))
     simp only [↓reduceIte, List.length_nil]; iFrame
@@ -1461,35 +1593,37 @@ private theorem p055_tag2_b25_ok
       .i64 1#64, .i64 8#64, .i64 vecNoneNicheWord] := by
   have ⟨_, _, _, h1040_24, h1040_368⟩ := p055_ab0_1040_props c.hab
   let elemEnd := newBuf + BitVec.ofNat 64 (24 * prev.length)
-  have helem24 : elemEnd.toNat + 24 ≤ 2 ^ 64 := bv64_add_off_le hnBnd (by omega)
+  have helem24 : elemEnd.toNat + 24 ≤ 2 ^ 64 := bv64_add_off_le hnBnd (by pm_omega)
   p055_unfold
   iStart as [#hctx [ha0 [ha16 [hpCap [hpBuf [hpLen [hslP [hpU [hpBlk [hcurr [ha1408 [hcur [hval [hsret [hslice hheap]]]]]]]]]]]]]]]
   iDestruct (unpack_vec_u8 m.Block (c.ab 0 + 1784#64) valBs) with [hval] as ⟨%vCap, %vBuf, %hvPure, hvCap, hvBuf, hvLen, hvRest⟩
   obtain ⟨_, hvLe, hv63, hvNe, hvBnd⟩ := hvPure
   iDestruct (Entails.of_eq (by
-    rw [show 24 * (newCap - prev.length) = 24 + 24 * (newCap - (prev.length + 1)) by omega,
-        ptsToUninit_add (addr := elemEnd) (m := 24) (by omega),
-        ptsToUninit_add (addr := elemEnd) (m := 16) (n := 8) (by omega),
-        show elemEnd + 24#64 = newBuf + BitVec.ofNat 64 (24 * (prev.length + 1)) by dsimp only [elemEnd]; bv_omega,
+    rw [show 24 * (newCap - prev.length) = 24 + 24 * (newCap - (prev.length + 1)) by pm_omega,
+        ptsToUninit_add (addr := elemEnd) (m := 24) (by pm_omega),
+        ptsToUninit_add (addr := elemEnd) (m := 16) (n := 8) (by pm_omega),
+        show elemEnd + 24#64 = newBuf + BitVec.ofNat 64 (24 * (prev.length + 1)) by
+          dsimp only [elemEnd]; rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.mul_succ],
         sepConj_assoc] :
     ptsToUninit elemEnd (24 * (newCap - prev.length)) =
       (ptsToUninit elemEnd 16 ∗ ptsToUninit (elemEnd + 16#64) 8 ∗
         ptsToUninit (newBuf + BitVec.ofNat 64 (24 * (prev.length + 1))) (24 * (newCap - (prev.length + 1))))))
     with [hpU] as [he0 [he16 hpU']]
   iDestruct (Entails.of_eq (ptsTo_u128_eq_pair64 (c.ab 0 + 1784#64) (BitVec.ofNat 64 vCap) vBuf)) with [hvCap hvBuf] as hvPair
-  rw [show (c.ab 0 + 1784#64) + 16#64 = c.ab 0 + 1800#64 by bv_omega]
+  rw [show (c.ab 0 + 1784#64) + 16#64 = c.ab 0 + 1800#64 by rw [BitVec.add_assoc]; rfl]
   generalize hraw16_eq : leBytes128 (vBuf ++ BitVec.ofNat 64 vCap) = raw16
   have hraw16_len : raw16.length = 16 := by rw [← hraw16_eq]; exact AtomSep.Pure.leBytes128_length _
   iDestruct (Entails.rfl) with [ha0 ha16 hpCap hslP hpU' hpBlk hcurr ha1408 hcur hvRest hsret hslice hheap] as hfr
   wp_steps_off
-  rw [show newBuf + BitVec.ofNat 64 prev.length * 24#64 = elemEnd by dsimp only [elemEnd]; bv_omega]
+  rw [show newBuf + BitVec.ofNat 64 prev.length * 24#64 = elemEnd by
+    dsimp only [elemEnd]; rw [bv64_mul_24]]
   wp_steps_off; wp_jump; subst hraw16_eq
   rw [AtomSep.Pure.word128OfBytesLE_leBytes128]
   iDestruct hfr as [ha0 ha16 hpCap hslP hpU' hpBlk hcurr ha1408 hcur hvRest hsret hslice hheap]
   iMod (forget_ptsTo (AtomSep.Pure.leBytes128_length _)) with [hvPair] as uv0
   iMod (forget_u64 _ _) with [hvLen] as uv16
-  rw [show c.ab 0 + 1800#64 = (c.ab 0 + 1784#64) + 16#64 by bv_omega]
-  iDestruct (u_join (c.ab 0 + 1784#64) 16 8) with [uv0 uv16] as ha1784
+  rw [show c.ab 0 + 1800#64 = (c.ab 0 + 1784#64) + 16#64 by rw [BitVec.add_assoc]; rfl]
+  iDestruct (p055_u_join (c.ab 0 + 1784#64) 16 8) with [uv0 uv16] as ha1784
   iDestruct (Entails.of_eq (ptsTo_u128_eq_pair64 elemEnd (BitVec.ofNat 64 vCap) vBuf).symm) with [he0] as [ec eb]
   have hpv := pack_rustVecU8Src (block := m.Block) (ptr := elemEnd) (bufPtr := vBuf)
     (dq := .full) (cap := vCap) (bs := valBs) ⟨helem24, hvLe, hv63, hvNe, hvBnd⟩
@@ -1497,15 +1631,15 @@ private theorem p055_tag2_b25_ok
   iDestruct (hpv) with [ec eb he16 hvRest] as heVec
   iDestruct (show RustVecU8Own m.Block elemEnd .full valBs ⊢ RustVecU8SliceOwn m.Block elemEnd .full [valBs] by
     dsimp only [RustVecU8SliceOwn]; rw [sepConj_emp]; exact Entails.rfl) with [heVec] as heSlice
-  iDestruct (Entails.of_eq (rustVecU8SliceOwn_append m.Block .full prev [valBs] newBuf (by omega)).symm)
+  iDestruct (Entails.of_eq (rustVecU8SliceOwn_append m.Block .full prev [valBs] newBuf (by pm_omega)).symm)
     with [hslP heSlice] as hslAll
-  have hnc_ne : newCap ≠ 0 := by omega
+  have hnc_ne : newCap ≠ 0 := by pm_omega
   have hpr := p055_pack_rec_ok m.Block (c.ab 0 + 1040#64) newBuf newCap (prev ++ [valBs]) curr
-    h1040_368 (by simp; omega) hn63 hn24 hnNe hnAl hnBnd
+    h1040_368 (by simp; pm_omega) hn63 hn24 hnNe hnAl hnBnd
   simp only [hnc_ne, ↓reduceIte, List.length_append, List.length_singleton, sepConj_assoc,
-    show (c.ab 0 + 1040#64) + 8#64 = c.ab 0 + 0x418#64 by bv_omega,
-    show (c.ab 0 + 1040#64) + 16#64 = c.ab 0 + 0x420#64 by bv_omega] at hpr
-  rw [show c.ab 0 + BitVec.ofNat 64 (1040 + 24) = (c.ab 0 + 1040#64) + 0x18#64 by bv_omega,
+    show (c.ab 0 + 1040#64) + 8#64 = c.ab 0 + 0x418#64 by rw [BitVec.add_assoc]; rfl,
+    show (c.ab 0 + 1040#64) + 16#64 = c.ab 0 + 0x420#64 by rw [BitVec.add_assoc]; rfl] at hpr
+  rw [show c.ab 0 + BitVec.ofNat 64 (1040 + 24) = (c.ab 0 + 1040#64) + 0x18#64 by rw [BitVec.add_assoc]; rfl,
       show BitVec.ofNat 64 prev.length + 1#64 = BitVec.ofNat 64 (prev.length + 1) by simp [BitVec.ofNat_add]]
   iDestruct (hpr) with [hpCap hpBuf hpLen hslAll hpU' hpBlk hcurr] as hrecOut
   p055_apply (hk27)
@@ -1536,20 +1670,20 @@ private theorem p055_tag2_realloc_b24
     stack (dsimp only [uGrow24ReallocSpec]; exact stk_growR m)
   dsimp only [uGrow24ReallocSpec, ptsToU64]
   iSplitL [hpCap hpBuf hrawPrev hpU hpBlk hheap]
-  · iSplit; · exact ⟨rfl, h1040_nz, h1040_al, h1040_16, hc_pos, hpc_fc, hpNe, by omega, hpa1, hsa1⟩
-    rw [show (c.ab 0 + 1040#64) + 8#64 = c.ab 0 + 0x418#64 by bv_omega,
-        show 24 * pCap - rawPrev.length = 24 * (pCap - prev.length) by omega,
+  · iSplit; · exact ⟨rfl, h1040_nz, h1040_al, h1040_16, hc_pos, hpc_fc, hpNe, by pm_omega, hpa1, hsa1⟩
+    rw [show (c.ab 0 + 1040#64) + 8#64 = c.ab 0 + 0x418#64 by rw [BitVec.add_assoc]; rfl,
+        show 24 * pCap - rawPrev.length = 24 * (pCap - prev.length) by pm_omega,
         show rawPrev.length = 24 * prev.length from hraw_len]; iFrame
   iIntros ⟨%newBuf, %hnbPure, hpCap, hpBuf, hrawNew, hpU, hpBlk, hheap⟩
   obtain ⟨hnewNe, hnewAl16, _, hnewBnd⟩ := hnbPure; wp_jump
   iDestruct hfr2 as [ha0 ha16 hpLen hcurr ha1408 hcur hval hsret hslice hrawBack]
-  rw [show c.ab 0 + 1040#64 + 8#64 = c.ab 0 + 0x418#64 by bv_omega,
-      show c.ab 0 + BitVec.ofNat 64 (1040 + 24) = (c.ab 0 + 1040#64) + 0x18#64 by bv_omega]
-  iDestruct (vecU8Slice_of_raw m.Block .full prev newBuf rawPrev (by rw [heq_len]; omega))
+  rw [show c.ab 0 + 1040#64 + 8#64 = c.ab 0 + 0x418#64 by rw [BitVec.add_assoc]; rfl,
+      show c.ab 0 + BitVec.ofNat 64 (1040 + 24) = (c.ab 0 + 1040#64) + 0x18#64 by rw [BitVec.add_assoc]; rfl]
+  iDestruct (vecU8Slice_of_raw m.Block .full prev newBuf rawPrev (by rw [heq_len]; pm_omega))
     with [hrawNew hrawBack] as hslNew
-  rw [hraw_len, show 24 * rawVecGrowOne24Cap pCap - 24 * prev.length = 24 * (rawVecGrowOne24Cap pCap - prev.length) by omega]
+  rw [hraw_len, show 24 * rawVecGrowOne24Cap pCap - 24 * prev.length = 24 * (rawVecGrowOne24Cap pCap - prev.length) by pm_omega]
   p055_apply (p055_tag2_b25_ok c prev curr valBs bs2 (rawVecGrowOne24Cap pCap) newBuf
-    (pa1 - R.grow24P pCap) (sa1 - R.grow24S pCap) (by omega) hn63 hn24 hnewNe (by omega) hnewBnd hk_loop)
+    (pa1 - R.grow24P pCap) (sa1 - R.grow24S pCap) (by pm_omega) hn63 hn24 hnewNe (by pm_omega) hnewBnd hk_loop)
 
 private theorem p055_tag2_b21_ok (wt : WireType)
     (bs1 : List (BitVec 8)) (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData) (paCur saCur : Nat)
@@ -1580,36 +1714,36 @@ private theorem p055_tag2_b21_ok (wt : WireType)
     simp only [RecordDeserEnv.recordFieldP, RecordDeserEnv.recordFieldS] at hpa_in hsa_in hpa_n hsa_n
     obtain ⟨hb72p, hb72s⟩ := R.bytes_ge_err72 wt bs1
     iDestruct (R.exit_err_from_heap (paCur := paCur) (saCur := saCur)
-      (by clear *- hsumP hb72p hpa_in hpa_n; omega) (by clear *- hsumS hb72s hsa_in hsa_n; omega))
+      (by clear *- hsumP hb72p hpa_in hpa_n; pm_omega) (by clear *- hsumS hb72s hsa_in hsa_n; pm_omega))
       with [hheap] as ⟨%paE, %saE, %hpaE, hheap⟩; obtain ⟨hpaE, hsaE⟩ := hpaE
     p055_split_wt_1408
     iDestruct (Entails.rfl) with [ha0 ha16 ha1024 hrec h1456 ha1776 ha1784 hsret hslice] as hfr
     wp_steps
-    rw [show c.ab 0 + 1416#64 = (c.ab 0 + 1408#64) + 8#64 by bv_omega,
-        show c.ab 0 + 1417#64 = (c.ab 0 + 1408#64) + 9#64 by bv_omega,
-        show c.ab 0 + 1418#64 = (c.ab 0 + 1408#64) + 10#64 by bv_omega]
+    rw [show c.ab 0 + 1416#64 = (c.ab 0 + 1408#64) + 8#64 by rw [BitVec.add_assoc]; rfl,
+        show c.ab 0 + 1417#64 = (c.ab 0 + 1408#64) + 9#64 by rw [BitVec.add_assoc]; rfl,
+        show c.ab 0 + 1418#64 = (c.ab 0 + 1408#64) + 10#64 by rw [BitVec.add_assoc]; rfl]
     iDestruct (pack_kind_wt (c.ab 0 + 1408#64) (BitVec.truncate 8 (BitVec.ofNat 64 wt.toNat)) (BitVec.truncate 8 2#32) ht38)
       with [h1408 h1416 h1417 h1418] as ⟨%kb, %hkbP, h48⟩
-    p055_call_err_from kb paE saE (c.ab0_off (off := 1408) (len := 48) (by omega)) hkbP.1
+    p055_call_err_from kb paE saE (c.ab0_off (off := 1408) (len := 48) (by pm_omega)) hkbP.1
     wp_jump; iDestruct hfr as [ha0 ha16 ha1024 hrec h1456 ha1776 ha1784 hsret hslice]
     iDestruct (prostDecodeErrLe_of_inner0 m.Block 3 errBox kb hkbP.2) with [herr] as herr
     iMod (forget_ptsTo hkbP.1) with [h48] as u48
-    rw [show c.ab 0 + 1456#64 = (c.ab 0 + 1408#64) + 48#64 by bv_omega]
-    iDestruct (u_join (c.ab 0 + 1408#64) 48 320) with [u48 h1456] as ha1408
-    p055_apply (p055_b67_94_ok c true errBox prev curr (paE - mallocPhysCost 72) (saE - mallocSlotsCost 72) hres_n (by omega) (by omega))
+    rw [show c.ab 0 + 1456#64 = (c.ab 0 + 1408#64) + 48#64 by rw [BitVec.add_assoc]; rfl]
+    iDestruct (p055_u_join (c.ab 0 + 1408#64) 48 320) with [u48 h1456] as ha1408
+    p055_apply (p055_b67_94_ok c true errBox prev curr (paE - mallocPhysCost 72) (saE - mallocSlotsCost 72) hres_n (by pm_omega) (by pm_omega))
   · have hwt_eq : wt = .lengthDelimited := by
       cases wt <;> first | rfl | (exfalso; simp [WireType.toNat, AtomSep.conditionHolds_NE_subPState] at hne_ld; done)
     subst hwt_eq
     simp only [RecordDeserEnv.recordFieldP, RecordDeserEnv.recordFieldS] at hpa_in hsa_in
-    iDestruct (Entails.of_eq (by symm; close_uninit_split :
+    iDestruct (Entails.of_eq (by symm; p055_close_uninit_split :
       ptsToUninit (c.ab 0 + 1784#64) 24 =
         (ptsToUninit (c.ab 0 + 1784#64) 16 ∗ ptsToUninit (c.ab 0 + 1800#64) 8)))
       with [ha1784] as [h1784_16 h1800]
     iDestruct (Entails.rfl) with [ha0 ha16 hrec ha1408 hsret] as hfr1
     wp_steps_off
-    have hv0_pack := pack_empty_vec_u8 m.Block (c.ab 0 + 1784#64) (c.ab0_off (off := 1784) (len := 24) (by omega))
-    simp only [ptsToU64, show (c.ab 0 + 1784#64) + 8#64 = c.ab 0 + BitVec.ofNat 64 (1784 + 8) by bv_omega,
-      show (c.ab 0 + 1784#64) + 16#64 = c.ab 0 + 1800#64 by bv_omega] at hv0_pack
+    have hv0_pack := pack_empty_vec_u8 m.Block (c.ab 0 + 1784#64) (c.ab0_off (off := 1784) (len := 24) (by pm_omega))
+    simp only [ptsToU64, show (c.ab 0 + 1784#64) + 8#64 = c.ab 0 + BitVec.ofNat 64 (1784 + 8) by rw [BitVec.add_assoc]; rfl,
+      show (c.ab 0 + 1784#64) + 16#64 = c.ab 0 + 1800#64 by rw [BitVec.add_assoc]; rfl] at hv0_pack
     iApply (ipm_grab (P := RustVecU8Own m.Block (c.ab 0 + 1784#64) .full []))
     iSplitR [hfr1 hcur hslice hheap]; · iApply (hv0_pack); iFrame
     iIntros hvec0
@@ -1622,7 +1756,7 @@ private theorem p055_tag2_b21_ok (wt : WireType)
       stack (dsimp only [uSubBytesMergeSpec]; exact stk_bytes m)
     dsimp only [uSubBytesMergeSpec]
     iSplitL [hvec0 hcur hslice hheap]
-    · iSplit; · exact ⟨rfl, rfl, rfl, hbs1_le, hbs1_drop, c.hbs_cap, c.hbnd, by omega, by omega⟩
+    · iSplit; · exact ⟨rfl, rfl, rfl, hbs1_le, hbs1_drop, c.hbs_cap, c.hbnd, by pm_omega, by pm_omega⟩
       iFrame
     iIntros %r_bm hbmPost; iDestruct hfr1 as [ha0 ha16 hrec ha1408 hsret]
     cases hm_b : mergeBytes .lengthDelimited bs1 with
@@ -1637,7 +1771,7 @@ private theorem p055_tag2_b21_ok (wt : WireType)
       iDestruct (R.exit_err_from_tier (t := 0)
         (errPIn := paCur - R.bytesP .lengthDelimited bs1 + R.errPushP)
         (errSIn := saCur - R.bytesS .lengthDelimited bs1 + R.errPushS)
-        (by decide) (by clear *- hpa_in hpa_n; omega) (by clear *- hsa_in hsa_n; omega))
+        (by decide) (by clear *- hpa_in hpa_n; pm_omega) (by clear *- hsa_in hsa_n; pm_omega))
         with [hheap] as ⟨%paE, %saE, %hpaE, hheap⟩; obtain ⟨hpaE, hsaE⟩ := hpaE
       dsimp only [RustVecU8Own, ptsToU64]
       iDestruct hvecE as ⟨%vCap, %vBuf, %hvPure, hvCap, hvBuf, hvLen, hvRest⟩
@@ -1645,20 +1779,20 @@ private theorem p055_tag2_b21_ok (wt : WireType)
       wp_steps_off
       wp_branch hv0
       on_goal 1 =>
-        have hvc0 : vCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hv0
+        have hvc0 : vCap = 0 := (ofNat64_eq_zero_iff (by pm_omega)).mp hv0
         subst hvc0; simp only [↓reduceIte]; iClear hvRest
       on_goal 2 =>
         have hvc_ne : vCap ≠ 0 := fun h0 => by subst h0; simp at hv0
         simp only [hvc_ne, ↓reduceIte]; iDestruct hvRest as [hvBs [hvU hvBlk]]
         iMod (forget_vec_buf vBuf [] vCap hvLe hvBnd) with [hvBs hvU] as hvCapU
         iDestruct (Entails.rfl) with [ha0 ha16 hslU hrec ha1408 hbp hvCap hvLen hsret hslice herr] as hfr2
-        wp_steps_off; rw [show c.ab 0 + BitVec.ofNat 64 (1784 + 8) = c.ab 0 + 1792#64 by bv_omega]; wp_steps
+        wp_steps_off; rw [show c.ab 0 + BitVec.ofNat 64 (1784 + 8) = c.ab 0 + 1792#64 by rfl]; wp_steps
         p055_free_block vBuf vCap paE saE hvNe hvCapU hvBlk
         wp_steps; wp_jump; iDestruct hfr2 as [ha0 ha16 hslU hrec ha1408 hbp hvCap hvLen hsret hslice herr]
-        rw [show c.ab 0 + 1792#64 = c.ab 0 + BitVec.ofNat 64 (1784 + 8) by bv_omega]
+        rw [show c.ab 0 + 1792#64 = c.ab 0 + BitVec.ofNat 64 (1784 + 8) by rfl]
       all_goals
-        rw [show c.ab 0 + BitVec.ofNat 64 (1784 + 8) = (c.ab 0 + 1784#64) + 8#64 by bv_omega,
-            show c.ab 0 + BitVec.ofNat 64 (1784 + 16) = (c.ab 0 + 1784#64) + 16#64 by bv_omega]
+        rw [show c.ab 0 + BitVec.ofNat 64 (1784 + 8) = (c.ab 0 + 1784#64) + 8#64 by rw [BitVec.add_assoc]; rfl,
+            show c.ab 0 + BitVec.ofNat 64 (1784 + 16) = (c.ab 0 + 1784#64) + 16#64 by rw [BitVec.add_assoc]; rfl]
         iMod (forget_vec_hdr (c.ab 0 + 1784#64) _ _ _) with [hvCap hvBuf hvLen] as ha1784
         p055_apply (p055_b67_94_ok c true r_bm prev curr paE saE hres_n hpaE hsaE)
     | some p =>
@@ -1672,19 +1806,19 @@ private theorem p055_tag2_b21_ok (wt : WireType)
       dsimp only [SessionRecordRawOwn, RustVecVecU8Own, ptsToU64]
       iDestruct hrec as [%_h368 [⟨%pCap, %pBuf, %hpPure, hpCap, hpBuf, hpLen, hpRest⟩ hcurr]]
       obtain ⟨_, hpLe, hp63, hp24c, hpNe, hpAl, hpBnd⟩ := hpPure
-      rw [show (c.ab 0 + 1040#64) + 8#64 = c.ab 0 + 0x418#64 by bv_omega,
-          show (c.ab 0 + 1040#64) + 16#64 = c.ab 0 + 0x420#64 by bv_omega]
+      rw [show (c.ab 0 + 1040#64) + 8#64 = c.ab 0 + 0x418#64 by rw [BitVec.add_assoc]; rfl,
+          show (c.ab 0 + 1040#64) + 16#64 = c.ab 0 + 0x420#64 by rw [BitVec.add_assoc]; rfl]
       wp_steps
       wp_branch hcap_ne
       · have hne_len : prev.length ≠ pCap := fun h => by subst h; simp [AtomSep.conditionHolds_NE_subPState] at hcap_ne
-        have hpc_ne : pCap ≠ 0 := by omega
+        have hpc_ne : pCap ≠ 0 := by pm_omega
         simp only [hpc_ne, ↓reduceIte]; iDestruct hpRest as [hslP [hpU hpBlk]]
-        rw [show c.ab 0 + BitVec.ofNat 64 (1040 + 24) = (c.ab 0 + 1040#64) + 0x18#64 by bv_omega]
-        p055_apply (p055_tag2_b25_ok c prev curr valBs bs2 pCap pBuf pa1 sa1 (by omega) hp63 hp24c hpNe hpAl hpBnd
+        rw [show c.ab 0 + BitVec.ofNat 64 (1040 + 24) = (c.ab 0 + 1040#64) + 0x18#64 by rw [BitVec.add_assoc]; rfl]
+        p055_apply (p055_tag2_b25_ok c prev curr valBs bs2 pCap pBuf pa1 sa1 (by pm_omega) hp63 hp24c hpNe hpAl hpBnd
           (hk_b27 valBs bs2 pa1 sa1 hmrf_s hbs2_le hbs2_drop
-            (by simp only [pa1, RecordDeserEnv.recordFieldP]; omega)
-            (by simp only [sa1, RecordDeserEnv.recordFieldS]; omega)))
-      · have heq_len := bv64_eq_of_not_ne (by omega) (by omega) hcap_ne
+            (by simp only [pa1, RecordDeserEnv.recordFieldP]; pm_omega)
+            (by simp only [sa1, RecordDeserEnv.recordFieldS]; pm_omega)))
+      · have heq_len := bv64_eq_of_not_ne (by pm_omega) (by pm_omega) hcap_ne
         by_cases hc0 : pCap = 0
         · subst hc0; simp only [↓reduceIte]; iClear hpRest
           have hprev_nil : prev = [] := List.eq_nil_of_length_eq_zero heq_len; subst hprev_nil
@@ -1697,29 +1831,29 @@ private theorem p055_tag2_b21_ok (wt : WireType)
             stack (dsimp only [uGrow24FreshSpec]; exact stk_growF m)
           dsimp only [uGrow24FreshSpec, ptsToU64]
           iSplitL [hpCap hpBuf hheap]
-          · iSplit; · exact ⟨rfl, h1040_nz, h1040_al, h1040_16, by dsimp [pa1]; omega, by dsimp [sa1]; omega⟩
-            rw [show (c.ab 0 + 1040#64) + 8#64 = c.ab 0 + 0x418#64 by bv_omega]; iFrame
+          · iSplit; · exact ⟨rfl, h1040_nz, h1040_al, h1040_16, by dsimp [pa1]; pm_omega, by dsimp [sa1]; pm_omega⟩
+            rw [show (c.ab 0 + 1040#64) + 8#64 = c.ab 0 + 0x418#64 by rw [BitVec.add_assoc]; rfl]; iFrame
           iIntros ⟨%newBuf, %hnbPure, hpCap, hpBuf, hpU, hpBlk, hheap⟩
           obtain ⟨hnewNe, hnewAl16, _, hnewBnd⟩ := hnbPure; wp_jump
           iDestruct hfr2 as [ha0 ha16 hpLen hcurr ha1408 hcur hval hsret hslice]
-          rw [show c.ab 0 + 1040#64 + 8#64 = c.ab 0 + 0x418#64 by bv_omega,
-              show c.ab 0 + BitVec.ofNat 64 (1040 + 24) = (c.ab 0 + 1040#64) + 0x18#64 by bv_omega]
+          rw [show c.ab 0 + 1040#64 + 8#64 = c.ab 0 + 0x418#64 by rw [BitVec.add_assoc]; rfl,
+              show c.ab 0 + BitVec.ofNat 64 (1040 + 24) = (c.ab 0 + 1040#64) + 0x18#64 by rw [BitVec.add_assoc]; rfl]
           iApply (p055_tag2_b25_ok c [] curr valBs bs2 4 newBuf (pa1 - R.grow24P 0) (sa1 - R.grow24S 0)
-            (by decide) (by decide) (by decide) hnewNe (by omega) hnewBnd
+            (by decide) (by decide) (by decide) hnewNe (by pm_omega) hnewBnd
             (hk_b27 valBs bs2 (pa1 - R.grow24P 0) (sa1 - R.grow24S 0) hmrf_s hbs2_le hbs2_drop
-              (by simp only [pa1, RecordDeserEnv.recordFieldP, List.length_nil]; omega)
-              (by simp only [sa1, RecordDeserEnv.recordFieldS, List.length_nil]; omega)))
+              (by simp only [pa1, RecordDeserEnv.recordFieldP, List.length_nil]; pm_omega)
+              (by simp only [sa1, RecordDeserEnv.recordFieldS, List.length_nil]; pm_omega)))
           p055_unfold; dsimp only [RustVecU8SliceOwn]; simp only [List.length_nil, Nat.mul_zero, BitVec.add_zero, Nat.sub_zero]
           iSplitL []; · iExact #hctx
           iFrame
         · simp only [hc0, ↓reduceIte]; iDestruct hpRest as [hslP [hpU hpBlk]]
-          rw [show c.ab 0 + BitVec.ofNat 64 (1040 + 24) = (c.ab 0 + 1040#64) + 0x18#64 by bv_omega]
+          rw [show c.ab 0 + BitVec.ofNat 64 (1040 + 24) = (c.ab 0 + 1040#64) + 0x18#64 by rw [BitVec.add_assoc]; rfl]
           p055_apply (p055_tag2_realloc_b24 c bs2 valBs prev curr pCap pBuf pa1 sa1
-            heq_len (by omega) hprev_cap hpNe hpBnd
-            (by rw [← heq_len]; dsimp [pa1]; omega) (by rw [← heq_len]; dsimp [sa1]; omega)
+            heq_len (by pm_omega) hprev_cap hpNe hpBnd
+            (by rw [← heq_len]; dsimp [pa1]; pm_omega) (by rw [← heq_len]; dsimp [sa1]; pm_omega)
             (hk_b27 valBs bs2 (pa1 - R.grow24P pCap) (sa1 - R.grow24S pCap) hmrf_s hbs2_le hbs2_drop
-              (by simp only [pa1, RecordDeserEnv.recordFieldP]; rw [heq_len]; omega)
-              (by simp only [sa1, RecordDeserEnv.recordFieldS]; rw [heq_len]; omega)))
+              (by simp only [pa1, RecordDeserEnv.recordFieldP]; rw [heq_len]; pm_omega)
+              (by simp only [sa1, RecordDeserEnv.recordFieldS]; rw [heq_len]; pm_omega)))
 
 /-! ## 4. Inner `SessionStructure` Submessage Loop (`b36..b53`, `b63..b65`, `b96`) -/
 
@@ -1748,7 +1882,7 @@ private theorem p055_inner_key_b45_ok
     (prev : List (List (BitVec 8))) (targetRem fuel : Nat)
     (sd : ProtoSessionData) (cur cur1 : List (BitVec 8)) (key : BitVec 64) (paCur saCur : Nat)
     (hnle_tr : ¬ cur.length ≤ targetRem) (hlt_f : cur.length < fuel + 1)
-    (hcur_le : cur.length ≤ c.bs.length) (_hcur_drop : cur = c.bs.drop (c.bs.length - cur.length))
+    (_hcur_le : cur.length ≤ c.bs.length) (_hcur_drop : cur = c.bs.drop (c.bs.length - cur.length))
     (hss_fc : ssMaxVecLen sd + cur.length ≤ FILE_CAP)
     (hdv : decodeVarint cur = some (key, cur1))
     (hcur1_lt : cur1.length < cur.length) (hcur1_le : cur1.length ≤ c.bs.length)
@@ -1786,7 +1920,7 @@ private theorem p055_inner_key_b45_ok
   have hcostS_eq := genLoopCost_step_eq (mergeSessionStructureField 99) R.ssS R.errS targetRem fuel (s := sd) hnle_tr hdk
   rw [hcostP_eq] at hpa_in; rw [hcostS_eq] at hsa_in
   dsimp only [SessionRecordRawOwn, OptSessionStructureOwn]; iDestruct hrec as [%h1040_368 [hprevVec hss]]
-  rw [show (c.ab 0 + 1040#64) + 0x18#64 = c.ab 0 + 1064#64 by bv_omega]
+  rw [show (c.ab 0 + 1040#64) + 0x18#64 = c.ab 0 + 1064#64 by rw [BitVec.add_assoc]; rfl]
   have hsplit_bs := ptsTo_split_at_drop (dataPtr := c.slicePtr) (dq := c.dqSlice) c.hbnd hcur1_le hcur1_drop
   iDestruct (Entails.of_eq hsplit_bs) with [hslice] as [hpreBs hcur1Bs]
   iDestruct (Entails.rfl) with [ha0 ha16 hprevVec ha1408 ha1784 hsret hpreBs] as hfr
@@ -1804,7 +1938,7 @@ private theorem p055_inner_key_b45_ok
       rw [hwt_eq]; apply BitVec.eq_of_toNat_eq; cases wt <;> decide
     have htag_tr : (BitVec.zeroExtend 64 (key.truncate 32 >>> 3)).truncate 32 = BitVec.ofNat 32 tag := by
       rw [htag_eq]; apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
-    iSplit; · exact ⟨rfl, htag_tr, hwt_tr, rfl, by decide, htag_pos, htag_29, by omega, by omega, by omega, by omega⟩
+    iSplit; · exact ⟨rfl, htag_tr, hwt_tr, rfl, by decide, htag_pos, htag_29, by pm_omega, by pm_omega, by pm_omega, by pm_omega⟩
     iFrame
   iIntros %r_mf hmfPost; iDestruct hfr as [ha0 ha16 hprevVec ha1408 ha1784 hsret hpreBs]
   cases hmf : mergeSessionStructureField 99 sd tag wt cur1 with
@@ -1817,7 +1951,7 @@ private theorem p055_inner_key_b45_ok
     wp_branch hz; · exfalso; exact herr_nz (beq_iff_eq.mp hz)
     wp_jump
     iDestruct (R.exit_err_from_tier (t := 2) (errPIn := paCur - R.ssP sd tag wt cur1)
-      (errSIn := saCur - R.ssS sd tag wt cur1) (by decide) (by omega) (by omega))
+      (errSIn := saCur - R.ssS sd tag wt cur1) (by decide) (by pm_omega) (by pm_omega))
       with [hheap] as ⟨%paE, %saE, %hpaE, hheap⟩; obtain ⟨hpaE, hsaE⟩ := hpaE
     iDestruct (p055_pack_rec_some m.Block (c.ab 0) prev sdErr h1040_368) with [hprevVec hssErr] as hrec
     dsimp only [ptsToU64]
@@ -1826,27 +1960,27 @@ private theorem p055_inner_key_b45_ok
     rcases q with ⟨sd', cur2⟩; dsimp only
     iDestruct hmfPost as [%hr0 [hss' [hcur2 [hcur1Bs hheap]]]]; subst hr0
     obtain ⟨⟨k2, hk2_le, hcur2_drop1⟩, hss2⟩ := mergeSessionStructureField_some_drop hmf
-    have hcur2_le1 : cur2.length ≤ cur1.length := by rw [hcur2_drop1, List.length_drop]; omega
-    have hcur2_le : cur2.length ≤ c.bs.length := by omega
+    have hcur2_le1 : cur2.length ≤ cur1.length := by rw [hcur2_drop1, List.length_drop]; pm_omega
+    have hcur2_le : cur2.length ≤ c.bs.length := by pm_omega
     have hcur2_drop : cur2 = c.bs.drop (c.bs.length - cur2.length) := by
       have hcur2_d : cur2 = cur1.drop (cur1.length - cur2.length) := by
         have := congrArg List.length hcur2_drop1; simp only [List.length_drop] at this
-        rwa [show cur1.length - cur2.length = k2 by omega]
+        rwa [show cur1.length - cur2.length = k2 by pm_omega]
       exact (drop_chain hcur1_le hcur1_drop hcur2_le1 hcur2_d).2
     iDestruct (Entails.of_eq hsplit_bs.symm) with [hpreBs hcur1Bs] as hslice
     rw [BitVec.add_assoc, ← BitVec.ofNat_add,
-        show c.bs.length - cur1.length + (cur1.length - cur2.length) = c.bs.length - cur2.length by omega]
+        show c.bs.length - cur1.length + (cur1.length - cur2.length) = c.bs.length - cur2.length by pm_omega]
     wp_branch hz; swap; · exfalso; simp at hz
     iDestruct (p055_pack_rec_some m.Block (c.ab 0) prev sd' h1040_368) with [hprevVec hss'] as hrec
     p055_apply (ih sd' cur2 (paCur - R.ssP sd tag wt cur1) (saCur - R.ssS sd tag wt cur1)
-      (by omega) hcur2_le hcur2_drop (by omega)
-      (by rw [hmf] at hpa_in; dsimp only at hpa_in; omega) (by rw [hmf] at hsa_in; dsimp only at hsa_in; omega)
+      (by pm_omega) hcur2_le hcur2_drop (by pm_omega)
+      (by rw [hmf] at hpa_in; dsimp only at hpa_in; pm_omega) (by rw [hmf] at hsa_in; dsimp only at hsa_in; pm_omega)
       (fun hn => by
         obtain ⟨hr, hp, hs⟩ := herr_out (by rw [hloop_eq, hmf]; exact hn)
-        rw [hcostP_eq, hmf] at hp; rw [hcostS_eq, hmf] at hs; dsimp only at hp hs; exact ⟨hr, by omega, by omega⟩)
+        rw [hcostP_eq, hmf] at hp; rw [hcostS_eq, hmf] at hs; dsimp only at hp hs; exact ⟨hr, by pm_omega, by pm_omega⟩)
       (fun sd'' cur'' paM saM hs'' hle'' hdr'' hss'' hpaM hsaM =>
-        hk_b27 sd'' cur'' paM saM (by rw [hloop_eq, hmf]; exact hs'') hle'' hdr'' (by omega)
-          (by rw [hcostP_eq, hmf]; dsimp only; omega) (by rw [hcostS_eq, hmf]; dsimp only; omega)))
+        hk_b27 sd'' cur'' paM saM (by rw [hloop_eq, hmf]; exact hs'') hle'' hdr'' (by pm_omega)
+          (by rw [hcostP_eq, hmf]; dsimp only; pm_omega) (by rw [hcostS_eq, hmf]; dsimp only; pm_omega)))
 
 private theorem p055_ss_slice_b41_ok (prev : List (List (BitVec 8))) (targetRem : Nat)
     (sd : ProtoSessionData) (cur : List (BitVec 8)) (paCur saCur : Nat)
@@ -1868,25 +2002,25 @@ private theorem p055_ss_slice_b41_ok (prev : List (List (BitVec 8))) (targetRem 
   have ⟨hsumP, hsumS⟩ := R.err_sum_eq
   p055_unfold; iStart as [#hctx [ha0 [ha16 [hrec [ha1408 [hbp [hs0 [hs1 [ha1784 [hsret [hslice hheap]]]]]]]]]]]
   p055_varint_slice cur hcur_ne hcur_le hcur_drop true 3 (some sd) (p055_adv_1024_step) (
-    rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by bv_omega]
+    rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by rw [BitVec.add_assoc]; rfl]
     p055_pack_cur hcurN_bnd; p055_apply (hk45 vOut curNext hdv hcurN_lt hcurN_le hcurN_drop))
 
 private theorem p055_inner_loop_b36_ok (prev : List (List (BitVec 8))) (targetRem : Nat) (htarget : targetRem ≤ c.bs.length) :
     ∀ fuel sd cur paCur saCur, P055InnerOk c prev targetRem fuel sd cur paCur saCur := by
   have hbs64 := c.hbs64; have ⟨hsumP, hsumS⟩ := R.err_sum_eq
   intro fuel; induction fuel with
-  | zero => intro _ _ _ _ hlt; omega
+  | zero => intro _ _ _ _ hlt; pm_omega
   | succ fuel ih =>
     intro sd cur paCur saCur hlt_f hcur_le hcur_drop hss_fc hpa_in hsa_in herr_out hk_b27
     p055_unfold; iStart as [#hctx [ha0 [ha16 [hrec [ha1408 [hcur [ha1784 [hsret [hslice hheap]]]]]]]]]
     dsimp only [P055Ctx.cur, ProstBufCursorOwn, ptsToU64]
     iDestruct hcur as [%hcurP [hbp [hs0 hs1]]]; obtain ⟨_, _, hcur_bnd⟩ := hcurP
-    rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by bv_omega]
+    rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by rw [BitVec.add_assoc]; rfl]
     wp_steps_off
     wp_branch hls
-    · have hle_tr := bv64_le_of_ls (by omega) (by omega) hls
+    · have hle_tr := bv64_le_of_ls (by pm_omega) (by pm_omega) hls
       wp_branch heq
-      · have heq_tr := bv64_eq_of_eq (by omega) (by omega) heq
+      · have heq_tr := bv64_eq_of_eq (by pm_omega) (by pm_omega) heq
         simp only [genLoopCost, heq_tr, Nat.le_refl, ↓reduceIte] at hpa_in hsa_in
         p055_pack_cur hcur_bnd
         p055_apply (hk_b27 sd cur paCur saCur (by simp [decodeSubmessageLoop, heq_tr]) hcur_le hcur_drop
@@ -1897,12 +2031,12 @@ private theorem p055_inner_loop_b36_ok (prev : List (List (BitVec 8))) (targetRe
         wp_jump; wp_steps; wp_jump
         iMod (p055_forget_slice16 (c.ab 0) _ _) with [hs0 hs1] as ha1024
         p055_err_word_t40 true 8 (some sd)
-    · have hnle_tr := bv64_gt_of_not_ls (by omega) (by omega) hls
-      have hcur_ne : cur ≠ [] := List.ne_nil_of_length_pos (by omega)
+    · have hnle_tr := bv64_gt_of_not_ls (by pm_omega) (by pm_omega) hls
+      have hcur_ne : cur ≠ [] := List.ne_nil_of_length_pos (by pm_omega)
       have herrP_le : R.errP ≤ paCur :=
-        Nat.le_trans (genLoopCost_err_le (mergeSessionStructureField 99) R.ssP R.errP targetRem fuel sd cur hnle_tr) (by omega)
+        Nat.le_trans (genLoopCost_err_le (mergeSessionStructureField 99) R.ssP R.errP targetRem fuel sd cur hnle_tr) (by pm_omega)
       have herrS_le : R.errS ≤ saCur :=
-        Nat.le_trans (genLoopCost_err_le (mergeSessionStructureField 99) R.ssS R.errS targetRem fuel sd cur hnle_tr) (by omega)
+        Nat.le_trans (genLoopCost_err_le (mergeSessionStructureField 99) R.ssS R.errS targetRem fuel sd cur hnle_tr) (by pm_omega)
       have herr_dv : decodeVarint cur = none →
           sessDec c.bs = none ∧ R.floorP ≤ paCur - (R.errP + R.errPushP) ∧ R.floorS ≤ saCur - (R.errS + R.errPushS) := fun hdv => by
         have hdk_n : decodeKey cur = none := by simp [decodeKey, hdv]
@@ -1922,7 +2056,7 @@ private theorem p055_inner_loop_b36_ok (prev : List (List (BitVec 8))) (targetRe
         wp_jump; p055_tier0_err 3 v1; iMod (forget_sliceRef _ _ _) with [hsl] as ha1024; dsimp only [ptsToU64]
         p055_apply (p055_b67_94_ok c false v1 prev (some sd) paE saE hres_n hpaE hsaE)
       ) (p055_apply (hkey45 vOut curNext hdv hcurN_lt hcurN_le hcurN_drop)) (p055_adv_1024_step) (
-        rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by bv_omega]
+        rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by rw [BitVec.add_assoc]; rfl]
         p055_pack_cur hr_bnd; p055_apply (hkey45 (b0.signExtend 64) rest hdv (by simp) hr_le hr_drop))
 
 /-! ## 5. Tag `1` (`current_session: Option<SessionStructure>`) Handler (`b15..b20`, `b29..b35`, `b56..b58`) -/
@@ -1965,10 +2099,10 @@ private theorem p055_tag1_len_b35_ok (t1 : P055Tag1 c .lengthDelimited)
   p055_unfold; iStart as [#hctx [ha0 [ha16 [hrec [ha1408 [hcur [ha1784 [hsret [hslice hheap]]]]]]]]]
   dsimp only [P055Ctx.cur, ProstBufCursorOwn, ptsToU64]
   iDestruct hcur as [%hcurP [hbp [hs0 hs1]]]; obtain ⟨_, _, hcur2_bnd⟩ := hcurP
-  rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by bv_omega]
+  rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by rw [BitVec.add_assoc]; rfl]
   wp_steps_off
   wp_branch hcc
-  · have hlt_sl := bv64_lt_of_cc (by omega) hcc
+  · have hlt_sl := bv64_lt_of_cc (by pm_omega) hcc
     have hmrf_n : mergeRecordField (prev, curr) 1 .lengthDelimited bs1 = none := by
       simp [mergeRecordField, mergeLengthDelimited, hdv, hlt_sl]
     obtain ⟨hres_n, hpa_n, hsa_n⟩ := herr hmrf_n
@@ -1980,8 +2114,8 @@ private theorem p055_tag1_len_b35_ok (t1 : P055Tag1 c .lengthDelimited)
     wp_steps; wp_jump
     iMod (p055_forget_slice16 (c.ab 0) _ _) with [hs0 hs1] as ha1024
     p055_err_word_t40 true 7 (some sd0)
-  · have hle_sl := bv64_ge_of_not_cc (by omega) hcc
-    have hnlt_sl : ¬ cur2.length < subLen.toNat := by omega
+  · have hle_sl := bv64_ge_of_not_cc (by pm_omega) hcc
+    have hnlt_sl : ¬ cur2.length < subLen.toNat := by pm_omega
     have hmrf_eq : mergeRecordField (prev, curr) 1 .lengthDelimited bs1 =
         (decodeSubmessageLoop (mergeSessionStructureField 99) (cur2.length - subLen.toNat)
           (cur2.length + 1) sd0 cur2).map fun (sd', r) => ((prev, some sd'), r) := by
@@ -1992,17 +2126,17 @@ private theorem p055_tag1_len_b35_ok (t1 : P055Tag1 c .lengthDelimited)
     have hdcS : genDelimitedCost (mergeSessionStructureField 99) R.ssS R.errS .lengthDelimited sd0 bs1 =
         R.errS + genLoopCost (mergeSessionStructureField 99) R.ssS R.errS (cur2.length - subLen.toNat) (cur2.length + 1) sd0 cur2 := by
       simp [genDelimitedCost, hdv, hnlt_sl]
-    rw [bv64_sub_ofNat (by omega) hle_sl]; p055_pack_cur hcur2_bnd
-    p055_apply (p055_inner_loop_b36_ok c prev (cur2.length - subLen.toNat) (by omega)
-      (cur2.length + 1) sd0 cur2 paCur saCur (by omega) hcur2_le hcur2_drop (by omega)
-      (by rw [hdcP] at hpa_in; omega) (by rw [hdcS] at hsa_in; omega)
+    rw [bv64_sub_ofNat (by pm_omega) hle_sl]; p055_pack_cur hcur2_bnd
+    p055_apply (p055_inner_loop_b36_ok c prev (cur2.length - subLen.toNat) (by pm_omega)
+      (cur2.length + 1) sd0 cur2 paCur saCur (by pm_omega) hcur2_le hcur2_drop (by pm_omega)
+      (by rw [hdcP] at hpa_in; pm_omega) (by rw [hdcS] at hsa_in; pm_omega)
       (fun hn => by
         obtain ⟨hr, hp, hs⟩ := herr (by rw [hmrf_eq, hn]; rfl)
-        rw [hdcP] at hp; rw [hdcS] at hs; exact ⟨hr, by omega, by omega⟩)
+        rw [hdcP] at hp; rw [hdcS] at hs; exact ⟨hr, by pm_omega, by pm_omega⟩)
       (fun sd' bs2 paN saN hs' hle' hdr' hss' hpaN hsaN =>
-        hk_b27 sd' bs2 paN saN (by rw [hmrf_eq, hs']; rfl) hle' hdr' (by omega)
-          (by simp only [RecordDeserEnv.recordFieldP]; rw [hdcP]; omega)
-          (by simp only [RecordDeserEnv.recordFieldS]; rw [hdcS]; omega)))
+        hk_b27 sd' bs2 paN saN (by rw [hmrf_eq, hs']; rfl) hle' hdr' (by pm_omega)
+          (by simp only [RecordDeserEnv.recordFieldP]; rw [hdcP]; pm_omega)
+          (by simp only [RecordDeserEnv.recordFieldS]; rw [hdcS]; pm_omega)))
 
 private theorem p055_tag1_slice_b31_ok (t1Ld : P055Tag1 c .lengthDelimited)
     (hbs1_ne : t1Ld.bs1 ≠ []) (hcond : 11 ≤ t1Ld.bs1.length ∨ (t1Ld.bs1.getLast hbs1_ne).getLsbD 7 = false)
@@ -2017,7 +2151,7 @@ private theorem p055_tag1_slice_b31_ok (t1Ld : P055Tag1 c .lengthDelimited)
   dsimp only at hbs1_ne hcond herrP_le herrS_le herr_dv ⊢
   p055_unfold; iStart as [#hctx [ha0 [ha16 [hrec [ha1408 [hbp [hs0 [hs1 [ha1784 [hsret [hslice hheap]]]]]]]]]]]
   p055_varint_slice bs1 hbs1_ne hbs1_le hbs1_drop true 3 (some (curr.getD emptySessionData)) (p055_adv_1024_step) (
-    rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by bv_omega]; p055_pack_cur hcurN_bnd
+    rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by rw [BitVec.add_assoc]; rfl]; p055_pack_cur hcurN_bnd
     p055_apply (p055_tag1_len_b35_ok c
       ⟨bs1, prev, curr, paCur, saCur, hbs1_le, hbs1_drop, hss_fc, hpa_in, hsa_in, herr, hk_b27⟩
       curNext vOut hdv hcurN_lt hcurN_le hcurN_drop))
@@ -2040,7 +2174,7 @@ private theorem p055_tag1_b17_ok {wt : WireType} (t1 : P055Tag1 c wt) :
     have hdcP : genDelimitedCost (mergeSessionStructureField 99) R.ssP R.errP wt sd0 bs1 = R.errP := by simp [genDelimitedCost, hwt_ne]
     have hdcS : genDelimitedCost (mergeSessionStructureField 99) R.ssS R.errS wt sd0 bs1 = R.errS := by simp [genDelimitedCost, hwt_ne]
     rw [hdcP] at hpa_in hpa_n; rw [hdcS] at hsa_in hsa_n
-    iDestruct (R.exit_err_from_heap (paCur := paCur) (saCur := saCur) (by omega) (by omega))
+    iDestruct (R.exit_err_from_heap (paCur := paCur) (saCur := saCur) (by pm_omega) (by pm_omega))
       with [hheap] as ⟨%paE, %saE, %hpaE, hheap⟩; obtain ⟨hpaE, hsaE⟩ := hpaE
     p055_split_wt_1408
     wp_steps; wp_jump
@@ -2054,16 +2188,16 @@ private theorem p055_tag1_b17_ok {wt : WireType} (t1 : P055Tag1 c wt) :
       with [h1416 h1417 h1418] as h40
     p055_apply (p055_b66_72_ok c true _ ([bWt, b2] ++ t38) prev (some sd0) paE saE (by simp [ht38])
       (prostKindNonOwning_of_word ([bWt, b2] ++ t38) (by simp [ht38]) (k := 6) (by decide) rfl) hres_n
-      (by simp only [↓reduceIte]; omega) (by simp only [↓reduceIte]; omega))
+      (by simp only [↓reduceIte]; pm_omega) (by simp only [↓reduceIte]; pm_omega))
   · have hwt_eq : wt = .lengthDelimited := by
       cases wt <;> first | rfl | (exfalso; revert hne_ld; simp [WireType.toNat, AtomSep.conditionHolds_NE_subPState]; done)
     subst hwt_eq
     dsimp only [P055Ctx.cur, ProstBufCursorOwn, ptsToU64]
     iDestruct hcur as [%hcurP [hbp [hs0 hs1]]]; obtain ⟨_, _, hbs1_bnd⟩ := hcurP
-    rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by bv_omega]
+    rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by rw [BitVec.add_assoc]; rfl]
     wp_steps_off
     wp_branch hlen0
-    · have hbs1_nil : bs1 = [] := List.eq_nil_of_length_eq_zero ((ofNat64_eq_zero_iff (by omega)).mp hlen0)
+    · have hbs1_nil : bs1 = [] := List.eq_nil_of_length_eq_zero ((ofNat64_eq_zero_iff (by pm_omega)).mp hlen0)
       subst hbs1_nil
       obtain ⟨hres_n, hpa_n, hsa_n⟩ := herr rfl
       have hdcP : genDelimitedCost (mergeSessionStructureField 99) R.ssP R.errP .lengthDelimited sd0 [] = R.errP := rfl
@@ -2073,8 +2207,8 @@ private theorem p055_tag1_b17_ok {wt : WireType} (t1 : P055Tag1 c wt) :
       iMod (p055_forget_slice16 (c.ab 0) _ _) with [hs0 hs1] as ha1024
       p055_err_word_t40 true 1 (some sd0)
     · have hbs1_ne : bs1 ≠ [] := fun h => by subst h; simp at hlen0
-      have herrP_le : R.errP ≤ paCur := by unfold genDelimitedCost at hpa_in; omega
-      have herrS_le : R.errS ≤ saCur := by unfold genDelimitedCost at hsa_in; omega
+      have herrP_le : R.errP ≤ paCur := by unfold genDelimitedCost at hpa_in; pm_omega
+      have herrS_le : R.errS ≤ saCur := by unfold genDelimitedCost at hsa_in; pm_omega
       let t1Ld : P055Tag1 c .lengthDelimited :=
         ⟨bs1, prev, curr, paCur, saCur, hbs1_le, hbs1_drop, hss_fc, hpa_in', hsa_in', herr', hk_b27⟩
       have herr_dv : decodeVarint bs1 = none →
@@ -2094,7 +2228,7 @@ private theorem p055_tag1_b17_ok {wt : WireType} (t1 : P055Tag1 c wt) :
       ) (
         p055_apply (p055_tag1_len_b35_ok c t1Ld curNext vOut hdv hcurN_lt hcurN_le hcurN_drop)
       ) (p055_adv_1024_step) (
-        rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by bv_omega]; p055_pack_cur hr_bnd
+        rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by rw [BitVec.add_assoc]; rfl]; p055_pack_cur hr_bnd
         p055_apply (p055_tag1_len_b35_ok c t1Ld rest (b0.signExtend 64) hdv (Nat.lt_succ_self _) hr_le hr_drop))
 
 private theorem p055_split336 (a : BitVec 64) :
@@ -2108,7 +2242,7 @@ private theorem p055_split336 (a : BitVec 64) :
       ptsToUninit (a + 1216#64) 96 ∗ ptsToUninit (a + 1312#64) 8 ∗
       ptsToUninit (a + 1320#64) 40 ∗ ptsToUninit (a + 1360#64) 8 ∗
       ptsToUninit (a + 1368#64) 24 ∗ ptsToUninit (a + BitVec.ofNat 64 (1040 + 352)) 16 := by
-  apply Entails.of_eq; symm; simp only [Nat.reduceAdd]; close_uninit_split
+  apply Entails.of_eq; symm; simp only [Nat.reduceAdd]; p055_close_uninit_split
 
 private theorem p055_b16_init_ok (wt : WireType) (prev : List (List (BitVec 8))) (Frame : SepProp)
     (hk17 : (□ ctx ∗ (ptsTo (c.ab 0) .full (leBytes128 (word128OfBytesLE cst16_off250Atom.bytes 0)) ∗
@@ -2144,7 +2278,7 @@ private theorem p055_b16_init_ok (wt : WireType) (prev : List (List (BitVec 8)))
   iDestruct hfr0 as [hprevVec [hfr [h1216 [h1320 h1368]]]]
   iDestruct (Entails.of_eq (ptsTo_u128_cst250_eq_pair64 (c.ab 0 + 1200#64))) with [u1200] as [p1200 p1208]
   have hpack_ss := pack_empty_session_structure m.Block (c.ab 0 + 1064#64) t96 t40 t24
-    (c.ab0_off (off := 1064) (len := 344) (by omega)) ht96 ht40 ht24
+    (c.ab0_off (off := 1064) (len := 344) (by pm_omega)) ht96 ht40 ht24
   simp only [BitVec.add_assoc, BitVec.reduceAdd, ptsToU64] at hpack_ss
   iApply (hk17)
   iSplitL []; · iExact #hctx
@@ -2161,7 +2295,7 @@ private theorem p055_tag1_b15_ok {wt : WireType} (t1 : P055Tag1 c wt) :
   rcases t1 with ⟨bs1, prev, curr, paCur, saCur, hbs1_le, hbs1_drop, hss_fc, hpa_in, hsa_in, herr, hk_b27⟩
   p055_unfold; iStart as [#hctx [ha0 [ha16 [hrec [ha1408 [hcur [ha1784 [hsret [hslice hheap]]]]]]]]]
   dsimp only [SessionRecordRawOwn, OptSessionStructureOwn]; iDestruct hrec as [%_h368 [hprevVec hcurr]]
-  rw [show (c.ab 0 + 1040#64) + 0x18#64 = c.ab 0 + 1064#64 by bv_omega]
+  rw [show (c.ab 0 + 1040#64) + 0x18#64 = c.ab 0 + 1064#64 by rw [BitVec.add_assoc]; rfl]
   cases curr with
   | some sd =>
     iDestruct (Entails.of_eq (sessionStructure_eq_head_tail320 m.Block (c.ab 0 + 1064#64) .full sd))
@@ -2170,9 +2304,9 @@ private theorem p055_tag1_b15_ok {wt : WireType} (t1 : P055Tag1 c wt) :
     obtain ⟨_, hc0_le, hc0_63, hc0_ne, hc0_bnd⟩ := hc0P
     wp_steps
     wp_branch hne_m1
-    · rw [show c.ab 0 + BitVec.ofNat 64 (1064 + 8) = (c.ab 0 + 1064#64) + 8#64 by bv_omega,
-          show c.ab 0 + BitVec.ofNat 64 (1064 + 16) = (c.ab 0 + 1064#64) + 16#64 by bv_omega,
-          show c.ab 0 + BitVec.ofNat 64 (1064 + 24) = (c.ab 0 + 1064#64) + 0x18#64 by bv_omega]
+    · rw [show c.ab 0 + BitVec.ofNat 64 (1064 + 8) = (c.ab 0 + 1064#64) + 8#64 by rw [BitVec.add_assoc]; rfl,
+          show c.ab 0 + BitVec.ofNat 64 (1064 + 16) = (c.ab 0 + 1064#64) + 16#64 by rw [BitVec.add_assoc]; rfl,
+          show c.ab 0 + BitVec.ofNat 64 (1064 + 24) = (c.ab 0 + 1064#64) + 0x18#64 by rw [BitVec.add_assoc]; rfl]
       simp only [↓reduceIte]
       iDestruct (p055_pack_ss_from_li m.Block (c.ab 0 + 1064#64) b0 c0 sd hs344 hc0_le hc0_63 hc0_ne hc0_bnd)
         with [hc0Cap hc0Buf hc0Len hc0Rest htail] as hss
@@ -2182,7 +2316,7 @@ private theorem p055_tag1_b15_ok {wt : WireType} (t1 : P055Tag1 c wt) :
   | none =>
     dsimp only [ptsToU64]; iDestruct hcurr as ⟨%tail336, %htP, hcTag, hcTail⟩; obtain ⟨_, htail336⟩ := htP
     wp_steps; wp_branch hne_m1; · exfalso; simp [vecNoneNicheWord] at hne_m1
-    rw [show c.ab 0 + BitVec.ofNat 64 (1064 + 8) = c.ab 0 + 1072#64 by bv_omega]
+    rw [show c.ab 0 + BitVec.ofNat 64 (1064 + 8) = c.ab 0 + 1072#64 by rfl]
     iMod (forget_ptsTo htail336) with [hcTail] as u1072
     iApply (p055_b16_init_ok c wt prev
       (ptsToUninit (c.ab 0 + 16#64) 1008 ∗ ptsToUninit (c.ab 0 + 1408#64) 368 ∗ c.cur bs1 ∗
@@ -2219,13 +2353,13 @@ private theorem mergeRecordField_len_le {prev prev' : List (List (BitVec 8))}
     | some _ =>
       simp only [hm, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
       obtain ⟨_, _, _, hd⟩ := mergeLengthDelimited_some_drop (fun _ _ _ _ _ _ hs => (mergeSessionStructureField_some_drop hs).1) hm
-      rw [← h.2, hd, List.length_drop]; omega
+      rw [← h.2, hd, List.length_drop]; pm_omega
   · cases hm : mergeBytes wt cur1 with
     | none => simp [hm] at h
     | some _ =>
       simp only [hm, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
       obtain ⟨_, _, _, hd⟩ := mergeBytes_some_drop hm
-      rw [← h.2, hd, List.length_drop]; omega
+      rw [← h.2, hd, List.length_drop]; pm_omega
 
 private theorem p055_outer_key_b10_ok
     (fuel : Nat) (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData)
@@ -2262,27 +2396,27 @@ private theorem p055_outer_key_b10_ok
       c.loopState prev' curr' cur2 paN saN ⊢ c.wp27 := fun prev' curr' cur2 paN saN hs' hlt2 hle2 hdr2 hp2 hss2 hpaN hsaN =>
     hjoin_b27 prev' curr' cur2 paN saN hlt2
       ⟨hle2, hdr2, hp2, hss2,
-        by rw [hcostP_eq, hs'] at hpa_in; dsimp only at hpa_in; omega,
-        by rw [hcostS_eq, hs'] at hsa_in; dsimp only at hsa_in; omega,
-        by rw [hcostP_eq, hs'] at hfl_p; dsimp only at hfl_p; omega,
-        by rw [hcostS_eq, hs'] at hfl_s; dsimp only at hfl_s; omega,
+        by rw [hcostP_eq, hs'] at hpa_in; dsimp only at hpa_in; pm_omega,
+        by rw [hcostS_eq, hs'] at hsa_in; dsimp only at hsa_in; pm_omega,
+        by rw [hcostP_eq, hs'] at hfl_p; dsimp only at hfl_p; pm_omega,
+        by rw [hcostS_eq, hs'] at hfl_s; dsimp only at hfl_s; pm_omega,
         by rw [← hdec_eq, hloop_eq, hs']⟩
   have hstep_err : mergeRecordField (prev, curr) tag wt cur1 = none →
       sessDec c.bs = none ∧
       R.floorP ≤ paCur - R.recordFieldP (prev, curr) tag wt cur1 ∧
       R.floorS ≤ saCur - R.recordFieldS (prev, curr) tag wt cur1 := fun hn =>
     ⟨by rw [← hdec_eq, hloop_eq, hn]; rfl,
-     by rw [hcostP_eq, hn, Nat.add_zero] at hfl_p; omega,
-     by rw [hcostS_eq, hn, Nat.add_zero] at hfl_s; omega⟩
+     by rw [hcostP_eq, hn, Nat.add_zero] at hfl_p; pm_omega,
+     by rw [hcostS_eq, hn, Nat.add_zero] at hfl_s; pm_omega⟩
   wp_steps
   wp_branch htag2
   · rw [htag_tr] at htag2; have ht2 := tag_eq_of_eq32 htag_29 (by decide) htag2
     rw [ht2] at hstep_ok hstep_err hcostP_eq hcostS_eq; rw [hwt_eq]
-    p055_apply (p055_tag2_b21_ok c wt cur1 prev curr paCur saCur (by omega) hcur1_le hcur1_drop
-      (by rw [hcostP_eq] at hpa_in; omega) (by rw [hcostS_eq] at hsa_in; omega) hstep_err
+    p055_apply (p055_tag2_b21_ok c wt cur1 prev curr paCur saCur (by pm_omega) hcur1_le hcur1_drop
+      (by rw [hcostP_eq] at hpa_in; pm_omega) (by rw [hcostS_eq] at hsa_in; pm_omega) hstep_err
       (fun valBs bs2 paN saN hs' hle2 hdr2 hpaN hsaN =>
         have := mergeRecordField_len_le (Or.inr rfl) hs'
-        hstep_ok (prev ++ [valBs]) curr bs2 paN saN hs' (by omega) hle2 hdr2 (by simp; omega) (by omega) hpaN hsaN))
+        hstep_ok (prev ++ [valBs]) curr bs2 paN saN hs' (by pm_omega) hle2 hdr2 (by simp; pm_omega) (by pm_omega) hpaN hsaN))
   · have hne2 : tag ≠ 2 := fun h => by
       have h2 : (BitVec.zeroExtend 64 (key.truncate 32 >>> 3)).truncate 32 = 2#32 := by rw [htag_tr]; exact congrArg (BitVec.ofNat 32) h
       rw [AtomSep.conditionHolds_EQ_subPState, h2] at htag2; simp at htag2
@@ -2297,8 +2431,8 @@ private theorem p055_outer_key_b10_ok
         unfold RecordDeserEnv.recordFieldP; match tag, hne1, hne2 with | 0, _, _ | _ + 3, _, _ => rfl
       have hrfS_skip : R.recordFieldS (prev, curr) tag wt cur1 = R.errS := by
         unfold RecordDeserEnv.recordFieldS; match tag, hne1, hne2 with | 0, _, _ | _ + 3, _, _ => rfl
-      have herrP_le : R.errP ≤ paCur := by rw [hcostP_eq] at hpa_in; omega
-      have herrS_le : R.errS ≤ saCur := by rw [hcostS_eq] at hsa_in; omega
+      have herrP_le : R.errP ≤ paCur := by rw [hcostP_eq] at hpa_in; pm_omega
+      have herrS_le : R.errS ≤ saCur := by rw [hcostS_eq] at hsa_in; pm_omega
       iDestruct (Entails.rfl) with [ha0 ha16 hrec ha1408 ha1784 hsret] as hfr
       wp_steps
       v2_call_c (sessDeserSubStack m) 8 g4 g1
@@ -2320,24 +2454,24 @@ private theorem p055_outer_key_b10_ok
         rw [hrfP_skip] at hfl_p'; rw [hrfS_skip] at hfl_s'
         wp_branch hnz_sk; swap; · exfalso; exact hr_nz (bne_eq_false_iff_eq.mp hnz_sk)
         wp_steps; wp_jump; p055_tier0_err 4 r_sk; dsimp only [ptsToU64]
-        p055_apply (p055_b74_ok c r_sk prev curr paE saE hres_n (by omega) (by omega))
+        p055_apply (p055_b74_ok c r_sk prev curr paE saE hres_n (by pm_omega) (by pm_omega))
       | some cur2 =>
         dsimp only; iDestruct hskPost as [%hskP [hcur2 [hslice hheap]]]
         obtain ⟨hr0, hcur2_le, hcur2_drop⟩ := hskP; subst hr0
         have hcur2_lt : cur2.length < cur.length := by
           obtain ⟨k2, _, h2⟩ := skipField_some_drop (2 * cur1.length + 2) 100 tag wt cur1 cur2 hsk
-          rw [h2, List.length_drop]; omega
+          rw [h2, List.length_drop]; pm_omega
         wp_branch hnz_sk; · exfalso; simp at hnz_sk
         p055_apply (hstep_ok prev curr cur2 paCur saCur (by rw [hmrf_skip, hsk]; rfl) hcur2_lt
-          hcur2_le hcur2_drop (by omega) (by omega) (Nat.sub_le _ _) (Nat.sub_le _ _))
+          hcur2_le hcur2_drop (by pm_omega) (by pm_omega) (Nat.sub_le _ _) (Nat.sub_le _ _))
     · rw [htag_tr] at htag1; have ht1 := tag_eq_of_not_ne32 htag_29 (by decide) htag1
       rw [ht1] at hstep_ok hstep_err hcostP_eq hcostS_eq; rw [hwt_eq]
-      p055_apply (p055_tag1_b15_ok c ⟨cur1, prev, curr, paCur, saCur, hcur1_le, hcur1_drop, (by omega),
-        (by rw [hcostP_eq] at hpa_in; omega), (by rw [hcostS_eq] at hsa_in; omega), hstep_err,
+      p055_apply (p055_tag1_b15_ok c ⟨cur1, prev, curr, paCur, saCur, hcur1_le, hcur1_drop, (by pm_omega),
+        (by rw [hcostP_eq] at hpa_in; pm_omega), (by rw [hcostS_eq] at hsa_in; pm_omega), hstep_err,
         (fun sd' bs2 paN saN hs' hle2 hdr2 hss2 hpaN hsaN =>
           have := mergeRecordField_len_le (Or.inl rfl) hs'
-          hstep_ok prev (some sd') bs2 paN saN hs' (by omega) hle2 hdr2 (by omega)
-            (by dsimp only [Option.getD]; omega) hpaN hsaN)⟩)
+          hstep_ok prev (some sd') bs2 paN saN hs' (by pm_omega) hle2 hdr2 (by pm_omega)
+            (by dsimp only [Option.getD]; pm_omega) hpaN hsaN)⟩)
 
 private theorem p055_outer_loop_b2_ok :
     ∀ (fuel : Nat) (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData)
@@ -2348,11 +2482,11 @@ private theorem p055_outer_loop_b2_ok :
         .i64 c.sretPtr, .i64 1#64, .i64 8#64, .i64 vecNoneNicheWord, .i64 24#64] := by
   have hbs64 := c.hbs64; have ⟨hsumP, hsumS⟩ := R.err_sum_eq
   intro fuel; induction fuel with
-  | zero => intro _ _ _ _ _ _ hlt; omega
+  | zero => intro _ _ _ _ _ _ hlt; pm_omega
   | succ fuel ih =>
     intro prev curr cur paCur saCur hcur_ne hlt_f hinv
     have ⟨hcur_le, hcur_drop, hprev_fc, hss_fc, hpa_in, hsa_in, hfl_p, hfl_s, hdec_eq⟩ := hinv
-    have hnle0 : ¬ cur.length ≤ 0 := by have := List.length_pos_of_ne_nil hcur_ne; omega
+    have hnle0 : ¬ cur.length ≤ 0 := by have := List.length_pos_of_ne_nil hcur_ne; pm_omega
     have herrP_le : R.errP ≤ paCur := Nat.le_trans (genLoopCost_err_le _ _ _ 0 fuel _ cur hnle0) hpa_in
     have herrS_le : R.errS ≤ saCur := Nat.le_trans (genLoopCost_err_le _ _ _ 0 fuel _ cur hnle0) hsa_in
     have herr_dv : decodeVarint cur = none →
@@ -2366,17 +2500,17 @@ private theorem p055_outer_loop_b2_ok :
       p055_unfold; iStart as [#hctx [ha0 [ha16 [hrec [ha1408 [hcur [ha1784 [hsret [hslice hheap]]]]]]]]]
       dsimp only [P055Ctx.cur, ProstBufCursorOwn, ptsToU64]
       iDestruct hcur as [%hcurP' [hbp [hs0 hs1]]]; obtain ⟨_, _, hcur'_bnd⟩ := hcurP'
-      rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by bv_omega]
+      rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by rw [BitVec.add_assoc]; rfl]
       wp_steps_off
       wp_branch hnz
       · have hne' : cur' ≠ [] := fun h => by subst h; simp at hnz
-        p055_pack_cur hcur'_bnd; p055_apply (ih prev' curr' cur' pa' sa' hne' (by omega) hinv')
+        p055_pack_cur hcur'_bnd; p055_apply (ih prev' curr' cur' pa' sa' hne' (by pm_omega) hinv')
       · obtain ⟨hle', _, _, _, _, _, hflp', hfls', hdec'⟩ := hinv'
-        have hnil' : cur' = [] := List.eq_nil_of_length_eq_zero ((ofNat64_eq_zero_iff (by omega)).mp (bne_eq_false_iff_eq.mp hnz))
+        have hnil' : cur' = [] := List.eq_nil_of_length_eq_zero ((ofNat64_eq_zero_iff (by pm_omega)).mp (bne_eq_false_iff_eq.mp hnz))
         subst hnil'
-        have hres_ok : sessDec c.bs = some (prev', curr') := by rw [← hdec']; cases fuel with | zero => omega | succ _ => rfl
-        have hcp0 : genLoopCost mergeRecordField R.recordFieldP R.errP 0 fuel (prev', curr') [] = 0 := by cases fuel with | zero => omega | succ _ => rfl
-        have hcs0 : genLoopCost mergeRecordField R.recordFieldS R.errS 0 fuel (prev', curr') [] = 0 := by cases fuel with | zero => omega | succ _ => rfl
+        have hres_ok : sessDec c.bs = some (prev', curr') := by rw [← hdec']; cases fuel with | zero => pm_omega | succ _ => rfl
+        have hcp0 : genLoopCost mergeRecordField R.recordFieldP R.errP 0 fuel (prev', curr') [] = 0 := by cases fuel with | zero => pm_omega | succ _ => rfl
+        have hcs0 : genLoopCost mergeRecordField R.recordFieldS R.errS 0 fuel (prev', curr') [] = 0 := by cases fuel with | zero => pm_omega | succ _ => rfl
         rw [hcp0, Nat.sub_zero] at hflp'; rw [hcs0, Nat.sub_zero] at hfls'
         wp_jump; iMod (p055_forget_slice16 (c.ab 0) _ _) with [hs0 hs1] as ha1024
         p055_apply (p055_b86_ok c prev' curr' pa' sa' hres_ok hflp' hfls')
@@ -2393,13 +2527,13 @@ private theorem p055_outer_loop_b2_ok :
     p055_unfold; iStart as [#hctx [ha0 [ha16 [hrec [ha1408 [hcur [ha1784 [hsret [hslice hheap]]]]]]]]]
     dsimp only [P055Ctx.cur, ProstBufCursorOwn, ptsToU64]
     iDestruct hcur as [%hcurP [hbp [hs0 hs1]]]; obtain ⟨_, _, hcur_bnd⟩ := hcurP
-    rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by bv_omega]
+    rw [show (c.ab 0 + 1024#64) + 8#64 = c.ab 0 + 1032#64 by rw [BitVec.add_assoc]; rfl]
     rcases cur with _ | ⟨b0, rest⟩; · exact absurd rfl hcur_ne
     p055_varint_3path hjoin_b6 hcur_ne hcur_le hcur_drop hcur_bnd (
       obtain ⟨hres_n, hflp_n, hfls_n⟩ := herr_dv hdv
       wp_branch hb0; · exfalso; simp at hb0
       wp_jump; p055_tier0_err 4 v1; iMod (forget_sliceRef _ _ _) with [hsl] as ha1024; dsimp only [ptsToU64]
-      p055_apply (p055_b74_ok c v1 prev curr paE saE hres_n (by omega) (by omega))
+      p055_apply (p055_b74_ok c v1 prev curr paE saE hres_n (by pm_omega) (by pm_omega))
     ) (p055_apply (hjoin_b10 vOut curNext hdv hcurN_lt hcurN_le hcurN_drop)) (wp_steps; wp_jump; wp_steps; wp_jump) (
       p055_pack_cur hr_bnd; p055_apply (hjoin_b10 (b0.signExtend 64) rest hdv (by simp) hr_le hr_drop))
 
@@ -2417,30 +2551,30 @@ private theorem p055_nonempty_b0_ok (pa0 sa0 : Nat) (hbs_ne : c.bs ≠ [])
   wp_branch hlen0
   · exfalso; exact hbs_ne (List.eq_nil_of_length_eq_zero ((ofNat64_eq_zero_iff hbs64).mp hlen0))
   · wp_steps; wp_jump
-    iDestruct (Entails.of_eq (by symm; close_uninit_split :
+    iDestruct (Entails.of_eq (by symm; p055_close_uninit_split :
       ptsToUninit (c.ab 0 + 1072#64) 704 = (ptsToUninit (c.ab 0 + 1072#64) 336 ∗
         ptsToUninit (c.ab 0 + 1408#64) 368))) with [u1072] as [u1072 u1408]
     iDestruct (Entails.of_eq (ptsTo_u128_cst250_eq_pair64 (c.ab 0 + 1056#64))) with [u1056] as [u1056a u1064a]
-    rw [show (c.ab 0 + 1056#64) + 8#64 = c.ab 0 + 1064#64 by bv_omega]
+    rw [show (c.ab 0 + 1056#64) + 8#64 = c.ab 0 + 1064#64 by rw [BitVec.add_assoc]; rfl]
     iMaterialize u1072 as ⟨%t336, %ht336, h1072⟩
-    rw [show c.ab 0 + 1064#64 = (c.ab 0 + 1040#64) + 0x18#64 by bv_omega,
-        show c.ab 0 + 1072#64 = ((c.ab 0 + 1040#64) + 0x18#64) + 8#64 by bv_omega]
+    rw [show c.ab 0 + 1064#64 = (c.ab 0 + 1040#64) + 0x18#64 by rw [BitVec.add_assoc]; rfl,
+        show c.ab 0 + 1072#64 = ((c.ab 0 + 1040#64) + 0x18#64) + 8#64 by rw [BitVec.add_assoc, BitVec.add_assoc]; rfl]
     iDestruct (p055_pack_opt_none m.Block ((c.ab 0 + 1040#64) + 0x18#64) t336
-      (by rw [show (c.ab 0 + 1040#64) + 0x18#64 = c.ab 0 + 1064#64 by bv_omega]; exact c.ab0_off (off := 1064) (len := 344) (by omega)) ht336)
+      (by rw [show (c.ab 0 + 1040#64) + 0x18#64 = c.ab 0 + 1064#64 by rw [BitVec.add_assoc]; rfl]; exact c.ab0_off (off := 1064) (len := 344) (by pm_omega)) ht336)
       with [u1064a h1072] as hcurr0
     have hpr0 := p055_pack_rec_ok m.Block (c.ab 0 + 1040#64) 8#64 0 [] none h1040_368
       (Nat.le_refl _) (by decide) (by decide) (by decide) (by decide) (by decide)
-    simp only [↓reduceIte, List.length_nil, emp_sepConj, show (c.ab 0 + 1040#64) + 8#64 = c.ab 0 + 1048#64 by bv_omega,
-      show (c.ab 0 + 1040#64) + 16#64 = c.ab 0 + 1056#64 by bv_omega,
+    simp only [↓reduceIte, List.length_nil, emp_sepConj, show (c.ab 0 + 1040#64) + 8#64 = c.ab 0 + 1048#64 by rw [BitVec.add_assoc]; rfl,
+      show (c.ab 0 + 1040#64) + 16#64 = c.ab 0 + 1056#64 by rw [BitVec.add_assoc]; rfl,
       show BitVec.zeroExtend 64 (8#32 : BitVec 32) = 8#64 from rfl] at hpr0 ⊢
     iDestruct (hpr0) with [u1040 u1048 u1056a hcurr0] as hrec0
-    iDestruct (p055_pack_cursor (c.ab0_off (off := 1776) (len := 8) (by omega))
-      (c.ab0_off (off := 1024) (len := 16) (by omega)) c.hbnd) with [u1776 u1024 u1032] as hcur0
+    iDestruct (p055_pack_cursor (c.ab0_off (off := 1776) (len := 8) (by pm_omega))
+      (c.ab0_off (off := 1024) (len := 16) (by pm_omega)) c.hbnd) with [u1776 u1024 u1032] as hcur0
     simp only [show BitVec.zeroExtend 64 (1#32 : BitVec 32) = 1#64 from rfl,
       show BitVec.zeroExtend 64 (24#32 : BitVec 32) = 24#64 from rfl]
     iApply (p055_outer_loop_b2_ok c (c.bs.length + 1) [] none c.bs pa0 sa0
-      hbs_ne (by omega) ⟨Nat.le_refl _, by simp, by simp; exact c.hbs_fc,
-        by change 0 + c.bs.length ≤ FILE_CAP; have := c.hbs_fc; omega,
+      hbs_ne (by pm_omega) ⟨Nat.le_refl _, by simp, by simp; exact c.hbs_fc,
+        by change 0 + c.bs.length ≤ FILE_CAP; have := c.hbs_fc; pm_omega,
         hpa0, hsa0, hflp, hfls, rfl⟩)
     p055_unfold; dsimp only [P055Ctx.cur]; simp only [Nat.sub_self, BitVec.add_zero]; iFrame
 
@@ -2576,8 +2710,8 @@ theorem session_record_deserialize_atom_ok :
         physAvail slotsAvail codecPhys codecSlots) :=
   session_record_deserialize_gen_atom_ok m
     (RecordDeserCodecs.ofStateless codecs hpl.runtime hrt hm)
-    (fun n => by unfold bytesFieldPhys varintErrPhys; omega)
-    (by unfold bytesFieldSlots varintErrSlots; omega)
+    (fun n => by unfold bytesFieldPhys varintErrPhys; pm_omega)
+    (by unfold bytesFieldSlots varintErrSlots; pm_omega)
     sretPtr slicePtr dqSlice bs physAvail slotsAvail codecPhys codecSlots
     (by rwa [recordDecodeGenPhys_stateless_eq])
     (by rwa [recordDecodeGenSlots_stateless_eq])

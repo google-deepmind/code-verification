@@ -1341,16 +1341,16 @@ variable {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zer
 private abbrev crCtx (ℓ : ℕ) (Pt : Type) : List (Ty (atomicSig ℓ Pt)) :=
   liftCtx (Pt := Pt) [.bool, e2eR3T ℓ, e2eR2T ℓ, e2eR1T ℓ, e2eTTop ℓ, e2eTTop ℓ]
 
+private def CrCorePre (k : ℕ) (ρ6 : Env (crCtx ℓ Pt)) : Prop :=
+  Sat (aEnc ℓ Pt) _ (gsShpK ℓ Pt k) (envHd (envTl (envTl (envTl (envTl ρ6))))).1 ∧
+    Sat (aEnc ℓ Pt) _ (gsShpK ℓ Pt k) (envHd (envTl (envTl (envTl (envTl (envTl ρ6)))))).1
+
 private def crEps6 (k : ℕ) (ρ6 : Env (crCtx ℓ Pt)) : AEnv (crCtx ℓ Pt) :=
   .cons () (.cons (shpOf (aEnc ℓ Pt) _ (envHd (envTl ρ6)))
     (.cons (shpOf (aEnc ℓ Pt) _ (envHd (envTl (envTl ρ6))))
       (.cons (shpOf (aEnc ℓ Pt) _ (envHd (envTl (envTl (envTl ρ6)))))
         (.cons (gsShpK ℓ Pt k, shpOf (aEnc ℓ Pt) _ (envHd (envTl (envTl (envTl (envTl ρ6))))).2)
           (.cons (gsShpK ℓ Pt k, shpOf (aEnc ℓ Pt) _ (envHd (envTl (envTl (envTl (envTl (envTl ρ6)))))).2) .nil)))))
-
-private def CrCorePre (k : ℕ) (ρ6 : Env (crCtx ℓ Pt)) : Prop :=
-  Sat (aEnc ℓ Pt) _ (gsShpK ℓ Pt k) (envHd (envTl (envTl (envTl (envTl ρ6))))).1 ∧
-    Sat (aEnc ℓ Pt) _ (gsShpK ℓ Pt k) (envHd (envTl (envTl (envTl (envTl (envTl ρ6)))))).1
 
 omit [DecidableEq Pt] [Zero Pt] in
 private theorem envSat_crEps6 (k : ℕ) (ρ6 : Env (crCtx ℓ Pt)) (h : CrCorePre k ρ6) :
@@ -1360,12 +1360,158 @@ private theorem envSat_crEps6 (k : ℕ) (ρ6 : Env (crCtx ℓ Pt)) (h : CrCorePr
     exact ⟨trivial, sat_shpOf _ _ _ rfl, sat_shpOf _ _ _ rfl, sat_shpOf _ _ _ rfl,
       ⟨h4, sat_shpOf _ _ _ rfl⟩, ⟨h5, sat_shpOf _ _ _ rfl⟩, trivial⟩
 
-local macro "cr_unfold_ops" : tactic =>
-  `(tactic| simp only [ExprOps, liftE2EExpr, orE, boolEq, leN, maxN, otherE, sendsInE, pGet,
-    posSender, maxOptE, e2eGsWin, e2eGsSt, e2eCorrAllowedE, e2eInWindowE, e2eCorrOKE,
-    e2eAfterCorrAllowedE, e2eLeakE, e2eRecPos, e2eRecComp, e2eGsChall, e2eGsTrans, e2eGsMk, e2eGsB,
-    e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, smRCorrE,
-    Expr.v0, Expr.v1, and_self])
+private def crOnePre (k : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))} (Ptl : Env Γ → Prop)
+    (ρ : Env (.prod (gsAtomicTy ℓ Pt) .bool :: Γ)) : Prop :=
+  Ptl (envTl ρ) ∧ Sat (aEnc ℓ Pt) (gsAtomicTy ℓ Pt) (gsShpK ℓ Pt k) (envHd ρ).1
+
+private def crOneEps (k : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))} (εtl : Env Γ → AEnv Γ)
+    (ρ : Env (.prod (gsAtomicTy ℓ Pt) .bool :: Γ)) :
+    AEnv (.prod (gsAtomicTy ℓ Pt) .bool :: Γ) :=
+  .cons (gsShpK ℓ Pt k, ()) (εtl (envTl ρ))
+
+omit [DecidableEq Pt] [Zero Pt] in
+private theorem envSat_crOneEps (k : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
+    {Ptl : Env Γ → Prop} {εtl : Env Γ → AEnv Γ}
+    (htl : ∀ ρ, Ptl ρ → EnvSat (aEnc ℓ Pt) (εtl ρ) ρ)
+    (ρ : Env (.prod (gsAtomicTy ℓ Pt) .bool :: Γ)) (h : crOnePre k Ptl ρ) :
+    EnvSat (aEnc ℓ Pt) (crOneEps k εtl ρ) ρ := by
+  match ρ, h with
+  | .cons _ tl, ⟨hp, hg⟩ => exact ⟨⟨hg, trivial⟩, htl tl hp⟩
+
+private theorem cr_notCorrAllowed_keok (k q : ℕ)
+    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 768) (hFq : Fits w (q + k + 2 ^ 33))
+    {Γ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))}
+    {Ptl : Env (liftCtx (Pt := Pt) Γ) → Prop} {εtl : Env (liftCtx (Pt := Pt) Γ) → AEnv (liftCtx (Pt := Pt) Γ)}
+    (htl : ∀ ρ, Ptl ρ → EnvSat (aEnc ℓ Pt) (εtl ρ) ρ) :
+    KEOK S ℓ w cap MP hWin qc Q_dom (crOnePre k Ptl)
+      (liftE2EExpr (Pt := Pt) (.not (e2eCorrAllowedE (O' := drOO ℓ MP) q (.fst .v0) (.snd .v0))))
+      (fun _ _ => True) (27200 * (75 * q + 100)) := by
+  refine KEOK.mono (KEOK.pure_aExpr_cost_dep hWin 16000 0 3839 0 27200 (sessPureHooks ℓ Pt)
+    (sessPureHooks_sound ℓ Pt hPt) (crOneEps k εtl) _ ?hp (fun ρ h _ => envSat_crOneEps k htl ρ h)
+    ?hok ?hcw le_rfl (fun _ _ _ _ => trivial)) ?hb
+  case hp =>
+    simp only [ExprOps, liftE2EExpr, e2eCorrAllowedE, e2eGsChall, e2eGsTrans, e2eRecPos,
+      e2eRecComp, posSender, otherE, boolEq, Expr.v0, Expr.v1, and_self]
+  case hcw =>
+    exact Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindV2Core.exprOps_pureifyExpr_of
+      _ _ _ (by simp only [ExprOps, liftE2EExpr, e2eCorrAllowedE, e2eGsChall, e2eGsTrans,
+        e2eRecPos, e2eRecComp, posSender, otherE, boolEq, Expr.v0, Expr.v1, and_self])
+  case hok =>
+    intro ρ _ _
+    dsimp only [e2eCorrAllowedE, e2eGsChall, e2eGsTrans, e2eRecPos, e2eRecComp, posSender,
+      otherE, boolEq, Expr.v0, Expr.v1, liftE2EExpr,
+      Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimBase.pureifyExpr,
+      Computational.Proofs.WordRAM.Form1.Composition.PureifyOps.exprUnInl,
+      aExpr, AEnv.get, crOneEps, gsShpK, kindUniformShp, liftVar, liftTy]
+    and_intros
+    all_goals first | trivial | (simp only [Fits] at hFq ⊢; omega)
+  case hb =>
+    rw [liftE2EExpr_cost]
+    have hm34 : max (1 + 1 + 1) (1 + 1 + 1 + 1) = 4 := rfl
+    simp only [e2eCorrAllowedE, e2eGsChall, e2eGsTrans, e2eRecPos, e2eRecComp, posSender,
+      otherE, boolEq, Expr.v0, Expr.v1, Expr.cost, hm34]
+    omega
+
+private theorem cr_inWindow_keok (k q : ℕ)
+    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 768) (hFq : Fits w (q + k + 2 ^ 33))
+    {Γ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))}
+    {Ptl : Env (liftCtx (Pt := Pt) Γ) → Prop} {εtl : Env (liftCtx (Pt := Pt) Γ) → AEnv (liftCtx (Pt := Pt) Γ)}
+    (htl : ∀ ρ, Ptl ρ → EnvSat (aEnc ℓ Pt) (εtl ρ) ρ) :
+    KEOK S ℓ w cap MP hWin qc Q_dom (crOnePre k Ptl)
+      (liftE2EExpr (Pt := Pt) (e2eInWindowE (O' := drOO ℓ MP) (.fst .v0) (.snd .v0)))
+      (fun _ _ => True) (27200 * 100) := by
+  refine KEOK.mono (KEOK.pure_aExpr_cost_dep hWin 16000 0 3839 0 27200 (sessPureHooks ℓ Pt)
+    (sessPureHooks_sound ℓ Pt hPt) (crOneEps k εtl) _ ?hp (fun ρ h _ => envSat_crOneEps k htl ρ h)
+    ?hok ?hcw le_rfl (fun _ _ _ _ => trivial)) ?hb
+  case hp =>
+    simp only [ExprOps, liftE2EExpr, e2eInWindowE, sendsInE, pGet, e2eGsEpoch, Expr.v0, and_self]
+  case hcw =>
+    exact Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindV2Core.exprOps_pureifyExpr_of
+      _ _ _ (by simp only [ExprOps, liftE2EExpr, e2eInWindowE, sendsInE, pGet, e2eGsEpoch, Expr.v0, and_self])
+  case hok =>
+    intro ρ _ _
+    dsimp only [e2eInWindowE, sendsInE, pGet, e2eGsEpoch, Expr.v0, liftE2EExpr,
+      Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimBase.pureifyExpr,
+      Computational.Proofs.WordRAM.Form1.Composition.PureifyOps.exprUnInl,
+      aExpr, AEnv.get, crOneEps, gsShpK, kindUniformShp, liftVar, liftTy]
+    and_intros
+    all_goals first | trivial | (simp only [Fits] at hFq ⊢; omega)
+  case hb =>
+    rw [liftE2EExpr_cost]
+    have hb0 : ReductionDsl.bits 0 = 1 := by decide
+    have hb1 : ReductionDsl.bits 1 = 1 := by decide
+    have hb2 : ReductionDsl.bits 2 = 2 := by decide
+    simp only [e2eInWindowE, sendsInE, pGet, e2eGsEpoch, Expr.v0, Expr.cost, hb0, hb1, hb2]
+    omega
+
+private theorem cr_notCorrOK_keok (k q : ℕ)
+    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 768) (hFq : Fits w (q + k + 2 ^ 33))
+    {Γ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))}
+    {Ptl : Env (liftCtx (Pt := Pt) Γ) → Prop} {εtl : Env (liftCtx (Pt := Pt) Γ) → AEnv (liftCtx (Pt := Pt) Γ)}
+    (htl : ∀ ρ, Ptl ρ → EnvSat (aEnc ℓ Pt) (εtl ρ) ρ) :
+    KEOK S ℓ w cap MP hWin qc Q_dom (crOnePre k Ptl)
+      (liftE2EExpr (Pt := Pt) (.not (e2eCorrOKE (O' := drOO ℓ MP) (.fst .v0) (.snd .v0))))
+      (fun _ _ => True) (27200 * 100) := by
+  refine KEOK.mono (KEOK.pure_aExpr_cost_dep hWin 16000 0 3839 0 27200 (sessPureHooks ℓ Pt)
+    (sessPureHooks_sound ℓ Pt hPt) (crOneEps k εtl) _ ?hp (fun ρ h _ => envSat_crOneEps k htl ρ h)
+    ?hok ?hcw le_rfl (fun _ _ _ _ => trivial)) ?hb
+  case hp =>
+    simp only [ExprOps, liftE2EExpr, e2eCorrOKE, e2eGsEpoch, Expr.v0, and_self]
+  case hcw =>
+    exact Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindV2Core.exprOps_pureifyExpr_of
+      _ _ _ (by simp only [ExprOps, liftE2EExpr, e2eCorrOKE, e2eGsEpoch, Expr.v0, and_self])
+  case hok =>
+    intro ρ _ _
+    dsimp only [e2eCorrOKE, e2eGsEpoch, Expr.v0, liftE2EExpr,
+      Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimBase.pureifyExpr,
+      Computational.Proofs.WordRAM.Form1.Composition.PureifyOps.exprUnInl,
+      aExpr, AEnv.get, crOneEps, gsShpK, kindUniformShp, liftVar, liftTy]
+    and_intros
+    all_goals first | trivial | (simp only [Fits] at hFq ⊢; omega)
+  case hb =>
+    rw [liftE2EExpr_cost]
+    have hb0 : ReductionDsl.bits 0 = 1 := by decide
+    have hb10 : ReductionDsl.bits 10 = 4 := by decide
+    simp only [e2eCorrOKE, e2eGsEpoch, Expr.v0, Expr.cost, hb0, hb10]
+    omega
+
+private theorem cr_afterCorr_keok (k q : ℕ)
+    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 768) (hFq : Fits w (q + k + 2 ^ 33))
+    {Γ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))}
+    {Ptl : Env (liftCtx (Pt := Pt) Γ) → Prop} {εtl : Env (liftCtx (Pt := Pt) Γ) → AEnv (liftCtx (Pt := Pt) Γ)}
+    (htl : ∀ ρ, Ptl ρ → EnvSat (aEnc ℓ Pt) (εtl ρ) ρ) :
+    KEOK S ℓ w cap MP hWin qc Q_dom (crOnePre k Ptl)
+      (liftE2EExpr (Pt := Pt) (e2eAfterCorrAllowedE (O' := drOO ℓ MP) (.fst .v0) (.snd .v0)))
+      (fun _ _ => True) (27200 * 600) := by
+  refine KEOK.mono (KEOK.pure_aExpr_cost_dep hWin 16000 0 3839 0 27200 (sessPureHooks ℓ Pt)
+    (sessPureHooks_sound ℓ Pt hPt) (crOneEps k εtl) _ ?hp (fun ρ h _ => envSat_crOneEps k htl ρ h)
+    ?hok ?hcw le_rfl (fun _ _ _ _ => trivial)) ?hb
+  case hp =>
+    simp only [ExprOps, liftE2EExpr, e2eAfterCorrAllowedE, e2eLeakE, maxN, maxOptE, leN, pGet,
+      e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall,
+      e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, Expr.v0, Expr.v1, and_self]
+  case hcw =>
+    exact Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindV2Core.exprOps_pureifyExpr_of
+      _ _ _ (by simp only [ExprOps, liftE2EExpr, e2eAfterCorrAllowedE, e2eLeakE, maxN, maxOptE,
+        leN, pGet, e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans,
+        e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, Expr.v0, Expr.v1, and_self])
+  case hok =>
+    intro ρ _ _
+    dsimp only [e2eAfterCorrAllowedE, e2eLeakE, maxN, maxOptE, leN, pGet,
+      e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall,
+      e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, Expr.v0, Expr.v1, liftE2EExpr,
+      Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimBase.pureifyExpr,
+      Computational.Proofs.WordRAM.Form1.Composition.PureifyOps.exprUnInl,
+      aExpr, AEnv.get, crOneEps, gsShpK, kindUniformShp, liftVar, liftTy]
+    and_intros
+    all_goals first | trivial | (simp only [Fits] at hFq ⊢; omega) |
+      (simp only [AEnv.get, Shp.max, Fits, max_self] at hFq ⊢; omega)
+  case hb =>
+    rw [liftE2EExpr_cost]
+    simp only [e2eAfterCorrAllowedE, e2eLeakE, maxN, maxOptE, leN, pGet,
+      e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall,
+      e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, Expr.v0, Expr.v1, Expr.cost]
+    omega
 
 private theorem crCore_kcok (k q : ℕ) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 768)
     (hFq : Fits w (q + k + 2 ^ 33)) :
@@ -1373,48 +1519,46 @@ private theorem crCore_kcok (k q : ℕ) (hPt : ∀ p : Pt, (BitCodec.encode p).l
       (liftE2ECoinComp (KI S ℓ Pt) rfl (crCoreUnlifted ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT q))
       (fun _ _ => True) (27200 * (75 * q + 1000)) := by
   simp only [crCoreUnlifted, drCrArmC, liftE2ECoinComp]
+  have htl := envSat_crEps6 (ℓ := ℓ) (Pt := Pt) k
+  have hCond : KEOK S ℓ w cap MP hWin qc Q_dom (crOnePre k (CrCorePre k))
+      (liftE2EExpr (Pt := Pt)
+        (orE (e2eGsWin (O' := drOO ℓ MP) (.fst .v0))
+          (orE (.not (e2eCorrAllowedE (O' := drOO ℓ MP) q (.fst .v0) (.snd .v0)))
+            (orE (e2eInWindowE (O' := drOO ℓ MP) (.fst .v0) (.snd .v0))
+              (.not (e2eCorrOKE (O' := drOO ℓ MP) (.fst .v0) (.snd .v0)))))))
+      (fun _ _ => True) (0 + (27200 * (75 * q + 100) + (27200 * 100 + 27200 * 100))) := by
+    dsimp only [orE, liftE2EExpr]
+    refine Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSimSOKD.KEOK.ite
+      (keT (P := crOnePre k (CrCorePre k)) (by dsimp only [e2eGsWin, liftE2EExpr, Expr.v0]; rfl))
+      (keLe (keT (P := crOnePre k (CrCorePre k)) rfl) (Nat.zero_le _))
+      (Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSimSOKD.KEOK.ite
+        (cr_notCorrAllowed_keok k q hPt hFq htl)
+        (keLe (keT (P := crOnePre k (CrCorePre k)) rfl) (Nat.zero_le _))
+        (Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSimSOKD.KEOK.ite
+          (cr_inWindow_keok k q hPt hFq htl)
+          (keLe (keT (P := crOnePre k (CrCorePre k)) rfl) (Nat.zero_le _))
+          (cr_notCorrOK_keok k q hPt hFq htl)
+          (fun _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩))
+        (fun _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩))
+      (fun _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩)
+  have hElse : KEOK S ℓ w cap MP hWin qc Q_dom (crOnePre k (CrCorePre k))
+      (liftE2EExpr (Pt := Pt)
+        (.pair (smRCorrE (.some (pGet (e2eGsSt (O' := drOO ℓ MP) (.fst .v0)) (.snd .v0))))
+          (e2eAfterCorrAllowedE (O' := drOO ℓ MP) (.fst .v0) (.snd .v0))))
+      (fun _ _ => True) (0 + 27200 * 600) := by
+    dsimp only [liftE2EExpr]
+    refine KEOK.conseq
+      (KEOK.pair (keT (P := crOnePre k (CrCorePre k)) (by dsimp only [smRCorrE, pGet, e2eGsSt, liftE2EExpr, Expr.v0]; rfl))
+        (cr_afterCorr_keok k q hPt hFq htl))
+      (fun _ h _ => h) (fun _ _ _ _ _ => trivial) le_rfl
   refine kTriv (KCOK.bind (Bc := 0) (Qb := fun _ _ => True)
       (Qa := fun _ (x : (liftTy (Pt := Pt) (.prod (e2eGsTy ℓ) .bool)).denote) =>
         Sat (aEnc ℓ Pt) (gsAtomicTy ℓ Pt) (gsShpK ℓ Pt k) x.1)
       (KCOK.ret (KEOK.struct _ rfl fun | .cons _ (.cons _ (.cons _ (.cons _ (.cons _ (.cons _ .nil))))), ⟨h4, _⟩ => h4))
       (KCOK.ite (Qb := fun _ _ => True) (Q := fun _ _ => True)
-        (KEOK.pure_aExpr_cost_dep hWin 16000 0 3839 0 27200 (sessPureHooks ℓ Pt)
-          (sessPureHooks_sound ℓ Pt hPt) (fun ρ => .cons (gsShpK ℓ Pt k, ()) (crEps6 k (envTl ρ)))
-          _ ?pr ?er ?okr ?cwr le_rfl (fun _ _ _ _ => trivial))
+        (KEOK.conseq hCond (fun _ ⟨hp, hg⟩ _ => ⟨hp, hg⟩) (fun _ _ _ _ _ => trivial) le_rfl)
         (kLe kRetT (Nat.zero_le _))
-        (KCOK.ret (KEOK.pure_aExpr_cost_dep hWin 16000 0 3839 0 27200 (sessPureHooks ℓ Pt)
-          (sessPureHooks_sound ℓ Pt hPt) (fun ρ => .cons (gsShpK ℓ Pt k, ()) (crEps6 k (envTl ρ)))
-          _ ?pb ?eb ?okb ?cwb le_rfl (fun _ _ _ _ => trivial))))) ?hB
-  case pr | pb => cr_unfold_ops
-  case cwr | cwb =>
-    exact Computational.Proofs.WordRAM.Form1.Composition.CompRegimeKindV2Core.exprOps_pureifyExpr_of _ _ _ (by cr_unfold_ops)
-  case er => intro | .cons _ ρ6, ⟨h, hg⟩, _ => exact ⟨⟨hg, trivial⟩, envSat_crEps6 k ρ6 h⟩
-  case eb => intro | .cons _ ρ6, ⟨⟨h, hg⟩, _⟩, _ => exact ⟨⟨hg, trivial⟩, envSat_crEps6 k ρ6 h⟩
-  case okr | okb =>
-    intro ρ _ _
-    dsimp only [orE, boolEq, leN, maxN, otherE, sendsInE, pGet, posSender, maxOptE, e2eGsWin,
-      e2eGsSt, e2eCorrAllowedE, e2eInWindowE, e2eCorrOKE, e2eAfterCorrAllowedE, e2eLeakE,
-      e2eRecPos, e2eRecComp, e2eGsChall, e2eGsTrans, e2eGsMk, e2eGsB, e2eGsEpoch, e2eGsIdx,
-      e2eGsTL, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, smRCorrE, Expr.v0, Expr.v1]
-    dsimp only [liftE2EExpr]
-    dsimp only [Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimBase.pureifyExpr,
-      Computational.Proofs.WordRAM.Form1.Composition.PureifyOps.exprUnInl]
-    dsimp only [aExpr, AEnv.get, crEps6, gsShpK, kindUniformShp, liftVar, liftTy]
-    and_intros
-    all_goals first | trivial | (simp only [Fits] at hFq ⊢; omega) |
-      (simp only [AEnv.get, Shp.max, Fits, max_self] at hFq ⊢; omega)
-  case hB =>
-    rw [liftE2EExpr_cost, liftE2EExpr_cost]
-    have hb0 : ReductionDsl.bits 0 = 1 := by decide
-    have hb1 : ReductionDsl.bits 1 = 1 := by decide
-    have hb2 : ReductionDsl.bits 2 = 2 := by decide
-    have hb10 : ReductionDsl.bits 10 = 4 := by decide
-    simp only [orE, boolEq, leN, maxN, otherE, sendsInE, pGet, posSender, maxOptE, e2eGsWin,
-      e2eGsSt, e2eCorrAllowedE, e2eInWindowE, e2eCorrOKE, e2eAfterCorrAllowedE, e2eLeakE,
-      e2eRecPos, e2eRecComp, e2eGsChall, e2eGsTrans, e2eGsMk, e2eGsB, e2eGsEpoch, e2eGsIdx,
-      e2eGsTL, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, smRCorrE, Expr.v0, Expr.v1,
-      Expr.cost, hb0, hb1, hb2, hb10, Nat.reduceAdd, (by decide : max 3 4 = 4)]
-    omega
+        (KCOK.ret (KEOK.conseq hElse (fun _ ⟨⟨hp, hg⟩, _⟩ _ => ⟨hp, hg⟩) (fun _ _ _ _ _ => trivial) le_rfl)))) (by omega)
 
 private theorem runLiftedCrCore_kcok (k q : ℕ) (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 768)
     (hFq : Fits w (q + k + 2 ^ 33)) {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
@@ -1678,7 +1822,7 @@ private theorem findRev_min_keok (k q Wc : ℕ) (hPt : ∀ p : Pt, (BitCodec.enc
     all_goals try first | exact True.intro |
       (simp only [Fits, Nat.zero_add, Nat.zero_max, Nat.max_zero, Nat.max_self,
         Nat.add_sub_cancel_left, Nat.mul_one] at hFq ⊢; omega)
-    all_goals exact hg
+    exact hg
   case hdyn =>
     intro ρ h _; match ρ, h with
     | .cons x .nil, ⟨_, _, ⟨_, hR⟩, _⟩ =>
@@ -1700,7 +1844,12 @@ section S_DlArmFullKCOK
 
 theorem dlArmB_eq (w : ℕ) (Bdr Bpost : ℕ → ℕ) (ℓ q Wc : ℕ) :
     dlArmB w Bdr Bpost ℓ q Wc = q * (2 * dlCBw w (2 * ℓ + 130000) + 100) + (Bdr Wc + 6) + Bpost q := by
-  unfold dlArmB; nat_ring
+  unfold dlArmB
+  generalize dlCBw w (2 * ℓ + 130000) = c
+  generalize Bdr Wc = b1
+  generalize Bpost q = b2
+  rw [Nat.mul_add, Nat.mul_add, Nat.mul_left_comm q 2 c, Nat.two_mul (q * c)]
+  omega
 
 theorem dlCBw_mono (w : ℕ) {R R' : ℕ} (h : R ≤ R') : dlCBw w R ≤ dlCBw w R' := by bound_solve [dlCBw]
 end S_DlArmFullKCOK

@@ -80,9 +80,9 @@ private theorem neonPolyNttMul16_size (a b : Poly16) : (neonPolyNttMul16 a b).si
 private def p4DotPl (pl : LinkPlacement) : LinkPlacement :=
   Ntt768SimdBase.shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x5ca8#64)
 private def p4DotSub : AtomSep.ObjLink.CodeAtom := Ntt768SimdBase.subAtom 3 p4DotBytes
+#derive_code_word_tree p4DotSub
 private theorem p4DotPl_eq (pl : LinkPlacement) :
     p4DotPl pl = Ntt768SimdBase.shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x5ca8#64) := rfl
-private theorem p4DotSub_eq : p4DotSub = Ntt768SimdBase.subAtom 3 p4DotBytes := rfl
 private theorem hpc_5cb0_eq (pl : LinkPlacement) :
     pl.atomAddr encapsulate1SerializedAtom.id + 0x5cb0#64 = (p4DotPl pl).atomAddr p4DotSub.id + 0x08#64 := by
   dsimp only [p4DotPl, p4DotSub, Ntt768SimdBase.shiftPl, Ntt768SimdBase.subAtom]; bv_omega
@@ -103,7 +103,7 @@ private def pUninit (b : BitVec 64) (n : Nat) : SepProp := ptsToUninit b n
 private theorem pUninit_eq (b : BitVec 64) (n : Nat) : pUninit b n = ptsToUninit b n := rfl
 private def cLoaded (a : AtomSep.ObjLink.CodeAtom) (pl : LinkPlacement) : SepProp := CodeAtomLoaded a pl
 private theorem cLoaded_eq (a : AtomSep.ObjLink.CodeAtom) (pl : LinkPlacement) : cLoaded a pl = CodeAtomLoaded a pl := rfl
-attribute [local irreducible] Encaps1LoadedCtx rOwn pUninit cLoaded pSlot p4DotPl p4DotSub mulPoly addPoly
+attribute [local irreducible] Encaps1LoadedCtx rOwn pUninit cLoaded pSlot p4DotPl mulPoly addPoly
   PolyVec128 neonPolyNttMul16 polyAdd16 zeroPoly16 Array.ofFn
 
 /-! ## 1. Inner `ntt_multiply` Loop (`+0x5d54 .. +0x5e80`, `16` Iterations) -/
@@ -180,15 +180,15 @@ private theorem step_ntt_mul_pre {onExit : ProcessOutcome → Prop}
   have hr1 : rBase + BitVec.ofNat 64 (32 * m + 16) = (rBase + BitVec.ofNat 64 (32 * m)) + 16#64 := by bv_omega
   cases rb; rename_i simd_init; cases simd_init
   dsimp only at hsp hx10 hx15 hx16 hx17 hx18 hx22 hx23
-  rw [hsp, hx10, hx15, hx16, hx17, hx18, hx22, hx23, p4DotPl_eq, p4DotSub_eq] at hcont ⊢
+  rw [hsp, hx10, hx15, hx16, hx17, hx18, hx22, hx23, p4DotPl_eq] at hcont ⊢
   rw [ha0, ha1, ha2, hr1]
-  ntt768_chunk_steps to 0xb4
+  sym_block to 0xb4
   sym_branch hbr0; · exfalso; simp only [beq_iff_eq] at hbr0; apply hz0; bv_omega
-  ntt768_chunk_steps to 0xc0
+  sym_block to 0xc0
   sym_branch hbr2; · exfalso; simp only [beq_iff_eq] at hbr2; apply hz2; bv_omega
-  ntt768_chunk_steps to 0xcc
+  sym_block to 0xcc
   sym_branch hbr1; · exfalso; simp only [beq_iff_eq] at hbr1; apply hz1; bv_omega
-  ntt768_chunk_steps to 0xd8
+  sym_block to 0xd8
   sym_branch hbr3; · exfalso; simp only [beq_iff_eq] at hbr3; apply hz3; bv_omega
   have hr3  : ∀ r : MachineRegs, r.readReg64 (Reg.fromZRBits 3#5)  = r.x3  := fun _ => rfl
   have hr6  : ∀ r : MachineRegs, r.readReg64 (Reg.fromZRBits 6#5)  = r.x6  := fun _ => rfl
@@ -200,11 +200,11 @@ private theorem step_ntt_mul_pre {onExit : ProcessOutcome → Prop}
   have hr30 : ∀ r : MachineRegs, r.readReg64 (Reg.fromZRBits 30#5) = r.x30 := fun _ => rfl
   have hrx22 : ∀ r : MachineRegs, r.readReg64 .x22 = r.x22 := fun _ => rfl
   ntt768_chunk_steps (latch := false) to 0x104
-  try simp only [hr16]; try simp only [hr17]; try simp only [hr25]; try simp only [hr30]
+  simp only [hr16, hr17, hr25, hr30]
   ntt768_chunk_steps (latch := false) to 0x13c
-  try simp only [hr3]; try simp only [hr6]; try simp only [hr27]; try simp only [hr28]
+  simp only [hr3, hr6, hr27, hr28]
   ntt768_chunk_steps (latch := false) to 0x164
-  try simp only [hr3]; try simp only [hr6]; try simp only [hrx22]
+  simp only [hr3, hr6, hrx22]
   ntt768_chunk_steps (latch := false) to 0x184
   rw [← ha0, ← ha1, ← ha2, ← hr1]
   have hp2 : ∀ x : BitVec 32, (x.zeroExtend 64).truncate 16 = x.truncate 16 := fun _ => by bv_omega
@@ -249,7 +249,7 @@ private theorem step_ntt_mul_post {onExit : ProcessOutcome → Prop}
   have hsp_assoc : (sp + 0x10d0#64) + BitVec.ofNat 64 (32 * m) = sp + BitVec.ofNat 64 (4304 + 32 * m) := by bv_omega
   cases rb1; rename_i simd1; cases simd1
   dsimp only at hsp hx3 hx22 hps hv3 hv5 hv7 hv4 hv16 hv18
-  rw [hsp, hx3, hx22, hps, hv3, hv5, hv7, hv4, hv16, hv18, p4DotPl_eq, p4DotSub_eq] at hcont ⊢
+  rw [hsp, hx3, hx22, hps, hv3, hv5, hv7, hv4, hv16, hv18, p4DotPl_eq] at hcont ⊢
   rw [hsp_assoc]; ntt768_chunk_steps (latch := false) to 0x1d8; rw [← hsp_assoc]
   dsimp only [nttMulPostVecs] at hcont
   sym_branch hbrLoop
@@ -434,10 +434,10 @@ private theorem step_dot_zero_init {onExit : ProcessOutcome → Prop}
         regsOwn rb ∗ ptsToUninit (sp + 0x10d0#64) 512 ∗ R) post := by
   cases rb; rename_i simd_init; cases simd_init
   dsimp only at hsp hx14 hx20 hx24 hv0
-  rw [hsp, hx14, hx20, hx24, hv0, p4DotPl_eq, p4DotSub_eq] at hcont ⊢
+  rw [hsp, hx14, hx20, hx24, hv0, p4DotPl_eq] at hcont ⊢
   rw [show (512 : Nat) = 16 * 32 from rfl, ptsToUninit_eq_uninitSlots16 sp 0x10d0 32 (by decide)]
   dsimp only [uninitSlots16, Nat.reduceAdd]
-  ntt768_chunk_steps (latch := false) to 0xac
+  sym_block to 0xac
   apply bind_regs2; intro rb1 hrb1
   refine Reaches.mono_pre ?_ (hcont rb1 ?_ ?_ ?_ ?_ ?_ ?_)
   · rw [show pairSlotsFrom (sp + 0x10d0#64) .full (fun _ => 0#128) 0 0 16 =
@@ -451,7 +451,8 @@ private theorem step_dot_zero_init {onExit : ProcessOutcome → Prop}
   · subst hrb1; rfl
   · subst hrb1; rfl
   · subst hrb1; rfl
-  · subst hrb1; dsimp only [MachineRegs.readReg64, MachineRegs.readGpr, BitVec.toNat_ofNat, Nat.reduceMod]; exact hrBase
+  · subst hrb1; dsimp only [MachineRegs.readReg64, MachineRegs.readGpr, BitVec.toNat_ofNat, Nat.reduceMod]
+    rw [BitVec.ofNat_add, ← BitVec.add_assoc]; exact hrBase
 
 private theorem pairSlotsFrom_add (base : BitVec 64) (dq : AtomSep.Dfrac)
     (vecs : Fin 32 → BitVec 128) (off k a b : Nat) :
@@ -497,7 +498,7 @@ private theorem step_polyAdd16_unrolled {onExit : ProcessOutcome → Prop}
         polySlots128 uAddr .full uVecs ∗ R) post := by
   cases rb2; rename_i simd2; cases simd2
   dsimp only at hsp hx7 hx10 hx20 hv16 hv18
-  rw [hsp, hx7, hx10, hx20, hv16, hv18, p4DotPl_eq, p4DotSub_eq] at hcont ⊢
+  rw [hsp, hx7, hx10, hx20, hv16, hv18, p4DotPl_eq] at hcont ⊢
   rw [show pairSlotsFrom (sp + 0x10d0#64) .full pVecs 0 0 16 =
         polySlots128 (sp + 0x10d0#64) .full pVecs from (polySlots128_eq_pairSlots128 _ _ _).symm,
       polySlots128_eq_vecSlotsAtSp sp 0x10d0, polySlots128_eq_pairSlots128 uAddr, polyPairSlots128,
@@ -508,29 +509,32 @@ private theorem step_polyAdd16_unrolled {onExit : ProcessOutcome → Prop}
         pairSlotsFrom uAddr .full uVecs 0 0 (7 + (7 + 2)) from rfl,
       pairSlotsFrom_add, pairSlotsFrom_add]
   dsimp only [Nat.reduceAdd, Nat.reduceMul]
-  set spHi1 := vecSlotsAtSp sp .full pVecs 0x11c0 15 13
-  set spHi2 := vecSlotsAtSp sp .full pVecs 0x12b0 30 2
-  set uHi1 := pairSlotsFrom uAddr .full uVecs 0xe0 7 7
+  generalize hspHi1 : vecSlotsAtSp sp .full pVecs 0x11c0 15 13 = spHi1
+  generalize hspHi2 : vecSlotsAtSp sp .full pVecs 0x12b0 30 2 = spHi2
+  generalize huHi1 : pairSlotsFrom uAddr .full uVecs 0xe0 7 7 = uHi1
   dsimp only [pairSlotsFrom, vecSlotsAtSp, Nat.reduceAdd, Nat.reduceMul, Nat.reduceMod]
-  ntt768_chunk_steps (latch := false) to 0x240
-  ntt768_chunk_steps (latch := false) to 0x298
+  ntt768_chunk_steps (chunk := 64, latch := false) to 0x298
   apply bind_regs2; intro rbm hrbm
-  set spLo := vecSlotsAtSp sp .full pVecs 0x10d0 0 15
-  set uLo := pairSlotsFrom uAddr .full (fun k => simdAdd8h (pVecs k) (uVecs k)) 0 0 6
+  generalize hspLo : vecSlotsAtSp sp .full pVecs 0x10d0 0 15 = spLo
+  generalize huLo : pairSlotsFrom uAddr .full (fun k => simdAdd8h (pVecs k) (uVecs k)) 0 0 6 = uLo
   refine Reaches.mono_pre
-    (P' := CodeAtomLoaded (Ntt768SimdBase.subAtom 3 p4DotBytes)
+    (P' := CodeAtomLoaded p4DotSub
         (Ntt768SimdBase.shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x5ca8#64)) ∗
       regsOwn rbm ∗ spLo ∗ spHi1 ∗ vecSlotsAtSp sp .full pVecs 0x1290 28 2 ∗ spHi2 ∗
       uLo ∗ pairSlotsFrom uAddr .full uVecs 0xc0 6 1 ∗ uHi1 ∗
       pairSlotsFrom uAddr .full uVecs 0x1c0 14 2 ∗ R)
-    (by dsimp only [spLo, uLo, pairSlotsFrom, vecSlotsAtSp, Nat.reduceAdd, Nat.reduceMul, Nat.reduceMod]; sep_frame) ?_
+    (by
+      conv_rhs =>
+        rw [← hspLo, ← huLo]
+        dsimp only [pairSlotsFrom, vecSlotsAtSp, Nat.reduceAdd, Nat.reduceMul, Nat.reduceMod]
+      sep_frame) ?_
   subst hrbm
-  dsimp only [spHi1, spHi2, uHi1, pairSlotsFrom, vecSlotsAtSp, Nat.reduceAdd, Nat.reduceMul, Nat.reduceMod]
-  ntt768_chunk_steps (latch := false) to 0x300
-  ntt768_chunk_steps (latch := false) to 0x364
+  rw [← hspHi1, ← hspHi2, ← huHi1]
+  dsimp only [pairSlotsFrom, vecSlotsAtSp, Nat.reduceAdd, Nat.reduceMul, Nat.reduceMod]
+  ntt768_chunk_steps (chunk := 64, latch := false) to 0x364
   apply bind_regs2; intro rb3 hrb3
   have hbupd := (AtomSep.sepConj_mono (polySlots128_to_ptsToUninit (sp + 0x10d0#64) pVecs)
-    (AtomSep.Entails.refl (CodeAtomLoaded (Ntt768SimdBase.subAtom 3 p4DotBytes)
+    (AtomSep.Entails.refl (CodeAtomLoaded p4DotSub
         (Ntt768SimdBase.shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x5ca8#64)) ∗
       regsOwn rb3 ∗ polySlots128 uAddr .full (fun k => simdAdd8h (pVecs k) (uVecs k)) ∗ R))).trans
     (AtomSep.bupd_frame_r _ _)
@@ -541,9 +545,10 @@ private theorem step_polyAdd16_unrolled {onExit : ProcessOutcome → Prop}
         show pairSlotsFrom uAddr .full (fun k => simdAdd8h (pVecs k) (uVecs k)) 0 0 16 =
           pairSlotsFrom uAddr .full (fun k => simdAdd8h (pVecs k) (uVecs k)) 0 0 (6 + 10) from rfl,
         pairSlotsFrom_add]
-    dsimp only [spLo, uLo, pairSlotsFrom, vecSlotsAtSp, Nat.reduceAdd, Nat.reduceMul, Nat.reduceMod]; sep_frame
+    rw [hspLo, huLo]
+    dsimp only [pairSlotsFrom, vecSlotsAtSp, Nat.reduceAdd, Nat.reduceMul, Nat.reduceMod]; sep_frame
   · refine Reaches.mono_pre (by sep_frame) (show Reaches _ _
-      (CodeAtomLoaded (Ntt768SimdBase.subAtom 3 p4DotBytes)
+      (CodeAtomLoaded p4DotSub
         (Ntt768SimdBase.shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x5ca8#64)) ∗
         regsOwn rb3 ∗ ptsToUninit (sp + 0x10d0#64) 512 ∗
         polySlots128 uAddr .full (fun k => simdAdd8h (pVecs k) (uVecs k)) ∗ R) post from ?_)
@@ -677,8 +682,8 @@ private theorem step_dot_row_hdr {onExit : ProcessOutcome → Prop}
   simp only [cLoaded_eq, rOwn_eq] at hcont ⊢
   cases rb; rename_i simd0; cases simd0
   dsimp only at hsp hx8 hx13 hx19 hx21
-  rw [hsp, hx8, hx13, hx19, hx21, p4DotPl_eq, p4DotSub_eq] at hcont ⊢
-  ntt768_chunk_steps (latch := false) to 0x1c
+  rw [hsp, hx8, hx13, hx19, hx21, p4DotPl_eq] at hcont ⊢
+  sym_block to 0x1c
   apply bind_regs2; intro rbh hrbh; subst hrbh
   exact hcont _ rfl rfl rfl rfl rfl rfl huAddr
     (by dsimp only; rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2) with rfl | rfl | rfl <;> rfl)
@@ -690,7 +695,11 @@ local elab "direct_perm" : tactic => Lean.Elab.Tactic.withMainContext do
   let g ← Lean.Elab.Tactic.getMainGoal
   g.withContext do
     let tgt := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations
-    g.assign (← Encaps1SampleMeta.proveDirectPermI (tgt.getArg! 0) (tgt.getArg! 1))
+    let lhs := tgt.getArg! 0; let rhs := tgt.getArg! 1
+    if let some hEq ← AtomSep.SepTacImpl.proveSepPermEq lhs rhs then
+      g.assign (Lean.mkApp3 (Lean.mkConst ``AtomSep.Entails.of_eq) lhs rhs hEq)
+    else
+      g.assign (← Encaps1SampleMeta.proveDirectPermI lhs rhs)
     Lean.Elab.Tactic.replaceMainGoal []
 
 /-- Step outer row `i < 3` of the Phase 4 dot-product (`+0x5cb0 .. +0x6010`), accumulating

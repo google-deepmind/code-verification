@@ -117,7 +117,42 @@ private theorem stOut_slots_eq_polySlots128 (base : BitVec 64) {dot p2 : Poly16}
   rb'.x21 = rb.x21 ∧ rb'.x24 = rb.x24 ∧ rb'.x26 = rb.x26 ∧ rb'.x29 = rb.x29 ∧
   rb'.x0 = rb.x0 ∧ rb'.x1 = rb.x1 ∧ rb'.x2 = rb.x2 ∧ rb'.simd.v0 = rb.simd.v0
 
-private theorem parent_len_ser : encapsulate1SerializedAtom.bytes.length = 31732 := by decide +kernel
+private theorem parent_len_ser : encapsulate1SerializedAtom.bytes.length = 31732 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+
+private noncomputable def fastMatchAll : List (List (BitVec 8)) → List (BitVec 8) → Bool
+  | [], _ => true
+  | s :: ss, rest =>
+    match AtomSep.Process.fastMatchBytes s rest with
+    | none => false
+    | some rem => fastMatchAll ss rem
+
+private theorem fastMatchAll_sound :
+    ∀ (ss : List (List (BitVec 8))) (rest : List (BitVec 8)),
+      fastMatchAll ss rest = true → ∃ tail, rest = ss.flatten ++ tail
+  | [], rest, _ => ⟨rest, rfl⟩
+  | s :: ss, rest, h => by
+    unfold fastMatchAll at h
+    cases hm : AtomSep.Process.fastMatchBytes s rest with
+    | none => rw [hm] at h; cases h
+    | some rem =>
+      rw [hm] at h
+      have hs := AtomSep.Process.fastMatchBytes_sound s hm
+      rcases fastMatchAll_sound ss rem h with ⟨tail, ht⟩
+      exact ⟨tail, by rw [hs, ht, List.flatten_cons, List.append_assoc]⟩
+
+private theorem inv37_norel_win :
+    encapsulate1SerializedAtom.relocs.all (fun r => decide (r.offset < 0x60e8 ∨ 0x76a8 ≤ r.offset)) = true := by
+  decide
+
+private theorem inv37_norel {start : Nat}
+    (hge : 0x60e8 ≤ start := by decide) (hle : start + 0x2b8 ≤ 0x76a8 := by decide) :
+    encapsulate1SerializedAtom.relocs.all (fun r => decide (r.offset < start ∨ start + 0x2b8 ≤ r.offset)) = true := by
+  have hwin := List.all_eq_true.mp inv37_norel_win
+  rw [List.all_eq_true]
+  intro r hr
+  have h := of_decide_eq_true (hwin r hr)
+  exact decide_eq_true (by omega)
 
 set_option maxRecDepth 8192 in
 private def inv37s0 : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x60e8 0x2b8
@@ -136,22 +171,55 @@ private def inv37s6 : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Gener
 set_option maxRecDepth 8192 in
 private def inv37s7 : List (BitVec 8) := slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x73f0 0x2b8
 
+private theorem inv37_all_slices :
+    inv37s0 = (encapsulate1SerializedAtom.bytes.drop 0x60e8).take 0x2b8 ∧
+    inv37s1 = (encapsulate1SerializedAtom.bytes.drop 0x63a0).take 0x2b8 ∧
+    inv37s2 = (encapsulate1SerializedAtom.bytes.drop 0x6658).take 0x2b8 ∧
+    inv37s3 = (encapsulate1SerializedAtom.bytes.drop 0x6910).take 0x2b8 ∧
+    inv37s4 = (encapsulate1SerializedAtom.bytes.drop 0x6bc8).take 0x2b8 ∧
+    inv37s5 = (encapsulate1SerializedAtom.bytes.drop 0x6e80).take 0x2b8 ∧
+    inv37s6 = (encapsulate1SerializedAtom.bytes.drop 0x7138).take 0x2b8 ∧
+    inv37s7 = (encapsulate1SerializedAtom.bytes.drop 0x73f0).take 0x2b8 := by
+  have hm : fastMatchAll [inv37s0, inv37s1, inv37s2, inv37s3, inv37s4, inv37s5, inv37s6, inv37s7]
+      (AtomSep.Process.fastDropBytes 0x60e8 encapsulate1SerializedAtom.bytes) = true := rfl
+  rcases fastMatchAll_sound _ _ hm with ⟨tail, htail⟩
+  rw [AtomSep.Process.fastDropBytes_eq_drop] at htail
+  have step : ∀ {s rest : List (BitVec 8)} {off : Nat},
+      encapsulate1SerializedAtom.bytes.drop off = s ++ rest →
+      AtomSep.Process.fastLenBytes s = 0x2b8 →
+      s = (encapsulate1SerializedAtom.bytes.drop off).take 0x2b8 ∧
+      encapsulate1SerializedAtom.bytes.drop (off + 0x2b8) = rest := by
+    intro s rest off h hlen
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    refine ⟨by rw [h, ← hlen, List.take_left], ?_⟩
+    rw [← List.drop_drop, h, ← hlen, List.drop_left]
+  simp only [List.flatten_cons, List.flatten_nil, List.nil_append, List.append_assoc] at htail
+  obtain ⟨h0, r0⟩ := step htail rfl
+  obtain ⟨h1, r1⟩ := step r0 rfl
+  obtain ⟨h2, r2⟩ := step r1 rfl
+  obtain ⟨h3, r3⟩ := step r2 rfl
+  obtain ⟨h4, r4⟩ := step r3 rfl
+  obtain ⟨h5, r5⟩ := step r4 rfl
+  obtain ⟨h6, r6⟩ := step r5 rfl
+  obtain ⟨h7, _⟩ := step r6 rfl
+  exact ⟨h0, h1, h2, h3, h4, h5, h6, h7⟩
+
 private theorem cal_inv37s0 (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 270 inv37s0) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x60e8#64)) :=
-  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 270) (start := 0x60e8) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide +kernel))
+  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 270) (start := 0x60e8) (len := 0x2b8) inv37_all_slices.1 (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) inv37_norel)
 private theorem cal_inv37s1 (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 271 inv37s1) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x63a0#64)) :=
-  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 271) (start := 0x63a0) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide +kernel))
+  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 271) (start := 0x63a0) (len := 0x2b8) inv37_all_slices.2.1 (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) inv37_norel)
 private theorem cal_inv37s2 (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 272 inv37s2) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x6658#64)) :=
-  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 272) (start := 0x6658) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide +kernel))
+  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 272) (start := 0x6658) (len := 0x2b8) inv37_all_slices.2.2.1 (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) inv37_norel)
 private theorem cal_inv37s3 (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 273 inv37s3) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x6910#64)) :=
-  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 273) (start := 0x6910) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide +kernel))
+  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 273) (start := 0x6910) (len := 0x2b8) inv37_all_slices.2.2.2.1 (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) inv37_norel)
 private theorem cal_inv37s4 (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 274 inv37s4) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x6bc8#64)) :=
-  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 274) (start := 0x6bc8) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide +kernel))
+  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 274) (start := 0x6bc8) (len := 0x2b8) inv37_all_slices.2.2.2.2.1 (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) inv37_norel)
 private theorem cal_inv37s5 (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 275 inv37s5) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x6e80#64)) :=
-  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 275) (start := 0x6e80) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide +kernel))
+  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 275) (start := 0x6e80) (len := 0x2b8) inv37_all_slices.2.2.2.2.2.1 (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) inv37_norel)
 private theorem cal_inv37s6 (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 276 inv37s6) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x7138#64)) :=
-  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 276) (start := 0x7138) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide +kernel))
+  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 276) (start := 0x7138) (len := 0x2b8) inv37_all_slices.2.2.2.2.2.2.1 (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) inv37_norel)
 private theorem cal_inv37s7 (pl : LinkPlacement) : Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 277 inv37s7) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x73f0#64)) :=
-  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 277) (start := 0x73f0) (len := 0x2b8) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide +kernel))
+  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 277) (start := 0x73f0) (len := 0x2b8) inv37_all_slices.2.2.2.2.2.2.2 (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) inv37_norel)
 
 attribute [local irreducible] LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith.zetaTableAt
 

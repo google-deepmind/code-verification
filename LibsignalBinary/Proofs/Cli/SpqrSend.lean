@@ -278,16 +278,43 @@ theorem otr_encrypt_coins_stuck {onExit : ProcessOutcome → Prop} {pl : LinkPla
   obtain ⟨hs_dec, hs_fpb, _, _, _, _, _, _, _, _, _, _, _, hs_80, hs_cz, hs_fs, hs_ec⟩ :=
     spqrSendCalleeStack_bounds (Nat.le_refl (spqrSendCalleeStack m B callocStack hookStack))
   have hsn_stuck : 0x1f80 + Nat.max (Nat.max B.decodeStateStack B.statesFromPbStack)
-      (Nat.max (Nat.max 80 callocStack) (Nat.max B.mlkemFromSeedStack B.mlkemEncaps1Stack)) ≤ sendStack := by
-    dsimp only [sendStack]; unfold spqrSendStackNeed; simp only [Nat.max_eq_max] at *; omega
+      (Nat.max (Nat.max 80 callocStack) (Nat.max B.mlkemFromSeedStack B.mlkemEncaps1Stack)) ≤ sendStack :=
+    Nat.add_le_add_left
+      (Nat.max_le.mpr ⟨Nat.max_le.mpr ⟨hs_dec, hs_fpb⟩,
+        Nat.max_le.mpr ⟨Nat.max_le.mpr ⟨hs_80, Nat.le_trans (Nat.le_max_right 48 callocStack) hs_cz⟩,
+          Nat.max_le.mpr ⟨hs_fs, hs_ec⟩⟩⟩) _
   have hpa_stuck : B.decodeStatePhys otr.pqrState.length + B.statesFromPbPhys + headerReceivedStuckPhys ≤ physAvail := by
-    have := hdec_p otr.pqrState.length hpqr_len
-    unfold otrEncryptPhysNeed spqrSendPhysNeed spqrSendArmMaxPhys headerReceivedArmPhys at hpa; unfold headerReceivedStuckPhys
-    simp only [Nat.max_eq_max] at hpa; omega
+    have h1 : B.decodeStatePhys otr.pqrState.length ≤ decodeMaxPhys := hdec_p otr.pqrState.length hpqr_len
+    have h2 : headerReceivedStuckPhys ≤ headerReceivedArmPhys B := by
+      unfold headerReceivedStuckPhys headerReceivedArmPhys
+      exact Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (Nat.le_add_right _ _)
+        (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (Nat.le_add_right _ _)
+          (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))))))
+    have h3 : headerReceivedArmPhys B ≤ spqrSendArmMaxPhys B := Nat.le_max_right _ _
+    have h4 : spqrSendPhysNeed B decodeMaxPhys addEpochMaxPhys ≤
+        otrEncryptPhysNeed B (spqrSendPhysNeed B decodeMaxPhys addEpochMaxPhys) ptext.length :=
+      Nat.le_add_right _ _
+    have h5 : decodeMaxPhys + B.statesFromPbPhys + spqrSendArmMaxPhys B ≤
+        spqrSendPhysNeed B decodeMaxPhys addEpochMaxPhys :=
+      Nat.le_add_right _ _
+    exact Nat.le_trans (Nat.add_le_add (Nat.add_le_add_right h1 _) (Nat.le_trans h2 h3))
+      (Nat.le_trans h5 (Nat.le_trans h4 hpa))
   have hsa_stuck : B.decodeStateSlots otr.pqrState.length + B.statesFromPbSlots + headerReceivedStuckSlots ≤ slotsAvail := by
-    have := hdec_s otr.pqrState.length hpqr_len
-    unfold otrEncryptSlotsNeed spqrSendSlotsNeed spqrSendArmMaxSlots headerReceivedArmSlots at hsa; unfold headerReceivedStuckSlots
-    simp only [Nat.max_eq_max] at hsa; omega
+    have h1 : B.decodeStateSlots otr.pqrState.length ≤ decodeMaxSlots := hdec_s otr.pqrState.length hpqr_len
+    have h2 : headerReceivedStuckSlots ≤ headerReceivedArmSlots B := by
+      unfold headerReceivedStuckSlots headerReceivedArmSlots
+      exact Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (Nat.le_add_right _ _)
+        (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (Nat.le_add_right _ _)
+          (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))))))
+    have h3 : headerReceivedArmSlots B ≤ spqrSendArmMaxSlots B := Nat.le_max_right _ _
+    have h4 : spqrSendSlotsNeed B decodeMaxSlots addEpochMaxSlots ≤
+        otrEncryptSlotsNeed B (spqrSendSlotsNeed B decodeMaxSlots addEpochMaxSlots) ptext.length :=
+      Nat.le_add_right _ _
+    have h5 : decodeMaxSlots + B.statesFromPbSlots + spqrSendArmMaxSlots B ≤
+        spqrSendSlotsNeed B decodeMaxSlots addEpochMaxSlots :=
+      Nat.le_add_right _ _
+    exact Nat.le_trans (Nat.add_le_add (Nat.add_le_add_right h1 _) (Nat.le_trans h2 h3))
+      (Nat.le_trans h5 (Nat.le_trans h4 hsa))
   refine Reaches.mono_pre (by sep_perm)
     (otr_encrypt_enter_spqr_send (m := m) hpl hctx rb sretPtr selfPtr ptPtr nextPtr dqPt dqTape
       otr ptext addrOwn (SpqrOnceStorageInv pl) tape physAvail slotsAvail sendStack cap hsp hcap640 hx1 hself_al hself_bnd

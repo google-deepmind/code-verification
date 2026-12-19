@@ -621,13 +621,15 @@ include deps
 theorem allocV2_fnSpecAt (physAvail slotsAvail : Nat) :
     ctx ⊢ FnSpecAt onExit (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc")
       (allocV2Spec m physAvail slotsAvail (statesSubStackNeed deps)) :=
-  fnSpecAt_of_abiCallOk_conseq (by change deps.allocSN ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+  fnSpecAt_of_abiCallOk_conseq
+    (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_left _ _))))
     (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl) (deps.alloc_ok physAvail slotsAvail)
 
 theorem deallocV2_fnSpecAt (ptr : BitVec 64) (req physAvail slotsAvail : Nat) :
     ctx ⊢ FnSpecAt onExit (pl.symAddr "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc")
       (deallocV2Spec m ptr req physAvail slotsAvail (statesSubStackNeed deps)) :=
-  fnSpecAt_of_abiCallOk_conseq (by change deps.deallocSN ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+  fnSpecAt_of_abiCallOk_conseq
+    (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_left _ _))))
     (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl) (dealloc_no_refund_ok deps ptr req physAvail slotsAvail)
 
 theorem shimV2_fnSpecAt :
@@ -637,37 +639,43 @@ theorem shimV2_fnSpecAt :
 theorem dropPoly16V2_fnSpecAt (ptr : BitVec 64) (polys : List Poly) (pa sa : Nat) (hlen : polys.length = 16) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr rINvNtCs2kXltWtc1W_4core3ptr9drop_glueANtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial4Polyj10_EBHAtomId + 0#64)
       (dropGlueV2Spec m ptr 0x180 (PolySliceOwn m.Block ptr .full polys) pa sa (statesSubStackNeed deps)) :=
-  fnSpecAt_atom0_of_abiCallOk_conseq (by change deps.dropPoly16SN ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+  fnSpecAt_atom0_of_abiCallOk_conseq
+    (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_right _ _)))
     (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl) (deps.drop_poly16_polys_ok ptr polys pa sa hlen)
 
 theorem dropProtoPolyEncV2_fnSpecAt (ptr : BitVec 64) (epb : ProtoPolynomialEncoder) (pa sa : Nat) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet17PolynomialEncoderEBGAtomId + 0#64)
       (dropGlueV2Spec m ptr 0x38 (ProtoPolyEncoderOwn m.Block ptr .full epb) pa sa (statesSubStackNeed deps)) :=
-  fnSpecAt_atom0_of_abiCallOk_conseq (by change deps.dropProtoEncSN ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+  fnSpecAt_atom0_of_abiCallOk_conseq
+    (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_right _ _))))
     (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl) (deps.drop_proto_poly_enc_ok ptr epb pa sa)
 
 theorem dropPolyEncV2_fnSpecAt (ptr : BitVec 64) (enc : PolyEncoder) (pa sa : Nat) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial11PolyEncoderEBGAtomId + 0#64)
       (dropGlueV2Spec m ptr 0x190 (PolyEncoderOwn m.Block ptr .full enc) pa sa (statesSubStackNeed deps)) :=
-  fnSpecAt_atom0_of_abiCallOk_conseq (by change deps.dropPolyEncSN ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+  fnSpecAt_atom0_of_abiCallOk_conseq
+    (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_right _ _))))
     (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl) (deps.drop_poly_enc_ok ptr enc pa sa)
 
 theorem dropCt1SentV2_fnSpecAt (ptr : BitVec 64) (uc : Ct1Sent (spqrAuthApi F)) (pa sa : Nat) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v19unchunked7send_ct7Ct1SentEBIAtomId + 0#64)
       (dropGlueV2Spec m ptr 0x80 (UnchunkedCt1SentOwn m.Block ptr .full uc) pa sa (statesSubStackNeed deps)) :=
-  fnSpecAt_atom0_of_abiCallOk_conseq (by change deps.dropCt1SentSN ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+  fnSpecAt_atom0_of_abiCallOk_conseq
+    (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_right _ _)))
     (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl) (deps.drop_ct1_sent_ok ptr uc pa sa)
 
 theorem dropEkSentV2_fnSpecAt (ptr : BitVec 64) (uc : EkSent (spqrAuthApi F)) (pa sa : Nat) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v19unchunked7send_ek6EkSentEBIAtomId + 0#64)
       (dropGlueV2Spec m ptr 0x50 (UnchunkedEkSentOwn m.Block ptr .full uc) pa sa (statesSubStackNeed deps)) :=
-  fnSpecAt_atom0_of_abiCallOk_conseq (by change deps.dropEkSentSN ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+  fnSpecAt_atom0_of_abiCallOk_conseq
+    (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_right _ _))))
     (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl) (deps.drop_ek_sent_ok ptr uc pa sa)
 
 theorem dropPbCt1EkV2_fnSpecAt (ptr : BitVec 64) (u : V1State.Unchunked.Ct1SentEkReceived) (pa sa : Nat) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunked17Ct1SentEkReceivedEBKAtomId + 0#64)
       (dropGlueV2Spec m ptr 0x80 (UnchunkedCt1SentEkReceivedPBOwn m.Block ptr .full u) pa sa (statesSubStackNeed deps)) :=
-  fnSpecAt_atom0_of_abiCallOk_conseq (by change deps.dropPbCt1EkSN ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+  fnSpecAt_atom0_of_abiCallOk_conseq
+    (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_right _ _))))
     (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl) (deps.drop_pb_ct1_ek_ok ptr u pa sa)
 
 theorem ct1SentFromPbV2_fnSpecAt (hpl : SpqrStatesFromPbPlacement pl)
@@ -678,7 +686,7 @@ theorem ct1SentFromPbV2_fnSpecAt (hpl : SpqrStatesFromPbPlacement pl)
       (ct1SentFromPbV2Spec (F := F) m outPtr pbPtr pb pa sa
         (ct1SentFromPbPhysNeed deps pb) (ct1SentFromPbSlotsNeed deps pb) (statesSubStackNeed deps)) :=
   fnSpecAt_atom0_of_abiCallOk_conseq
-    (by change ct1SentFromPbStackNeed deps ≤ statesSubStackNeed deps; unfold ct1SentFromPbStackNeed statesSubStackNeed; omega)
+    (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_left _ _)))
     (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl)
     (ct1_sent_from_pb_atom_ok m deps outPtr pbPtr pb pa sa
       (ct1SentFromPbPhysNeed deps pb) (ct1SentFromPbSlotsNeed deps pb)
@@ -703,7 +711,8 @@ theorem polyEncFromPbV2_fnSpecAt (outPtr pbPtr : BitVec 64) (epb : ProtoPolynomi
     ctx ⊢ FnSpecAt onExit (pl.atomAddr rNvMsk_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyEncoder7from_pbAtomId + 0#64)
       (polyEncFromPbV2Spec m outPtr pbPtr epb res pa sa
         (deps.encPhysNeed epb) (deps.encSlotsNeed epb) (statesSubStackNeed deps)) :=
-  fnSpecAt_atom0_of_abiCallOk_conseq (by change deps.encStackNeed ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+  fnSpecAt_atom0_of_abiCallOk_conseq
+    (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_left _ _))))
     (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl) (deps.poly_enc_from_pb_ok outPtr pbPtr epb res pa sa)
 
 theorem polyDecFromPbV2_fnSpecAt (outPtr pbPtr : BitVec 64) (dpb : ProtoPolynomialDecoder)
@@ -711,7 +720,8 @@ theorem polyDecFromPbV2_fnSpecAt (outPtr pbPtr : BitVec 64) (dpb : ProtoPolynomi
     ctx ⊢ FnSpecAt onExit (pl.atomAddr rNvMsn_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyDecoder7from_pbAtomId + 0#64)
       (polyDecFromPbV2Spec m outPtr pbPtr dpb res pa sa
         (deps.decPhysNeed dpb) (deps.decSlotsNeed dpb) (statesSubStackNeed deps)) :=
-  fnSpecAt_atom0_of_abiCallOk_conseq (by change deps.decStackNeed ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+  fnSpecAt_atom0_of_abiCallOk_conseq
+    (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_left _ _))))
     (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl) (deps.poly_dec_from_pb_ok outPtr pbPtr dpb res pa sa)
 
 theorem memcpyV2_fnSpecAt (dq : Dfrac) (srcBs : List (BitVec 8)) :
@@ -1966,7 +1976,9 @@ theorem zext64_zext32_8 (b : BitVec 8) :
 theorem zext64_1_32 : BitVec.zeroExtend 64 1#32 = 1#64 := by decide
 
 theorem trunc8_word64_1byte (b : BitVec 8) : (word64OfBytesLE [b] 0).truncate 8 = b := by
-  revert b; decide
+  unfold word64OfBytesLE word32OfBytesLE
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.toNat_append, Nat.mod_eq_of_lt b.isLt]
 
 theorem headD_readSlice1_eq_trunc8 (src : List (BitVec 8)) (h : 1 ≤ src.length) :
     (readSlice src 0 1).headD 0#8 = (word64OfBytesLE (readSlice src 0 1) 0).truncate 8 := by

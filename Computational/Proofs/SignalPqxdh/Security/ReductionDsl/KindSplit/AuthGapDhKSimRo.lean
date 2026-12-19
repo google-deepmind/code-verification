@@ -439,6 +439,117 @@ private theorem fgStepP4_map_bind_eq (b : QueryBudget) (sim : (embedTy fgSimTy).
   refine congrArg (Bind.bind _) (funext fun f => ?_)
   cases f <;> simp
 
+private theorem eval_mc_bindV {Γ : List (Ty pqSig)} {a τ : Ty pqSig}
+    (c : Comp pqxdhOps pqSigAndDdhIface Γ a)
+    (k : Var (a :: Γ) a → Comp pqxdhOps pqSigAndDdhIface (a :: Γ) τ)
+    (ρ : Env (AtomicLift.embedCtx Γ)) :
+    (mapComp tlAuthSigDdh (bindV c k)).eval ρ =
+      ((mapComp tlAuthSigDdh c).eval ρ >>= fun x => (mapComp tlAuthSigDdh (k .zero)).eval (.cons x ρ)) := rfl
+
+private theorem eval_mc_caseSumV_inr {Γ : List (Ty pqSig)} {a b τ : Ty pqSig}
+    (e : Expr pqxdhOps Γ (.sum a b))
+    (l : Var (a :: Γ) a → Comp pqxdhOps pqSigAndDdhIface (a :: Γ) τ)
+    (r : Var (b :: Γ) b → Comp pqxdhOps pqSigAndDdhIface (b :: Γ) τ)
+    (ρ : Env (AtomicLift.embedCtx Γ)) {y : (embedTy b).denote} (he : (mapExpr e).eval ρ = .inr y) :
+    (mapComp tlAuthSigDdh (caseSumV e l r)).eval ρ =
+      (mapComp tlAuthSigDdh (r .zero)).eval (.cons y ρ) := by
+  dsimp only [caseSumV, mapComp, Comp.eval]; rw [he]
+
+private theorem eval_mcl_caseSumV_inl {Γ : List (Ty pqSig)} {a b τ : Ty pqSig}
+    (e : Expr pqxdhOps Γ (.sum a b))
+    (l : Var (a :: Γ) a → Comp pqxdhOps pqGapDhIface (a :: Γ) τ)
+    (r : Var (b :: Γ) b → Comp pqxdhOps pqGapDhIface (b :: Γ) τ)
+    (ρ : Env (AtomicLift.embedCtx Γ)) {x : (embedTy a).denote} (he : (mapExpr e).eval ρ = .inl x) :
+    (mapComp tlAuthSigDdh (liftGdhComp (caseSumV e l r))).eval ρ =
+      (mapComp tlAuthSigDdh (liftGdhComp (l .zero))).eval (.cons x ρ) := by
+  dsimp only [caseSumV, liftGdhComp, mapComp, Comp.eval]; rw [he]
+
+private theorem eval_mcl_caseSumV_inr {Γ : List (Ty pqSig)} {a b τ : Ty pqSig}
+    (e : Expr pqxdhOps Γ (.sum a b))
+    (l : Var (a :: Γ) a → Comp pqxdhOps pqGapDhIface (a :: Γ) τ)
+    (r : Var (b :: Γ) b → Comp pqxdhOps pqGapDhIface (b :: Γ) τ)
+    (ρ : Env (AtomicLift.embedCtx Γ)) {y : (embedTy b).denote} (he : (mapExpr e).eval ρ = .inr y) :
+    (mapComp tlAuthSigDdh (liftGdhComp (caseSumV e l r))).eval ρ =
+      (mapComp tlAuthSigDdh (liftGdhComp (r .zero))).eval (.cons y ρ) := by
+  dsimp only [caseSumV, liftGdhComp, mapComp, Comp.eval]; rw [he]
+
+private theorem eval_mcl_letV {Γ : List (Ty pqSig)} {a τ : Ty pqSig}
+    (e : Expr pqxdhOps Γ a)
+    (k : Var (a :: Γ) a → Comp pqxdhOps pqGapDhIface (a :: Γ) τ)
+    (ρ : Env (AtomicLift.embedCtx Γ)) :
+    (mapComp tlAuthSigDdh (liftGdhComp (letV e k))).eval ρ =
+      (mapComp tlAuthSigDdh (liftGdhComp (k .zero))).eval (.cons ((mapExpr e).eval ρ) ρ) := rfl
+
+private theorem eval_mcl_bindV {Γ : List (Ty pqSig)} {a τ : Ty pqSig}
+    (c : Comp pqxdhOps pqGapDhIface Γ a)
+    (k : Var (a :: Γ) a → Comp pqxdhOps pqGapDhIface (a :: Γ) τ)
+    (ρ : Env (AtomicLift.embedCtx Γ)) :
+    (mapComp tlAuthSigDdh (liftGdhComp (bindV c k))).eval ρ =
+      ((mapComp tlAuthSigDdh (liftGdhComp c)).eval ρ >>= fun x =>
+        (mapComp tlAuthSigDdh (liftGdhComp (k .zero))).eval (.cons x ρ)) := rfl
+
+private theorem eval_mcl_iteC {Γ : List (Ty pqSig)} {τ : Ty pqSig}
+    (c : Expr pqxdhOps Γ .bool)
+    (t f : Comp pqxdhOps pqGapDhIface Γ τ)
+    (ρ : Env (AtomicLift.embedCtx Γ)) :
+    (mapComp tlAuthSigDdh (liftGdhComp (.iteC c t f))).eval ρ =
+      if (mapExpr c).eval ρ = true then (mapComp tlAuthSigDdh (liftGdhComp t)).eval ρ
+      else (mapComp tlAuthSigDdh (liftGdhComp f)).eval ρ := rfl
+
+private theorem eval_mcl_caseOptV {Γ : List (Ty pqSig)} {a τ : Ty pqSig}
+    (o : Expr pqxdhOps Γ (.opt a))
+    (n : Comp pqxdhOps pqGapDhIface Γ τ)
+    (s : Var (a :: Γ) a → Comp pqxdhOps pqGapDhIface (a :: Γ) τ)
+    (ρ : Env (AtomicLift.embedCtx Γ)) :
+    (mapComp tlAuthSigDdh (liftGdhComp (caseOptV o n s))).eval ρ =
+      match (mapExpr o).eval ρ with
+      | none => (mapComp tlAuthSigDdh (liftGdhComp n)).eval ρ
+      | some x => (mapComp tlAuthSigDdh (liftGdhComp (s .zero))).eval (.cons x ρ) := by
+  dsimp only [caseOptV, Comp.caseOptC, liftGdhComp, mapComp, Comp.eval]
+  cases (mapExpr o).eval ρ <;> rfl
+
+private theorem eval_mcl_caseOptV_none {Γ : List (Ty pqSig)} {a τ : Ty pqSig}
+    (o : Expr pqxdhOps Γ (.opt a))
+    (n : Comp pqxdhOps pqGapDhIface Γ τ)
+    (s : Var (a :: Γ) a → Comp pqxdhOps pqGapDhIface (a :: Γ) τ)
+    (ρ : Env (AtomicLift.embedCtx Γ)) (ho : (mapExpr o).eval ρ = none) :
+    (mapComp tlAuthSigDdh (liftGdhComp (caseOptV o n s))).eval ρ =
+      (mapComp tlAuthSigDdh (liftGdhComp n)).eval ρ := by
+  have h := eval_mcl_caseOptV o n s ρ
+  cases h0 : (mapExpr o).eval ρ with
+  | none => simpa [h0] using h
+  | some x => rw [h0] at ho; cases ho
+
+private theorem eval_mcl_caseOptV_some {Γ : List (Ty pqSig)} {a τ : Ty pqSig}
+    (o : Expr pqxdhOps Γ (.opt a))
+    (n : Comp pqxdhOps pqGapDhIface Γ τ)
+    (s : Var (a :: Γ) a → Comp pqxdhOps pqGapDhIface (a :: Γ) τ)
+    (ρ : Env (AtomicLift.embedCtx Γ)) {x : (embedTy a).denote}
+    (ho : (mapExpr o).eval ρ = some x) :
+    (mapComp tlAuthSigDdh (liftGdhComp (caseOptV o n s))).eval ρ =
+      (mapComp tlAuthSigDdh (liftGdhComp (s .zero))).eval (.cons x ρ) := by
+  have h := eval_mcl_caseOptV o n s ρ
+  cases h0 : (mapExpr o).eval ρ with
+  | none => rw [h0] at ho; cases ho
+  | some y => rw [h0] at ho; cases ho; simpa [h0] using h
+
+private theorem eval_mc_ret {Γ : List (Ty pqSig)} {τ : Ty pqSig}
+    (e : Expr pqxdhOps Γ τ) (ρ : Env (AtomicLift.embedCtx Γ)) :
+    (mapComp tlAuthSigDdh (.ret (I := pqSigAndDdhIface) e)).eval ρ = pure ((mapExpr e).eval ρ) := rfl
+
+private theorem eval_mcl_ret {Γ : List (Ty pqSig)} {τ : Ty pqSig}
+    (e : Expr pqxdhOps Γ τ) (ρ : Env (AtomicLift.embedCtx Γ)) :
+    (mapComp tlAuthSigDdh (liftGdhComp (.ret e))).eval ρ = pure ((mapExpr e).eval ρ) := rfl
+
+private theorem eval_mcl_findMV {Γ : List (Ty pqSig)} {a : Ty pqSig}
+    (maxLen : ℕ) (xs : Expr pqxdhOps Γ (.list a))
+    (p : Var (a :: Γ) a → Comp pqxdhOps pqGapDhIface (a :: Γ) .bool)
+    (ρ : Env (AtomicLift.embedCtx Γ)) :
+    (mapComp tlAuthSigDdh (liftGdhComp (findMV maxLen xs p))).eval ρ =
+      findML (fun x => (mapComp tlAuthSigDdh (liftGdhComp (p .zero))).eval (.cons x ρ))
+        (((mapExpr xs).eval ρ).take maxLen) := by
+  simp only [findMV, Comp.findBoundedM, liftGdhComp, mapComp, Comp.eval]
+
 set_option maxHeartbeats 400000 in
 private theorem legacyCoreArmEval_roQuery_eq (S : Setup) (b : QueryBudget)
     (pa : (embedTy a1gParams2Ty).denote) (sim : (embedTy fgSimTy).denote)
@@ -461,28 +572,37 @@ private theorem legacyCoreArmEval_roQuery_eq (S : Setup) (b : QueryBudget)
               sampleDrKeyAtom >>= fun dk =>
                 pure (aDrKeyAtomVal dk, (simConsFgAndLogVal sim pk sec dk, sigB))) := by
   rw [roParsedPrePosAtom_eq]
-  simp only [legacyCoreArmEval, legacyCoreArmComp, a1gPre2C, fgStep2C, fgRoC, patchC,
-    Comp.iteC, letV, bindV, caseSumV, caseOptV, findMV, v,
-    Comp.letC, Comp.findBoundedM, Comp.caseOptC, Var.vs,
-    fsUpd, fsMk, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows,
-    pkP1, pkP2, pkP3, pkP4, pkSs, aDrKey, slice32,
-    SignalPqxdh.Security.ReductionDsl.AuthHs.natEq,
-    SignalPqxdh.Security.ReductionDsl.AuthHs.eFind,
-    Expr.boolAnd, Expr.boolOr, Expr.bytesBeq, Expr.bytesTakeK, Expr.bytesDrop, Expr.bytesLen,
-    Expr.litBytes, Expr.litNat, Expr.listCons, Expr.findBounded,
-    SignalPqxdh.Security.ReductionDsl.AuthHs.Ext.wk, Var.vz, AtomicLift.embedVar,
-    liftGdhComp, mapComp, mapExpr, AtomicLift.mapOpExpr, Comp.eval, Expr.eval, Env.get,
-    authCodec, SignalPqxdh.Costed.authQenc, pure_bind, bind_assoc]
+  unfold legacyCoreArmEval legacyCoreArmComp
+  rw [eval_mc_bindV]
+  unfold a1gPre2C
+  rw [eval_mc_caseSumV_inr (he := by dsimp only [authCodec, SignalPqxdh.Costed.authQenc]; rfl)]
+  iterate 2 rw [eval_mc_caseSumV_inr (he := rfl)]
+  dsimp only [mapComp, Comp.eval, mapExpr, Expr.eval]; rw [pure_bind]
+  rw [eval_mc_caseSumV_inr (he := rfl), eval_mc_bindV]
+  unfold fgStep2C
+  rw [eval_mcl_caseSumV_inr (he := by dsimp only [authCodec, SignalPqxdh.Costed.authQenc]; rfl)]
+  iterate 7 rw [eval_mcl_caseSumV_inr (he := rfl)]
+  rw [eval_mcl_caseSumV_inl (he := rfl)]
+  unfold fgRoC
+  rw [eval_mcl_letV, eval_mcl_iteC]
   refine Eq.trans (bind_ite_bool_eq (c' := roParsedGuardVal sec) rfl _ _ _) ?_
   by_cases hG : roParsedGuardVal sec = true
   · simp only [hG, ↓reduceIte, bind_assoc, pure_bind]
+    rw [eval_mcl_bindV, bind_assoc]
     refine bind_congr_eq (mkSecretPosC_atomic_eval _ _ (List.take 32 (List.drop 32 sec)) rfl) fun p1 => ?_
+    rw [eval_mcl_bindV, bind_assoc]
     refine bind_congr_eq (mkSecretPosC_atomic_eval _ _ (List.take 32 (List.drop 64 sec)) rfl) fun p2 => ?_
+    rw [eval_mcl_bindV, bind_assoc]
     refine bind_congr_eq (mkSecretPosC_atomic_eval _ _ (List.take 32 (List.drop 96 sec)) rfl) fun p3 => ?_
+    rw [eval_mcl_bindV, eval_mcl_iteC, bind_assoc]
     refine Eq.trans (bind_ite_bool_eq (c' := decide (sec.length = 192)) rfl _ _ _) ?_
     by_cases h192 : decide (sec.length = 192) = true
     · simp only [h192, ↓reduceIte, bind_assoc, pure_bind]
+      rw [eval_mcl_bindV, bind_assoc]
       refine bind_congr_eq (mkSecretPosC_atomic_eval _ _ (List.take 32 (List.drop 128 sec)) rfl) fun p4v => ?_
+      rw [eval_mcl_ret, pure_bind, eval_mcl_letV, eval_mcl_bindV, bind_assoc]
+      unfold patchC
+      rw [eval_mcl_letV, eval_mcl_bindV, eval_mcl_findMV, bind_assoc]
       rw [fgStepP4_map_bind_eq b sim sigB sec p1 p2 p3 (some p4v) (List.take 32 (List.drop 160 sec))]
       refine bind_congr_eq (findML_congr (fun e => entryMatchesC_atomic_eval _ e _
         (p1, (p2, (p3, (some p4v, List.take 32 (List.drop 160 sec))))) (by
@@ -491,15 +611,20 @@ private theorem legacyCoreArmEval_roQuery_eq (S : Setup) (b : QueryBudget)
             else List.take 32 (List.drop 128 sec))))) = _
           simp only [h192, ↓reduceIte])) rfl) fun f => ?_
       cases f with
-      | some e => simp only [pure_bind]; rfl
+      | some e =>
+        rw [eval_mcl_caseOptV_some (ho := rfl), eval_mcl_ret, pure_bind, eval_mcl_ret, pure_bind, eval_mc_ret]; rfl
       | none =>
-        simp only [bind_assoc, pure_bind]
+        rw [eval_mcl_caseOptV_none (ho := rfl), eval_mcl_bindV, bind_assoc]
         refine bind_congr_eq (sampleDrKey96C_atomic_eval _) fun dk => ?_
+        rw [eval_mcl_ret, pure_bind, eval_mcl_ret, pure_bind, eval_mc_ret]
         change pure (aDrKeyAtomVal dk, (simConsFgAndLogVal sim (p1, (p2, (p3, (some p4v,
           if decide (sec.length = 192) = true then List.take 32 (List.drop 160 sec)
           else List.take 32 (List.drop 128 sec))))) sec dk, sigB)) = _
         simp only [h192, ↓reduceIte]; rfl
     · simp only [h192, Bool.false_eq_true, ↓reduceIte, pure_bind]
+      rw [eval_mcl_ret, pure_bind, eval_mcl_letV, eval_mcl_bindV, bind_assoc]
+      unfold patchC
+      rw [eval_mcl_letV, eval_mcl_bindV, eval_mcl_findMV, bind_assoc]
       rw [fgStepP4_map_bind_eq b sim sigB sec p1 p2 p3 none (List.take 32 (List.drop 128 sec))]
       refine bind_congr_eq (findML_congr (fun e => entryMatchesC_atomic_eval _ e _
         (p1, (p2, (p3, (none, List.take 32 (List.drop 128 sec))))) (by
@@ -508,22 +633,30 @@ private theorem legacyCoreArmEval_roQuery_eq (S : Setup) (b : QueryBudget)
             else List.take 32 (List.drop 128 sec))))) = _
           simp only [h192, Bool.false_eq_true, ↓reduceIte])) rfl) fun f => ?_
       cases f with
-      | some e => simp only [pure_bind]; rfl
+      | some e =>
+        rw [eval_mcl_caseOptV_some (ho := rfl), eval_mcl_ret, pure_bind, eval_mcl_ret, pure_bind, eval_mc_ret]; rfl
       | none =>
-        simp only [bind_assoc, pure_bind]
+        rw [eval_mcl_caseOptV_none (ho := rfl), eval_mcl_bindV, bind_assoc]
         refine bind_congr_eq (sampleDrKey96C_atomic_eval _) fun dk => ?_
+        rw [eval_mcl_ret, pure_bind, eval_mcl_ret, pure_bind, eval_mc_ret]
         change pure (aDrKeyAtomVal dk, (simConsFgAndLogVal sim (p1, (p2, (p3, (none,
           if decide (sec.length = 192) = true then List.take 32 (List.drop 160 sec)
           else List.take 32 (List.drop 128 sec))))) sec dk, sigB)) = _
         simp only [h192, Bool.false_eq_true, ↓reduceIte]; rfl
   · simp only [hG, Bool.false_eq_true, ↓reduceIte, pure_bind]
-    dsimp only [ReductionDsl.AtomicPureOp.eval]
-    cases hFind : List.find? (fun p : Bytes × (drKeyT (ℓ := 0) (Pt := Empty)).denote => p.1 == sec)
-        (List.take b.q_total sim.2.2.2.1) with
+    cases hFind : List.find? (fun p => p.1 == sec) (sim.2.2.2.1.take b.q_total) with
     | none =>
-      simp only [Option.map_none, bind_assoc, pure_bind]
-      refine bind_congr_eq (sampleDrKey96C_atomic_eval _) fun dk => rfl
-    | some kv => simp only [Option.map_some, pure_bind]; rfl
+      rw [eval_mcl_caseOptV_none]
+      · rw [eval_mcl_bindV, bind_assoc]
+        simp only [Option.map_none]
+        refine bind_congr_eq (sampleDrKey96C_atomic_eval _) fun dk => ?_
+        rw [eval_mcl_ret, pure_bind, eval_mc_ret]; rfl
+      · exact hFind
+    | some kv =>
+      rw [eval_mcl_caseOptV_some (x := kv)]
+      · rw [eval_mcl_ret, pure_bind, eval_mc_ret]
+        simp only [Option.map_some]; rfl
+      · exact hFind
 
 /-- Forgetful simulation for the `.roQuery` arm. -/
 theorem fgArmSim_roQuery (S : Setup) (b : QueryBudget) :
@@ -735,7 +868,7 @@ theorem fgArmSim_roQuery (S : Setup) (b : QueryBudget) :
       rcases hAvl :
           ((roEntriesOf (fun e => e.2.2.2.2.2) fgTagged).find?
             (fun p => p.1 == sec)).map Prod.snd with _ | ⟨dk0, idx_ro⟩
-      · try rw [hAvl]
+      · rw [hAvl]
         dsimp only
         refine congrArg (Bind.bind _) (funext fun sessHit? => ?_)
         cases sessHit? with
@@ -752,7 +885,7 @@ theorem fgArmSim_roQuery (S : Setup) (b : QueryBudget) :
           rw [hInsEval]
           simp only [pure_bind, map_pure, Prod.map]
           rfl
-      · try rw [hAvl]
+      · rw [hAvl]
         dsimp only
         refine congrArg (Bind.bind _) (funext fun sessHit? => ?_)
         cases sessHit? with

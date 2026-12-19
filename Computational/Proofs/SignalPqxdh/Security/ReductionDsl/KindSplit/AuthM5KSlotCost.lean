@@ -182,6 +182,89 @@ open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.Aut
     (rootRoC K st rk dh).queries primW primWS = 0 := by
   simp [rootRoC, letV, caseOptV, bindV, queries_letC, Comp.queries, samplePrim_prim_eq]
 
+private theorem pqxdhOps_opSize_inl (o : _root_.SignalPqxdh.LegacyCosted.BOp) :
+    pqxdhOps.opSize (@Sum.inl _root_.SignalPqxdh.LegacyCosted.BOp _root_.SignalPqxdh.LegacyCosted.UOp o) = 0 := rfl
+
+private theorem bKeyEq_size_le {Γ : List PT} (x y : Expr pqxdhOps Γ bKeyTy) :
+    (bKeyEq x y).size ≤ x.size + y.size + 180 := by
+  simp only [bKeyEq, eLet, eCaseSum, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sidEq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat2Eq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat3Eq,
+    bytesBeq, natEq, Expr.size, pqxdhOps_opSize_inl, v]; omega
+
+private theorem bKeyEq_litSize_eq {Γ : List PT} (x y : Expr pqxdhOps Γ bKeyTy) :
+    exprLitSize (bKeyEq x y) = exprLitSize x + exprLitSize y := by
+  simp only [bKeyEq, eLet, eCaseSum, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sidEq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat2Eq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat3Eq,
+    bytesBeq, natEq, exprLitSize, pqOpLitSize, v_litSize]; omega
+
+private theorem hkdfRoC_size_le (K : ℕ) {Γ Δ : List PT}
+    (st : Var Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authStateTy) [Ext Γ Δ]
+    (sec : Expr pqxdhOps Δ (B 192)) :
+    (hkdfRoC K st sec).size ≤ sec.size + 120 + bits K := by
+  simp only [hkdfRoC, letV, bindV, caseOptV, eFind, bytesBeq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    samplePrim, asRoCache, Comp.size, Expr.size, pqxdhOps_opSize_inl, v_size]; omega
+
+private theorem hkdfRoC_litSize_eq (K : ℕ) {Γ Δ : List PT}
+    (st : Var Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authStateTy) [Ext Γ Δ]
+    (sec : Expr pqxdhOps Δ (B 192)) :
+    compLitSize (hkdfRoC K st sec) = exprLitSize sec := by
+  simp only [hkdfRoC, letV, bindV, caseOptV, eFind, bytesBeq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    samplePrim, asRoCache, compLitSize, exprLitSize, pqOpLitSize, v_litSize]; omega
+
+private theorem rootRoC_size_le (K : ℕ) {Γ Δ : List PT}
+    (st : Var Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authStateTy) [Ext Γ Δ]
+    (rk dh : Expr pqxdhOps Δ (B 32)) :
+    (rootRoC K st rk dh).size ≤ rk.size + dh.size + 120 + bits K := by
+  simp only [rootRoC, letV, bindV, caseOptV, eFind, bytesBeq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytes2Eq,
+    samplePrim, asRootRoCache, Comp.size, Expr.size, pqxdhOps_opSize_inl, v_size]; omega
+
+private theorem rootRoC_litSize_eq (K : ℕ) {Γ Δ : List PT}
+    (st : Var Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authStateTy) [Ext Γ Δ]
+    (rk dh : Expr pqxdhOps Δ (B 32)) :
+    compLitSize (rootRoC K st rk dh) = exprLitSize rk + exprLitSize dh := by
+  simp only [rootRoC, letV, bindV, caseOptV, eFind, bytesBeq,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytes2Eq,
+    samplePrim, asRootRoCache, compLitSize, exprLitSize, pqOpLitSize, v_litSize]; omega
+
+private theorem iasMsgPlainWire_size_eq {Γ : List PT}
+    (s : Expr pqxdhOps Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealAuthSessionTy) :
+    (iasMsgPlainWire s).size = s.size + 15 := by
+  change ((((((((((((((s.size + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1 + 0 = s.size + 15
+  omega
+
+private theorem iasMsgPlainWire_litSize_eq {Γ : List PT}
+    (s : Expr pqxdhOps Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.idealAuthSessionTy) :
+    exprLitSize (iasMsgPlainWire s) = exprLitSize s := by
+  change exprLitSize s + 0 = exprLitSize s; exact Nat.add_zero _
+
+private theorem isTargetB2RootKeyE_litSize_eq {Γ : List PT}
+    (tk : Expr pqxdhOps Γ (.opt bKeyTy)) (rk : Expr pqxdhOps Γ (B 32)) :
+    exprLitSize (isTargetB2RootKeyE tk rk) = exprLitSize tk + exprLitSize rk := by
+  simp only [isTargetB2RootKeyE, eLet, eCaseOpt, eCaseSum, bytesBeq, exprLitSize, pqOpLitSize, v_litSize]; omega
+
+private theorem evalIdealRootCacheKC_size_le' (K : ℕ) {Γ : List PT}
+    (irc : Expr pqxdhOps Γ _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.idealRootCacheTy)
+    (sid : Expr pqxdhOps Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sessionIdTy)
+    (dh : Expr pqxdhOps Γ (B 32)) :
+    (evalIdealRootCacheKC K irc sid dh).size ≤ irc.size + sid.size + dh.size + 200 + bits K := by
+  have h := (evalIdealRootCacheKC_size_le K irc sid dh).1; omega
+
+private theorem evalIdealRootCacheKC_litSize_le' (K : ℕ) {Γ : List PT}
+    (irc : Expr pqxdhOps Γ _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthM5KBase.idealRootCacheTy)
+    (sid : Expr pqxdhOps Γ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sessionIdTy)
+    (dh : Expr pqxdhOps Γ (B 32)) :
+    compLitSize (evalIdealRootCacheKC K irc sid dh) = exprLitSize irc + exprLitSize sid + exprLitSize dh :=
+  (evalIdealRootCacheKC_size_le K irc sid dh).2
+
 theorem tlPrfMk_mkPrimW {Γ : List (Ty pqAtomicSig)}
     (g : _root_.SignalPqxdh.LegacyCosted.pqPrfMkIface.Tag)
     (e : Expr pqAtomicOps Γ (embedTy (_root_.SignalPqxdh.LegacyCosted.pqPrfMkIface.dom g))) :
@@ -266,9 +349,6 @@ private theorem iasMsgPlainWire_cost_eq {Γ : List PT}
     _ = (s.cost + 14) + 8192 := congrArg₂ HAdd.hAdd hP hOp
     _ = s.cost + 8206 := by omega
 
-private theorem pqxdhOps_opSize_inl (op : _root_.SignalPqxdh.LegacyCosted.BOp) :
-    pqxdhOps.opSize (@Sum.inl _root_.SignalPqxdh.LegacyCosted.BOp _root_.SignalPqxdh.LegacyCosted.UOp op) = 0 := rfl
-
 private theorem bKeyEq_cost_eq {Γ : List PT} (x y : Expr pqxdhOps Γ bKeyTy) :
     (bKeyEq x y).cost = x.cost + y.cost + 147 := by
   simp only [bKeyEq, eLet, eCaseSum, sidEq_cost, cost_bytesBeq, v_cost, Expr.cost, PNat.val_ofNat]; omega
@@ -306,27 +386,54 @@ private theorem m5SlotSendKC_bounds (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
         (B 32) :: Δp) _)
     have hTkC := isTargetB2RootKeyE_cost (Γ := Δp) (.fst (.snd (.snd (v metaV))))
       (.fst (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (v (.zero : Var Δp _)))))))))))
-    unfold m5SlotSendKC; cases opk <;>
-      (simp only [Bool.false_eq_true, ↓reduceIte, letV, bindV, caseOptV, cost_letC, isSomeE,
+    unfold m5SlotSendKC; cases opk <;> (
+      simp only [Bool.false_eq_true, ↓reduceIte, letV, bindV, caseOptV, cost_letC, isSomeE,
         pkbOpkB?, pmsIsIdeal, pmsDrKey, smHalted, smForged, smTargetKey?, smNonB2, smCSlot,
-        smMkSeed, smBornKeys, smBornCount, smUpd, aNone, v_cost, Comp.cost, Expr.cost] at hPC hFC hTkC ⊢; omega)
+        smMkSeed, smBornKeys, smBornCount, smUpd, aNone, v_cost, Comp.cost, Expr.cost] at hPC hFC hTkC ⊢
+      generalize (prepareAuthM5SendKC false S K_on K_ro _ (.bool false) mst x
+        (Δ := _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy :: Δ)).cost = c1 at hPC ⊢
+      generalize (finishUnifSendKC (Δ := .list (B 32) :: Δp) (.zero : Var Δp _) mst
+        (.zero : Var (.list (B 32) :: Δp) _)).cost = c2 at hFC ⊢
+      generalize (isTargetB2RootKeyE (Γ := Δp) (.fst (.snd (.snd (v metaV))))
+        (.fst (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (v (.zero : Var Δp _)))))))))))).cost = c3 at hTkC ⊢
+      clear * - hPC hFC hTkC; omega)
   · cases opk <;> simp [m5SlotSendKC, letV, bindV, caseOptV, queries_letC, Comp.queries,
       prepareAuthM5SendKC_r64_eq, finishUnifSendKC_r64_eq]
   · have hPP := prepareAuthM5SendKC_prim_le false S K_on K_ro opk
       (Δ := _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy :: Δ) (.bool false) mst x
     have hFP := finishUnifSendKC_prim_le (Δ := .list (B 32) :: Δp) (.zero : Var Δp _) mst (.zero : Var (.list
         (B 32) :: Δp) _)
-    cases opk <;> (simp only [m5SlotSendKC, letV, bindV, caseOptV, queries_letC, Comp.queries] at hPP hFP ⊢; omega)
-  · unfold m5SlotSendKC; cases opk <;>
-      (simp only [Bool.false_eq_true, ↓reduceIte, letV, bindV, caseOptV,
+    cases opk <;> (
+      simp only [m5SlotSendKC, letV, bindV, caseOptV, queries_letC, Comp.queries] at hPP hFP ⊢
+      generalize (prepareAuthM5SendKC false S K_on K_ro _ (.bool false) mst x
+        (Δ := _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy :: Δ)).queries primW primWS = q1 at hPP ⊢
+      generalize (finishUnifSendKC (Δ := .list (B 32) :: Δp) (.zero : Var Δp _) mst
+        (.zero : Var (.list (B 32) :: Δp) _)).queries primW primWS = q2 at hFP ⊢
+      clear * - hPP hFP; omega)
+  · unfold m5SlotSendKC; cases opk <;> (
+      simp only [Bool.false_eq_true, ↓reduceIte, letV, bindV, caseOptV,
         _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, isSomeE, pkbOpkB?, pmsIsIdeal, pmsDrKey,
         smHalted, smForged, smTargetKey?, smNonB2, smCSlot, smMkSeed, smBornKeys, smBornCount,
-        smUpd, aNone, Comp.size, Expr.size, v_size] at hPS hFS hTkS ⊢; omega)
-  · unfold m5SlotSendKC; cases opk <;>
-      (simp only [Bool.false_eq_true, ↓reduceIte, letV, bindV, caseOptV,
+        smUpd, aNone, Comp.size, Expr.size, v_size] at hPS hFS hTkS ⊢
+      generalize (prepareAuthM5SendKC false S K_on K_ro _ (.bool false) mst x
+        (Δ := _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy :: Δ)).size = s1 at hPS ⊢
+      generalize (finishUnifSendKC (Δ := .list (B 32) :: Δp) (.zero : Var Δp _) mst
+        (.zero : Var (.list (B 32) :: Δp) _)).size = s2 at hFS ⊢
+      generalize (isTargetB2RootKeyE (Γ := Δp) (.fst (.snd (.snd (v metaV))))
+        (.fst (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (v (.zero : Var Δp _)))))))))))).size = s3 at hTkS ⊢
+      omega)
+  · unfold m5SlotSendKC; cases opk <;> (
+      simp only [Bool.false_eq_true, ↓reduceIte, letV, bindV, caseOptV,
         _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC, isSomeE, pkbOpkB?, pmsIsIdeal, pmsDrKey,
         smHalted, smForged, smTargetKey?, smNonB2, smCSlot, smMkSeed, smBornKeys, smBornCount,
-        smUpd, aNone, compLitSize, exprLitSize, v_litSize] at hPS hFS hTkS ⊢; omega)
+        smUpd, aNone, compLitSize, exprLitSize, v_litSize] at hPS hFS hTkS ⊢
+      generalize compLitSize (prepareAuthM5SendKC false S K_on K_ro _ (.bool false) mst x
+        (Δ := _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy :: Δ)) = l1 at hPS ⊢
+      generalize compLitSize (finishUnifSendKC (Δ := .list (B 32) :: Δp) (.zero : Var Δp _) mst
+        (.zero : Var (.list (B 32) :: Δp) _)) = l2 at hFS ⊢
+      generalize exprLitSize (isTargetB2RootKeyE (Γ := Δp) (.fst (.snd (.snd (v metaV))))
+        (.fst (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (v (.zero : Var Δp _)))))))))))) = l3 at hTkS ⊢
+      omega)
 
 theorem evalSlotRecvSchedPreKC_bounds (K_on K_ro : ℕ)
     {Γ₁ Γ₂ Γ₃ Δ : List PT} (mst : Var Γ₁ authM5StateTy) (metaV : Var Γ₂ m5SlotMetaTy) (p : Var Γ₃ preparedM5RecvTy)
@@ -337,7 +444,7 @@ theorem evalSlotRecvSchedPreKC_bounds (K_on K_ro : ℕ)
     (evalSlotRecvSchedPreKC K_on K_ro mst metaV p (Δ := Δ)).size ≤ 3600 + 4 * bits K_on + 6 * bits K_ro ∧
     compLitSize (evalSlotRecvSchedPreKC K_on K_ro mst metaV p (Δ := Δ)) ≤ 150 := by
   have hB1 : bits 1 = 1 := by decide
-  refine ⟨?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · simp only [evalSlotRecvSchedPreKC, optBKeyEqSomeE, isTargetB2RootKeyE, bKeyEq_cost_eq,
       iasMsgPlainWire_cost_eq, evalIdealRootCacheKC, letV, bindV, caseOptV, eLet, eCaseOpt, eCaseSum,
       eFind, eAny, natEq, sidEq_cost, cost_letC, cost_samplePrim, cost_queryPrim, cost_bytesBeq, cost_litB,
@@ -347,28 +454,48 @@ theorem evalSlotRecvSchedPreKC_bounds (K_on K_ro : ℕ)
       asRoCache, asRootRoCache, m5Irc, m5Mkc,
       smHalted, smForged, smTargetKey?, smNonB2, smCSlot, smMkSeed, smBornKeys, smBornCount, smUpd,
       v_cost, Comp.cost, Expr.cost, PNat.val_ofNat, authMaxWireLen_val, List.length_nil, hB1]
-    repeat' first
-      | simp (discharger := clear *- ; omega) only [Nat.max_eq_right]
-      | simp (discharger := clear *- ; omega) only [Nat.max_eq_left]
-    omega
+    clear * -
+    simp only [Nat.reduceAdd, Nat.reduceMul]
+    have hmax1L : ∀ n : ℕ, max 1 (n + 1) = n + 1 := fun n => Nat.max_eq_right (Nat.succ_le_succ (Nat.zero_le n))
+    simp only [hmax1L, add_max, max_add, max_le_iff]
+    and_intros <;> omega
   · simp [evalSlotRecvSchedPreKC, letV, bindV, caseOptV, queries_letC, Comp.queries,
       hkdfRoC_r64_eq, rootRoC_r64_eq, evalIdealRootCacheKC_r64_eq, samplePrim_r64_eq, queryPrim_r64_eq, r64W]
   · change (evalSlotRecvSchedPreKC K_on K_ro mst metaV p (Δ := Δ)).queries primW primWS ≤ 5
     simp only [evalSlotRecvSchedPreKC, letV, bindV, caseOptV, queries_letC, Comp.queries,
       hkdfRoC_prim_eq, rootRoC_prim_eq, evalIdealRootCacheKC_prim_eq, samplePrim_prim_eq, queryPrim_prim_eq]; omega
-  · simp [evalSlotRecvSchedPreKC, optBKeyEqSomeE, isTargetB2RootKeyE, bKeyEq, iasMsgPlainWire,
-      iasMsgPlain, widenB, evalIdealRootCacheKC, letV, bindV, caseOptV, eLet, eCaseOpt, eCaseSum,
-      eFind, eAny, natEq, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.sidEq,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.eLet2,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat2Eq,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.nat3Eq, hkdfRoC, rootRoC,
-      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bytes2Eq, bytesBeq, sameSaltKeyE, saltBytesE,
-      takeKB, catB, litB, samplePrim, queryPrim, ahsBase, pmrHstDec, pmrMatched?, pmrSecrets, pmrDhR,
-      pmrAd, pmrMsg, pmrIsUncorr, pmrSameEph, pkmPqRatchetMsg, pkmAeadCt, iasSid, iasSpqrSalt?,
-      iasDrKey, iasRk1, iasCk1_1, iasAd, iasAeadCt, asRoCache, asRootRoCache, m5Irc, m5Mkc,
+  · simp only [evalSlotRecvSchedPreKC, optBKeyEqSomeE, iasMsgPlainWire_size_eq,
+      letV, bindV, caseOptV, eLet, eCaseOpt, eAny, natEq,
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+      sameSaltKeyE, saltBytesE, takeKB, catB, litB, samplePrim, queryPrim, bytesBeq,
+      ahsBase, pmrHstDec, pmrMatched?, pmrSecrets, pmrDhR, pmrAd, pmrMsg, pmrIsUncorr, pmrSameEph,
+      pkmPqRatchetMsg, pkmAeadCt, iasSid, iasSpqrSalt?, iasDrKey, iasRk1, iasCk1_1, iasAd, iasAeadCt,
+      asRoCache, asRootRoCache, m5Irc, m5Mkc,
       smHalted, smForged, smTargetKey?, smNonB2, smCSlot, smMkSeed, smBornKeys, smBornCount, smUpd,
-      Comp.size, Expr.size, compLitSize, exprLitSize, pqOpLitSize, pqxdhOps_opSize_inl, v, hB1]; omega
+      Comp.size, Expr.size, pqxdhOps_opSize_inl, v_size, hB1]
+    have hTgt : ∀ {Γ : List PT} (tk : Expr pqxdhOps Γ (.opt bKeyTy)) (rk : Expr pqxdhOps Γ (B 32)),
+        (isTargetB2RootKeyE tk rk).size ≤ tk.size + rk.size + 30 :=
+      fun tk rk => (isTargetB2RootKeyE_size_le tk rk).1
+    repeat grw [bKeyEq_size_le]
+    repeat grw [hTgt]
+    repeat grw [hkdfRoC_size_le]
+    repeat grw [rootRoC_size_le]
+    repeat grw [evalIdealRootCacheKC_size_le']
+    simp only [Expr.size, v]
+    clear * -
+    omega
+  · simp only [evalSlotRecvSchedPreKC, optBKeyEqSomeE, bKeyEq_litSize_eq, isTargetB2RootKeyE_litSize_eq,
+      iasMsgPlainWire_litSize_eq, hkdfRoC_litSize_eq, rootRoC_litSize_eq, evalIdealRootCacheKC_litSize_le',
+      letV, bindV, caseOptV, eLet, eCaseOpt, eAny, natEq,
+      _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
+      sameSaltKeyE, saltBytesE, takeKB, catB, litB, samplePrim, queryPrim, bytesBeq,
+      ahsBase, pmrHstDec, pmrMatched?, pmrSecrets, pmrDhR, pmrAd, pmrMsg, pmrIsUncorr, pmrSameEph,
+      pkmPqRatchetMsg, pkmAeadCt, iasSid, iasSpqrSalt?, iasDrKey, iasRk1, iasCk1_1, iasAd, iasAeadCt,
+      asRoCache, asRootRoCache, m5Irc, m5Mkc,
+      smHalted, smForged, smTargetKey?, smNonB2, smCSlot, smMkSeed, smBornKeys, smBornCount, smUpd,
+      compLitSize, exprLitSize, pqOpLitSize, v, List.length_nil, List.length_replicate]
+    clear * -
+    omega
 
 theorem evalSlotTargetForgedPrimKC_bounds {Γ : List PT}
     (mkSeed : Expr pqxdhOps Γ (B 32)) (drKey : Expr pqxdhOps Γ drKeyTy)
@@ -443,19 +570,51 @@ private theorem m5SlotRecvPrimKC_bounds (S : Setup) (K_on K_ro : ℕ) (opk : Boo
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · unfold m5SlotRecvPrimKC; simp only [letV, bindV, caseOptV, cost_letC, cost_boolOr,
       smHalted, smForged, smTargetKey?, smNonB2, smCSlot, smMkSeed, smBornKeys, smBornCount, smUpd,
-      pmrTag, aNone, v_cost, Comp.cost, Expr.cost] at h1C h2C h3C h4C ⊢; omega
+      pmrTag, aNone, v_cost, Comp.cost, Expr.cost] at h1C h2C h3C h4C ⊢
+    generalize (prepareAuthM5RecvKC false S K_on opk mst x (Δ := Δ)).cost = c1 at h1C ⊢
+    generalize (evalSlotRecvSchedPreKC K_on K_ro mst metaV (.zero : Var Δp _) (Δ := Δp)).cost = c2 at h2C ⊢
+    generalize (evalSlotTargetForgedPrimKC (Γ := drKeyTy :: Δd)
+      (smMkSeed (v (.zero : Var (m5SlotMetaTy :: m5RecvSchedResTy :: slotPreTy :: .opt slotPreTy :: Δp) _)))
+      (v (.zero : Var (drKeyTy :: Δd) _)) (v (.zero : Var Δp _))).cost = c3 at h3C ⊢
+    generalize (finishAuthM5RecvKC false S K_on (Δ := Δt) (.zero : Var Δt _) (v (.zero : Var
+      (m5RecvSchedResTy :: slotPreTy :: .opt slotPreTy :: Δp) _))).cost = c4 at h4C ⊢
+    clear * - h1C h2C h3C h4C; omega
   · simp [m5SlotRecvPrimKC, letV, bindV, caseOptV, queries_letC, Comp.queries, h1R, h2R, h3R, h4R]
   · change (evalSlotRecvSchedPreKC K_on K_ro mst metaV (.zero : Var Δp _) (Δ := Δp)).queries primW primWS ≤ 5 at h2P
     change (evalSlotTargetForgedPrimKC _ _ _).queries primW primWS ≤ 3 at h3P
-    unfold m5SlotRecvPrimKC; simp only [letV, bindV, caseOptV, queries_letC, Comp.queries] at h1P h2P h3P h4P ⊢; omega
+    unfold m5SlotRecvPrimKC; simp only [letV, bindV, caseOptV, queries_letC, Comp.queries] at h1P h2P h3P h4P ⊢
+    generalize (prepareAuthM5RecvKC false S K_on opk mst x (Δ := Δ)).queries primW primWS = q1 at h1P ⊢
+    generalize (evalSlotRecvSchedPreKC K_on K_ro mst metaV (.zero : Var Δp _) (Δ := Δp)).queries primW primWS = q2 at h2P ⊢
+    generalize (evalSlotTargetForgedPrimKC (Γ := drKeyTy :: Δd)
+      (smMkSeed (v (.zero : Var (m5SlotMetaTy :: m5RecvSchedResTy :: slotPreTy :: .opt slotPreTy :: Δp) _)))
+      (v (.zero : Var (drKeyTy :: Δd) _)) (v (.zero : Var Δp _))).queries primW primWS = q3 at h3P ⊢
+    generalize (finishAuthM5RecvKC false S K_on (Δ := Δt) (.zero : Var Δt _) (v (.zero : Var
+      (m5RecvSchedResTy :: slotPreTy :: .opt slotPreTy :: Δp) _))).queries primW primWS = q4 at h4P ⊢
+    clear * - h1P h2P h3P h4P; omega
   · unfold m5SlotRecvPrimKC; simp only [letV, bindV, caseOptV,
         _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
       smHalted, smForged, smTargetKey?, smNonB2, smCSlot, smMkSeed, smBornKeys, smBornCount, smUpd,
-      pmrTag, aNone, boolOr, Comp.size, Expr.size, v_size] at h1S h2S h3S h4S ⊢; omega
+      pmrTag, aNone, boolOr, Comp.size, Expr.size, v_size] at h1S h2S h3S h4S ⊢
+    generalize (prepareAuthM5RecvKC false S K_on opk mst x (Δ := Δ)).size = s1 at h1S ⊢
+    generalize (evalSlotRecvSchedPreKC K_on K_ro mst metaV (.zero : Var Δp _) (Δ := Δp)).size = s2 at h2S ⊢
+    generalize (evalSlotTargetForgedPrimKC (Γ := drKeyTy :: Δd)
+      (smMkSeed (v (.zero : Var (m5SlotMetaTy :: m5RecvSchedResTy :: slotPreTy :: .opt slotPreTy :: Δp) _)))
+      (v (.zero : Var (drKeyTy :: Δd) _)) (v (.zero : Var Δp _))).size = s3 at h3S ⊢
+    generalize (finishAuthM5RecvKC false S K_on (Δ := Δt) (.zero : Var Δt _) (v (.zero : Var
+      (m5RecvSchedResTy :: slotPreTy :: .opt slotPreTy :: Δp) _))).size = s4 at h4S ⊢
+    clear * - h1S h2S h3S h4S; omega
   · unfold m5SlotRecvPrimKC; simp only [letV, bindV, caseOptV,
         _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
       smHalted, smForged, smTargetKey?, smNonB2, smCSlot, smMkSeed, smBornKeys, smBornCount, smUpd,
-      pmrTag, aNone, boolOr, compLitSize, exprLitSize, v_litSize] at h1S h2L h3L h4S ⊢; omega
+      pmrTag, aNone, boolOr, compLitSize, exprLitSize, v_litSize] at h1S h2L h3L h4S ⊢
+    generalize compLitSize (prepareAuthM5RecvKC false S K_on opk mst x (Δ := Δ)) = l1 at h1S ⊢
+    generalize compLitSize (evalSlotRecvSchedPreKC K_on K_ro mst metaV (.zero : Var Δp _) (Δ := Δp)) = l2 at h2L ⊢
+    generalize compLitSize (evalSlotTargetForgedPrimKC (Γ := drKeyTy :: Δd)
+      (smMkSeed (v (.zero : Var (m5SlotMetaTy :: m5RecvSchedResTy :: slotPreTy :: .opt slotPreTy :: Δp) _)))
+      (v (.zero : Var (drKeyTy :: Δd) _)) (v (.zero : Var Δp _))) = l3 at h3L ⊢
+    generalize compLitSize (finishAuthM5RecvKC false S K_on (Δ := Δt) (.zero : Var Δt _) (v (.zero : Var
+      (m5RecvSchedResTy :: slotPreTy :: .opt slotPreTy :: Δp) _))) = l4 at h4S ⊢
+    clear * - h1S h2L h3L h4S; omega
 
 private theorem m5SlotRecvChalKC_bounds (S : Setup) (K_on K_ro : ℕ) (opk : Bool)
     {Γ₁ Γ₂ Γ₃ Δ : List PT}
@@ -490,7 +649,14 @@ private theorem m5SlotRecvChalKC_bounds (S : Setup) (K_on K_ro : ℕ) (opk : Boo
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · unfold m5SlotRecvChalKC; simp only [letV, bindV, caseOptV, cost_letC, cost_liftPrimComp, cost_boolOr,
       smHalted, smForged, smTargetKey?, smNonB2, smCSlot, smMkSeed, smBornKeys, smBornCount, smUpd,
-      pmrTag, aNone, v_cost, Comp.cost, Expr.cost] at h1C h2C h3C h4C ⊢; omega
+      pmrTag, aNone, v_cost, Comp.cost, Expr.cost] at h1C h2C h3C h4C ⊢
+    generalize (prepareAuthM5RecvKC false S K_on opk mst x (Δ := Δ)).cost = c1 at h1C ⊢
+    generalize (evalSlotRecvSchedPreKC K_on K_ro mst metaV (.zero : Var Δp _) (Δ := Δp)).cost = c2 at h2C ⊢
+    generalize (evalSlotTargetForgedChalKC (Γ := drKeyTy :: Δd)
+      (v (.zero : Var (drKeyTy :: Δd) _)) (v (.zero : Var Δp _))).cost = c3 at h3C ⊢
+    generalize (finishAuthM5RecvKC false S K_on (Δ := Δt) (.zero : Var Δt _) (v (.zero : Var
+      (m5RecvSchedResTy :: slotPreTy :: .opt slotPreTy :: Δp) _))).cost = c4 at h4C ⊢
+    clear * - h1C h2C h3C h4C; omega
   · unfold m5SlotRecvChalKC
     have hLQ : ∀ {Γ' : List PT} {r' : PT} (c : Comp pqxdhOps pqPrimIface Γ' r'),
         (liftPrimComp (C := msgKeyPrfOracle) c).queries (fun _ => 0) (sampR64W tlPrfMk.hsmp) =
@@ -503,15 +669,36 @@ private theorem m5SlotRecvChalKC_bounds (S : Setup) (K_on K_ro : ℕ) (opk : Boo
         (liftPrimComp (C := msgKeyPrfOracle) c).queries mkPrimW mkWS = c.queries primW primWS := fun c =>
       liftPrimComp_queries (C := msgKeyPrfOracle) mkPrimW mkWS c
     change (evalSlotRecvSchedPreKC K_on K_ro mst metaV (.zero : Var Δp _) (Δ := Δp)).queries primW primWS ≤ 5 at h2P
-    simp only [letV, bindV, caseOptV, queries_letC, Comp.queries, hLP] at h1P h2P h3P h4P ⊢; omega
+    simp only [letV, bindV, caseOptV, queries_letC, Comp.queries, hLP] at h1P h2P h3P h4P ⊢
+    generalize (prepareAuthM5RecvKC false S K_on opk mst x (Δ := Δ)).queries primW primWS = q1 at h1P ⊢
+    generalize (evalSlotRecvSchedPreKC K_on K_ro mst metaV (.zero : Var Δp _) (Δ := Δp)).queries primW primWS = q2 at h2P ⊢
+    generalize (evalSlotTargetForgedChalKC (Γ := drKeyTy :: Δd)
+      (v (.zero : Var (drKeyTy :: Δd) _)) (v (.zero : Var Δp _))).queries mkPrimW mkWS = q3 at h3P ⊢
+    generalize (finishAuthM5RecvKC false S K_on (Δ := Δt) (.zero : Var Δt _) (v (.zero : Var
+      (m5RecvSchedResTy :: slotPreTy :: .opt slotPreTy :: Δp) _))).queries primW primWS = q4 at h4P ⊢
+    clear * - h1P h2P h3P h4P; omega
   · unfold m5SlotRecvChalKC; simp only [letV, bindV, caseOptV,
         _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
       liftPrimComp_size, smHalted, smForged, smTargetKey?, smNonB2, smCSlot, smMkSeed, smBornKeys, smBornCount, smUpd,
-      pmrTag, aNone, boolOr, Comp.size, Expr.size, v_size] at h1S h2S h3S h4S ⊢; omega
+      pmrTag, aNone, boolOr, Comp.size, Expr.size, v_size] at h1S h2S h3S h4S ⊢
+    generalize (prepareAuthM5RecvKC false S K_on opk mst x (Δ := Δ)).size = s1 at h1S ⊢
+    generalize (evalSlotRecvSchedPreKC K_on K_ro mst metaV (.zero : Var Δp _) (Δ := Δp)).size = s2 at h2S ⊢
+    generalize (evalSlotTargetForgedChalKC (Γ := drKeyTy :: Δd)
+      (v (.zero : Var (drKeyTy :: Δd) _)) (v (.zero : Var Δp _))).size = s3 at h3S ⊢
+    generalize (finishAuthM5RecvKC false S K_on (Δ := Δt) (.zero : Var Δt _) (v (.zero : Var
+      (m5RecvSchedResTy :: slotPreTy :: .opt slotPreTy :: Δp) _))).size = s4 at h4S ⊢
+    clear * - h1S h2S h3S h4S; omega
   · unfold m5SlotRecvChalKC; simp only [letV, bindV, caseOptV,
         _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
       liftPrimComp_litSize, smHalted, smForged, smTargetKey?, smNonB2, smCSlot, smMkSeed, smBornKeys, smBornCount, smUpd,
-      pmrTag, aNone, boolOr, compLitSize, exprLitSize, v_litSize] at h1S h2L h3L h4S ⊢; omega
+      pmrTag, aNone, boolOr, compLitSize, exprLitSize, v_litSize] at h1S h2L h3L h4S ⊢
+    generalize compLitSize (prepareAuthM5RecvKC false S K_on opk mst x (Δ := Δ)) = l1 at h1S ⊢
+    generalize compLitSize (evalSlotRecvSchedPreKC K_on K_ro mst metaV (.zero : Var Δp _) (Δ := Δp)) = l2 at h2L ⊢
+    generalize compLitSize (evalSlotTargetForgedChalKC (Γ := drKeyTy :: Δd)
+      (v (.zero : Var (drKeyTy :: Δd) _)) (v (.zero : Var Δp _))) = l3 at h3L ⊢
+    generalize compLitSize (finishAuthM5RecvKC false S K_on (Δ := Δt) (.zero : Var Δt _) (v (.zero : Var
+      (m5RecvSchedResTy :: slotPreTy :: .opt slotPreTy :: Δp) _))) = l4 at h4S ⊢
+    clear * - h1S h2L h3L h4S; omega
 
 /-! ## Section 3: Atomic Wrapper Bounds (Exported for `AuthM5KSlotHCost`) -/
 

@@ -282,7 +282,11 @@ section CrossCtx
 
 open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthPrfMkHmArmsElim
   (ce_ret ce_bind ce_ite ce_caseOpt ce_caseSum ce_sample ce_query ce_findM ce_anyM ce_mapM
-   ce_consumeFirstM ce_foldM ce_iter)
+   ce_consumeFirstM ce_foldM ce_iter
+   findHonestC_ce isAdvRegC_ce isGameSpkC_ce isGameOpkC_ce koskBundleOkC_ce resolveSigPkC_ce
+   checkBundleSpkHonIdealC_ce hkdfRoC_ce rootRoC_ce sampAtCkC_ce finishAuthHybridSendC_ce
+   koskSenderOkC_ce matchSentOPKC_ce matchSentNoOPKC_ce matchIdealAuthHandshakeC_ce
+   recvFinishTagRunC_ce)
 
 private theorem ceG_ret {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
     {Γ₁ Γ₂ : List PT} {ρ₁ : Env Γ₁} {ρ₂ : Env Γ₂} {t : PT}
@@ -360,6 +364,64 @@ private theorem ceG_query {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
   simp only [Comp.eval]
   rw [he]
 
+private theorem checkBundleProvenanceExactC_ce (S : Setup) (K : ℕ)
+    {Γ₁ Γ₂ Δ₁ Γ₁' Γ₂' Δ₂ : List PT}
+    {st₁ : Var Γ₁ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authStateTy}
+    {bu₁ : Var Γ₂ _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy}
+    {st₂ : Var Γ₁' _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.authStateTy}
+    {bu₂ : Var Γ₂' _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.preKeyBundleTy}
+    [Ext Γ₁ Δ₁] [Ext Γ₂ Δ₁] [Ext Γ₁' Δ₂] [Ext Γ₂' Δ₂] {ρ₁ : Env Δ₁} {ρ₂ : Env Δ₂}
+    (hst : ρ₁.get (Ext.wk st₁) = ρ₂.get (Ext.wk st₂))
+    (hbu : ρ₁.get (Ext.wk bu₁) = ρ₂.get (Ext.wk bu₂)) :
+    (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.checkBundleProvenanceExactC S K st₁ bu₁).eval ρ₁ =
+      (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.checkBundleProvenanceExactC S K st₂ bu₂).eval ρ₂ := by
+  ceAuto [findHonestC_ce, isAdvRegC_ce, isGameSpkC_ce, isGameOpkC_ce, koskBundleOkC_ce,
+    resolveSigPkC_ce, checkBundleSpkHonIdealC_ce]
+
+private theorem evalCorruptedTailKC_ce
+    {Δ₁ Δ₂ : List PT} {ρ₁ : Env Δ₁} {ρ₂ : Env Δ₂}
+    {drk₁ : Expr pqxdhOps Δ₁ _} {drk₂ : Expr pqxdhOps Δ₂ _}
+    {rk1₁ ck1₁ : Expr pqxdhOps Δ₁ (B 32)} {rk1₂ ck1₂ : Expr pqxdhOps Δ₂ (B 32)}
+    {ad₁ : Expr pqxdhOps Δ₁ (B 8318)} {ad₂ : Expr pqxdhOps Δ₂ (B 8318)}
+    {pqm₁ ct₁ : Expr pqxdhOps Δ₁ (B authMaxWireLen)} {pqm₂ ct₂ : Expr pqxdhOps Δ₂ (B authMaxWireLen)}
+    (hdr : drk₁.eval ρ₁ = drk₂.eval ρ₂) (hrk : rk1₁.eval ρ₁ = rk1₂.eval ρ₂)
+    (hck : ck1₁.eval ρ₁ = ck1₂.eval ρ₂) (had : ad₁.eval ρ₁ = ad₂.eval ρ₂)
+    (hpq : pqm₁.eval ρ₁ = pqm₂.eval ρ₂) (hct : ct₁.eval ρ₁ = ct₂.eval ρ₂) :
+    (AuthM5KBase.evalCorruptedTailKC drk₁ rk1₁ ck1₁ ad₁ pqm₁ ct₁).eval ρ₁ =
+      (AuthM5KBase.evalCorruptedTailKC drk₂ rk1₂ ck1₂ ad₂ pqm₂ ct₂).eval ρ₂ := by
+  unfold AuthM5KBase.evalCorruptedTailKC; unfold_vhelpers; ceAuto []
+
+private theorem evalIdealRootCacheKC_ce (K : ℕ)
+    {Δ₁ Δ₂ : List PT} {ρ₁ : Env Δ₁} {ρ₂ : Env Δ₂}
+    {irc₁ : Expr pqxdhOps Δ₁ _} {irc₂ : Expr pqxdhOps Δ₂ _}
+    {sid₁ : Expr pqxdhOps Δ₁ _} {sid₂ : Expr pqxdhOps Δ₂ _}
+    {dh₁ : Expr pqxdhOps Δ₁ (B 32)} {dh₂ : Expr pqxdhOps Δ₂ (B 32)}
+    (hi : irc₁.eval ρ₁ = irc₂.eval ρ₂) (hs : sid₁.eval ρ₁ = sid₂.eval ρ₂)
+    (hd : dh₁.eval ρ₁ = dh₂.eval ρ₂) :
+    (AuthM5KBase.evalIdealRootCacheKC K irc₁ sid₁ dh₁).eval ρ₁ =
+      (AuthM5KBase.evalIdealRootCacheKC K irc₂ sid₂ dh₂).eval ρ₂ := by
+  unfold AuthM5KBase.evalIdealRootCacheKC; unfold_vhelpers; ceAuto []
+
+private theorem hmForgeC_ce (K : ℕ)
+    {Δ₁ Δ₂ : List PT} {ρ₁ : Env Δ₁} {ρ₂ : Env Δ₂}
+    {a₁ : Expr pqxdhOps Δ₁ _} {a₂ : Expr pqxdhOps Δ₂ _}
+    (ha : a₁.eval ρ₁ = a₂.eval ρ₂) :
+    (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac.hmForgeC K a₁).eval ρ₁ =
+      (_root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac.hmForgeC K a₂).eval ρ₂ := by
+  unfold _root_.SignalPqxdh.Security.ReductionDsl.AuthPrfHmac.hmForgeC; unfold_vhelpers; ceAuto []
+
+private theorem m5IntSCheckDecC_ce
+    {Δ₁ Δ₂ : List PT} {ρ₁ : Env Δ₁} {ρ₂ : Env Δ₂}
+    {k₁ c₁ : Expr pqxdhOps Δ₁ (B 32)} {k₂ c₂ : Expr pqxdhOps Δ₂ (B 32)}
+    {ad₁ : Expr pqxdhOps Δ₁ (B 8318)} {ad₂ : Expr pqxdhOps Δ₂ (B 8318)}
+    {pqm₁ ct₁ : Expr pqxdhOps Δ₁ (B authMaxWireLen)} {pqm₂ ct₂ : Expr pqxdhOps Δ₂ (B authMaxWireLen)}
+    (hk : k₁.eval ρ₁ = k₂.eval ρ₂) (hc : c₁.eval ρ₁ = c₂.eval ρ₂)
+    (had : ad₁.eval ρ₁ = ad₂.eval ρ₂) (hpq : pqm₁.eval ρ₁ = pqm₂.eval ρ₂)
+    (hct : ct₁.eval ρ₁ = ct₂.eval ρ₂) :
+    (AuthM5KInt.m5IntSCheckDecC k₁ c₁ ad₁ pqm₁ ct₁).eval ρ₁ =
+      (AuthM5KInt.m5IntSCheckDecC k₂ c₂ ad₂ pqm₂ ct₂).eval ρ₂ := by
+  unfold AuthM5KInt.m5IntSCheckDecC; unfold_vhelpers; ceAuto []
+
 private theorem finishAuthM5SendNoPE_ce
     {Δ₁ Δ₂ : List PT} {ρ₁ : Env Δ₁} {ρ₂ : Env Δ₂}
     {p₁ : Expr pqxdhOps Δ₁ preparedM5SendTy} {p₂ : Expr pqxdhOps Δ₂ preparedM5SendTy}
@@ -411,7 +473,9 @@ private theorem prepareAuthM5SendKC_ce (S : Setup) (K_on K_ro : ℕ) (opk : Bool
   all_goals
     unfold prepareAuthM5SendKC; unfold_vhelpers
     simp only [Bool.false_eq_true, ↓reduceIte, id]
-    ceAuto []
+    ceAuto [findHonestC_ce, isAdvRegC_ce, isGameSpkC_ce, isGameOpkC_ce, koskBundleOkC_ce,
+      resolveSigPkC_ce, checkBundleSpkHonIdealC_ce, checkBundleProvenanceExactC_ce,
+      hkdfRoC_ce, rootRoC_ce]
 
 set_option maxHeartbeats 600000 in
 private theorem prepareAuthM5RecvKC_ce (S : Setup) (K_on : ℕ) (opk : Bool)
@@ -428,7 +492,10 @@ private theorem prepareAuthM5RecvKC_ce (S : Setup) (K_on : ℕ) (opk : Bool)
   all_goals
     unfold prepareAuthM5RecvKC; unfold_vhelpers
     simp only [Bool.false_eq_true, ↓reduceIte, id]
-    ceAuto []
+    ceAuto [findHonestC_ce, isAdvRegC_ce, isGameSpkC_ce, isGameOpkC_ce, koskBundleOkC_ce,
+      resolveSigPkC_ce, checkBundleSpkHonIdealC_ce, checkBundleProvenanceExactC_ce,
+      hkdfRoC_ce, rootRoC_ce, koskSenderOkC_ce, matchSentOPKC_ce, matchSentNoOPKC_ce,
+      matchIdealAuthHandshakeC_ce]
 
 set_option maxHeartbeats 600000 in
 private theorem finishAuthM5RecvKC_ce (S : Setup) (K_on : ℕ)
@@ -442,7 +509,10 @@ private theorem finishAuthM5RecvKC_ce (S : Setup) (K_on : ℕ)
       (finishAuthM5RecvKC false S K_on tag₂ sr₂).eval ρ₂ := by
   unfold finishAuthM5RecvKC; unfold_vhelpers
   simp only [Bool.false_eq_true, ↓reduceIte]
-  ceAuto []
+  ceAuto [findHonestC_ce, isAdvRegC_ce, isGameSpkC_ce, isGameOpkC_ce, koskBundleOkC_ce,
+    resolveSigPkC_ce, checkBundleSpkHonIdealC_ce, hkdfRoC_ce, rootRoC_ce,
+    koskSenderOkC_ce, matchSentOPKC_ce, matchSentNoOPKC_ce, matchIdealAuthHandshakeC_ce,
+    recvFinishTagRunC_ce]
 
 private theorem finishNonIdealSendKC_ce
     {Γ₁ Γ₂ Δ₁ Γ₁' Γ₂' Δ₂ : List PT}
@@ -454,7 +524,7 @@ private theorem finishNonIdealSendKC_ce
     (hm : (v mst₁).eval ρ₁ = (v mst₂).eval ρ₂) :
     (finishNonIdealSendKC p₁ mst₁).eval ρ₁ = (finishNonIdealSendKC p₂ mst₂).eval ρ₂ := by
   unfold finishNonIdealSendKC; unfold_vhelpers
-  ceAuto []
+  ceAuto [m5PersistPreparedSendE_ce, finishAuthM5SendNoPE_ce]
 
 private theorem hmEncPreC_ce (K_on : ℕ) {Δ₁ Δ₂ : List PT} {ρ₁ : Env Δ₁} {ρ₂ : Env Δ₂}
     {a₁ : Expr pqxdhOps Δ₁ _} {a₂ : Expr pqxdhOps Δ₂ _}
@@ -479,7 +549,8 @@ private theorem finishUnifSendKC_ce
     (hm : (v mst₁).eval ρ₁ = (v mst₂).eval ρ₂)
     (hnb : (v nb₁).eval ρ₁ = (v nb₂).eval ρ₂) :
     (finishUnifSendKC p₁ mst₁ nb₁).eval ρ₁ = (finishUnifSendKC p₂ mst₂ nb₂).eval ρ₂ := by
-  unfold finishUnifSendKC; unfold_vhelpers; ceAuto []
+  unfold finishUnifSendKC; unfold_vhelpers
+  ceAuto [m5PersistPreparedSendE_ce, finishAuthM5SendNoPE_ce]
 
 private theorem m5IntBSendTailC_ce
     {Γ₁ Γ₂ Γ₃ Δ₁ Γ₁' Γ₂' Γ₃' Δ₂ : List PT}
@@ -508,7 +579,8 @@ private theorem m5IntARecvSchedC_ce (K_on K_ro : ℕ)
     (ha : (v aSt₁).eval ρ₁ = (v aSt₂).eval ρ₂) :
     (m5IntARecvSchedC K_on K_ro mst₁ p₁ aSt₁).eval ρ₁ =
       (m5IntARecvSchedC K_on K_ro mst₂ p₂ aSt₂).eval ρ₂ := by
-  unfold m5IntARecvSchedC; unfold_vhelpers; ceAuto []
+  unfold m5IntARecvSchedC; unfold_vhelpers
+  ceAuto [hkdfRoC_ce, rootRoC_ce, evalCorruptedTailKC_ce, evalIdealRootCacheKC_ce, hmForgeC_ce]
 
 set_option maxHeartbeats 600000 in
 private theorem m5IntSRecvSchedC_ce (K_on K_ro : ℕ)
@@ -522,7 +594,8 @@ private theorem m5IntSRecvSchedC_ce (K_on K_ro : ℕ)
     (hs : (v sSt₁).eval ρ₁ = (v sSt₂).eval ρ₂) :
     (m5IntSRecvSchedC K_on K_ro mst₁ p₁ sSt₁).eval ρ₁ =
       (m5IntSRecvSchedC K_on K_ro mst₂ p₂ sSt₂).eval ρ₂ := by
-  unfold m5IntSRecvSchedC; unfold_vhelpers; ceAuto []
+  unfold m5IntSRecvSchedC; unfold_vhelpers
+  ceAuto [hkdfRoC_ce, rootRoC_ce, evalCorruptedTailKC_ce, evalIdealRootCacheKC_ce, m5IntSCheckDecC_ce]
 
 set_option maxHeartbeats 600000 in
 private theorem m5IntBRecvPreC_ce (K_on K_ro : ℕ)
@@ -536,7 +609,8 @@ private theorem m5IntBRecvPreC_ce (K_on K_ro : ℕ)
     (hb : (v bSt₁).eval ρ₁ = (v bSt₂).eval ρ₂) :
     (m5IntBRecvPreC K_on K_ro mst₁ p₁ bSt₁).eval ρ₁ =
       (m5IntBRecvPreC K_on K_ro mst₂ p₂ bSt₂).eval ρ₂ := by
-  unfold m5IntBRecvPreC; unfold_vhelpers; ceAuto []
+  unfold m5IntBRecvPreC; unfold_vhelpers
+  ceAuto [hkdfRoC_ce, rootRoC_ce, evalCorruptedTailKC_ce, evalIdealRootCacheKC_ce]
 
 private theorem m5IntBTagChalC_ce (K_on : ℕ)
     {Γ₁ Δ₁ Γ₁' Δ₂ : List PT}
@@ -690,6 +764,9 @@ private theorem elHm_caseSum (P : Primitives) {Γ₁ Γ₂ : List PT} {ρ₁ : E
   | inl x => exact hl x
   | inr x => exact hr x
 
+private theorem eval_pair {Γ : List PT} {a b : PT} (e1 : Expr pqxdhOps Γ a) (e2 : Expr pqxdhOps Γ b) (ρ : Env Γ) :
+    (Expr.pair e1 e2).eval ρ = (e1.eval ρ, e2.eval ρ) := rfl
+
 private theorem m5IntASendTailHC_elim (P : Primitives) (K_on : ℕ)
     {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List PT}
     (p : Var Γ₁ preparedM5SendTy) (mst : Var Γ₂ authM5StateTy)
@@ -718,7 +795,8 @@ private theorem m5IntASendTailHC_elim (P : Primitives) (K_on : ℕ)
           get_cons_succ, get_cons_zero] using hSh
       · simp only [bindV, Comp.eval, simulateQ_bind, simulateQ_pure]
         rw [simulateQ_primElimL_liftPrimComp P, finishAuthM5SendNoPHC_elim P]
-        · rfl
+        · rw [eval_letV, Comp.eval, simulateQ_pure]
+          generalize (finishAuthM5SendNoPE _ _ _ _ _ _ _ _ _ _).eval _ = rsm; rfl
         · simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using hSh
   · simp only [bindV, Comp.eval, simulateQ_bind, simulateQ_pure, map_bind, map_pure]
     rw [simulateQ_primElimL_liftPrimComp P, simulateQ_primElimL_liftPrimComp P,
@@ -748,12 +826,12 @@ private theorem m5IntSSendTailHC_elim (P : Primitives)
       elHm_bindV P _ rfl fun aeadCt => ?_
     simp only [bindV, Comp.eval, simulateQ_bind, simulateQ_pure]
     rw [simulateQ_primElimL_liftPrimComp P, finishAuthM5SendNoPHC_elim P]
-    · rfl
+    · rw [eval_pair]; generalize (finishAuthM5SendNoPE _ _ _ _ _ _ _ _ _ _).eval _ = rsm; rfl
     · simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using hSh
   · refine elHm_bindV P _ rfl fun mk => elHm_bindV P _ rfl fun ct => ?_
     simp only [bindV, Comp.eval, simulateQ_bind, simulateQ_pure]
     rw [simulateQ_primElimL_liftPrimComp P, finishAuthM5SendNoPHC_elim P]
-    · rfl
+    · rw [eval_pair]; generalize (finishAuthM5SendNoPE _ _ _ _ _ _ _ _ _ _).eval _ = rsm; rfl
     · simpa only [v, Expr.eval, ext_step_wk, ext_refl_wk, get_cons_succ, get_cons_zero] using hSh
 
 section TailCe

@@ -678,6 +678,24 @@ private lemma implEDFShiftedPaper_localCKA_eq {ι : Type} {TSpec : OracleSpec.{0
         · intro Q; simpa [AllPartiesInv, afterCorrShifted_st_eq] using hEs Q
   · exact deliverForgeEGen_localCKA_eq hAg b1 Δ qep tStar cfg P c c' es hEs
 
+private lemma simulateQ_stateT_congr {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
+    {ιG : Type} {G : OracleSpec.{0, 0} ιG} {σ α : Type} (Inv : σ → Prop)
+    (impl₁ impl₂ : QueryImpl (unifSpec + G) (StateT σ (OracleComp TSpec)))
+    (hStep : ∀ (q : (unifSpec + G).Domain) (s : σ), Inv s →
+      (impl₁ q).run s = (impl₂ q).run s ∧ ∀ x ∈ support ((impl₂ q).run s), Inv x.2)
+    (oa : OracleComp (unifSpec + G) α) (s : σ) (hs : Inv s) :
+    (simulateQ impl₁ oa).run s = (simulateQ impl₂ oa).run s := by
+  induction oa using OracleComp.inductionOn generalizing s with
+  | pure _ => rfl
+  | query_bind qy mx ih =>
+    rw [simulateQ_query_bind, simulateQ_query_bind, StateT.run_bind, StateT.run_bind]
+    obtain ⟨hEq, hInv⟩ := hStep qy s hs
+    simp only [OracleQuery.input_query, OracleQuery.cont_query]
+    change (impl₁ qy).run s >>= _ = (impl₂ qy).run s >>= _
+    rw [hEq]
+    exact OracleComp.bind_congr_of_forall_mem_support _ fun ⟨u, s'⟩ hmem =>
+      ih u s' (hInv _ hmem)
+
 omit [Zero Pt] [SampleableType Pt] in
 private lemma simulateQ_implEDFShiftedPaper_localCKA_eq {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {HS RSt SS RS M E σV ssV rsV α : Type} [DecidableEq M] [DecidableEq E] [Inhabited E]
@@ -689,22 +707,17 @@ private lemma simulateQ_implEDFShiftedPaper_localCKA_eq {ι : Type} {TSpec : Ora
     (hEs : AllPartiesInv es) :
     (simulateQ (implEDFShiftedPaperGen b1 l hk₁ Δ qep maxSkip tStar cfg π) oa).run es =
       (simulateQ (implEDFShiftedPaperGen b1 l hk₂ Δ qep maxSkip tStar cfg π) oa).run es := by
-  induction oa using OracleComp.inductionOn generalizing es with
-  | pure _ => rfl
-  | query_bind qy mx ih =>
-    rw [simulateQ_query_bind, simulateQ_query_bind, StateT.run_bind, StateT.run_bind]
-    simp only [OracleQuery.input_query, OracleQuery.cont_query]
-    rcases qy with n | t_sm
-    · change (coinsE n).run es >>= _ = (coinsE n).run es >>= _
-      simp only [coinsE, StateT.run_lift, bind_assoc, pure_bind]
-      exact bind_congr fun u => ih u es hEs
-    · obtain ⟨hEq, hInv⟩ := implEDFShiftedPaper_localCKA_eq hAg b1 l Δ qep maxSkip tStar cfg π
-        es t_sm hEs
-      change (implEDFShiftedPaperGen b1 l hk₁ Δ qep maxSkip tStar cfg π (.inr t_sm)).run es >>= _ =
-        (implEDFShiftedPaperGen b1 l hk₂ Δ qep maxSkip tStar cfg π (.inr t_sm)).run es >>= _
-      rw [hEq]
-      exact OracleComp.bind_congr_of_forall_mem_support _ fun ⟨u, es'⟩ hmem =>
-        ih u es' (hInv _ hmem)
+  refine simulateQ_stateT_congr AllPartiesInv
+    (implEDFShiftedPaperGen b1 l hk₁ Δ qep maxSkip tStar cfg π)
+    (implEDFShiftedPaperGen b1 l hk₂ Δ qep maxSkip tStar cfg π)
+    (fun q s hs => ?_) oa es hEs
+  rcases q with n | t_sm
+  · refine ⟨rfl, fun x hx => ?_⟩
+    change x ∈ support ((coinsE n).run s) at hx
+    simp only [coinsE, StateT.run_lift, mem_support_bind_iff, mem_support_pure_iff] at hx
+    obtain ⟨_, _, rfl⟩ := hx
+    exact hs
+  · exact implEDFShiftedPaper_localCKA_eq hAg b1 l Δ qep maxSkip tStar cfg π s t_sm hs
 
 theorem redPRNGAuthDFShiftedPaperGen_atomic_eq
     (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))

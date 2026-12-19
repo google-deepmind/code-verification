@@ -120,7 +120,7 @@ open Computational.Proofs.WordRAM.Session.BankedRegimeS1Core (S1ExtraWordsOK Ses
 open Computational.Proofs.WordRAM.Session.BankedSessionPhaseQ (wtStageExtra)
 open Computational.Proofs.WordRAM.Session.BankedSessionSpecs (SessAdv1Spec SessCoin1Spec
   sessPhaseTimeStd sessQueryMaxPtPrf sessRefuseCtCap)
-open Computational.Proofs.WordRAM.Session.DynIdBase (IdsT PureOpLift defaultIdKey dynIdKeyE
+open Computational.Proofs.WordRAM.Session.DynIdBase (IdsT PureOpLift defaultIdKey dynExtOps dynIdKeyE
   dynInTy elimDynComp elimDynExpr instDynComp instDynExpr instDynExpr_liftStaticE liftStaticC
   liftStaticE pureOpLiftSession ren2)
 open Computational.Proofs.WordRAM.Session.DynIdsCompile (dynHop2PrfRedKTier1
@@ -1291,7 +1291,7 @@ private theorem spkDlArmHalted_zeroF_dyn_le
       rfl rfl rfl rfl _ (by dsimp only [noPtEqE]; rw [noPtEqE_wk1_liftExpr]; rfl)
       (by dsimp only [spkPureOnlyE]
           rw [spkPureOnlyE_wk1_liftExpr_of_isOpFreeE _ (by
-            simp only [Computational.Proofs.Game.PromotedCostedReds.SpkLeakRedRInDefs.dlPostE2EE,
+            dsimp only [Computational.Proofs.Game.PromotedCostedReds.SpkLeakRedRInDefs.dlPostE2EE,
               e2eChallContainsE, e2eGsChall, CryptoGames.SM.posEq, CryptoGames.SM.posSender,
               CryptoGames.SM.posEpoch, CryptoGames.SM.posIdx, boolEq, smRRecvE, recvResultRejE,
               recvResultAccE, isOpFreeE, Expr.v0, Expr.v1]; rfl)]; rfl)
@@ -2158,7 +2158,7 @@ private theorem dynF_hop2DlArmC {k : ℕ} (hk : k < 16) :
         (aEnc ℓ Pt (.bytes 32) (envHd ρ).2.2).length ≤ B_wire)
       (hop2DlArmC C K Dh encPt encT decT lam M q k) (3 * B_wire + 10 * ℓ + 735000000) := by
   have hpureDlPost : isOpFreeE (dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q) = true := by
-    simp only [dlPostE2EE, e2eChallContainsE, e2eGsChall, CryptoGames.SM.posEq, CryptoGames.SM.posSender,
+    dsimp only [dlPostE2EE, e2eChallContainsE, e2eGsChall, CryptoGames.SM.posEq, CryptoGames.SM.posSender,
       CryptoGames.SM.posEpoch, CryptoGames.SM.posIdx, boolEq, smRRecvE, recvResultRejE, recvResultAccE,
       isOpFreeE, Expr.v0, Expr.v1]; rfl
   unfold hop2DlArmC
@@ -2668,7 +2668,7 @@ private theorem hop2StepTrackC_wt_dyn_le
         case armDl =>
           refine dynF_bind_qFree _ _
             (hctx.base.qFree_of_pure _ (noPtEqE_findHonestWireIdxE q _ _ _ rfl rfl rfl)
-              (by simp only [findHonestWireIdxE, hstWires,
+              (by dsimp only [findHonestWireIdxE, hstWires,
                     Computational.Proofs.Game.PromotedCostedReds.SimFig8State.eLet,
                     Computational.Proofs.Game.PromotedCostedReds.SimFig8State.sOpPure,
                     boolEq, otherE, sessPureOp, spkPureOnlyE,
@@ -2773,22 +2773,208 @@ private theorem instDynExpr_patchIdsInExpr_of_noIdPairLet_s1 {O : Ops (atomicSig
     simp only [patchIdsInExpr, h.1.1, instDynExpr, iha h.1.2, ihb h.2]
   | _ => exact instDynExpr_liftStaticE L idA idB _
 
+omit [BitCodec Pt] [SampleableType Pt] in
+private theorem instDynExpr_patchIdsInExpr_letIdPair {Γ : List (Ty (atomicSig ℓ Pt))}
+    {r t : Ty (atomicSig ℓ Pt)} (idA idB : IdentityKey)
+    (k1 k2 : Expr AOps Γ (.base .idKey)) (restE : Expr AOps Γ r)
+    (body : Expr AOps (.prod (.prod (.base .idKey) (.base .idKey)) r :: Γ) t) :
+    instDynExpr S1L idA idB (patchIdsInExpr (.letE (.pair (.pair k1 k2) restE) body)) =
+      .letE (.pair (.pair
+          ((S1L).mkPure .idKeyOfPbytes ((S1L).mkPure (.pbytesLit 32 (CryptoVerification.E2E.vecU8 idA.publicKey.bytes)) .unit))
+          ((S1L).mkPure .idKeyOfPbytes ((S1L).mkPure (.pbytesLit 32 (CryptoVerification.E2E.vecU8 idB.publicKey.bytes)) .unit)))
+        restE) body := by
+  dsimp only [patchIdsInExpr, patchIdPairExpr, patchIdPairFst, patchIdPairBound,
+    instDynExpr, dynIdKeyE]
+  rw [instDynExpr_liftStaticE, instDynExpr_liftStaticE]; rfl
+
+omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
+private theorem instDynComp_liftStaticC_s1 {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι}
+    {I : Iface (atomicSig ℓ Pt) T} (L : PureOpLift ℓ Pt O) (idA idB : IdentityKey)
+    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (c : Comp O I Γ t) :
+    instDynComp L idA idB (liftStaticC c) = c := by
+  induction c <;> simp only [liftStaticC, instDynComp, instDynExpr_liftStaticE, *]
+
+omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
+private theorem liftStaticE_renameM {O : Ops (atomicSig ℓ Pt)} {Γ₁ Γ₂ : List (Ty (atomicSig ℓ Pt))}
+    {t : Ty (atomicSig ℓ Pt)} (f : ∀ ⦃a⦄, Var Γ₁ a → Var Γ₂ a) (e : Expr O Γ₁ t) :
+    liftStaticE (e.renameM f) = (liftStaticE e).renameM f := by
+  induction e generalizing Γ₂ <;> simp only [Expr.renameM, liftStaticE, *]
+
+omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
+private theorem instDynExpr_renameM {O : Ops (atomicSig ℓ Pt)} (L : PureOpLift ℓ Pt O)
+    (idA idB : IdentityKey) {Γ₁ Γ₂ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    (f : ∀ ⦃a⦄, Var Γ₁ a → Var Γ₂ a) (e : Expr (dynExtOps O) Γ₁ t) :
+    instDynExpr L idA idB (e.renameM f) = (instDynExpr L idA idB e).renameM f := by
+  induction e generalizing Γ₂ with
+  | op o arg iha =>
+    rcases o with o' | (isB | odd)
+    · simp only [Expr.renameM, instDynExpr, iha f]
+    · simp only [Expr.renameM, instDynExpr, iha f, L.renameM_mkPure]
+    · simp only [Expr.renameM, instDynExpr, iha f, L.renameM_mkPure]
+  | _ => simp only [Expr.renameM, instDynExpr, *]
+
+omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
+private theorem patchIdPairExpr_renameM {O : Ops (atomicSig ℓ Pt)} {Γ₁ Γ₂ : List (Ty (atomicSig ℓ Pt))}
+    {u : Ty (atomicSig ℓ Pt)} (f : ∀ ⦃a⦄, Var Γ₁ a → Var Γ₂ a) (a : Expr O Γ₁ u) :
+    patchIdPairExpr (a.renameM f) = Option.map (Expr.renameM f) (patchIdPairExpr a) := by
+  cases a with
+  | pair p restE =>
+    cases p with
+    | @pair _ t₁ t₂ k1 k2 =>
+      cases t₁ <;> try rfl
+      case base s₁ =>
+        cases s₁ <;> try rfl
+        cases t₂ <;> try rfl
+        case base s₂ =>
+          cases s₂ <;> try rfl
+          dsimp only [Expr.renameM, patchIdPairExpr, patchIdPairFst, patchIdPairBound, Option.map, dynIdKeyE]
+          rw [liftStaticE_renameM]
+    | _ => rfl
+  | _ => rfl
+
+omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
+private theorem patchIdsInExpr_renameM {O : Ops (atomicSig ℓ Pt)} {Γ₁ Γ₂ : List (Ty (atomicSig ℓ Pt))}
+    {t : Ty (atomicSig ℓ Pt)} (f : ∀ ⦃a⦄, Var Γ₁ a → Var Γ₂ a) (e : Expr O Γ₁ t) :
+    patchIdsInExpr (e.renameM f) = (patchIdsInExpr e).renameM f := by
+  induction e generalizing Γ₂ with
+  | pair a b iha ihb => exact congrArg₂ Expr.pair (iha f) (ihb f)
+  | fst a iha => exact congrArg Expr.fst (iha f)
+  | letE a b iha ihb =>
+    dsimp only [Expr.renameM, patchIdsInExpr]
+    rw [patchIdPairExpr_renameM]
+    cases h : patchIdPairExpr a with
+    | some a' =>
+      dsimp only [Option.map, Expr.renameM]
+      exact congrArg (Expr.letE _) (liftStaticE_renameM _ b)
+    | none =>
+      dsimp only [Option.map, Expr.renameM]
+      exact congrArg₂ Expr.letE (iha f) (ihb _)
+  | _ => exact liftStaticE_renameM f _
+
+omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
+private theorem instDynExpr_patchIdsInExpr_renameM {O : Ops (atomicSig ℓ Pt)} (L : PureOpLift ℓ Pt O)
+    (idA idB : IdentityKey) {Γ₁ Γ₂ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    (f : ∀ ⦃a⦄, Var Γ₁ a → Var Γ₂ a) (e : Expr O Γ₁ t) :
+    instDynExpr L idA idB (patchIdsInExpr (e.renameM f)) =
+      (instDynExpr L idA idB (patchIdsInExpr e)).renameM f := by
+  rw [patchIdsInExpr_renameM, instDynExpr_renameM]
+
+omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
+private theorem instDynComp_patchIdsInComp_renameM {O : Ops (atomicSig ℓ Pt)}
+    {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
+    (L : PureOpLift ℓ Pt O) (idA idB : IdentityKey)
+    {Γ₁ Γ₂ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    (f : ∀ ⦃a⦄, Var Γ₁ a → Var Γ₂ a) (c : Comp O I Γ₁ t) :
+    instDynComp L idA idB (patchIdsInComp (c.renameM f)) =
+      (instDynComp L idA idB (patchIdsInComp c)).renameM f := by
+  induction c generalizing Γ₂ with
+  | ret e =>
+    dsimp only [Comp.renameM, patchIdsInComp, instDynComp]
+    exact congrArg Comp.ret (instDynExpr_patchIdsInExpr_renameM L idA idB f e)
+  | bind c k ihc ihk =>
+    dsimp only [Comp.renameM, patchIdsInComp, instDynComp]
+    exact congrArg₂ Comp.bind (ihc f) (ihk _)
+  | _ =>
+    dsimp only [Comp.renameM, patchIdsInComp]
+    rw [instDynComp_liftStaticC_s1, instDynComp_liftStaticC_s1]; rfl
+
+omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] in
+private theorem instDynComp_patchIdsInComp_compCoinToPrf {O : Ops (atomicSig ℓ Pt)}
+    (L : PureOpLift ℓ Pt O) (idA idB : IdentityKey)
+    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    (c : Comp O (coinOnlyIface ℓ Pt) Γ t) :
+    instDynComp L idA idB (patchIdsInComp (compCoinToPrf c)) =
+      compCoinToPrf (instDynComp L idA idB (patchIdsInComp c)) := by
+  induction c with
+  | ret e => rfl
+  | bind c k ihc ihk =>
+    dsimp only [compCoinToPrf, patchIdsInComp, instDynComp]
+    exact congrArg₂ Comp.bind ihc ihk
+  | query g _ => exact Empty.elim g
+  | _ =>
+    dsimp only [compCoinToPrf, patchIdsInComp]
+    rw [instDynComp_liftStaticC_s1, instDynComp_liftStaticC_s1]; rfl
+
+omit [BitCodec Pt] [SampleableType Pt] in
+private theorem instDynExpr_patchIdsInExpr_spkInitGsE2EE (idA idB : IdentityKey) :
+    instDynExpr S1L idA idB
+      (patchIdsInExpr (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := lam)
+        (spkInitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
+          defaultIdKey defaultIdKey))) =
+      liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := lam)
+        (spkInitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB) := by
+  dsimp only [spkInitGsE2EE, liftExpr]
+  change instDynExpr S1L idA idB (.pair (.pair (patchIdsInExpr _) (patchIdsInExpr _)) (patchIdsInExpr _)) = _
+  refine congrArg₂ Expr.pair (congrArg₂ Expr.pair ?_ ?_)
+    (instDynExpr_patchIdsInExpr_of_noIdPairLet_s1 S1L idA idB _ rfl)
+  · dsimp only [spkInitAliceE2EE, eLet, idKeyPairLitE, idKeyLitE, liftExpr]
+    exact instDynExpr_patchIdsInExpr_letIdPair idA idB _ _ _ _
+  · dsimp only [initFixedSpkBobE, eLet, idKeyPairLitE, idKeyLitE, liftExpr]
+    exact instDynExpr_patchIdsInExpr_letIdPair idA idB _ _ _ _
+
+omit [BitCodec Pt] [SampleableType Pt] in
+private theorem instDynExpr_patchIdsInExpr_hop2InitGsE2EE (idA idB : IdentityKey) :
+    instDynExpr S1L idA idB
+      (patchIdsInExpr (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := lam)
+        (hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
+          defaultIdKey defaultIdKey))) =
+      liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := lam)
+        (hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB) := by
+  dsimp only [hop2InitGsE2EE, liftExpr]
+  change instDynExpr S1L idA idB (.pair (.pair (patchIdsInExpr _) (patchIdsInExpr _)) (patchIdsInExpr _)) = _
+  refine congrArg₂ Expr.pair (congrArg₂ Expr.pair ?_ ?_)
+    (instDynExpr_patchIdsInExpr_of_noIdPairLet_s1 S1L idA idB _ rfl)
+  · dsimp only [hop2InitAliceE2EE, eLet, idKeyPairLitE, idKeyLitE, liftExpr]
+    exact instDynExpr_patchIdsInExpr_letIdPair idA idB _ _ _ _
+  · dsimp only [initFixedSpkBobE, eLet, idKeyPairLitE, idKeyLitE, liftExpr]
+    exact instDynExpr_patchIdsInExpr_letIdPair idA idB _ _ _ _
+
+omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
+private theorem renExpr_eq_renameM_s1 {O : Ops (atomicSig ℓ Pt)} {Γ₁ Γ₂ : List (Ty (atomicSig ℓ Pt))}
+    {t : Ty (atomicSig ℓ Pt)} (f : ∀ {u}, Var Γ₁ u → Var Γ₂ u) (e : Expr O Γ₁ t) :
+    renExpr f e = e.renameM (fun ⦃_⦄ v => f v) := by
+  induction e generalizing Γ₂ <;> simp only [renExpr, Expr.renameM, *]
+  all_goals congr 1
+
+omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
+private theorem renComp_eq_renameM_s1 {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι}
+    {I : Iface (atomicSig ℓ Pt) T} {Γ₁ Γ₂ : List (Ty (atomicSig ℓ Pt))}
+    {t : Ty (atomicSig ℓ Pt)} (f : ∀ {u}, Var Γ₁ u → Var Γ₂ u) (c : Comp O I Γ₁ t) :
+    Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp f c =
+      c.renameM (fun ⦃_⦄ v => f v) := by
+  induction c generalizing Γ₂ <;> simp only [
+    Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp,
+    Comp.renameM, renExpr_eq_renameM_s1, *]
+  all_goals congr 1
+
 omit [BitCodec Pt] in
 private theorem instDynComp_patch_spkInitHaltedC_s1 (idA idB : IdentityKey) :
     instDynComp S1L idA idB
       (patchIdsInComp (spkInitHaltedC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT
         defaultIdKey defaultIdKey lam)) =
       spkInitHaltedC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam := by
-  dsimp only [spkInitHaltedC, atomicDraw256, liftTy, wk1Expr, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-    Expr.v4, Expr.v5, patchIdsInComp, patchIdsInExpr, patchIdPairExpr, patchIdPairFst,
-    patchIdPairBound, liftStaticC, liftStaticE, instDynComp, instDynExpr]
-  rw [instDynExpr_patchIdsInExpr_of_noIdPairLet_s1 _ idA idB _ rfl]
-  dsimp only [spkInitGsE2EE, spkInitAliceE2EE, initFixedSpkBobE, eLet, idKeyPairLitE, idKeyLitE,
-    liftExpr, renExpr, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, patchIdsInExpr,
-    patchIdPairExpr, patchIdPairFst, patchIdPairBound, instDynExpr, dynIdKeyE]
-  rw [instDynExpr_patchIdsInExpr_of_noIdPairLet_s1 _ idA idB _ rfl]
-  repeat rw [instDynExpr_liftStaticE]
-  rfl
+  dsimp only [spkInitHaltedC, patchIdsInComp, instDynComp]
+  refine congrArg₂ Comp.bind (instDynComp_liftStaticC_s1 _ _ _ _)
+    (congrArg₂ Comp.bind (instDynComp_liftStaticC_s1 _ _ _ _)
+      (congrArg₂ Comp.bind (instDynComp_liftStaticC_s1 _ _ _ _)
+        (congrArg₂ Comp.bind (instDynComp_liftStaticC_s1 _ _ _ _)
+          (congrArg₂ Comp.bind (instDynComp_liftStaticC_s1 _ _ _ _) (congrArg Comp.ret ?_)))))
+  dsimp only [patchIdsInExpr, instDynExpr]
+  refine congrArg₂ Expr.pair (instDynExpr_liftStaticE _ _ _ _)
+    (congrArg₂ Expr.pair (congrArg₂ Expr.pair (instDynExpr_liftStaticE _ _ _ _) ?_)
+      (congrArg₂ Expr.pair (instDynExpr_patchIdsInExpr_of_noIdPairLet_s1 S1L idA idB _ rfl) (instDynExpr_liftStaticE _ _ _ _)))
+  dsimp only [patchIdPairExpr, patchIdPairFst, patchIdPairBound, instDynExpr]
+  refine congrArg₂ Expr.letE ?_ ?_
+  · exact congrArg₂ Expr.pair (instDynExpr_liftStaticE _ _ _ _)
+      (congrArg₂ Expr.pair (instDynExpr_liftStaticE _ _ _ _)
+        (congrArg₂ Expr.pair (instDynExpr_liftStaticE _ _ _ _)
+          (congrArg₂ Expr.pair (instDynExpr_liftStaticE _ _ _ _) (congrArg₂ Expr.pair (instDynExpr_liftStaticE _ _ _ _) (instDynExpr_liftStaticE _ _ _ _)))))
+  dsimp only [wk1Expr]
+  rw [renExpr_eq_renameM_s1, renExpr_eq_renameM_s1, instDynExpr_patchIdsInExpr_renameM, instDynExpr_patchIdsInExpr_spkInitGsE2EE]
 
 omit [BitCodec Pt] in
 private theorem instDynComp_patch_hop2InitBodyTrackC_s1 (idA idB : IdentityKey) (k : ℕ) :
@@ -2796,16 +2982,30 @@ private theorem instDynComp_patch_hop2InitBodyTrackC_s1 (idA idB : IdentityKey) 
       (patchIdsInComp (hop2InitBodyTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT
         defaultIdKey defaultIdKey lam k)) =
       hop2InitBodyTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k := by
-  cases k <;> {
-    dsimp only [hop2InitBodyTrackC, drawBoolCoin, draw256Coin, atomicDraw256, liftTy, stMk, hstMk,
-      hop2InitGsE2EE, hop2InitAliceE2EE, initFixedSpkBobE, eLet, idKeyPairLitE, idKeyLitE, liftExpr,
-      renExpr, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, wk1Expr,
-      patchIdsInComp, patchIdsInExpr, patchIdPairExpr, patchIdPairFst, patchIdPairBound,
-      liftStaticC, liftStaticE, instDynComp, instDynExpr, dynIdKeyE]
-    repeat rw [instDynExpr_patchIdsInExpr_of_noIdPairLet_s1 _ idA idB _ rfl]
-    repeat rw [instDynExpr_liftStaticE]
-    rfl
-  }
+  dsimp only [hop2InitBodyTrackC, patchIdsInComp, instDynComp]
+  refine congrArg₂ Comp.bind (instDynComp_liftStaticC_s1 _ _ _ _)
+    (congrArg₂ Comp.bind (instDynComp_liftStaticC_s1 _ _ _ _)
+      (congrArg₂ Comp.bind (instDynComp_liftStaticC_s1 _ _ _ _)
+        (congrArg₂ Comp.bind (instDynComp_liftStaticC_s1 _ _ _ _)
+          (congrArg₂ Comp.bind (instDynComp_liftStaticC_s1 _ _ _ _)
+            (congrArg₂ Comp.bind (instDynComp_liftStaticC_s1 _ _ _ _) (congrArg Comp.ret ?_))))))
+  dsimp only [hstMk, stMk, patchIdsInExpr, instDynExpr]
+  refine congrArg₂ Expr.pair (instDynExpr_liftStaticE _ _ _ _)
+    (congrArg₂ Expr.pair
+      (congrArg₂ Expr.pair (congrArg Expr.fst (instDynExpr_liftStaticE _ _ _ _))
+        (congrArg₂ Expr.pair ?_
+          (congrArg₂ Expr.pair (instDynExpr_patchIdsInExpr_of_noIdPairLet_s1 S1L idA idB _ (by split_ifs <;> rfl))
+            (instDynExpr_liftStaticE _ _ _ _))))
+      (congrArg₂ Expr.pair (instDynExpr_patchIdsInExpr_of_noIdPairLet_s1 S1L idA idB _ rfl) (instDynExpr_liftStaticE _ _ _ _)))
+  dsimp only [patchIdPairExpr, patchIdPairFst, patchIdPairBound, instDynExpr]
+  refine congrArg₂ Expr.letE ?_ ?_
+  · exact congrArg₂ Expr.pair (instDynExpr_liftStaticE _ _ _ _)
+      (congrArg₂ Expr.pair (instDynExpr_liftStaticE _ _ _ _)
+        (congrArg₂ Expr.pair (congrArg₂ Expr.pair (instDynExpr_liftStaticE _ _ _ _)
+          (by split_ifs <;> exact instDynExpr_liftStaticE _ _ _ _))
+          (congrArg₂ Expr.pair (instDynExpr_liftStaticE _ _ _ _) (congrArg₂ Expr.pair (instDynExpr_liftStaticE _ _ _ _) (instDynExpr_liftStaticE _ _ _ _)))))
+  dsimp only [wk1Expr]
+  rw [renExpr_eq_renameM_s1, renExpr_eq_renameM_s1, instDynExpr_patchIdsInExpr_renameM, instDynExpr_patchIdsInExpr_hop2InitGsE2EE]
 
 omit [BitCodec Pt] in
 private theorem instDynComp_patch_hop2InitPrfTrackC_s1 (idA idB : IdentityKey) (k : ℕ) :
@@ -2813,18 +3013,15 @@ private theorem instDynComp_patch_hop2InitPrfTrackC_s1 (idA idB : IdentityKey) (
       (patchIdsInComp (hop2InitPrfTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT
         defaultIdKey defaultIdKey lam k)) =
       hop2InitPrfTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k := by
-  cases k <;> {
-    dsimp only [hop2InitPrfTrackC, compCoinToPrf, wk1Comp,
-      Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp,
-      drawBoolCoin, draw256Coin, atomicDraw256, liftTy, hop2InitBodyTrackC, stMk, hstMk,
-      hop2InitGsE2EE, hop2InitAliceE2EE, initFixedSpkBobE, eLet, idKeyPairLitE, idKeyLitE, liftExpr,
-      Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, wk1Expr, Comp.renameM, renExpr,
-      patchIdsInComp, patchIdsInExpr, patchIdPairExpr, patchIdPairFst, patchIdPairBound,
-      liftStaticC, liftStaticE, instDynComp, instDynExpr, dynIdKeyE]
-    repeat rw [instDynExpr_patchIdsInExpr_of_noIdPairLet_s1 _ idA idB _ rfl]
-    repeat rw [instDynExpr_liftStaticE]
-    rfl
-  }
+  dsimp only [hop2InitPrfTrackC]
+  rw [instDynComp_patchIdsInComp_compCoinToPrf]
+  refine congrArg compCoinToPrf ?_
+  dsimp only [patchIdsInComp, instDynComp]
+  refine congrArg₂ Comp.bind (instDynComp_liftStaticC_s1 _ _ _ _)
+    (congrArg₂ Comp.bind (instDynComp_liftStaticC_s1 _ _ _ _)
+      (congrArg₂ Comp.bind (congrArg Comp.ret (instDynExpr_patchIdsInExpr_of_noIdPairLet_s1 S1L idA idB _ rfl)) ?_))
+  dsimp only [wk1Comp]
+  rw [renComp_eq_renameM_s1, renComp_eq_renameM_s1, instDynComp_patchIdsInComp_renameM, instDynComp_patch_hop2InitBodyTrackC_s1]
 
 private theorem wireEval_dynPatchInit_eq_s1 (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT lam)
     (hPure : ∀ p : AtomicPureOp,

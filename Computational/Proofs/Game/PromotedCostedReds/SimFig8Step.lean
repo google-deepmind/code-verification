@@ -123,19 +123,77 @@ private theorem stepDispatchC_descBits_le {ℓ : ℕ} {Pt : Type}
       atomicCompDescBits opB sB qB cRecv + 500 := by
   rdsl_ub! using [callSub1C_descBits_eq]
 
-private theorem stepDispatchC_run_recv {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
+private theorem stepDispatchC_run_tr {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
     {O' : Ops (atomicSig ℓ Pt)}
+    (cSend cCorr : Comp O' (fig8SmIface ℓ Pt) [simFullT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simFullT ℓ Pt)))
     (cRecv : Comp O' (fig8SmIface ℓ Pt) [recvHookInpT ℓ Pt] (recvOutT ℓ Pt))
-    (P : Party) (w : Bytes) (isDel : Bool) (s_raw : (simFullT ℓ Pt).denote)
-    (qEnc : (smQT (ℓ := ℓ) (Pt := Pt)).denote) :
+    (P : Party) (m : Plain ℓ) (r : Option (BitVec 512)) (s_raw : (simFullT ℓ Pt).denote) :
+    (handlerImpl (C := e2eSessionCodec ℓ Pt) (stepDispatchC cSend cCorr cRecv)
+        (.inr (.inl (.inl (.inl (.inl (P, m, r))))))).run s_raw =
+      (handlerImpl (C := e2eSessionCodec ℓ Pt) cSend
+        (.inr (.inl (.inl (.inl (.inl (P, m, r))))))).run s_raw := rfl
+
+private theorem stepDispatchC_run_ch {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
+    {O' : Ops (atomicSig ℓ Pt)}
+    (cSend cCorr : Comp O' (fig8SmIface ℓ Pt) [simFullT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simFullT ℓ Pt)))
+    (cRecv : Comp O' (fig8SmIface ℓ Pt) [recvHookInpT ℓ Pt] (recvOutT ℓ Pt))
+    (P : Party) (m₀ m₁ : Plain ℓ) (r : Option (BitVec 512)) (s_raw : (simFullT ℓ Pt).denote) :
+    (handlerImpl (C := e2eSessionCodec ℓ Pt) (stepDispatchC cSend cCorr cRecv)
+        (.inr (.inl (.inl (.inl (.inr (P, m₀, m₁, r))))))).run s_raw =
+      (handlerImpl (C := e2eSessionCodec ℓ Pt) cSend
+        (.inr (.inl (.inl (.inl (.inr (P, m₀, m₁, r))))))).run s_raw := rfl
+
+private theorem stepDispatchC_run_corr {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
+    {O' : Ops (atomicSig ℓ Pt)}
+    (cSend cCorr : Comp O' (fig8SmIface ℓ Pt) [simFullT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simFullT ℓ Pt)))
+    (cRecv : Comp O' (fig8SmIface ℓ Pt) [recvHookInpT ℓ Pt] (recvOutT ℓ Pt))
+    (P : Party) (s_raw : (simFullT ℓ Pt).denote) :
+    (handlerImpl (C := e2eSessionCodec ℓ Pt) (stepDispatchC cSend cCorr cRecv)
+        (.inr (.inr P))).run s_raw =
+      (handlerImpl (C := e2eSessionCodec ℓ Pt) cCorr
+        (.inr (.inr P))).run s_raw := rfl
+
+private theorem stepDispatchC_run_del {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
+    {O' : Ops (atomicSig ℓ Pt)}
+    (cSend cCorr : Comp O' (fig8SmIface ℓ Pt) [simFullT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simFullT ℓ Pt)))
+    (cRecv : Comp O' (fig8SmIface ℓ Pt) [recvHookInpT ℓ Pt] (recvOutT ℓ Pt))
+    (P : Party) (w : Bytes) (s_raw : (simFullT ℓ Pt).denote) :
     (Prod.map id simFullDec <$>
+      ((handlerImpl (C := e2eSessionCodec ℓ Pt) (stepDispatchC cSend cCorr cRecv)
+        (.inr (.inl (.inl (.inr (P, w)))))).run s_raw)) =
+    (Prod.map (Option.map recvResultDec) simFullDec <$>
+      cRecv.eval (.cons (s_raw, (partyToBool P, (w, true))) .nil)) := by
+  change (Prod.map id simFullDec <$>
       (((callSub1C cRecv (.pair .v1 .v0)).bind
         (.ret (t := .prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simFullT ℓ Pt))
           (.pair (.pair .none (.pair (.fst .v0) .none)) (.snd .v0)))).eval
-          (.cons (partyToBool P, (w, isDel)) (.cons s_raw (.cons qEnc .nil))) >>=
-        fun p => pure (p.1.2.1.map recvResultDec, p.2))) =
+          (.cons (partyToBool P, (w, true)) (.cons s_raw (.cons (t := smQT (ℓ := ℓ) (Pt := Pt)) (Sum.inr (Sum.inr (Sum.inl (partyToBool P, w)))) .nil))) >>=
+        fun p => pure (p.1.2.1.map recvResultDec, p.2))) = _
+  rw [Comp.eval, callSub1C_eval]
+  simp only [Comp.eval, Expr.eval, Expr.v0, Expr.v1, Env.get,
+    map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def, Prod.map, id_eq]
+
+private theorem stepDispatchC_run_inj {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
+    {O' : Ops (atomicSig ℓ Pt)}
+    (cSend cCorr : Comp O' (fig8SmIface ℓ Pt) [simFullT ℓ Pt, smQT (ℓ := ℓ) (Pt := Pt)]
+      (.prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simFullT ℓ Pt)))
+    (cRecv : Comp O' (fig8SmIface ℓ Pt) [recvHookInpT ℓ Pt] (recvOutT ℓ Pt))
+    (P : Party) (w : Bytes) (s_raw : (simFullT ℓ Pt).denote) :
+    (Prod.map id simFullDec <$>
+      ((handlerImpl (C := e2eSessionCodec ℓ Pt) (stepDispatchC cSend cCorr cRecv)
+        (.inr (.inl (.inr (P, w))))).run s_raw)) =
     (Prod.map (Option.map recvResultDec) simFullDec <$>
-      cRecv.eval (.cons (s_raw, (partyToBool P, (w, isDel))) .nil)) := by
+      cRecv.eval (.cons (s_raw, (partyToBool P, (w, false))) .nil)) := by
+  change (Prod.map id simFullDec <$>
+      (((callSub1C cRecv (.pair .v1 .v0)).bind
+        (.ret (t := .prod (smRT (ℓ := ℓ) (Pt := Pt) GhostStT) (simFullT ℓ Pt))
+          (.pair (.pair .none (.pair (.fst .v0) .none)) (.snd .v0)))).eval
+          (.cons (partyToBool P, (w, false)) (.cons s_raw (.cons (t := smQT (ℓ := ℓ) (Pt := Pt)) (Sum.inr (Sum.inr (Sum.inr (Sum.inl (partyToBool P, w))))) .nil))) >>=
+        fun p => pure (p.1.2.1.map recvResultDec, p.2))) = _
   rw [Comp.eval, callSub1C_eval]
   simp only [Comp.eval, Expr.eval, Expr.v0, Expr.v1, Env.get,
     map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def, Prod.map, id_eq]
@@ -162,6 +220,22 @@ structure SimFig8RawStepSpec (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableT
       (2 ^ 32 + q + 2) (50000 * q) (25001 * q + 25000) (25000 * q)
       (.inr t)).run (simFullDec s_raw))
 
+private theorem nat_step_cost_combine {a b c d e f ℓ q bq : ℕ}
+    (h1 : a ≤ max (max b c) d + 50)
+    (h2 : b ≤ 60000000 + 30000000 * q + 1024 * bq)
+    (h3 : c ≤ 2000100 + 25100000 * q)
+    (h4 : d ≤ max e f + 2 * (ℓ / 32) + 500 * q + 131220000)
+    (h5 : e ≤ 24010005 + 20000000 * q + 128 * bq)
+    (h6 : f ≤ 25000005 + 20000000 * q + 128 * bq)
+    (hℓ : ℓ < 10 ^ 6) :
+    a ≤ 199000000 + 100000000 * q + 4096 * bq := by
+  omega
+
+private theorem nat_step_queries_combine {a b c d e f : ℕ}
+    (h1 : a ≤ max (max b c) d) (h2 : b ≤ 1) (h3 : c ≤ 1)
+    (h4 : d = max e f) (h5 : e ≤ 1) (h6 : f ≤ 1) : a ≤ 1 := by
+  omega
+
 @[nospecialize] def simFig8RawStepSpec {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (ℓ : ℕ) (C : Crypto) (K : MlKem) (idA idB : IdentityKey) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
@@ -177,35 +251,43 @@ structure SimFig8RawStepSpec (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableT
     (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q
   let cRecv := recvHookOfBranchesC C K Dh encPt encT decT lam idA idB q sameSpec.comp newSpec.comp
   { step := stepDispatchC cSend cCorr cRecv
-    hstep_q := by
-      have := stepDispatchC_queries cSend cCorr cRecv (fun _ => 1) (fun _ => 0)
-      have := sendSpec.hstep_q
-      have := simFig8StepCorrC_queries (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q
-      have := recvHookOfBranchesC_queries C K Dh encPt encT decT lam idA idB q
-        sameSpec.comp newSpec.comp (fun _ => 1) (fun _ => 0)
-      have := newSpec.hq; have := sameSpec.hq
-      dsimp only [cSend, cCorr, cRecv] at *; omega
-    hstep_c := fun hℓ => by
-      have := stepDispatchC_cost cSend cCorr cRecv
-      have := sendSpec.hstep_c hℓ
-      have := simFig8StepCorrC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q hℓ
-      have := recvHookOfBranchesC_cost C K Dh encPt encT decT lam idA idB q sameSpec.comp newSpec.comp
-      have := newSpec.hcost hℓ; have := sameSpec.hcost hℓ
-      dsimp only [cSend, cCorr, cRecv] at *; omega
+    hstep_q :=
+      nat_step_queries_combine
+        (stepDispatchC_queries cSend cCorr cRecv (fun _ => 1) (fun _ => 0))
+        sendSpec.hstep_q
+        (simFig8StepCorrC_queries (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q)
+        (recvHookOfBranchesC_queries C K Dh encPt encT decT lam idA idB q
+          sameSpec.comp newSpec.comp (fun _ => 1) (fun _ => 0))
+        newSpec.hq sameSpec.hq
+    hstep_c := fun hℓ =>
+      nat_step_cost_combine
+        (stepDispatchC_cost cSend cCorr cRecv)
+        (sendSpec.hstep_c hℓ)
+        (simFig8StepCorrC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q hℓ)
+        (recvHookOfBranchesC_cost C K Dh encPt encT decT lam idA idB q sameSpec.comp newSpec.comp)
+        (newSpec.hcost hℓ) (sameSpec.hcost hℓ) hℓ
     hstep_d := fun hℓ => by
-      have := stepDispatchC_descBits_le atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) cSend cCorr cRecv
-      have := sendSpec.hstep_d hℓ
-      have := simFig8StepCorrC_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+      have h1 := stepDispatchC_descBits_le atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) cSend cCorr cRecv
+      have h2 := sendSpec.hstep_d hℓ
+      have h3 := simFig8StepCorrC_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q hℓ
-      have := recvHookOfBranchesC_descBits_le C K Dh encPt encT decT lam idA idB q
+      have h4 := recvHookOfBranchesC_descBits_le C K Dh encPt encT decT lam idA idB q
         sameSpec.comp newSpec.comp (fun _ => 8) (fun _ => 8)
-      have := newSpec.hdesc hℓ; have := sameSpec.hdesc hℓ
+      have h5 := newSpec.hdesc hℓ; have h6 := sameSpec.hdesc hℓ
       have := bits_two_mul_add_two_le_ratchetCostBudget q (qep + 1)
       have : bits q ≤ bits (2 * q + 2) := bits_mono (by omega)
       have : bits (q + 1) ≤ bits (2 * q + 2) := bits_mono (by omega)
-      dsimp only [cSend, cCorr, cRecv] at *; omega
+      generalize (stepDispatchC cSend cCorr cRecv) = _s at h1 ⊢
+      dsimp only [cSend, cCorr, cRecv] at h1 h4
+      generalize atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) _s = da at h1 ⊢
+      generalize atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) sendSpec.step = db at h1 h2
+      generalize atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) (simFig8StepCorrC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB q) = dc at h1 h3
+      generalize atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) (recvHookOfBranchesC C K Dh encPt encT decT lam idA idB q sameSpec.comp newSpec.comp) = dd at h1 h4
+      generalize atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) sameSpec.comp = de at h4 h6
+      generalize atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) (fun _ => 8) newSpec.comp = df at h4 h5
+      omega
     hstep := by
       intro hℓ t s_raw hbnd hextra
       have hrecv : ∀ (Q : Party) (w : Bytes) (isDel : Bool),
@@ -225,15 +307,13 @@ structure SimFig8RawStepSpec (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableT
             · rfl)
           (newSpec.heval hℓ) (simFullDec s_raw) Q w isDel hbnd hextra
       rcases t with (((⟨P, m, r⟩ | ⟨P, m₀, m₁, r⟩) | ⟨P, w⟩) | ⟨P, w⟩) | P
-      · exact sendSpec.hstep_tr hℓ P m r s_raw hbnd hextra
-      · exact sendSpec.hstep_ch hℓ P m₀ m₁ r s_raw hbnd hextra
-      · exact (stepDispatchC_run_recv cRecv P w true s_raw
-          (Sum.inr (Sum.inr (Sum.inl (partyToBool P, w))))).trans
+      · rw [stepDispatchC_run_tr]; exact sendSpec.hstep_tr hℓ P m r s_raw hbnd hextra
+      · rw [stepDispatchC_run_ch]; exact sendSpec.hstep_ch hℓ P m₀ m₁ r s_raw hbnd hextra
+      · exact (stepDispatchC_run_del cSend cCorr cRecv P w s_raw).trans
           (by rw [hrecv P w true, ← simFig8OracleSan_deliver_eq])
-      · exact (stepDispatchC_run_recv cRecv P w false s_raw
-          (Sum.inr (Sum.inr (Sum.inr (Sum.inl (partyToBool P, w)))))).trans
+      · exact (stepDispatchC_run_inj cSend cCorr cRecv P w s_raw).trans
           (by rw [hrecv P w false, ← simFig8OracleSan_inject_eq])
-      · exact simFig8StepCorrC_run idA idB qep q hℓ P s_raw hbnd hextra }
+      · rw [stepDispatchC_run_corr]; exact simFig8StepCorrC_run idA idB qep q hℓ P s_raw hbnd hextra }
 
 end
 

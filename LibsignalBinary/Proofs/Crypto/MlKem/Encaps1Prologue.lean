@@ -23,8 +23,10 @@ import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDec
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdMoves
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
+import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768SubReloc
 meta import Lean
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768SubReloc
 
 /-!
 # Prologue, Short-`ss` Error Path, Epilogue, & `SHA3-512` Setup (`Encaps1Prologue`)
@@ -256,17 +258,29 @@ theorem step_ser_alloc {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   dsimp only [CalleeSavedAt, CalleeSavedBytes]
   sep_cancel
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true := by rfl) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
 private def epilogueBytes : List (BitVec 8) :=
   slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x7b74 0x34
 private def epilogueSubAtom := subAtom 240 epilogueBytes
-private theorem parent_len_ser : encapsulate1SerializedAtom.bytes.length = 31732 := rfl
+private theorem parent_len_ser : encapsulate1SerializedAtom.bytes.length = 31732 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
 
-set_option maxRecDepth 262144 in
 private theorem codeAtomLoaded_epilogue (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ CodeAtomLoaded epilogueSubAtom
       (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x7b74#64)) :=
   (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 240) (start := 0x7b74) (len := 0x34)
-    rfl (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide))
+    fast_slice_eq (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide))
 
 /-- Shared epilogue (`+0x7b74 .. +0x7ba4`): deallocates `16,896` B, restores `d8..d15, x19..x30`,
 frees the `17,056`-B frame back into `StackBelow rb0.sp cap`, and returns to `rb0.x30`. -/
@@ -396,20 +410,66 @@ private def pro0Bytes : List (BitVec 8) :=
   slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x64 0x94
 private def pro1Bytes : List (BitVec 8) :=
   slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0xfc 0xb4
+private def pro2aBytes : List (BitVec 8) :=
+  slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x1b4 0x14
+private def pro2bBytes : List (BitVec 8) :=
+  slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x1cc 0x10
+private def pro2cBytes : List (BitVec 8) :=
+  slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x1e0 0x10
+private def proRoBytes : List (BitVec 8) :=
+  slice_atom_bytes% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x1f4 0x310
+private def proRoRelocs : List AtomSep.ObjLink.RelocSite :=
+  slice_atom_relocs% LibsignalBinary.Generated.Crypto.rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom 0x1f4 0x310
+private def pro0Atom : AtomSep.ObjLink.CodeAtom := subAtom 241 pro0Bytes
+private def pro1Atom : AtomSep.ObjLink.CodeAtom := subAtom 242 pro1Bytes
+private def pro2aAtom : AtomSep.ObjLink.CodeAtom := subAtom 243 pro2aBytes
+private def pro2bAtom : AtomSep.ObjLink.CodeAtom := subAtom 244 pro2bBytes
+private def pro2cAtom : AtomSep.ObjLink.CodeAtom := subAtom 245 pro2cBytes
+private def proRoSubAtom : AtomSep.ObjLink.CodeAtom :=
+  Decaps768SubReloc.subAtomRel 246 proRoBytes proRoRelocs
 
-set_option maxRecDepth 262144 in
+#derive_code_word_tree pro0Atom
+#derive_code_word_tree pro1Atom
+#derive_code_word_tree pro2aAtom
+#derive_code_word_tree pro2bAtom
+#derive_code_word_tree pro2cAtom
+
 private theorem codeAtomLoaded_pro0 (pl : LinkPlacement) :
-    Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 241 pro0Bytes)
+    Encaps1LoadedCtx pl ⊢ CodeAtomLoaded pro0Atom
       (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x64#64)) :=
   (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 241) (start := 0x64) (len := 0x94)
-    rfl (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide))
+    fast_slice_eq (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide))
 
-set_option maxRecDepth 262144 in
 private theorem codeAtomLoaded_pro1 (pl : LinkPlacement) :
-    Encaps1LoadedCtx pl ⊢ CodeAtomLoaded (subAtom 242 pro1Bytes)
+    Encaps1LoadedCtx pl ⊢ CodeAtomLoaded pro1Atom
       (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0xfc#64)) :=
   (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 242) (start := 0xfc) (len := 0xb4)
-    rfl (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide))
+    fast_slice_eq (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide))
+
+private theorem codeAtomLoaded_pro2a (pl : LinkPlacement) :
+    Encaps1LoadedCtx pl ⊢ CodeAtomLoaded pro2aAtom
+      (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x1b4#64)) :=
+  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 243) (start := 0x1b4) (len := 0x14)
+    fast_slice_eq (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide))
+
+private theorem codeAtomLoaded_pro2b (pl : LinkPlacement) :
+    Encaps1LoadedCtx pl ⊢ CodeAtomLoaded pro2bAtom
+      (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x1cc#64)) :=
+  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 244) (start := 0x1cc) (len := 0x10)
+    fast_slice_eq (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide))
+
+private theorem codeAtomLoaded_pro2c (pl : LinkPlacement) :
+    Encaps1LoadedCtx pl ⊢ CodeAtomLoaded pro2cAtom
+      (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x1e0#64)) :=
+  (ctx_ser pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 245) (start := 0x1e0) (len := 0x10)
+    fast_slice_eq (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega) (by decide))
+
+private theorem codeAtomLoaded_proRo (pl : LinkPlacement) :
+    Encaps1LoadedCtx pl ⊢ CodeAtomLoaded proRoSubAtom
+      (Decaps768SubReloc.shiftPlSub pl (Decaps768SubReloc.subRelId 246) encapsulate1SerializedAtom.id 0x1f4) :=
+  (ctx_ser pl).trans (Decaps768SubReloc.codeAtomLoaded_subslice (idx := 246) (start := 0x1f4) (len := 0x310)
+    fast_slice_eq rfl (by decide) (by decide) (by decide) (by rw [parent_len_ser]; omega)
+    (by decide) (by decide) (by decide) (by decide))
 
 private theorem word128OfBytesLE_readSlice_16 {bs : List (BitVec 8)} {off : Nat} (h : off + 16 ≤ bs.length) :
     word128OfBytesLE (AtomSep.Pure.readSlice bs off 16) 0 = word128OfBytesLE bs off := by
@@ -462,15 +522,38 @@ private theorem step_prologue_ro_setup {onExit : ProcessOutcome → Prop} {pl : 
     ((AtomSep.sepConj_elim_left _ _).trans (roData_cst16_ptsTo (val := word128OfBytesLE libcrux_ml_kem_cst16_off10Atom.bytes 0))))
   have hro20 := (ctx_sampleRo pl).trans ((AtomSep.sepConj_elim_right _ _).trans
     ((AtomSep.sepConj_elim_right _ _).trans (roData_cst16_ptsTo (val := word128OfBytesLE libcrux_ml_kem_cst16_off20Atom.bytes 0))))
+  let plRo := Decaps768SubReloc.shiftPlSub pl (Decaps768SubReloc.subRelId 246) encapsulate1SerializedAtom.id 0x1f4
+  have hro0_pl : pl.atomAddr libcrux_ml_kem_cst16_off0Atom.id = plRo.atomAddr libcrux_ml_kem_cst16_off0Atom.id :=
+    (Decaps768SubReloc.shiftPlSub_atomAddr_ne pl (Decaps768SubReloc.subRelId 246) encapsulate1SerializedAtom.id libcrux_ml_kem_cst16_off0Atom.id 0x1f4 (by decide)).symm
+  have hro10_pl : pl.atomAddr libcrux_ml_kem_cst16_off10Atom.id = plRo.atomAddr libcrux_ml_kem_cst16_off10Atom.id :=
+    (Decaps768SubReloc.shiftPlSub_atomAddr_ne pl (Decaps768SubReloc.subRelId 246) encapsulate1SerializedAtom.id libcrux_ml_kem_cst16_off10Atom.id 0x1f4 (by decide)).symm
+  have hro20_pl : pl.atomAddr libcrux_ml_kem_cst16_off20Atom.id = plRo.atomAddr libcrux_ml_kem_cst16_off20Atom.id :=
+    (Decaps768SubReloc.shiftPlSub_atomAddr_ne pl (Decaps768SubReloc.subRelId 246) encapsulate1SerializedAtom.id libcrux_ml_kem_cst16_off20Atom.id 0x1f4 (by decide)).symm
+  have hrc_pl : plRo.atomAddr LibsignalBinary.Generated.Crypto.lanon_20fd3809e27370e8d94213001821c248_29AtomId =
+      pl.atomAddr keccakRcAtom.id :=
+    Decaps768SubReloc.shiftPlSub_atomAddr_ne pl (Decaps768SubReloc.subRelId 246) encapsulate1SerializedAtom.id keccakRcAtom.id 0x1f4 (by decide)
+  rw [hro0_pl] at hro0; rw [hro10_pl] at hro10; rw [hro20_pl] at hro20
   refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData hro0)) ?_
   refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (AtomSep.sepConj_mono_left _ (dup_ctx_roData hro10))) ?_
   refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (AtomSep.sepConj_mono_left _
     (AtomSep.sepConj_mono_left _ (dup_ctx_roData hro20)))) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (AtomSep.sepConj_mono_left _
+    (AtomSep.sepConj_mono_left _ (AtomSep.sepConj_mono_left _ (dup_ctx_roData (codeAtomLoaded_proRo pl)))))) ?_
   rw [show rb = { rb with
       sp := sp, x19 := sp + 0x36c0#64, x20 := sp + 0x10d0#64, x21 := hdrPtr,
       x23 := sp + 0x9b8#64, x24 := sp + 0x8b0#64, x25 := sp + 0x37c8#64, x28 := sp + 0x36c0#64,
       x29 := sp + 0x4240#64 } by cases rb; simp_all]
-  ntt768_chunk_steps to 0x504
+  have hpc_in : pl.atomAddr encapsulate1SerializedAtom.id + 0x1f4#64 = plRo.atomAddr proRoSubAtom.id + 0#64 := by
+    dsimp only [plRo, proRoSubAtom, Decaps768SubReloc.subAtomRel, Decaps768SubReloc.shiftPlSub]
+    simp only [beq_self_eq_true, ↓reduceIte, BitVec.add_zero]
+  rw [hpc_in]
+  refine Reaches.mono_pre (by sep_perm : _ ⊢ CodeAtomLoaded proRoSubAtom plRo ∗ _) ?_
+  ntt768_chunk_steps to 0x310
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
+  have hpc_out : plRo.atomAddr proRoSubAtom.id + 0x310#64 = pl.atomAddr encapsulate1SerializedAtom.id + 0x504#64 := by
+    dsimp only [plRo, proRoSubAtom, Decaps768SubReloc.subAtomRel, Decaps768SubReloc.shiftPlSub]
+    simp only [beq_self_eq_true, ↓reduceIte]; rw [BitVec.add_assoc]; rfl
+  rw [hpc_out, hrc_pl]
   have hxdc8 : Add.add (sp + 0x8b0#64) 1304#64 = sp + 0xdc8#64 := by
     change (sp + 0x8b0#64) + 1304#64 = sp + 0xdc8#64; rw [BitVec.add_assoc]; rfl
   have hx30c0 : Add.add (sp + 12288#64) 192#64 = sp + 0x30c0#64 := by
@@ -543,10 +626,10 @@ theorem step_ser_prologue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     rw [hhdr_split]
     refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData (codeAtomLoaded_pro0 pl))) ?_
     rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x64#64 =
-      (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x64#64)).atomAddr (subAtom 241 pro0Bytes).id from rfl]
-    ntt768_chunk_steps to 0x94
+      (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x64#64)).atomAddr pro0Atom.id from rfl]
+    sym_block to 0x94
     refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
-    rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x64#64)).atomAddr (subAtom 241 pro0Bytes).id + 0x94#64 =
+    rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x64#64)).atomAddr pro0Atom.id + 0x94#64 =
       pl.atomAddr encapsulate1SerializedAtom.id + 0xf8#64 by
         change (pl.atomAddr encapsulate1SerializedAtom.id + 0x64#64) + 0x94#64 = _; rw [BitVec.add_assoc]; rfl]
     -- Assemble inputs for `keccak2_72_06_single_ok` at `+0x00f8`
@@ -584,18 +667,7 @@ theorem step_ser_prologue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
           show (sp + 0x36c8#64) + BitVec.ofNat 64 8 = sp + 0x36d0#64 by rw [BitVec.add_assoc]; rfl,
           show (sp + 0x36d0#64) + BitVec.ofNat 64 8 = sp + 0x36d8#64 by rw [BitVec.add_assoc]; rfl]
     -- Convert zeroed `[sp + 0x10d0..0x1110)` to `ptsToUninit (sp + 0x10d0#64) 64` and fold `msg` + `desc`
-    have hx0_add : Add.add (sp + 12288#64) 1728#64 = sp + 0x36c0#64 := by
-      change (sp + 12288#64) + 1728#64 = sp + 0x36c0#64; rw [BitVec.add_assoc]; rfl
-    have hx1_add : Add.add (sp + 4096#64) 208#64 = sp + 0x10d0#64 := by
-      change (sp + 4096#64) + 208#64 = sp + 0x10d0#64; rw [BitVec.add_assoc]; rfl
-    have hx2_add : Add.add (sp + 4096#64) 2768#64 = sp + 0x1ad0#64 := by
-      change (sp + 4096#64) + 2768#64 = sp + 0x1ad0#64; rw [BitVec.add_assoc]; rfl
-    rw [show BitVec.zeroExtend 64 (BitVec.truncate 32 64#64) = 64#64 from rfl,
-        show Add.add sp 2224#64 = sp + 0x8b0#64 from rfl, hx0_add, hx1_add, hx2_add,
-        show Add.add (sp + 0x8b0#64) 264#64 = sp + 0x9b8#64 by
-          change (sp + 0x8b0#64) + 264#64 = sp + 0x9b8#64; rw [BitVec.add_assoc]; rfl,
-        show Add.add (sp + 0x36c0#64) 264#64 = sp + 0x37c8#64 by
-          change (sp + 0x36c0#64) + 264#64 = sp + 0x37c8#64; rw [BitVec.add_assoc]; rfl]
+    simp only [show BitVec.zeroExtend 64 (BitVec.truncate 32 64#64) = 64#64 from rfl]
     have hu_10d0 :
         (ptsToUninit (sp + 0x10d0#64) 16 ∗ ptsToUninit (sp + 0x10e0#64) 16 ∗
          ptsToUninit (sp + 0x10f0#64) 16 ∗ ptsToUninit (sp + 0x1100#64) 16) =
@@ -633,10 +705,10 @@ theorem step_ser_prologue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     dsimp only [uninitSlots16, Nat.add_zero, Nat.reduceAdd, Nat.reduceMul]
     refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData (codeAtomLoaded_pro1 pl))) ?_
     rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0xfc#64 =
-      (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0xfc#64)).atomAddr (subAtom 242 pro1Bytes).id from rfl]
-    ntt768_chunk_steps to 0xb4
+      (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0xfc#64)).atomAddr pro1Atom.id from rfl]
+    sym_block to 0xb4
     refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
-    rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0xfc#64)).atomAddr (subAtom 242 pro1Bytes).id + 0xb4#64 =
+    rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0xfc#64)).atomAddr pro1Atom.id + 0xb4#64 =
       pl.atomAddr encapsulate1SerializedAtom.id + 0x1b0#64 by
         change (pl.atomAddr encapsulate1SerializedAtom.id + 0xfc#64) + 0xb4#64 = _; rw [BitVec.add_assoc]; rfl]
     -- Convert `ptsTo (sp + 0x10d0#64) .full hashed` (`64` B) + `ptsToUninit (sp + 0x1110#64) 0x3c0` -> `ptsToUninit (sp + 0x10d0#64) 1024`
@@ -653,16 +725,12 @@ theorem step_ser_prologue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
          BitVec.zeroExtend 64 (BitVec.truncate 32 0#64))) = 0#64 := rfl
     have hx2_1024 : BitVec.zeroExtend 64 (BitVec.truncate 32 1024#64) = 1024#64 := rfl
     have hx2_1536 : BitVec.zeroExtend 64 (BitVec.truncate 32 1536#64) = 1536#64 := rfl
-    have hx20d0_add : Add.add (sp + 0x1ad0#64) 1536#64 = sp + 0x20d0#64 := by
-      change (sp + 0x1ad0#64) + 1536#64 = sp + 0x20d0#64; rw [BitVec.add_assoc]; rfl
-    have hx26d0_add : Add.add (sp + 0x1ad0#64) 3072#64 = sp + 0x26d0#64 := by
-      change (sp + 0x1ad0#64) + 3072#64 = sp + 0x26d0#64; rw [BitVec.add_assoc]; rfl
     have hb_10d0_1024 := sp_off_bnd (off := 0x10d0#64) (len := 1024) hsp_bnd (by decide) (by decide)
     have hb_10d0_1536 := sp_off_bnd (off := 0x10d0#64) (len := 1536) hsp_bnd (by decide) (by decide)
     have hb_1ad0_1536 := sp_off_bnd (off := 0x1ad0#64) (len := 1536) hsp_bnd (by decide) (by decide)
     have hb_20d0_1536 := sp_off_bnd (off := 0x20d0#64) (len := 1536) hsp_bnd (by decide) (by decide)
     have hb_26d0_1536 := sp_off_bnd (off := 0x26d0#64) (len := 1536) hsp_bnd (by decide) (by decide)
-    rw [hx1_add, hx1_zero, hx2_1024]
+    simp only [hx1_zero, hx2_1024]
     have hven_01b0 := hpl.ven_01b0
     have hcall_memset0 := AbiCallOk.mono_ctx (ctx_memset pl)
       (memset_uninit_sym_ok (onExit := onExit) hpl.sym_memset)
@@ -685,8 +753,15 @@ theorem step_ser_prologue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
         ptsToUninit (sp + 0x1ad0#64) 1536 := by
       rw [show sp + 0x1b10#64 = (sp + 0x1ad0#64) + BitVec.ofNat 64 64 by rw [BitVec.add_assoc]; rfl]
       exact (ptsToUninit_add (m := 64) (n := 0x5c0) (by decide)).symm
-    ntt768_chunk_steps to 0x1c8
-    rw [hx2_add, hx1_add, hx2_1536]
+    refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData (codeAtomLoaded_pro2a pl))) ?_
+    rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x1b4#64 =
+      (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x1b4#64)).atomAddr pro2aAtom.id from rfl]
+    sym_block to 0x14
+    refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
+    rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x1b4#64)).atomAddr pro2aAtom.id + 0x14#64 =
+      pl.atomAddr encapsulate1SerializedAtom.id + 0x1c8#64 by
+        change (pl.atomAddr encapsulate1SerializedAtom.id + 0x1b4#64) + 0x14#64 = _; rw [BitVec.add_assoc]; rfl]
+    simp only [hx2_1536]
     sep_rw [h1536_merge]
     generalize hzeros_def : List.replicate 1536 (0#8 : BitVec 8) = zeros1536
     have hzeros_len : zeros1536.length = 1536 := by subst hzeros_def; rfl
@@ -696,12 +771,26 @@ theorem step_ser_prologue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     have hcall_mc0 := AbiCallOk.mono_ctx (ctx_memcpy pl)
       (memcpy_uninit_sym_ok (onExit := onExit) .full zeros1536 hpl.sym_memcpy)
     sym_call hcall_mc0
-    ntt768_chunk_steps to 0x1dc
-    rw [hx20d0_add, hx1_add, hx2_1536]
+    refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData (codeAtomLoaded_pro2b pl))) ?_
+    rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x1cc#64 =
+      (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x1cc#64)).atomAddr pro2bAtom.id from rfl]
+    sym_block to 0x10
+    refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
+    rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x1cc#64)).atomAddr pro2bAtom.id + 0x10#64 =
+      pl.atomAddr encapsulate1SerializedAtom.id + 0x1dc#64 by
+        change (pl.atomAddr encapsulate1SerializedAtom.id + 0x1cc#64) + 0x10#64 = _; rw [BitVec.add_assoc]; rfl]
+    simp only [hx2_1536]
     have hven_01dc := hpl.ven_01dc
     sym_call hcall_mc0
-    ntt768_chunk_steps to 0x1f0
-    rw [hx26d0_add, hx1_add, hx2_1536]
+    refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData (codeAtomLoaded_pro2c pl))) ?_
+    rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x1e0#64 =
+      (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x1e0#64)).atomAddr pro2cAtom.id from rfl]
+    sym_block to 0x10
+    refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
+    rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x1e0#64)).atomAddr pro2cAtom.id + 0x10#64 =
+      pl.atomAddr encapsulate1SerializedAtom.id + 0x1f0#64 by
+        change (pl.atomAddr encapsulate1SerializedAtom.id + 0x1e0#64) + 0x10#64 = _; rw [BitVec.add_assoc]; rfl]
+    simp only [hx2_1536]
     have hven_01f0 := hpl.ven_01f0
     sym_call hcall_mc0
     simp only [

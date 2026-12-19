@@ -157,11 +157,54 @@ def addLoopBytes : List (BitVec 8) :=
 
 @[expose] def addLoopAtom : CodeAtom := subAtom 606 addLoopBytes
 
+def ser4LoopBytes : List (BitVec 8) :=
+  slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0xdc04 0x00d0
+
+@[expose] def ser4LoopAtom : CodeAtom := subAtom 608 ser4LoopBytes
+
+private noncomputable def checkSlicesReencVA (xs : List (BitVec 8)) (pos : Nat) :
+    List (Nat × List (BitVec 8)) → Bool
+  | [] => true
+  | (start, target) :: rest =>
+    let xs' := AtomSep.Process.fastDropBytes (start - pos) xs
+    (AtomSep.Process.fastMatchBytes target xs').isSome && checkSlicesReencVA xs' start rest
+
+private theorem reencVA_both_slices :
+    addLoopBytes = (decapsulateNeonAtom.bytes.drop 0xdb30).take addLoopBytes.length ∧
+    ser4LoopBytes = (decapsulateNeonAtom.bytes.drop 0xdc04).take ser4LoopBytes.length := by
+  have hall : checkSlicesReencVA (decapsulateNeonAtom.bytes.drop 0) 0
+      [(0xdb30, addLoopBytes), (0xdc04, ser4LoopBytes)] = true := rfl
+  have h1 : addLoopBytes = (decapsulateNeonAtom.bytes.drop 0xdb30).take addLoopBytes.length := by
+    simp only [checkSlicesReencVA, Bool.and_eq_true] at hall
+    rw [List.drop_zero, AtomSep.Process.fastDropBytes_eq_drop] at hall
+    cases hm : AtomSep.Process.fastMatchBytes addLoopBytes (decapsulateNeonAtom.bytes.drop 0xdb30) with
+    | none => simp [hm] at hall
+    | some rem =>
+      have hs := AtomSep.Process.fastMatchBytes_sound addLoopBytes hm
+      rw [hs, List.take_left]
+  have h2 : ser4LoopBytes = (decapsulateNeonAtom.bytes.drop 0xdc04).take ser4LoopBytes.length := by
+    simp only [checkSlicesReencVA, Bool.and_eq_true] at hall
+    rw [List.drop_zero, AtomSep.Process.fastDropBytes_eq_drop,
+        AtomSep.Process.fastDropBytes_eq_drop, List.drop_drop] at hall
+    cases hm : AtomSep.Process.fastMatchBytes ser4LoopBytes (decapsulateNeonAtom.bytes.drop 0xdc04) with
+    | none => simp [hm] at hall
+    | some rem =>
+      have hs := AtomSep.Process.fastMatchBytes_sound ser4LoopBytes hm
+      rw [hs, List.take_left]
+  exact ⟨h1, h2⟩
+
+private theorem addLoopBytes_len : addLoopBytes.length = 0x008c := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+
+private theorem ser4LoopBytes_len : ser4LoopBytes.length = 0x00d0 := by
+  rw [← AtomSep.Process.fastLenBytes_eq_length]; rfl
+
 theorem addLoop_sub {pl : LinkPlacement} :
     CodeAtomLoaded decapsulateNeonAtom pl ⊢
       CodeAtomLoaded addLoopAtom
         (Ntt768SimdBase.shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + BitVec.ofNat 64 0xdb30)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x008c) rfl (by decide) (by decide) (by decide)
+  codeAtomLoaded_subslice_noRelocs (len := 0x008c)
+    (addLoopBytes_len ▸ reencVA_both_slices.1) (by decide) (by decide) (by decide)
     (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 
 section AddLoopIrred
@@ -389,16 +432,12 @@ end AddLoopIndIrred
 
 /-! ## 3. `16`-Iteration `compress_4 + serialize_4` Loop (`[0xdc04 .. 0xdcd4]`, `subAtom 608`) -/
 
-def ser4LoopBytes : List (BitVec 8) :=
-  slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0xdc04 0x00d0
-
-@[expose] def ser4LoopAtom : CodeAtom := subAtom 608 ser4LoopBytes
-
 theorem ser4Loop_sub {pl : LinkPlacement} :
     CodeAtomLoaded decapsulateNeonAtom pl ⊢
       CodeAtomLoaded ser4LoopAtom
         (Ntt768SimdBase.shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + BitVec.ofNat 64 0xdc04)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x00d0) rfl (by decide) (by decide) (by decide)
+  codeAtomLoaded_subslice_noRelocs (len := 0x00d0)
+    (ser4LoopBytes_len ▸ reencVA_both_slices.2) (by decide) (by decide) (by decide)
     (by rw [decapsulateNeonAtom_len]; omega) (by decide)
 
 @[expose] def ser4ChunkAt (v16 : Poly16) (c : Nat) : List (BitVec 8) :=

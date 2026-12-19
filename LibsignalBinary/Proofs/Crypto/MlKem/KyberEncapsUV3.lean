@@ -127,6 +127,25 @@ private theorem readReg64_x10 (r : MachineRegs) :
 private theorem readReg64_x11 (r : MachineRegs) :
     r.readReg64 (Arm64.Reg.fromZRBits 11#5) = r.x11 := rfl
 
+private theorem fast_slice_eq {xs sub : List (BitVec 8)} {start len : Nat}
+    (hlen : AtomSep.Process.fastLenBytes sub = len := by rfl)
+    (hm : (AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs)).isSome = true := by rfl) :
+    sub = (xs.drop start).take len := by
+  cases h : AtomSep.Process.fastMatchBytes sub (AtomSep.Process.fastDropBytes start xs) with
+  | none => simp [h] at hm
+  | some rem =>
+    have hdrop := AtomSep.Process.fastMatchBytes_sound sub h
+    rw [AtomSep.Process.fastDropBytes_eq_drop] at hdrop
+    rw [AtomSep.Process.fastLenBytes_eq_length] at hlen
+    rw [hdrop, ← hlen, List.take_left]
+
+private theorem fast_call26_word {off : Nat}
+    (h : AtomSep.ObjLink.headWord4 (AtomSep.Process.fastDropBytes off kyberEncapsNeonAtom.bytes) &&&
+        0xfc000000#32 = 0x94000000#32 := by rfl) :
+    Arm64.word32OfBytesLE kyberEncapsNeonAtom.bytes off &&& 0xfc000000#32 = 0x94000000#32 := by
+  rw [← AtomSep.ObjLink.headWord4_drop, ← AtomSep.Process.fastDropBytes_eq_drop]
+  exact h
+
 private theorem polyAdd_size_256 (a b : Poly) : (polyAdd a b).size = 256 := by
   simp [polyAdd]
 
@@ -165,6 +184,14 @@ private theorem encVL4PrepAtom_ok :
 private def encVPostPrepBytes : List (BitVec 8) := kyber_slice_bytes%
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
   0xa97c 0x38
+
+private theorem encVPostPrepBytes_eq :
+    encVPostPrepBytes = (kyberEncapsNeonAtom.bytes.drop 0xa97c).take 0x38 :=
+  fast_slice_eq
+
+private theorem hw_a978 :
+    Arm64.word32OfBytesLE kyberEncapsNeonAtom.bytes 0xa978 &&& 0xfc000000#32 = 0x94000000#32 :=
+  fast_call26_word
 
 private def encSer5PrepAtom : CodeAtom :=
   { id := { unit := "mlkem_kyber1024_seg", idx := 5334 }
@@ -317,7 +344,7 @@ private theorem step_enc_vpost_prep {onExit : ProcessOutcome → Prop} {pl : Lin
         ptsToU128 (spF + 0x990#64) .full (dup8x16 3329#16) ∗ R) post := by
   dsimp only [ptsToU128]
   cases rb; rename_i simd; cases simd; dsimp only at hrsp hx19 hcont ⊢; cases hrsp; cases hx19
-  refine enter_enc_subAtom 5333 0xa97c 0x38 encVPostPrepBytes ?_
+  refine enter_enc_subAtom 5333 0xa97c 0x38 encVPostPrepBytes ?_ (hbs := encVPostPrepBytes_eq)
   ntt768_chunk_steps to 0x38
   refine exit_enc_subAtom 5333 0xa97c 0x38 0xa9b4 encVPostPrepBytes rfl ?_
   refine bind_regs_at fun rbOut hrbOut => ?_
@@ -670,6 +697,7 @@ theorem step_enc_v_and_ser5 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     (step_memcpy_simd_call hpl 0xa978 0xa97c 512 rb6 hsp_al hsp6 hx0_6 hx1_6 hx2_6
       (by decide) (by decide) (poly16Bytes_length inv)
       (spF_off_bnd hsp_va 0x78e0 512) (spF_off_bnd hsp_va 0x68c0 512)
+      (hw0 := hw_a978)
       (hcont := fun rb7 hcs7 _ _ => ?_))
   have hsp7 : rb7.sp = rb.sp := hcs7.sp_eq.trans hsp6
   have hx19_7 : rb7.x19 = rb.sp + 0x78e0#64 := hcs7.x19_eq.trans hx19_6

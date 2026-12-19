@@ -596,14 +596,15 @@ theorem cliRunElf_of_partialFinalChunk_exited
     {elf : ElfImage} {addrs : CliElfAddrs}
     {fs : ElfFullSpecPlaced} {realInp : Inputs} {fastInp : ProcessInputs}
     {storageAddr? : Option (BitVec 64)} {k : Nat} {src : MkPartialCkpt}
-    {code : BitVec 64} {realStdout fastStdout : List (BitVec 8)}
+    {code : BitVec 64} {exitCode : Nat} {realStdout fastStdout : List (BitVec 8)}
     {outFiles : List (String × List (BitVec 8))}
     (hv : ElfFullValidElf addrs elf fs) (hinp : cliProcessInputs realInp = fastInp)
     (hstd : realStdout = fastStdout)
     (hreach : ElfPartialExecReachable fs fastInp storageAddr? src)
-    (hok : checkPartialFinalExited fs fastInp k src code fastStdout outFiles = true) :
-    cliRunElf elf addrs realInp = some (.exited (code.toNat % 256) realStdout (filesOf outFiles)) := by
-  subst hinp hstd
+    (hok : checkPartialFinalExited fs fastInp k src code fastStdout outFiles = true)
+    (hcode : code.toNat % 256 = exitCode := by rfl) :
+    cliRunElf elf addrs realInp = some (.exited exitCode realStdout (filesOf outFiles)) := by
+  subst hinp hstd hcode
   exact cliRunElf_of_partialFinal_aux hv hreach partialExecInv_step_fastChunk
     (fun h => let ⟨_, ht, hp⟩ := checkCliPartialExited_sound h; ⟨ht, hp⟩) hok
 
@@ -636,14 +637,15 @@ theorem cliRunElf_of_partialFinalExact_exited
     {elf : ElfImage} {addrs : CliElfAddrs}
     {fs : ElfFullSpecPlaced} {realInp : Inputs} {fastInp : ProcessInputs}
     {storageAddr? : Option (BitVec 64)} {n : Nat} {src : MkPartialCkpt}
-    {code : BitVec 64} {realStdout fastStdout : List (BitVec 8)}
+    {code : BitVec 64} {exitCode : Nat} {realStdout fastStdout : List (BitVec 8)}
     {outFiles : List (String × List (BitVec 8))}
     (hv : ElfFullValidElf addrs elf fs) (hinp : cliProcessInputs realInp = fastInp)
     (hstd : realStdout = fastStdout)
     (hreach : ElfPartialExecReachable fs fastInp storageAddr? src)
-    (hok : checkPartialFinalExactExited fs fastInp n src code fastStdout outFiles = true) :
-    cliRunElf elf addrs realInp = some (.exited (code.toNat % 256) realStdout (filesOf outFiles)) := by
-  subst hinp hstd
+    (hok : checkPartialFinalExactExited fs fastInp n src code fastStdout outFiles = true)
+    (hcode : code.toNat % 256 = exitCode := by rfl) :
+    cliRunElf elf addrs realInp = some (.exited exitCode realStdout (filesOf outFiles)) := by
+  subst hinp hstd hcode
   exact cliRunElf_of_partialFinal_aux hv hreach partialExecInv_step_fastExact
     (fun h => let ⟨_, ht, hp⟩ := checkCliPartialExited_sound h; ⟨ht, hp⟩) hok
 

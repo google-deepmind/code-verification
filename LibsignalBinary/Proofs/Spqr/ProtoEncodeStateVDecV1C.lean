@@ -22,6 +22,7 @@ import LibsignalBinary.Proofs.SpqrV1.ProtoRepr.Defs
 import LibsignalBinary.Proofs.Spqr.Defs
 import LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf
 import LibsignalBinary.Proofs.Spqr.ProtoEncodeV2Defs
+meta import Lean
 
 /-!
 # SPQR v1.6.0 `PqRatchetState::encode_to_vec` VDec V2 `V1State` Arms & Switch (`ProtoEncodeStateVDecV1C`)
@@ -102,6 +103,235 @@ open LibsignalBinary.Proofs.Spqr.ProtoEncodeStateVDecBase (
   b128_polyDec_ok b220_polyDec_ok b261_polyDec_ok b285_polyEnc_ok b286_polyEnc_ok
 )
 open VDec.IR (Val)
+
+private meta def isNatLikeType (ty : Lean.Expr) : Bool :=
+  let h := ty.cleanupAnnotations.getAppFn
+  h.isConstOf ``Nat || h.isConstOf ``Int || h.isConstOf ``Fin || h.isConstOf ``BitVec
+
+private meta partial def isArithProp (ty : Lean.Expr) : Bool :=
+  let ty := ty.cleanupAnnotations
+  let h := ty.getAppFn
+  if h.isConstOf ``Eq || h.isConstOf ``Ne || h.isConstOf ``LE.le ||
+     h.isConstOf ``LT.lt || h.isConstOf ``GE.ge || h.isConstOf ``GT.gt then
+    let args := ty.getAppArgs
+    args.size >= 1 && isNatLikeType args[0]!
+  else if h.isConstOf ``Not then
+    let args := ty.getAppArgs
+    args.size == 1 && isArithProp args[0]!
+  else if h.isConstOf ``And || h.isConstOf ``Or then
+    let args := ty.getAppArgs
+    args.size == 2 && (isArithProp args[0]! || isArithProp args[1]!)
+  else false
+
+private meta def fvarsOverlap (a b : Lean.FVarIdSet) : Bool :=
+  a.any fun fv => b.contains fv
+
+private meta def pmOmegaCore (g : Lean.MVarId) : Lean.MetaM Unit := do
+  if (← Lean.Meta.withReducibleAndInstances do
+      let saved ← Lean.saveState
+      try g.assumption; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  if (← Lean.Meta.withReducible do
+      let saved ← Lean.saveState
+      try g.refl; return true
+      catch _ => Lean.restoreState saved; return false) then
+    return
+  let isFalseGoal := (← Lean.instantiateMVars (← g.getType)).cleanupAnnotations.isConstOf ``False
+  let g ← if isFalseGoal then pure g else do
+    let some g' ← g.falseOrByContra | return
+    pure g'
+  g.withContext do
+    let type ← g.getType
+    let lctx ← Lean.getLCtx
+    let tryFacts (facts : List Lean.Expr) : Lean.MetaM Bool := do
+      let saved ← Lean.saveState
+      try
+        let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+        Lean.Elab.Tactic.Omega.omega facts g'.mvarId! {}
+        let prf ← Lean.instantiateMVars g'
+        g.assign prf
+        return true
+      catch _ =>
+        Lean.restoreState saved
+        return false
+    let mut negFVar? : Option Lean.FVarId := none
+    if !isFalseGoal then
+      for decl in lctx do
+        if decl.isImplementationDetail then continue
+        negFVar? := some decl.fvarId
+    let mut cands : Array (Lean.Expr × Lean.FVarIdSet) := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if some decl.fvarId == negFVar? then continue
+      let ty := decl.type
+      if !isArithProp ty then continue
+      let ty ← if ty.hasMVar then Lean.instantiateMVars ty else pure ty
+      let fvs := (Lean.collectFVars {} ty).fvarSet
+      cands := cands.push (decl.toExpr, fvs)
+    if let some negFVar := negFVar? then
+      let negExpr := Lean.mkFVar negFVar
+      let negTy ← Lean.instantiateMVars (← Lean.Meta.inferType negExpr)
+      let seed0 := (Lean.collectFVars {} negTy).fvarSet
+      if seed0.isEmpty && (← tryFacts [negExpr]) then return
+      let mut t1 : Array Lean.Expr := #[negExpr]
+      for (e, fvs) in cands do
+        if fvarsOverlap fvs seed0 then
+          t1 := t1.push e
+      if (← tryFacts t1.toList) then return
+      if cands.size + 1 > t1.size then
+        if (← tryFacts ((#[negExpr] ++ cands.map (·.1)).toList)) then return
+    else
+      if cands.size > 0 && (← tryFacts (cands.map (·.1)).toList) then return
+    let allHyps := (← Lean.getLocalHyps).toList
+    let g' ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar type
+    Lean.Elab.Tactic.Omega.omega allHyps g'.mvarId! {}
+    let prf ← Lean.instantiateMVars g'
+    g.assign prf
+
+local elab "pm_omega" : tactic => Lean.Elab.Tactic.liftMetaFinishingTactic pmOmegaCore
+
+private theorem v1c_stk_le {stk aSN : Nat} (h : stk ≤ 176 := by decide) : stk ≤ max 176 aSN :=
+  Nat.le_trans h (Nat.le_max_left _ _)
+private theorem v1c_len_eq_zero {len c : Nat} (hle : len ≤ c) (hc : c < 2 ^ 63)
+    (hv0 : (BitVec.ofNat 64 len == 0#64) = true) : len = 0 := by
+  have ht := congrArg BitVec.toNat (beq_iff_eq.mp hv0); simp only [BitVec.toNat_ofNat] at ht; omega
+private theorem v1c_cap_pos {A B C : Nat} (h : A + 1 + B ≤ C) : 0 < C := by omega
+private theorem v1c_a1_le {A B C : Nat} (h : A + 1 + B ≤ C) : A + 1 ≤ C := by omega
+private theorem v1c_a_lt {A B C : Nat} (h : A + 1 + B ≤ C) : A < C := by omega
+private theorem v1c_b_cap_pos {A V X C : Nat} (h : A + 1 + V + X ≤ C) : 0 < C := by omega
+private theorem v1c_b_a1_le {A V X C : Nat} (h : A + 1 + V + X ≤ C) : A + 1 ≤ C := by omega
+private theorem v1c_b_a_lt {A V X C : Nat} (h : A + 1 + V + X ≤ C) : A < C := by omega
+private theorem v1c_b_var_le {A V X C : Nat} (h : A + 1 + V + X ≤ C) : A + 1 + V ≤ C := by omega
+private theorem v1c_b_c_nz {X C : Nat} (h1 : X ≤ C) (h2 : X ≠ 0) : C ≠ 0 := by omega
+private theorem v1c_b_src_bnd {p : BitVec 64} {X C : Nat}
+    (h1 : X ≤ C) (h2 : p.toNat + C ≤ 2 ^ 64) : p.toNat + X ≤ 2 ^ 64 := by omega
+
+local macro "v1c_open_vec_push" bufPtr:ident cap:ident hvf:ident curBs:term : tactic =>
+  `(tactic| (
+    pq_sep_rw [spqrByteVecCapOwn_drop_pure $cap $curBs
+      (by (try simp only [List.length_nil, List.length_append, List.length_singleton]); pm_omega)]
+    pq_sep_rw [uninit_split_at $bufPtr (List.length $curBs) 1 $cap
+      (by (try simp only [List.length_nil, List.length_append, List.length_singleton]); pm_omega) ($hvf).2.2.2]
+    pq_enter; pq_steps
+    rw [sub_eq_false_of_lt (by (try simp only [List.length_nil, List.length_append, List.length_singleton]); pm_omega) ($hvf).2.1]
+    refine ⟨Bool.noConfusion, fun _ => ?_⟩))
+
+local macro "v1c_close_vec_byte" curBs:term "," b:term "," hvf:ident : tactic =>
+  `(tactic| (pq_sep_rw [spqrByteVecCapOwn_close_byte $curBs $b $hvf
+    (by (try simp only [List.length_nil, List.length_append, List.length_singleton]); pm_omega)]))
+
+local macro "v1c_call_enc" hfn:term : tactic =>
+  `(tactic| (refine pq_call_encLen (R := ?_) (hsig := rfl) (hstk := v1c_stk_le) (hfn := $hfn) (hent := ?hent) (hnext := ?_) (hpure := ?_); case hent => (sep_frame; exact AtomSep.Entails.rfl)))
+
+local macro "v1c_call_fix" hfn:term : tactic =>
+  `(tactic| (refine pq_call_msgFixed (R := ?_) (hsig := rfl) (hstk := v1c_stk_le) (hfn := $hfn) (hent := ?hent) (hnext := fun _ => ?_) (hpure := ?_); case hent => (sep_frame; exact AtomSep.Entails.rfl)))
+
+local macro "v1c_step_bytes_field" deps:ident m:ident dq:ident ab:ident bufPtr:ident cap:ident hvf:ident hcap63:ident hnil:ident
+    fieldAddr:term "," fieldPtrOff:term "," fieldLenOff:term ","
+    fieldVal:term "," tag32:term "," tagByte:term "," curB:ident "," hcurB_fit:ident ","
+    onZero:tactic "," onNonZero:tactic : tactic =>
+  `(tactic| (
+    have hsplit_v : SpqrByteVecOwn ($m).Block ($fieldAddr) $dq ($fieldVal) =
+        (∃ₛ c, ∃ₛ p, ⌜($fieldAddr).toNat + 24 ≤ 2 ^ 64 ∧ ($fieldVal).length ≤ c ∧ c < 2 ^ 63 ∧ p ≠ 0#64 ∧ p.toNat + c ≤ 2 ^ 64⌝ ∗
+          ptsToU64 ($fieldAddr) $dq (BitVec.ofNat 64 c) ∗
+          ptsToU64 ($fieldPtrOff) $dq p ∗
+          ptsToU64 ($fieldLenOff) $dq (BitVec.ofNat 64 ($fieldVal).length) ∗
+          (if c = 0 then emp else ptsTo p $dq ($fieldVal) ∗
+            if $dq = .full then ptsToUninit (p + BitVec.ofNat 64 ($fieldVal).length) (c - ($fieldVal).length) ∗ ($m).Block p c else emp)) := by
+      unfold SpqrByteVecOwn
+      have ha1 : ($fieldAddr) + 8#64 = $fieldPtrOff := by rw [BitVec.add_assoc]; rfl
+      have ha2 : ($fieldAddr) + 16#64 = $fieldLenOff := by rw [BitVec.add_assoc]; rfl
+      rw [ha1, ha2]
+    rw [hsplit_v]; pq_exists dC; pq_exists dP; pq_pure_left hdP
+    have hrep_v : (ptsToU64 ($fieldAddr) $dq (BitVec.ofNat 64 dC) ∗
+        ptsToU64 ($fieldPtrOff) $dq dP ∗
+        ptsToU64 ($fieldLenOff) $dq (BitVec.ofNat 64 ($fieldVal).length) ∗
+        (if dC = 0 then emp else ptsTo dP $dq ($fieldVal) ∗
+          if $dq = .full then ptsToUninit (dP + BitVec.ofNat 64 ($fieldVal).length) (dC - ($fieldVal).length) ∗ ($m).Block dP dC else emp)) ⊢
+        SpqrByteVecOwn ($m).Block ($fieldAddr) $dq ($fieldVal) := by
+      have ha1 : ($fieldAddr) + 8#64 = $fieldPtrOff := by rw [BitVec.add_assoc]; rfl
+      have ha2 : ($fieldAddr) + 16#64 = $fieldLenOff := by rw [BitVec.add_assoc]; rfl
+      rw [← ha1, ← ha2]; exact pack_byteVec (block := ($m).Block) (dq := $dq) hdP
+    pq_enter; pq_steps; pq_branch_bv hv0
+    · have hlen0 : ($fieldVal).length = 0 := v1c_len_eq_zero hdP.2.1 hdP.2.2.1 hv0
+      have $hnil : ($fieldVal) = [] := List.eq_nil_of_length_eq_zero hlen0
+      pq_sep_rw [hrep_v]; $onZero
+    · have hlen_nz : ($fieldVal).length ≠ 0 := fun h => by rw [h] at hv0; simp at hv0
+      have hbf := encodeBytesField_ne_zero ($tag32) ($fieldVal) hlen_nz
+      rw [show encodeKey ($tag32) .lengthDelimited = [$tagByte] by decide] at hbf
+      have hbf_len : ($curB).length + 1 + (encodeVarint (BitVec.ofNat 64 ($fieldVal).length)).length + ($fieldVal).length ≤ $cap := by
+        have htmp := $hcurB_fit; rw [hbf] at htmp
+        simpa only [List.length_append, List.length_singleton, Nat.add_assoc] using htmp
+      have hdC_nz : dC ≠ 0 := v1c_b_c_nz hdP.2.1 hlen_nz
+      have hite_v : (if dC = 0 then emp else ptsTo dP $dq ($fieldVal) ∗
+          if $dq = .full then ptsToUninit (dP + BitVec.ofNat 64 ($fieldVal).length) (dC - ($fieldVal).length) ∗ ($m).Block dP dC else emp) =
+          (ptsTo dP $dq ($fieldVal) ∗
+            if $dq = .full then ptsToUninit (dP + BitVec.ofNat 64 ($fieldVal).length) (dC - ($fieldVal).length) ∗ ($m).Block dP dC else emp) :=
+        ite_eq_right (fun h => absurd h hdC_nz)
+      rw [hite_v]
+      pq_sep_rw [spqrByteVecCapOwn_drop_pure $cap $curB (v1c_b_cap_pos hbf_len)]
+      pq_sep_rw [uninit_split_at $bufPtr (List.length $curB) 1 $cap (v1c_b_a1_le hbf_len) ($hvf).2.2.2]
+      pq_enter; pq_steps
+      rw [sub_eq_false_of_lt (v1c_b_a_lt hbf_len) ($hvf).2.1]
+      refine ⟨Bool.noConfusion, fun _ => ?_⟩
+      pq_enter; pq_steps
+      pq_sep_rw [spqrByteVecCapOwn_close_byte $curB $tagByte $hvf (v1c_b_a1_le hbf_len)]
+      pq_call_var $deps, (BitVec.ofNat 64 ($fieldVal).length), ($ab 0 + 12#64), $bufPtr, $cap, ($curB ++ [$tagByte])
+      · set curNext := ($curB ++ [$tagByte]) ++ encodeVarint (BitVec.ofNat 64 ($fieldVal).length)
+        have hcurNext_len : curNext.length = ($curB).length + 1 + (encodeVarint (BitVec.ofNat 64 ($fieldVal).length)).length := by
+          simp only [curNext, List.length_append, List.length_singleton]
+        have hnext_le : curNext.length + ($fieldVal).length ≤ $cap := hcurNext_len.symm ▸ hbf_len
+        pq_sep_rw [spqrByteVecCapOwn_drop_pure $cap curNext (v1c_b_cap_pos hbf_len)]
+        pq_sep_rw [uninit_split_at $bufPtr curNext.length ($fieldVal).length $cap hnext_le ($hvf).2.2.2]
+        pq_steps; rw [sub_hi_false hnext_le $hcap63]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
+        have hlen_bv : (BitVec.ofNat 64 ($fieldVal).length).toNat = ($fieldVal).length := bv64_len_toNat hdP.2.1 hdP.2.2.1
+        pq_sep_rw [show ptsToUninit ($bufPtr + BitVec.ofNat 64 curNext.length) ($fieldVal).length ⊢
+          ptsToUninit ($bufPtr + BitVec.ofNat 64 curNext.length) (BitVec.ofNat 64 ($fieldVal).length).toNat
+          from by rw [hlen_bv]; exact Entails.rfl]
+        pq_enter; pq_steps; pq_call_cpy $deps, ($fieldVal)
+        · pq_steps; pq_sep_rw [spqrByteVecCapOwn_close_slice curNext ($fieldVal) (v1c_b_cap_pos hbf_len) $hvf hnext_le]
+          have hrep_v' : (ptsToU64 ($fieldAddr) $dq (BitVec.ofNat 64 dC) ∗ ptsToU64 ($fieldPtrOff) $dq dP ∗
+              ptsToU64 ($fieldLenOff) $dq (BitVec.ofNat 64 ($fieldVal).length) ∗
+              (ptsTo dP $dq ($fieldVal) ∗
+                if $dq = .full then ptsToUninit (dP + BitVec.ofNat 64 ($fieldVal).length) (dC - ($fieldVal).length) ∗ ($m).Block dP dC else emp)) ⊢
+              SpqrByteVecOwn ($m).Block ($fieldAddr) $dq ($fieldVal) := by rw [← hite_v]; exact hrep_v
+          pq_sep_rw [hrep_v']
+          have hnext_eq : curNext ++ ($fieldVal) = $curB ++ encodeBytesField ($tag32) ($fieldVal) := by
+            rw [hbf]; simp only [curNext, List.append_assoc]
+          rw [hnext_eq]; $onNonZero
+        · exact ⟨hlen_bv.symm, bv64_dst_bound (Nat.pos_of_ne_zero hlen_nz) hnext_le $hcap63 ($hvf).2.2.2,
+            by rw [hlen_bv]; exact v1c_b_src_bnd hdP.2.1 hdP.2.2.2.2⟩
+      · exact ⟨rfl, rfl, by simp only [List.length_append, List.length_singleton]; exact v1c_b_var_le hbf_len⟩))
+
+local macro "v1c_step_u64_field" deps:ident ab:ident bufPtr:ident cap:ident hvf:ident
+    tag32:term "," tagByte:term "," val:term "," curBase:ident ","
+    rwPrev:tactic "," hFit:term "," hCont:ident : tactic =>
+  `(tactic| (
+    pq_steps; pq_branch_bv hf0
+    · have hz : ($val) = 0#64 := beq_iff_eq.mp hf0
+      exact pq_conseq (by sep_perm)
+        ($hCont $curBase (by $rwPrev; rw [hz, encodeUint64Field_zero, List.append_nil]))
+    · have hne : ($val) ≠ 0#64 := fun h => by rw [h] at hf0; simp at hf0
+      have hfeq : encodeUint64Field ($tag32) ($val) = [$tagByte] ++ encodeVarint ($val) := by
+        rw [encodeUint64Field_ne_zero ($tag32) ($val) hne,
+          show encodeKey ($tag32) .varint = [$tagByte] by decide]
+      have hflen : ($curBase).length + 1 + (encodeVarint ($val)).length ≤ $cap := by
+        have hfe := $hFit; rw [hfeq] at hfe
+        simpa only [List.length_append, List.length_singleton, Nat.add_assoc] using hfe
+      pq_sep_rw [spqrByteVecCapOwn_drop_pure $cap $curBase (v1c_cap_pos hflen)]
+      pq_sep_rw [uninit_split_at $bufPtr (List.length $curBase) 1 $cap (v1c_a1_le hflen) ($hvf).2.2.2]
+      pq_enter; pq_steps
+      rw [sub_eq_false_of_lt (v1c_a_lt hflen) ($hvf).2.1]
+      refine ⟨Bool.noConfusion, fun _ => ?_⟩
+      pq_enter; pq_steps
+      pq_sep_rw [spqrByteVecCapOwn_close_byte $curBase $tagByte $hvf (v1c_a1_le hflen)]
+      pq_call_var $deps, ($val), ($ab 0 + 12#64), $bufPtr, $cap, ($curBase ++ [$tagByte])
+      · pq_steps
+        exact pq_conseq (by sep_perm)
+          ($hCont (($curBase ++ [$tagByte]) ++ encodeVarint ($val))
+            (by $rwPrev; rw [hfeq, List.append_assoc]))
+      · exact ⟨rfl, rfl, by simp only [List.length_append, List.length_singleton]; exact hflen⟩))
 
 /-! ## 1. Thin Option-Niche Peek Wrappers -/
 
@@ -238,9 +468,9 @@ local macro "v1_poly_pair_body"
               OptPolyEncoderPBOwn ($m).Block ($selfPtr + $encOff) $dq $sendFld ∗ $Frame))
           (by sep_perm) (b128_polyDec_ok $deps ?_ ?_)
         · have hle : ($cur1).length + ($chEnc $v).length ≤ $cap := by
-            rw [$hcur1_len:term, ← $hch_len_eq]; omega
+            rw [$hcur1_len:term, ← $hch_len_eq]; pm_omega
           rw [$hraw:term, hdec] at hle
-          simp only [cur2, encodeOptMessage, List.length_append] at hle ⊢; omega
+          simp only [cur2, encodeOptMessage, List.length_append] at hle ⊢; pm_omega
         have heq_bs : (cur2 ++ encodeOptMessage PolynomialEncoder.encodeRaw 2#32 $sendFld) ++
             encodeMessage PolynomialDecoder.encodeRaw 3#32 d =
             $curBs ++ encodeMessage $chEnc $chTag $v := by
@@ -273,15 +503,15 @@ local macro "v1_poly_pair_body"
       rw [heqEnc]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
       rw [henc] at hencRep; pq_sep_rw [hencRep]; dsimp only [OptPolyEncoderPBOwn]
       pq_enter
-      pq_call_fix (($deps).fnSpec_polyEnc ($selfPtr + $encOff) ($ab 0 + 12#64) $bufPtr e $cap cur2)
+      v1c_call_fix (($deps).fnSpec_polyEnc ($selfPtr + $encOff) ($ab 0 + 12#64) $bufPtr e $cap cur2)
       · pq_steps
         rw [henc] at hDecBlk; dsimp only [encodeOptMessage, OptPolyEncoderPBOwn] at hDecBlk
         exact pq_conseq (by sep_perm) hDecBlk
       · exact ⟨rfl, rfl, by
           have : ($cur1).length + ($chEnc $v).length ≤ $cap := by
-            rw [$hcur1_len:term, ← $hch_len_eq]; omega
+            rw [$hcur1_len:term, ← $hch_len_eq]; pm_omega
           rw [$hraw:term, henc] at this
-          simp only [cur2, encodeOptMessage, List.length_append] at this ⊢; omega⟩))
+          simp only [cur2, encodeOptMessage, List.length_append] at this ⊢; pm_omega⟩))
 
 /-- Shared `v.uc` inlined header (`0x0a` + `encLen` + `varint` -> `curU` + `huc_fit`). -/
 local macro "v1_inl_uc_open"
@@ -301,10 +531,10 @@ local macro "v1_inl_uc_open"
       simp only [$ucLen:term, $huc:term, encodeOptMessage]
       exact encodeMessage_length $ucEnc 1#32 $u ⟨by decide, by decide⟩
     dsimp only [$ucOptOwn:term]
-    open_vec_push $bufPtr $cap $hvf $cur1
+    v1c_open_vec_push $bufPtr $cap $hvf $cur1
     pq_enter; pq_steps
-    close_vec_byte $cur1, 0x0a#8, $hvf
-    pq_call_enc (($deps).$ucEncFn ($selfPtr + $ucOff) $u)
+    v1c_close_vec_byte $cur1, 0x0a#8, $hvf
+    v1c_call_enc (($deps).$ucEncFn ($selfPtr + $ucOff) $u)
     · pq_steps
       pq_call_var $deps, (BitVec.ofNat 64 ($ucLenFn $u)),
         ($ab 0 + 12#64), $bufPtr, $cap, ($cur1 ++ [0x0a#8])
@@ -317,11 +547,11 @@ local macro "v1_inl_uc_open"
         have $huc_fit : ($cur1 ++ encodeMessage $ucEnc 1#32 $u).length ≤ $cap := by
           (rw [List.length_append,
             show (encodeMessage $ucEnc 1#32 $u).length = $ucLen by
-              simp [$ucLen:term, $huc:term, encodeOptMessage]]; omega)
+              simp [$ucLen:term, $huc:term, encodeOptMessage]]; pm_omega)
         $body
       · exact ⟨rfl, rfl, by
-          simp only [List.length_append, List.length_singleton, encodeVarint_length_eq]; omega⟩
-    · exact ⟨rfl, by omega⟩))
+          simp only [List.length_append, List.length_singleton, encodeVarint_length_eq]; pm_omega⟩
+    · exact ⟨rfl, by pm_omega⟩))
 
 /-! ## 3. Non-1-Poly Arms (`keysUnsampled`, `headerSent`, `ct1Sampled`) -/
 
@@ -358,21 +588,21 @@ private theorem arm_keysUnsampled_ok {onExit : ProcessOutcome → Prop} {pl : Li
     rw [henc0] at hfit hk
     have hfit2 : curBs.length + 2 ≤ cap := by simpa using hfit
     refine wp_pull_ex fun tail => wp_pull_pure fun hp => ?_
-    open_vec_push bufPtr cap hvf curBs
+    v1c_open_vec_push bufPtr cap hvf curBs
     pq_enter; pq_steps
     rw [show ConditionHolds .NE (addPState nicheMinus2Word 2#64) = false by decide]
     refine ⟨Bool.noConfusion, fun _ => ?_⟩
-    close_vec_byte curBs, 0x0a#8, hvf
-    pq_sep_rw [spqrByteVecCapOwn_drop_pure cap (curBs ++ [0x0a#8]) (by omega)]
+    v1c_close_vec_byte curBs, 0x0a#8, hvf
+    pq_sep_rw [spqrByteVecCapOwn_drop_pure cap (curBs ++ [0x0a#8]) (by pm_omega)]
     pq_sep_rw [uninit_split_at bufPtr (curBs ++ [0x0a#8]).length 1 cap
-      (by simp only [List.length_append, List.length_singleton]; omega) hvf.2.2.2]
+      (by simp only [List.length_append, List.length_singleton]; pm_omega) hvf.2.2.2]
     pq_enter; pq_steps
     have h1eq : BitVec.ofNat 64 curBs.length + 1#64 = BitVec.ofNat 64 (curBs ++ [0x0a#8]).length := by
       simp only [List.length_append, List.length_singleton]; exact ofNat_add_eq curBs.length 1
-    rw [h1eq, sub_eq_false_of_lt (by simp only [List.length_append, List.length_singleton]; omega) hvf.2.1]
+    rw [h1eq, sub_eq_false_of_lt (by simp only [List.length_append, List.length_singleton]; pm_omega) hvf.2.1]
     refine ⟨Bool.noConfusion, fun _ => ?_⟩
     pq_enter; pq_steps
-    close_vec_byte (curBs ++ [0x0a#8]), 0x00#8, hvf
+    v1c_close_vec_byte (curBs ++ [0x0a#8]), 0x00#8, hvf
     pq_sep_rw [show (ptsToU64 (selfPtr + 0x88#64) dq nicheMinus2Word ∗
         ptsTo ((selfPtr + 0x88#64) + 8#64) dq tail) ⊢
         ∃ₛ x, ⌜(selfPtr + 0x88#64).toNat + 56 ≤ 2 ^ 64 ∧ x.length = 48⌝ ∗
@@ -395,10 +625,10 @@ private theorem arm_keysUnsampled_ok {onExit : ProcessOutcome → Prop} {pl : Li
     refine wp_pull_pure fun hup => ?_
     refine wp_peek_optAuth (selfPtr + 0x88#64) dq u.auth (by sep_frame; exact Entails.rfl)
       fun w0 arest heq1 _ hne2 harep => ?_
-    open_vec_push bufPtr cap hvf curBs
+    v1c_open_vec_push bufPtr cap hvf curBs
     pq_enter; pq_steps
     rw [hne2]; refine ⟨fun _ => ?_, Bool.noConfusion⟩
-    close_vec_byte curBs, 0x0a#8, hvf
+    v1c_close_vec_byte curBs, 0x0a#8, hvf
     have hrepackU : (ptsToU64 (selfPtr + 0x88#64) dq w0 ∗ arest ∗
         ptsToU64 ((selfPtr + 0x88#64) + 0x30#64) dq u.epoch) ⊢
         UnchunkedKeysUnsampledPBOwn m.Block (selfPtr + 0x88#64) dq u := by
@@ -407,9 +637,9 @@ private theorem arm_keysUnsampled_ok {onExit : ProcessOutcome → Prop} {pl : Li
         (Entails.trans (by sep_perm : _ ⊢ (ptsToU64 (selfPtr + 0x88#64) dq w0 ∗ arest) ∗ _)
           (sepConj_mono_left _ harep))
     pq_sep_rw [hrepackU]; pq_enter
-    pq_call_enc (deps.fnSpec_encLen_15 (selfPtr + 0x88#64) u)
+    v1c_call_enc (deps.fnSpec_encLen_15 (selfPtr + 0x88#64) u)
     · pq_steps
-      rw [hw_varint_vdec, ls_msg_wrap (by omega)]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
+      rw [hw_varint_vdec, ls_msg_wrap (by pm_omega)]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
       rw [msg_wrap_eq, ← hraw_len]; pq_enter
       pq_call_var deps, (BitVec.ofNat 64 (V1State.Chunked.KeysUnsampled.encodeRaw v).length),
         (ab 0 + 12#64), bufPtr, cap, (curBs ++ [0x0a#8])
@@ -418,11 +648,11 @@ private theorem arm_keysUnsampled_ok {onExit : ProcessOutcome → Prop} {pl : Li
         have hcur1_len : cur1.length = curBs.length + 1 +
             varintLen (BitVec.ofNat 64 (V1State.Chunked.KeysUnsampled.encodeRaw v).length) := by
           simp only [cur1, List.length_append, List.length_singleton, encodeVarint_length_eq]
-        pq_sep_rw [spqrByteVecCapOwn_drop_pure cap cur1 (by omega)]
-        pq_sep_rw [uninit_split_at bufPtr cur1.length 1 cap (by omega) hvf.2.2.2]
-        pq_steps; rw [sub_eq_false_of_lt (by omega) hcap63]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
-        pq_enter; pq_steps; close_vec_byte cur1, 0x0a#8, hvf
-        pq_call_enc (deps.fnSpec_encLen_15 (selfPtr + 0x88#64) u)
+        pq_sep_rw [spqrByteVecCapOwn_drop_pure cap cur1 (by pm_omega)]
+        pq_sep_rw [uninit_split_at bufPtr cur1.length 1 cap (by pm_omega) hvf.2.2.2]
+        pq_steps; rw [sub_eq_false_of_lt (by pm_omega) hcap63]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
+        pq_enter; pq_steps; v1c_close_vec_byte cur1, 0x0a#8, hvf
+        v1c_call_enc (deps.fnSpec_encLen_15 (selfPtr + 0x88#64) u)
         · pq_steps
           pq_call_var deps, (BitVec.ofNat 64 (V1State.Unchunked.KeysUnsampled.encodedLen u)),
             (ab 0 + 12#64), bufPtr, cap, (cur1 ++ [0x0a#8])
@@ -470,7 +700,7 @@ private theorem arm_keysUnsampled_ok {onExit : ProcessOutcome → Prop} {pl : Li
                 rw [hauth] at heq1 hfull_eq; dsimp only [Option.isNone] at heq1
                 rw [heq1]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
                 dsimp only [OptProtoAuthenticatorOwn]; pq_enter
-                pq_call_fix (deps.fnSpec_auth (selfPtr + 0x88#64) (ab 0 + 12#64) bufPtr a cap cur3)
+                v1c_call_fix (deps.fnSpec_auth (selfPtr + 0x88#64) (ab 0 + 12#64) bufPtr a cap cur3)
                 · pq_steps
                   rw [show cur3 ++ encodeMessage ProtoAuthenticator.encodeRaw 2#32 a =
                       curBs ++ encodeMessage V1State.Chunked.KeysUnsampled.encodeRaw 1#32 v by
@@ -479,18 +709,18 @@ private theorem arm_keysUnsampled_ok {onExit : ProcessOutcome → Prop} {pl : Li
                   pq_sep_rw [hrep_fin]; exact pq_conseq (by sep_perm) hk
                 · exact ⟨rfl, rfl, by
                     have : (curBs ++ encodeMessage V1State.Chunked.KeysUnsampled.encodeRaw 1#32 v).length ≤ cap := by
-                      rw [List.length_append]; omega
+                      rw [List.length_append]; pm_omega
                     rw [hfull_eq, ← hcur3] at this
-                    simp only [encodeOptMessage, List.length_append] at this; omega⟩
+                    simp only [encodeOptMessage, List.length_append] at this; pm_omega⟩
             have hfitEp : cur2.length + (encodeUint64Field 1#32 u.epoch).length ≤ cap := by
               have : (curBs ++ encodeMessage V1State.Chunked.KeysUnsampled.encodeRaw 1#32 v).length ≤ cap := by
-                rw [List.length_append]; omega
-              rw [hfull_eq] at this; simp only [List.length_append] at this; omega
-            step_u64_field deps ab bufPtr cap hvf 1#32, 0x08#8, u.epoch, cur2, skip, hfitEp, h152
-          · exact ⟨rfl, rfl, by simp only [List.length_append, List.length_singleton, encodeVarint_length_eq]; omega⟩
-        · exact ⟨rfl, by omega⟩
-      · exact ⟨rfl, rfl, by simp only [List.length_append, List.length_singleton, encodeVarint_length_eq]; omega⟩
-    · exact ⟨rfl, by omega⟩
+                rw [List.length_append]; pm_omega
+              rw [hfull_eq] at this; simp only [List.length_append] at this; pm_omega
+            v1c_step_u64_field deps ab bufPtr cap hvf 1#32, 0x08#8, u.epoch, cur2, skip, hfitEp, h152
+          · exact ⟨rfl, rfl, by simp only [List.length_append, List.length_singleton, encodeVarint_length_eq]; pm_omega⟩
+        · exact ⟨rfl, by pm_omega⟩
+      · exact ⟨rfl, rfl, by simp only [List.length_append, List.length_singleton, encodeVarint_length_eq]; pm_omega⟩
+    · exact ⟨rfl, by pm_omega⟩
 
 private theorem arm_headerSent_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {m : MallocngIface onExit pl} {ctx : SepProp} [SepPersistent ctx]
@@ -521,9 +751,9 @@ private theorem arm_headerSent_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
   have hch_len_eq : (V1State.Chunked.HeaderSent.encodeRaw v).length =
       V1State.Chunked.HeaderSent.encodedLen v := rfl
   have hcap63 := hvf.2.1
-  open_vec_push bufPtr cap hvf curBs; pq_enter; pq_steps
-  close_vec_byte curBs, 0x1a#8, hvf
-  pq_call_enc (deps.fnSpec_encLen_24 (selfPtr + 0x88#64) v)
+  v1c_open_vec_push bufPtr cap hvf curBs; pq_enter; pq_steps
+  v1c_close_vec_byte curBs, 0x1a#8, hvf
+  v1c_call_enc (deps.fnSpec_encLen_24 (selfPtr + 0x88#64) v)
   · pq_steps
     pq_call_var deps, (BitVec.ofNat 64 (V1State.Chunked.HeaderSent.encodedLen v)),
       (ab 0 + 12#64), bufPtr, cap, (curBs ++ [0x1a#8])
@@ -563,8 +793,8 @@ private theorem arm_headerSent_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
         dsimp only [OptUnchunkedEkSentPBOwn, UnchunkedEkSentPBOwn]; pq_pure_left hpU
         have huc_fit : cur1.length + (encodeMessage V1State.Unchunked.EkSent.encodeRaw 1#32 u).length ≤ cap := by
           have : cur1.length + (V1State.Chunked.HeaderSent.encodeRaw v).length ≤ cap := by
-            rw [hcur1_len, ← hch_len_eq]; omega
-          rw [hraw, huc] at this; simp only [encodeOptMessage, List.length_append] at this; omega
+            rw [hcur1_len, ← hch_len_eq]; pm_omega
+          rw [hraw, huc] at this; simp only [encodeOptMessage, List.length_append] at this; pm_omega
         have hu_mlen := encodeMessage_length V1State.Unchunked.EkSent.encodeRaw 1#32 u ⟨by decide, by decide⟩
         have hu_len_eq : (V1State.Unchunked.EkSent.encodeRaw u).length = V1State.Unchunked.EkSent.encodedLen u := rfl
         have hu_enc : V1State.Unchunked.EkSent.encodeRaw u =
@@ -577,8 +807,8 @@ private theorem arm_headerSent_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
             OptProtoAuthenticatorOwn m.Block ((selfPtr + 0x88#64) + 0x18#64) dq u.auth ∗
             ptsToU64 ((selfPtr + 0x88#64) + 0x48#64) dq u.epoch) ⊢
             UnchunkedEkSentPBOwn m.Block (selfPtr + 0x88#64) dq u from pure_sepConj_intro_left hpU Entails.rfl]
-        open_vec_push bufPtr cap hvf cur1; pq_enter; pq_steps; close_vec_byte cur1, 0x0a#8, hvf
-        pq_call_enc (deps.fnSpec_encLen_25 (selfPtr + 0x88#64) u)
+        v1c_open_vec_push bufPtr cap hvf cur1; pq_enter; pq_steps; v1c_close_vec_byte cur1, 0x0a#8, hvf
+        v1c_call_enc (deps.fnSpec_encLen_25 (selfPtr + 0x88#64) u)
         · pq_steps
           pq_call_var deps, (BitVec.ofNat 64 (V1State.Unchunked.EkSent.encodedLen u)),
             (ab 0 + 12#64), bufPtr, cap, (cur1 ++ [0x0a#8])
@@ -618,9 +848,9 @@ private theorem arm_headerSent_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
               intro curB hcurB
               have hfitB : curB.length + (encodeBytesField 3#32 u.dk).length ≤ cap := by
                 have : (cur1 ++ encodeMessage V1State.Unchunked.EkSent.encodeRaw 1#32 u).length ≤ cap := by
-                  rw [List.length_append]; omega
+                  rw [List.length_append]; pm_omega
                 rw [huc_msg_eq, ← hcurB, List.length_append] at this; exact this
-              step_bytes_field deps m dq ab bufPtr cap hvf hcap63 hnil
+              v1c_step_bytes_field deps m dq ab bufPtr cap hvf hcap63 hnil
                 (selfPtr + 0x88#64), (selfPtr + 0x90#64), (selfPtr + 0x98#64),
                 u.dk, 3#32, 0x1a#8, curB, hfitB,
                 (pq_sep_rw [hrepackU_fin]; rw [huc] at hb113; dsimp only [encodeOptMessage] at hb113
@@ -641,8 +871,8 @@ private theorem arm_headerSent_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
               intro curA hcurA
               have hfitA : curA.length + (encodeOptMessage ProtoAuthenticator.encodeRaw 2#32 u.auth).length ≤ cap := by
                 have : (cur1 ++ encodeMessage V1State.Unchunked.EkSent.encodeRaw 1#32 u).length ≤ cap := by
-                  rw [List.length_append]; omega
-                rw [huc_msg_eq, ← hcurA] at this; simp only [List.length_append] at this; omega
+                  rw [List.length_append]; pm_omega
+                rw [huc_msg_eq, ← hcurA] at this; simp only [List.length_append] at this; pm_omega
               step_opt_auth deps dq ab bufPtr cap hauth a (selfPtr + 0xa0#64), u.auth, curA, hfitA,
                 (exact pq_conseq (by sep_perm) (hb109 curA (by rw [hcurA, hauth]; simp [encodeOptMessage]))),
                 (have hnext := hb109 (curA ++ encodeMessage ProtoAuthenticator.encodeRaw 2#32 a) (by rw [hcurA, hauth]; rfl)
@@ -650,15 +880,15 @@ private theorem arm_headerSent_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
                  exact pq_conseq (by sep_perm) hnext)
             have hfitEp : curU.length + (encodeUint64Field 1#32 u.epoch).length ≤ cap := by
               have : (cur1 ++ encodeMessage V1State.Unchunked.EkSent.encodeRaw 1#32 u).length ≤ cap := by
-                rw [List.length_append]; omega
-              rw [huc_msg_eq] at this; simp only [List.length_append] at this; omega
-            step_u64_field deps ab bufPtr cap hvf 1#32, 0x08#8, u.epoch, curU, skip, hfitEp, hb107
+                rw [List.length_append]; pm_omega
+              rw [huc_msg_eq] at this; simp only [List.length_append] at this; pm_omega
+            v1c_step_u64_field deps ab bufPtr cap hvf 1#32, 0x08#8, u.epoch, curU, skip, hfitEp, hb107
           · exact ⟨rfl, rfl, by
-              simp only [List.length_append, List.length_singleton, encodeVarint_length_eq, ← hu_len_eq]; omega⟩
-        · exact ⟨rfl, by omega⟩
+              simp only [List.length_append, List.length_singleton, encodeVarint_length_eq, ← hu_len_eq]; pm_omega⟩
+        · exact ⟨rfl, by pm_omega⟩
     · exact ⟨rfl, rfl, by
-        simp only [List.length_append, List.length_singleton, encodeVarint_length_eq, ← hch_len_eq]; omega⟩
-  · exact ⟨rfl, by rw [← hch_len_eq]; omega⟩
+        simp only [List.length_append, List.length_singleton, encodeVarint_length_eq, ← hch_len_eq]; pm_omega⟩
+  · exact ⟨rfl, by rw [← hch_len_eq]; pm_omega⟩
 
 private theorem arm_ct1Sampled_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {m : MallocngIface onExit pl} {ctx : SepProp} [SepPersistent ctx]
@@ -689,9 +919,9 @@ private theorem arm_ct1Sampled_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
         encodeOptMessage PolynomialDecoder.encodeRaw 3#32 v.receivingEk := rfl
   have hch_len_eq : (V1State.Chunked.Ct1Sampled.encodeRaw v).length =
       V1State.Chunked.Ct1Sampled.encodedLen v := rfl
-  open_vec_push bufPtr cap hvf curBs; pq_enter; pq_steps
-  close_vec_byte curBs, 0x42#8, hvf
-  pq_call_enc (deps.fnSpec_encLen_20 (selfPtr + 0x80#64) v)
+  v1c_open_vec_push bufPtr cap hvf curBs; pq_enter; pq_steps
+  v1c_close_vec_byte curBs, 0x42#8, hvf
+  v1c_call_enc (deps.fnSpec_encLen_20 (selfPtr + 0x80#64) v)
   · pq_steps
     pq_call_var deps, (BitVec.ofNat 64 (V1State.Chunked.Ct1Sampled.encodedLen v)),
       (ab 0 + 12#64), bufPtr, cap, (curBs ++ [0x42#8])
@@ -727,17 +957,17 @@ private theorem arm_ct1Sampled_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
         rw [huc] at heqUc; dsimp only [Option.isNone] at heqUc
         rw [heqUc]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
         dsimp only [OptUnchunkedCt1SentPBOwn]; pq_enter
-        pq_call_fix (deps.fnSpec_ucCt1Sent (selfPtr + 0x80#64) (ab 0 + 12#64) bufPtr u cap cur1)
+        v1c_call_fix (deps.fnSpec_ucCt1Sent (selfPtr + 0x80#64) (ab 0 + 12#64) bufPtr u cap cur1)
         · pq_steps
           rw [huc] at hb124; dsimp only [encodeOptMessage, OptUnchunkedCt1SentPBOwn] at hb124
           exact pq_conseq (by sep_perm) hb124
         · exact ⟨rfl, rfl, by
             have : cur1.length + (V1State.Chunked.Ct1Sampled.encodeRaw v).length ≤ cap := by
-              rw [hcur1_len, ← hch_len_eq]; omega
-            rw [hraw, huc] at this; simp only [encodeOptMessage, List.length_append] at this; omega⟩
+              rw [hcur1_len, ← hch_len_eq]; pm_omega
+            rw [hraw, huc] at this; simp only [encodeOptMessage, List.length_append] at this; pm_omega⟩
     · exact ⟨rfl, rfl, by
-        simp only [List.length_append, List.length_singleton, encodeVarint_length_eq, ← hch_len_eq]; omega⟩
-  · exact ⟨rfl, by rw [← hch_len_eq]; omega⟩
+        simp only [List.length_append, List.length_singleton, encodeVarint_length_eq, ← hch_len_eq]; pm_omega⟩
+  · exact ⟨rfl, by rw [← hch_len_eq]; pm_omega⟩
 
 /-! ## 4. Unified 1-Poly Arms (`3` Direct-UC + `5` Inlined-UC) -/
 
@@ -801,9 +1031,9 @@ local macro "def_v1_one_poly_arm"
       `(tactic| (rw [huc_] at $heqUc:ident; dsimp only [Option.isNone] at $heqUc:ident; rw [$heqUc:term]
                  refine ⟨Bool.noConfusion, fun _ => ?_⟩))
   let wrapTacU ← if isNiche2.getNat == 1 then
-      `(tactic| (rw [hw_varint_vdec, ls_msg_wrap (by omega)]; refine ⟨Bool.noConfusion, fun _ => ?_⟩))
+      `(tactic| (rw [hw_varint_vdec, ls_msg_wrap (by pm_omega)]; refine ⟨Bool.noConfusion, fun _ => ?_⟩))
     else
-      `(tactic| (rw [hw_varint_vdec, hi_msg_wrap (by omega)]; refine ⟨fun _ => ?_, Bool.noConfusion⟩))
+      `(tactic| (rw [hw_varint_vdec, hi_msg_wrap (by pm_omega)]; refine ⟨fun _ => ?_, Bool.noConfusion⟩))
   `(private theorem $armNm {$onExit : ProcessOutcome → Prop} {$pl : LinkPlacement}
         {$m : MallocngIface $onExit $pl} {$ctx : SepProp} [SepPersistent $ctx]
         {$dq : Dfrac} {pa sa $aSN : Nat} ($deps : PqEncDeps $m $ctx $dq pa sa $aSN)
@@ -840,7 +1070,7 @@ local macro "def_v1_one_poly_arm"
       rw [ha_rel]
       refine $ucPeek ($selfPtr + $ucOff) $dq ($v).uc (by sep_frame; exact Entails.rfl) ?_
       $ucIntro
-      open_vec_push $bufPtr $cap $hvf $curBs; pq_enter; pq_steps
+      v1c_open_vec_push $bufPtr $cap $hvf $curBs; pq_enter; pq_steps
       have hbMid :
           PqEncWP (onExit := $onExit) (pl := $pl) $ctx $aSN $ab $post $bMid $midArgs
             ($ucOptOwn ($m).Block ($selfPtr + $ucOff) $dq ($v).uc ∗
@@ -855,7 +1085,7 @@ local macro "def_v1_one_poly_arm"
                 $polyOptOwn ($m).Block ($selfPtr + $polyOff) $dq ($v).$polyFld ∗
                 SpqrByteVecCapOwn ($ab 0 + 12#64) $bufPtr $cap ($curBs ++ [$chTagB]) ∗ $Frame)
               $tailPost := by
-          pq_enter; rw [cs_add_ofNat (by omega)]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
+          pq_enter; rw [cs_add_ofNat (by pm_omega)]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
           rw [ofNat_add_comm_eq, ← hraw_len]; pq_enter
           pq_call_var $deps, (BitVec.ofNat 64 ($chEnc $v).length),
             ($ab 0 + 12#64), $bufPtr, $cap, ($curBs ++ [$chTagB])
@@ -907,7 +1137,7 @@ local macro "def_v1_one_poly_arm"
                 · have hpL : (encodeMessage $polyEnc $polyTag p).length = $polyLen := by
                     simp only [$polyLen:term, hp, encodeOptMessage]
                   have huL : (encodeOptMessage $ucEnc 1#32 ($v).uc).length = $ucLen := rfl
-                  rw [List.length_append, huL, hpL]; omega
+                  rw [List.length_append, huL, hpL]; pm_omega
                 have heq_bs : ($cur1 ++ encodeOptMessage $ucEnc 1#32 ($v).uc) ++
                     encodeMessage $polyEnc $polyTag p =
                     $curBs ++ encodeMessage $chEnc $chTag $v := by
@@ -936,7 +1166,7 @@ local macro "def_v1_one_poly_arm"
               have $huc := huc_
               $ucSomeTac
           · exact ⟨rfl, rfl, by
-              simp only [List.length_append, List.length_singleton, encodeVarint_length_eq]; omega⟩
+              simp only [List.length_append, List.length_singleton, encodeVarint_length_eq]; pm_omega⟩
         pq_enter; pq_steps
         cases hp : ($v).$polyFld with
         | none =>
@@ -954,35 +1184,35 @@ local macro "def_v1_one_poly_arm"
             simp only [$polyLen:term, hp, encodeOptMessage]
             exact encodeMessage_length $polyEnc $polyTag p ⟨by decide, by decide⟩
           pq_enter
-          pq_call_enc (($deps).$polyEncFn ($selfPtr + $polyOff) p)
+          v1c_call_enc (($deps).$polyEncFn ($selfPtr + $polyOff) p)
           · pq_steps
-            rw [hw_varint_vdec, hi_msg_wrap (by omega)]; refine ⟨fun _ => ?_, Bool.noConfusion⟩
+            rw [hw_varint_vdec, hi_msg_wrap (by pm_omega)]; refine ⟨fun _ => ?_, Bool.noConfusion⟩
             rw [msg_wrap_eq, ← hpl_eq]
             rw [hp] at hbSum; dsimp only [$polyOptOwn:term] at hbSum
             exact pq_conseq (by sep_perm) hbSum
-          · exact ⟨rfl, by omega⟩
+          · exact ⟨rfl, by pm_omega⟩
       cases huc_ : ($v).uc with
       | none =>
         $noneBrU
-        close_vec_byte $curBs, $chTagB, $hvf
+        v1c_close_vec_byte $curBs, $chTagB, $hvf
         pq_sep_rw [$hucRep:term]
         have hul0 : $ucLen = 0 := by simp [$ucLen:term, huc_, encodeOptMessage]
         rw [hul0] at hbMid; pq_enter; exact pq_conseq (by sep_perm) hbMid
       | some $u =>
         $someBrU
-        close_vec_byte $curBs, $chTagB, $hvf
+        v1c_close_vec_byte $curBs, $chTagB, $hvf
         rw [huc_] at $hucRep:ident; pq_sep_rw [$hucRep:term]; dsimp only [$ucOptOwn:term]
         have hul_eq : $ucLen = 1 + varintLen (BitVec.ofNat 64 ($ucLenFn $u)) +
             $ucLenFn $u := by
           simp only [$ucLen:term, huc_, encodeOptMessage]
           exact encodeMessage_length $ucEnc 1#32 $u ⟨by decide, by decide⟩
         pq_enter
-        pq_call_enc (($deps).$ucEncFn ($selfPtr + $ucOff) $u)
+        v1c_call_enc (($deps).$ucEncFn ($selfPtr + $ucOff) $u)
         · pq_steps; $wrapTacU
           rw [msg_wrap_eq, ← hul_eq]
           rw [huc_] at hbMid; dsimp only [$ucOptOwn:term] at hbMid
           exact pq_conseq (by sep_perm) hbMid
-        · exact ⟨rfl, by omega⟩)
+        · exact ⟨rfl, by pm_omega⟩)
 
 /-- Direct-call UC encoder body (`fnSpec_ucEkCt1` / `fnSpec_ucCt1Sent`). -/
 local macro "uc_direct_call" ucTy:ident "," ucOptOwn:ident "," ucFn:ident : tactic => do
@@ -994,14 +1224,14 @@ local macro "uc_direct_call" ucTy:ident "," ucOptOwn:ident "," ucFn:ident : tact
   let u := Lean.mkIdent `u; let hbTail := Lean.mkIdent `hbTail
   `(tactic| (
     dsimp only [$ucOptOwn:term]; pq_enter
-    pq_call_fix (($deps).$ucFn ($selfPtr + 0x88#64) ($ab 0 + 12#64) $bufPtr $u $cap $cur1)
+    v1c_call_fix (($deps).$ucFn ($selfPtr + 0x88#64) ($ab 0 + 12#64) $bufPtr $u $cap $cur1)
     · pq_steps
       rw [$huc:term] at $hbTail:ident; dsimp only [encodeOptMessage, $ucOptOwn:term] at $hbTail:ident
       exact pq_conseq (by sep_perm) $hbTail
     · exact ⟨rfl, rfl, by
         have hu_le : (encodeMessage $ucEnc 1#32 $u).length = $ucLen := by
           simp only [$ucLen:term, $huc:term, encodeOptMessage]
-        omega⟩))
+        pm_omega⟩))
 
 /-- Inlined 0-bytes-field UC encoder body (`noHeaderReceived` / `ct2Sampled`). -/
 local macro "uc_inl_0bytes"
@@ -1062,7 +1292,7 @@ local macro "uc_inl_0bytes"
           rw [hauth] at heqAuth; dsimp only [Option.isNone] at heqAuth
           rw [heqAuth]; refine ⟨Bool.noConfusion, fun _ => ?_⟩
           dsimp only [OptProtoAuthenticatorOwn]; pq_enter
-          pq_call_fix (($deps).fnSpec_auth ($selfPtr + $ucOff) ($ab 0 + 12#64) $bufPtr a $cap curA)
+          v1c_call_fix (($deps).fnSpec_auth ($selfPtr + $ucOff) ($ab 0 + 12#64) $bufPtr a $cap curA)
           · pq_steps
             rw [hauth] at hpack_u; dsimp only [OptProtoAuthenticatorOwn] at hpack_u
             pq_sep_rw [hpack_u]
@@ -1071,10 +1301,10 @@ local macro "uc_inl_0bytes"
             exact pq_conseq (by sep_perm) $hbTail
           · exact ⟨rfl, rfl, by
               rw [huc_msg_eq, ← hcurA, hauth] at $huc_fit:ident
-              simp only [encodeOptMessage, List.length_append] at $huc_fit:ident; omega⟩
+              simp only [encodeOptMessage, List.length_append] at $huc_fit:ident; pm_omega⟩
       have hfitEp : ($curU).length + (encodeUint64Field 1#32 ($u).epoch).length ≤ $cap := by
-        rw [huc_msg_eq] at $huc_fit:ident; simp only [List.length_append] at $huc_fit:ident; omega
-      step_u64_field $deps $ab $bufPtr $cap $hvf 1#32, 0x08#8, ($u).epoch, $curU, skip, hfitEp, hbAuth)))
+        rw [huc_msg_eq] at $huc_fit:ident; simp only [List.length_append] at $huc_fit:ident; pm_omega
+      v1c_step_u64_field $deps $ab $bufPtr $cap $hvf 1#32, 0x08#8, ($u).epoch, $curU, skip, hfitEp, hbAuth)))
 
 def_v1_one_poly_arm arm_ekSentCt1Received_ok, 93,
   V1State.Chunked.EkSentCt1Received, ChunkedEkSentCt1ReceivedPBOwn, 5#32, 0x2a#8,
@@ -1188,7 +1418,7 @@ def_v1_one_poly_arm arm_headerReceived_ok, 136,
         intro curB hcurB; dsimp only [uMem] at hpack_u ⊢
         have hfitB : curB.length + (encodeBytesField 3#32 u.hdr).length ≤ cap := by
           rw [huc_msg_eq, ← hcurB, List.length_append] at huc_fit; exact huc_fit
-        step_bytes_field deps m dq ab bufPtr cap hvf hcap63 hnil
+        v1c_step_bytes_field deps m dq ab bufPtr cap hvf hcap63 hnil
           (selfPtr + 0x88#64), (selfPtr + 0x90#64), (selfPtr + 0x98#64),
           u.hdr, 3#32, 0x1a#8, curB, hfitB,
           (pq_sep_rw [hpack_u]; rw [huc] at hbTail; dsimp only [encodeOptMessage] at hbTail
@@ -1204,7 +1434,7 @@ def_v1_one_poly_arm arm_headerReceived_ok, 136,
               SpqrByteVecCapOwn (ab 0 + 12#64) bufPtr cap curA ∗ Frame) tailPost := by
         intro curA hcurA; dsimp only [uMem]
         have hfitA : curA.length + (encodeOptMessage ProtoAuthenticator.encodeRaw 2#32 u.auth).length ≤ cap := by
-          rw [huc_msg_eq, ← hcurA] at huc_fit; simp only [List.length_append] at huc_fit; omega
+          rw [huc_msg_eq, ← hcurA] at huc_fit; simp only [List.length_append] at huc_fit; pm_omega
         step_opt_auth deps dq ab bufPtr cap hauth a (selfPtr + 0xa0#64), u.auth, curA, hfitA,
           (exact pq_conseq (by dsimp only [uMem]; sep_perm)
             (hb255 curA (by rw [hcurA, hauth]; simp [encodeOptMessage]))),
@@ -1212,9 +1442,9 @@ def_v1_one_poly_arm arm_headerReceived_ok, 136,
            dsimp only [uMem] at hnext; rw [hauth] at hnext; dsimp only [OptProtoAuthenticatorOwn] at hnext
            exact pq_conseq (by sep_perm) hnext)
       have hfitEp : curU.length + (encodeUint64Field 1#32 u.epoch).length ≤ cap := by
-        rw [huc_msg_eq] at huc_fit; simp only [List.length_append] at huc_fit; omega
+        rw [huc_msg_eq] at huc_fit; simp only [List.length_append] at huc_fit; pm_omega
       dsimp only [uMem] at hb253
-      step_u64_field deps ab bufPtr cap hvf 1#32, 0x08#8, u.epoch, curU, skip, hfitEp, hb253))
+      v1c_step_u64_field deps ab bufPtr cap hvf 1#32, 0x08#8, u.epoch, curU, skip, hfitEp, hb253))
 
 def_v1_one_poly_arm arm_keysSampled_ok, 129,
   V1State.Chunked.KeysSampled, ChunkedKeysSampledPBOwn, 2#32, 0x12#8,
@@ -1261,7 +1491,7 @@ def_v1_one_poly_arm arm_keysSampled_ok, 129,
         intro curC hcurC; dsimp only [uMem] at hpack_u ⊢
         have hfitC : curC.length + (encodeBytesField 4#32 u.dk).length ≤ cap := by
           rw [huc_msg_eq, ← hcurC, List.length_append] at huc_fit; exact huc_fit
-        step_bytes_field deps m dq ab bufPtr cap hvf hcap63 hnil
+        v1c_step_bytes_field deps m dq ab bufPtr cap hvf hcap63 hnil
           (selfPtr + 0xa0#64), (selfPtr + 0xa8#64), (selfPtr + 0xb0#64),
           u.dk, 4#32, 0x22#8, curC, hfitC,
           (pq_sep_rw [hpack_u]; rw [huc] at hbTail; dsimp only [encodeOptMessage] at hbTail
@@ -1278,8 +1508,8 @@ def_v1_one_poly_arm arm_keysSampled_ok, 129,
               SpqrByteVecCapOwn (ab 0 + 12#64) bufPtr cap curB ∗ Frame) tailPost := by
         intro curB hcurB; dsimp only [uMem]
         have hfitB : curB.length + (encodeBytesField 3#32 u.ek).length ≤ cap := by
-          rw [huc_msg_eq, ← hcurB] at huc_fit; simp only [List.length_append] at huc_fit; omega
-        step_bytes_field deps m dq ab bufPtr cap hvf hcap63 hnil
+          rw [huc_msg_eq, ← hcurB] at huc_fit; simp only [List.length_append] at huc_fit; pm_omega
+        v1c_step_bytes_field deps m dq ab bufPtr cap hvf hcap63 hnil
           (selfPtr + 0x88#64), (selfPtr + 0x90#64), (selfPtr + 0x98#64),
           u.ek, 3#32, 0x1a#8, curB, hfitB,
           (exact pq_conseq (by dsimp only [uMem]; sep_perm)
@@ -1294,7 +1524,7 @@ def_v1_one_poly_arm arm_keysSampled_ok, 129,
               SpqrByteVecCapOwn (ab 0 + 12#64) bufPtr cap curA ∗ Frame) tailPost := by
         intro curA hcurA; dsimp only [uMem]
         have hfitA : curA.length + (encodeOptMessage ProtoAuthenticator.encodeRaw 2#32 u.auth).length ≤ cap := by
-          rw [huc_msg_eq, ← hcurA] at huc_fit; simp only [List.length_append] at huc_fit; omega
+          rw [huc_msg_eq, ← hcurA] at huc_fit; simp only [List.length_append] at huc_fit; pm_omega
         step_opt_auth deps dq ab bufPtr cap hauth a (selfPtr + 0xb8#64), u.auth, curA, hfitA,
           (exact pq_conseq (by dsimp only [uMem]; sep_perm)
             (hb236 curA (by rw [hcurA, hauth]; simp [encodeOptMessage]))),
@@ -1302,9 +1532,9 @@ def_v1_one_poly_arm arm_keysSampled_ok, 129,
            dsimp only [uMem] at hnext; rw [hauth] at hnext; dsimp only [OptProtoAuthenticatorOwn] at hnext
            exact pq_conseq (by sep_perm) hnext)
       have hfitEp : curU.length + (encodeUint64Field 1#32 u.epoch).length ≤ cap := by
-        rw [huc_msg_eq] at huc_fit; simp only [List.length_append] at huc_fit; omega
+        rw [huc_msg_eq] at huc_fit; simp only [List.length_append] at huc_fit; pm_omega
       dsimp only [uMem] at hb234
-      step_u64_field deps ab bufPtr cap hvf 1#32, 0x08#8, u.epoch, curU, skip, hfitEp, hb234))
+      v1c_step_u64_field deps ab bufPtr cap hvf 1#32, 0x08#8, u.epoch, curU, skip, hfitEp, hb234))
 
 def_v1_one_poly_arm arm_ekReceivedCt1Sampled_ok, 143,
   V1State.Chunked.EkReceivedCt1Sampled, ChunkedEkReceivedCt1SampledPBOwn, 9#32, 0x4a#8,
@@ -1354,7 +1584,7 @@ def_v1_one_poly_arm arm_ekReceivedCt1Sampled_ok, 143,
         intro curD hcurD; dsimp only [uMem] at hpack_u ⊢
         have hfitD : curD.length + (encodeBytesField 5#32 u.ct1).length ≤ cap := by
           rw [huc_msg_eq, ← hcurD, List.length_append] at huc_fit; exact huc_fit
-        step_bytes_field deps m dq ab bufPtr cap hvf hcap63 hnil
+        v1c_step_bytes_field deps m dq ab bufPtr cap hvf hcap63 hnil
           (selfPtr + 0xb8#64), (selfPtr + 0xc0#64), (selfPtr + 0xc8#64),
           u.ct1, 5#32, 0x2a#8, curD, hfitD,
           (pq_sep_rw [hpack_u]; rw [huc] at hbTail; dsimp only [encodeOptMessage] at hbTail
@@ -1371,8 +1601,8 @@ def_v1_one_poly_arm arm_ekReceivedCt1Sampled_ok, 143,
               SpqrByteVecCapOwn (ab 0 + 12#64) bufPtr cap curC ∗ Frame) tailPost := by
         intro curC hcurC; dsimp only [uMem]
         have hfitC : curC.length + (encodeBytesField 4#32 u.ek).length ≤ cap := by
-          rw [huc_msg_eq, ← hcurC] at huc_fit; simp only [List.length_append] at huc_fit; omega
-        step_bytes_field deps m dq ab bufPtr cap hvf hcap63 hnil
+          rw [huc_msg_eq, ← hcurC] at huc_fit; simp only [List.length_append] at huc_fit; pm_omega
+        v1c_step_bytes_field deps m dq ab bufPtr cap hvf hcap63 hnil
           (selfPtr + 0xa0#64), (selfPtr + 0xa8#64), (selfPtr + 0xb0#64),
           u.ek, 4#32, 0x22#8, curC, hfitC,
           (exact pq_conseq (by dsimp only [uMem]; sep_perm)
@@ -1388,8 +1618,8 @@ def_v1_one_poly_arm arm_ekReceivedCt1Sampled_ok, 143,
               SpqrByteVecCapOwn (ab 0 + 12#64) bufPtr cap curB ∗ Frame) tailPost := by
         intro curB hcurB; dsimp only [uMem]
         have hfitB : curB.length + (encodeBytesField 3#32 u.es).length ≤ cap := by
-          rw [huc_msg_eq, ← hcurB] at huc_fit; simp only [List.length_append] at huc_fit; omega
-        step_bytes_field deps m dq ab bufPtr cap hvf hcap63 hnil
+          rw [huc_msg_eq, ← hcurB] at huc_fit; simp only [List.length_append] at huc_fit; pm_omega
+        v1c_step_bytes_field deps m dq ab bufPtr cap hvf hcap63 hnil
           (selfPtr + 0x88#64), (selfPtr + 0x90#64), (selfPtr + 0x98#64),
           u.es, 3#32, 0x1a#8, curB, hfitB,
           (exact pq_conseq (by dsimp only [uMem]; sep_perm)
@@ -1404,7 +1634,7 @@ def_v1_one_poly_arm arm_ekReceivedCt1Sampled_ok, 143,
               SpqrByteVecCapOwn (ab 0 + 12#64) bufPtr cap curA ∗ Frame) tailPost := by
         intro curA hcurA; dsimp only [uMem]
         have hfitA : curA.length + (encodeOptMessage ProtoAuthenticator.encodeRaw 2#32 u.auth).length ≤ cap := by
-          rw [huc_msg_eq, ← hcurA] at huc_fit; simp only [List.length_append] at huc_fit; omega
+          rw [huc_msg_eq, ← hcurA] at huc_fit; simp only [List.length_append] at huc_fit; pm_omega
         step_opt_auth deps dq ab bufPtr cap hauth a (selfPtr + 0xd0#64), u.auth, curA, hfitA,
           (exact pq_conseq (by dsimp only [uMem]; sep_perm)
             (hb271 curA (by rw [hcurA, hauth]; simp [encodeOptMessage]))),
@@ -1412,9 +1642,9 @@ def_v1_one_poly_arm arm_ekReceivedCt1Sampled_ok, 143,
            dsimp only [uMem] at hnext; rw [hauth] at hnext; dsimp only [OptProtoAuthenticatorOwn] at hnext
            exact pq_conseq (by sep_perm) hnext)
       have hfitEp : curU.length + (encodeUint64Field 1#32 u.epoch).length ≤ cap := by
-        rw [huc_msg_eq] at huc_fit; simp only [List.length_append] at huc_fit; omega
+        rw [huc_msg_eq] at huc_fit; simp only [List.length_append] at huc_fit; pm_omega
       dsimp only [uMem] at hb269
-      step_u64_field deps ab bufPtr cap hvf 1#32, 0x08#8, u.epoch, curU, skip, hfitEp, hb269))
+      v1c_step_u64_field deps ab bufPtr cap hvf 1#32, 0x08#8, u.epoch, curU, skip, hfitEp, hb269))
 
 /-! ## 5. `B88` Jump-Table Switch Dispatcher (All 11 `V1State::InnerState` Arms) -/
 
@@ -1427,7 +1657,7 @@ private theorem jt_entry_val (idx : Nat) (hlt : idx < 11) :
     ((Arm64.word16OfBytesLE pqRatchetEncodeToVecJtAtom.bytes (2 * idx)).zeroExtend 32).zeroExtend 64 =
       jtTarget idx := by
   have hcases : idx = 0 ∨ idx = 1 ∨ idx = 2 ∨ idx = 3 ∨ idx = 4 ∨ idx = 5 ∨
-      idx = 6 ∨ idx = 7 ∨ idx = 8 ∨ idx = 9 ∨ idx = 10 := by omega
+      idx = 6 ∨ idx = 7 ∨ idx = 8 ∨ idx = 9 ∨ idx = 10 := by pm_omega
   clear hlt
   rcases hcases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
 
@@ -1501,7 +1731,7 @@ theorem b88_v1_switch_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     pq_enter; rw [hidx, symAddr_jt pl aSN]
     have hshl : (BitVec.ofNat 64 idx) <<< (1 : Nat) = BitVec.ofNat 64 (2 * idx) := by
       have hcases : idx = 0 ∨ idx = 1 ∨ idx = 2 ∨ idx = 3 ∨ idx = 4 ∨ idx = 5 ∨
-          idx = 6 ∨ idx = 7 ∨ idx = 8 ∨ idx = 9 ∨ idx = 10 := by omega
+          idx = 6 ∨ idx = 7 ∨ idx = 8 ∨ idx = 9 ∨ idx = 10 := by pm_omega
       clear hlt hidx hfind hvals harm
       rcases hcases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
     refine v2_wpOps_load16_u32_slice (base := pl.atomAddr pqRatchetEncodeToVecJtAtom.id)
@@ -1513,7 +1743,7 @@ theorem b88_v1_switch_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         dsimp only [VDec.IR.envGet, Val.as64, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD_some, Option.getD]
         rw [hshl])
-      (hbnd := by rw [jt_bytes_len]; omega) ?_
+      (hbnd := by rw [jt_bytes_len]; pm_omega) ?_
     pq_steps; refine v2_wpOps_nil_switch ?_
     dsimp only [VDec.IR.envGet, Val.as64, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some, Option.getD]

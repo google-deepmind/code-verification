@@ -11,6 +11,7 @@ module
 
 public import ProofLib.Core.ObjUnit
 public import ProofLib.Core.Lo12Reloc
+public import ProofLib.BV.FastDecode
 public import ProofLib.BV.MemEval
 public import ProofLib.BV.SimdEval
 public import ProofLib.BV.Atomics
@@ -21,6 +22,7 @@ public import ProofLib.SymExec.FnRegistry
 public meta import Lean
 public meta import ProofLib.Core.ObjUnit
 public meta import ProofLib.Core.Lo12Reloc
+public meta import ProofLib.BV.FastDecode
 public meta import ProofLib.BV.MemEval
 public meta import ProofLib.BV.SimdEval
 public meta import ProofLib.BV.Atomics
@@ -6822,6 +6824,52 @@ def decodeWordFast? (wVal? : Option (BitVec 32)) (wLit : Expr) : MetaM (Option E
     return some (← preReduceConcreteRegs (decW.getArg! 1))
   return none
 
+/-- Build an `O(1)` kernel proof of `Arm64.decode wLit = some instExpr` using
+    `AtomSep.FastDecode.decode_of_encodeFastNat` (or `decode_of_checkLogicalImmFast` for
+    `.logicalImm`) whenever `wLit` is a canonical `BitVec.ofNat 32 wNat` literal and the decoded
+    instruction is covered by `FastDecode`. Falls back to `Eq.refl` for uncovered opcodes. -/
+def mkFastDecodeProof (wVal? : Option (BitVec 32)) (wLit instExpr : Expr) : MetaM Expr := do
+  let optInstTy := mkApp (mkConst ``Option [Level.zero]) (mkConst ``Arm64.Instr)
+  let someInst := mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr
+  let decLitCall := mkApp (mkConst ``Arm64.decode) wLit
+  let wBv? : Option (BitVec 32) := match wVal? with
+    | some v => some v
+    | none => (asBvNatLit? 32 wLit).map (BitVec.ofNat 32)
+  if let some wBv := wBv? then
+    let wNat := wBv.toNat
+    let nLit := mkNatLit wNat
+    let expectedLit := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) nLit
+    if wLit.cleanupAnnotations == expectedLit then
+      match Arm64.decode wBv with
+      | some (.logicalImm width op rd rn mask) =>
+        if AtomSep.FastDecode.checkLogicalImmFast wNat width op rd rn mask then
+          let instC := instExpr.cleanupAnnotations
+          if instC.isAppOfArity ``Arm64.Instr.logicalImm 5 then
+            let widthE := instC.getArg! 0
+            let opE := instC.getArg! 1
+            let rdE := instC.getArg! 2
+            let rnE := instC.getArg! 3
+            let maskE := instC.getArg! 4
+            let chkCall := mkApp6 (mkConst ``AtomSep.FastDecode.checkLogicalImmFast)
+              nLit widthE opE rdE rnE maskE
+            let hChk ← mkExpectedTypeHint
+              (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true))
+              (← mkEq chkCall (mkConst ``Bool.true))
+            return mkAppN (mkConst ``AtomSep.FastDecode.decode_of_checkLogicalImmFast)
+              #[nLit, widthE, opE, rdE, rnE, maskE, hChk]
+      | some inst =>
+        if AtomSep.FastDecode.encodeFastNat inst == some wNat then
+          let optNatTy := mkApp (mkConst ``Option [Level.zero]) (mkConst ``Nat)
+          let someN := mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Nat) nLit
+          let encCall := mkApp (mkConst ``AtomSep.FastDecode.encodeFastNat) instExpr
+          let hEnc ← mkExpectedTypeHint
+            (mkApp2 (mkConst ``Eq.refl [Level.one]) optNatTy someN)
+            (← mkEq encCall someN)
+          return mkApp3 (mkConst ``AtomSep.FastDecode.decode_of_encodeFastNat) instExpr nLit hEnc
+      | none => Pure.pure ()
+  mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) optInstTy someInst)
+    (← mkEq decLitCall someInst)
+
 /-- Replace syntactic occurrences of `target` with `replacement` inside `e`, returning
     `(eReplaced, foundAny)`. -/
 partial def replaceSubexprExact (e target replacement : Expr) : Expr × Bool :=
@@ -11818,13 +11866,9 @@ def symStepCore (mvarId : MVarId) (isAutoLoop : Bool := false) : MetaM MVarId :=
       | some (_, _, hTW), _ => Pure.pure (some hTW)
       | none, some rg => some <$> mkCodeWordAtFromRange ctx0 atomExpr plExpr hCode0 rg curOff
       | none, none => Pure.pure none
-    let decLitCall := mkApp (mkConst ``Arm64.decode) wLit
     let some instExpr ← decodeWordFast? wVal? wLit
       | throwError "sym_step: failed to decode instruction word at offset {curOff} in `{atomIdExpr}`"
-    let optInstTy := mkApp (mkConst ``Option [Level.zero]) (mkConst ``Arm64.Instr)
-    let someInst := mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr
-    let hDecLit ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) optInstTy someInst)
-      (← mkEq decLitCall someInst)
+    let hDecLit ← mkFastDecodeProof wVal? wLit instExpr
     let hDec ← match hwEq? with
       | none => Pure.pure hDecLit
       | some hw => mkEqTrans (← mkCongrArg (mkConst ``Arm64.decode) hw) hDecLit
@@ -12136,13 +12180,9 @@ def symStxrCore (mvarId0 : MVarId) (hkName : Name := `hk) : MetaM (List MVarId) 
       | some (_, _, hTW), _ => Pure.pure (some hTW)
       | none, some rg => some <$> mkCodeWordAtFromRange ctx0 atomExpr plExpr hCode0 rg curOff
       | none, none => Pure.pure none
-    let decLitCall := mkApp (mkConst ``Arm64.decode) wLit
     let some instExpr ← decodeWordFast? wVal? wLit
       | throwError "sym_stxr: failed to decode instruction word at offset {curOff}"
-    let optInstTy := mkApp (mkConst ``Option [Level.zero]) (mkConst ``Arm64.Instr)
-    let someInst := mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr
-    let hDecLit ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) optInstTy someInst)
-      (← mkEq decLitCall someInst)
+    let hDecLit ← mkFastDecodeProof wVal? wLit instExpr
     let hDec ← match hwEq? with
       | none => Pure.pure hDecLit
       | some hw => mkEqTrans (← mkCongrArg (mkConst ``Arm64.decode) hw) hDecLit
@@ -14255,13 +14295,9 @@ def symCallCore (mvarId : MVarId) (explicitHok? : Option (Expr × List MVarId) :
               let hw ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) bv32Type wl) (← mkEq w0 wl)
               Pure.pure (some wVal, wl, some hw)
             | none => Pure.pure (none, w0, none)
-        let decLitCall := mkApp (mkConst ``Arm64.decode) wLit
         let some instExpr ← decodeWordFast? wVal? wLit
           | throwError "sym_call: no `.call26`/`.jump26` relocation and failed to decode instruction at offset {curOff}"
-        let optInstTy := mkApp (mkConst ``Option [Level.zero]) (mkConst ``Arm64.Instr)
-        let someInst := mkApp2 (mkConst ``Option.some [Level.zero]) (mkConst ``Arm64.Instr) instExpr
-        let hDecLit ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [Level.one]) optInstTy someInst)
-          (← mkEq decLitCall someInst)
+        let hDecLit ← mkFastDecodeProof wVal? wLit instExpr
         let hDec ← match hwEq? with
           | none => Pure.pure hDecLit
           | some hw => mkEqTrans (← mkCongrArg (mkConst ``Arm64.decode) hw) hDecLit

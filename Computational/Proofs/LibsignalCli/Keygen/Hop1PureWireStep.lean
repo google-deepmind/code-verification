@@ -476,45 +476,25 @@ private theorem eval_translateKeyIndQDownExpr_local {S : Setup} {ℓ : ℕ} {Pt 
   have hAux : ∀ (q : KeyIndQuery S), CryptoVerification.E2E.Costed.keyIndQdec (ℓ :=
     ℓ) (CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) q) = q :=
     Computational.Proofs.E2E.Dsl.TablesHonest.keyIndQdec_keyIndQenc
-  unfold translateKeyIndQDownExpr
-  cases kq with
-  | initiateOPK u i b =>
+  have hVal : (translateKeyIndQDownExpr e).eval ρ =
+      CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) (translateKeyIndQDownPure kq) := by
+    unfold translateKeyIndQDownExpr
     rw [Expr.eval, he]
-    simp only [CryptoVerification.E2E.Costed.keyIndQenc, Expr.eval, Expr.v0, env_get_zero]
-    rw [eval_shiftBundleDownExpr_local (b := b) _ _ rfl]
-    exact hAux (.initiateOPK u i (shiftBundleDownPure b))
-  | initiateNoOPK u i b =>
-    rw [Expr.eval, he]
-    simp only [CryptoVerification.E2E.Costed.keyIndQenc, Expr.eval, Expr.v0, env_get_zero]
-    rw [eval_shiftBundleDownExpr_local (b := b) _ _ rfl]
-    exact hAux (.initiateNoOPK u i (shiftBundleDownPure b))
-  | acceptOPK k j o h =>
-    rw [Expr.eval, he]
-    simp only [CryptoVerification.E2E.Costed.keyIndQenc, Expr.eval, Expr.v0, env_get_zero]
-    rw [eval_shiftHdrDownExpr_local (h := h) _ _ rfl]
-    exact hAux (.acceptOPK k j o (shiftHdrDownPure h))
-  | acceptNoOPK k j o h =>
-    rw [Expr.eval, he]
-    simp only [CryptoVerification.E2E.Costed.keyIndQenc, Expr.eval, Expr.v0, env_get_zero]
-    rw [eval_shiftHdrDownExpr_local (h := h) _ _ rfl]
-    exact hAux (.acceptNoOPK k j o (shiftHdrDownPure h))
-  | testSession sid =>
-    have hval : (translateKeyIndQDownExpr e).eval ρ =
-      CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) (.testSession sid) := by
-      unfold translateKeyIndQDownExpr
-      rw [Expr.eval, he]
-      rfl
-    exact (congrArg _ hval).trans (hAux (.testSession sid))
-  | revealSessionKey sid =>
-    have hval : (translateKeyIndQDownExpr e).eval ρ =
-      CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) (.revealSessionKey sid) := by
-      unfold translateKeyIndQDownExpr
-      rw [Expr.eval, he]
-      rfl
-    exact (congrArg _ hval).trans (hAux (.revealSessionKey sid))
-  | _ =>
-    rw [Expr.eval, he]
-    rfl
+    cases kq with
+    | initiateOPK u i b =>
+      change Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl (u, (i, (shiftBundleDownExpr _).eval _)))))) = _
+      rw [eval_shiftBundleDownExpr_local (b := b) _ _ rfl]; rfl
+    | initiateNoOPK u i b =>
+      change Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl (u, (i, (shiftBundleDownExpr _).eval _))))))) = _
+      rw [eval_shiftBundleDownExpr_local (b := b) _ _ rfl]; rfl
+    | acceptOPK k j o h =>
+      change Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl (k, (j, (o, (shiftHdrDownExpr _).eval _))))))))) = _
+      rw [eval_shiftHdrDownExpr_local (h := h) _ _ rfl]; rfl
+    | acceptNoOPK k j o h =>
+      change Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl (k, (j, (o, (shiftHdrDownExpr _).eval _)))))))))) = _
+      rw [eval_shiftHdrDownExpr_local (h := h) _ _ rfl]; rfl
+    | _ => rfl
+  exact (congrArg _ hVal).trans (hAux (translateKeyIndQDownPure kq))
 
 private theorem encode_sm_dl_len {S : Setup} {St : Type} {ℓ : ℕ} (idx : ℕ) (p : Party) (c : Bytes) :
     (BitCodec.encode (Sum.inr (idx, (Sum.inl (Sum.inl (Sum.inr (p, c))) :
@@ -1318,14 +1298,13 @@ private theorem encode_translateKeyIndRUpExpr_len_le {ℓ : ℕ} {Pt : Type}
     (BitCodec.encode (CryptoVerification.E2E.Costed.keyIndRdec (ℓ := ℓ) ((translateKeyIndRUpExpr e).eval ρ))).length ≤
     (BitCodec.encode (_root_.ReductionDsl.keyIndRdec (ℓ := ℓ) (Pt := X25519Pt) (e.eval ρ))).length := by
   unfold translateKeyIndRUpExpr
-  dsimp only [Expr.eval]
-  rcases h : e.eval ρ with ⟨⟩ | ⟨_, _⟩ | _ | ⟨a, b⟩ | bnd | hdr | ⟨k, hdr⟩ | ⟨⟩ | _ | ⟨_, _, _, _⟩ | sk
+  rw [Expr.eval]
+  generalize e.eval ρ = v
+  rcases v with ⟨⟩ | ⟨_, _⟩ | _ | ⟨a, b⟩ | bnd | hdr | ⟨k, hdr⟩ | ⟨⟩ | _ | ⟨_, _, _, _⟩ | sk
   · exact le_rfl
   · exact le_rfl
   · exact le_rfl
-  · dsimp only [Expr.eval, Expr.v0, env_get_zero, CryptoVerification.E2E.Costed.keyIndRdec,
-      _root_.ReductionDsl.keyIndRdec]
-    change (BitCodec.encode (3 : ℕ) ++ BitCodec.encode ((clampScalar25519Expr (.fst .v0)).eval (.cons (a, b) _)) ++
+  · change (BitCodec.encode (3 : ℕ) ++ BitCodec.encode ((clampScalar25519Expr (.fst .v0)).eval (.cons (a, b) _)) ++
       BitCodec.encode ((clampScalar25519Expr (.snd .v0)).eval (.cons (a, b) _))).length ≤
       (BitCodec.encode (3 : ℕ) ++ BitCodec.encode a ++ BitCodec.encode b).length
     rw [List.length_append, List.length_append, List.length_append, List.length_append,
@@ -1334,23 +1313,17 @@ private theorem encode_translateKeyIndRUpExpr_len_le {ℓ : ℕ} {Pt : Type}
       (Nat.add_le_add le_rfl (Nat.add_le_add_right (Nat.mul_le_mul_left 9 (clampScalar25519Expr_length_le
       (.fst .v0) _)) 1))
       (Nat.add_le_add_right (Nat.mul_le_mul_left 9 (clampScalar25519Expr_length_le (.snd .v0) _)) 1)
-  · dsimp only [Expr.eval, Expr.v0, env_get_zero, CryptoVerification.E2E.Costed.keyIndRdec,
-      _root_.ReductionDsl.keyIndRdec]
-    change (BitCodec.encode (4 : ℕ) ++ BitCodec.encode (CryptoVerification.E2E.Costed.bundleOfV (ℓ :=
+  · change (BitCodec.encode (4 : ℕ) ++ BitCodec.encode (CryptoVerification.E2E.Costed.bundleOfV (ℓ :=
       ℓ) ((shiftBundleUpExpr .v0).eval (.cons bnd _)))).length ≤
       (BitCodec.encode (4 : ℕ) ++ BitCodec.encode (CryptoVerification.E2E.Costed.bundleOfV (ℓ := ℓ) bnd)).length
     rw [List.length_append, List.length_append, encode_shiftBundleUpExpr_len]
     exact le_rfl
-  · dsimp only [Expr.eval, Expr.v0, env_get_zero, CryptoVerification.E2E.Costed.keyIndRdec,
-      _root_.ReductionDsl.keyIndRdec]
-    change (BitCodec.encode (5 : ℕ) ++ BitCodec.encode (CryptoVerification.E2E.Costed.hdrOfV (ℓ :=
+  · change (BitCodec.encode (5 : ℕ) ++ BitCodec.encode (CryptoVerification.E2E.Costed.hdrOfV (ℓ :=
       ℓ) ((shiftHdrUpExpr .v0).eval (.cons hdr _)))).length ≤
       (BitCodec.encode (5 : ℕ) ++ BitCodec.encode (CryptoVerification.E2E.Costed.hdrOfV (ℓ := ℓ) hdr)).length
     rw [List.length_append, List.length_append, encode_shiftHdrUpExpr_len]
     exact le_rfl
-  · dsimp only [Expr.eval, Expr.v0, env_get_zero, CryptoVerification.E2E.Costed.keyIndRdec,
-      _root_.ReductionDsl.keyIndRdec]
-    change (BitCodec.encode (6 : ℕ) ++ BitCodec.encode (CryptoVerification.E2E.Costed.drKeyOfV k) ++
+  · change (BitCodec.encode (6 : ℕ) ++ BitCodec.encode (CryptoVerification.E2E.Costed.drKeyOfV k) ++
       BitCodec.encode (CryptoVerification.E2E.Costed.hdrOfV (ℓ := ℓ) ((shiftHdrUpExpr (.snd .v0)).eval (.cons (k,
         hdr) _)))).length ≤
       (BitCodec.encode (6 : ℕ) ++ BitCodec.encode (CryptoVerification.E2E.Costed.drKeyOfV k) ++
@@ -1360,9 +1333,7 @@ private theorem encode_translateKeyIndRUpExpr_len_le {ℓ : ℕ} {Pt : Type}
   · exact le_rfl
   · exact le_rfl
   · exact le_rfl
-  · dsimp only [Expr.eval, Expr.v0, env_get_zero, CryptoVerification.E2E.Costed.keyIndRdec,
-      _root_.ReductionDsl.keyIndRdec]
-    change (BitCodec.encode (10 : ℕ) ++ BitCodec.encode ((clampScalar25519Expr .v0).eval (.cons sk _))).length ≤
+  · change (BitCodec.encode (10 : ℕ) ++ BitCodec.encode ((clampScalar25519Expr .v0).eval (.cons sk _))).length ≤
       (BitCodec.encode (10 : ℕ) ++ BitCodec.encode sk).length
     rw [List.length_append, List.length_append, encode_listUInt8_length, encode_listUInt8_length sk]
     exact Nat.add_le_add le_rfl (Nat.add_le_add_right (Nat.mul_le_mul_left 9 (clampScalar25519Expr_length_le .v0 _)) 1)
@@ -1470,10 +1441,18 @@ private theorem rr_bits_le {S : Setup} {ℓ w : ℕ} (hwWin : RAMWordWindow w) (
 section WireEvalIrred
 attribute [local irreducible] wireEval gsupp
 
+private theorem fst_of_mem_gsupp_wireEval_ret_pair {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S₀ T} {Γ : List (Ty S₀)} {t₁ t₂ : Ty S₀}
+    {e₁ : Expr O Γ t₁} {e₂ : Expr O Γ t₂} {ρ : Env Γ} {A : AnsPred I} {y : t₁.denote × t₂.denote}
+    (hy : y ∈ gsupp _ A (wireEval (.ret (.pair e₁ e₂)) ρ)) : y.1 = e₁.eval ρ :=
+  congrArg Prod.fst (eq_of_mem_gsupp_wireEval_ret hy)
+
 local macro "rb_none" hy:ident "," hNone:ident : tactic =>
-  `(tactic| (rw [eq_of_mem_gsupp_wireEval_ret $hy]; exact $hNone))
+  `(tactic| (rw [fst_of_mem_gsupp_wireEval_ret_pair $hy]; exact $hNone))
 local macro "rb_qnone" hy:ident "," hNone:ident : tactic =>
-  `(tactic| (obtain ⟨_, _, _h⟩ := mem_gsupp_wireEval_bind_query $hy; rw [eq_of_mem_gsupp_wireEval_ret _h]; exact $hNone))
+  `(tactic| (obtain ⟨_, _, _h⟩ := mem_gsupp_wireEval_bind_query $hy; rw [fst_of_mem_gsupp_wireEval_ret_pair _h]; exact $hNone))
+local macro "rb_rr" hy:ident "," hRR:ident : tactic =>
+  `(tactic| (obtain ⟨rr, hrr, _h⟩ := mem_gsupp_wireEval_bind_query $hy; rw [fst_of_mem_gsupp_wireEval_ret_pair _h]; exact $hRR _ rr hrr))
 
 private theorem resp_bits_dlArmKeygen {S : Setup} {ℓ w : ℕ} (hwWin : RAMWordWindow w)
     {A : AnsPred (adapterCompileIfaceR S ℓ w (hwPos hwWin))}
@@ -1509,9 +1488,7 @@ private theorem resp_bits_dlArmKeygen {S : Setup} {ℓ w : ℕ} (hwWin : RAMWord
           · rcases mem_gsupp_wireEval_caseOpt hy5 with ⟨_, hy6⟩ | ⟨_, _, hy6⟩
             · rcases mem_gsupp_wireEval_ite hy6 with ⟨_, hy7⟩ | ⟨_, hy7⟩
               · rb_qnone hy7, hNone
-              · obtain ⟨rr, hrr, hy8⟩ := mem_gsupp_wireEval_bind_query hy7
-                rw [eq_of_mem_gsupp_wireEval_ret hy8]
-                exact hRR _ rr hrr
+              · rb_rr hy7, hRR
             · rb_qnone hy6, hNone
         · rcases mem_gsupp_wireEval_ite hy4 with ⟨_, hy5⟩ | ⟨_, hy5⟩
           · rb_qnone hy5, hNone
@@ -1519,18 +1496,16 @@ private theorem resp_bits_dlArmKeygen {S : Setup} {ℓ w : ℕ} (hwWin : RAMWord
             · rb_qnone hy6, hNone
             · obtain ⟨rr, hrr,
                 hy8⟩ := mem_gsupp_wireEval_bind_query (mem_gsupp_wireEval_bind_ret (mem_gsupp_wireEval_bind_ret hy6))
-              rw [eq_of_mem_gsupp_wireEval_ret hy8]
+              rw [fst_of_mem_gsupp_wireEval_ret_pair hy8]
               exact hRR _ rr hrr
   · rcases mem_gsupp_wireEval_caseOpt hy1 with ⟨_, hy2⟩ | ⟨_, _, hy2⟩
     · rcases mem_gsupp_wireEval_ite hy2 with ⟨_, hy3⟩ | ⟨_, hy3⟩
-      · obtain ⟨rr, hrr, hy4⟩ := mem_gsupp_wireEval_bind_query hy3
-        rw [eq_of_mem_gsupp_wireEval_ret hy4]
-        exact hRR _ rr hrr
+      · rb_rr hy3, hRR
       · rb_none hy3, hNone
     · rcases mem_gsupp_wireEval_ite hy2 with ⟨_, hy3⟩ | ⟨_, hy3⟩
       · rb_none hy3, hNone
       · obtain ⟨rr, hrr, hy5⟩ := mem_gsupp_wireEval_bind_query (mem_gsupp_wireEval_bind_ret hy3)
-        rw [eq_of_mem_gsupp_wireEval_ret hy5]
+        rw [fst_of_mem_gsupp_wireEval_ret_pair hy5]
         exact hRR _ rr hrr
 
 private theorem resp_bits_ijArmKeygen {S : Setup} {ℓ w : ℕ} (hwWin : RAMWordWindow w)
@@ -1570,35 +1545,199 @@ private theorem resp_bits_ijArmKeygen {S : Setup} {ℓ w : ℕ} (hwWin : RAMWord
               · rcases mem_gsupp_wireEval_caseOpt hy7 with ⟨_, hy8⟩ | ⟨_, _, hy8⟩
                 · rb_qnone hy8, hNone
                 · rcases mem_gsupp_wireEval_ite hy8 with ⟨_, hy9⟩ | ⟨_, hy9⟩
-                  · obtain ⟨rr, hrr, hy10⟩ := mem_gsupp_wireEval_bind_query hy9
-                    rw [eq_of_mem_gsupp_wireEval_ret hy10]
-                    exact hRR _ rr hrr
-                  · rcases mem_gsupp_wireEval_caseOpt hy9 with ⟨_, hy10⟩ | ⟨_, _, hy10⟩ <;>
-                      (obtain ⟨rr, hrr, hy11⟩ := mem_gsupp_wireEval_bind_query hy10; rw [eq_of_mem_gsupp_wireEval_ret hy11]; exact hRR _ rr hrr)
+                  · rb_rr hy9, hRR
+                  · rcases mem_gsupp_wireEval_caseOpt hy9 with ⟨_, hy10⟩ | ⟨_, _, hy10⟩ <;> rb_rr hy10, hRR
         · rb_qnone hy4, hNone
     · rcases mem_gsupp_wireEval_ite hy2 with ⟨_, hy3⟩ | ⟨_, hy3⟩
       · rcases mem_gsupp_wireEval_caseOpt hy3 with ⟨_, hy4⟩ | ⟨_, _, hy4⟩
-        · rcases mem_gsupp_wireEval_ite hy4 with ⟨_, hy5⟩ | ⟨_, hy5⟩ <;>
-            (obtain ⟨rr, hrr, hy6⟩ := mem_gsupp_wireEval_bind_query hy5; rw [eq_of_mem_gsupp_wireEval_ret hy6]; exact hRR _ rr hrr)
-        · obtain ⟨rr, hrr, hy5⟩ := mem_gsupp_wireEval_bind_query hy4
-          rw [eq_of_mem_gsupp_wireEval_ret hy5]
-          exact hRR _ rr hrr
+        · rcases mem_gsupp_wireEval_ite hy4 with ⟨_, hy5⟩ | ⟨_, hy5⟩ <;> rb_rr hy5, hRR
+        · rb_rr hy4, hRR
       · rb_qnone hy3, hNone
   · rcases mem_gsupp_wireEval_caseOpt hy1 with ⟨_, hy2⟩ | ⟨_, _, hy2⟩
     · rb_none hy2, hNone
     · rcases mem_gsupp_wireEval_ite hy2 with ⟨_, hy3⟩ | ⟨_, hy3⟩
       · rcases mem_gsupp_wireEval_caseOpt hy3 with ⟨_, hy4⟩ | ⟨_, _, hy4⟩
         · rcases mem_gsupp_wireEval_ite hy4 with ⟨_, hy5⟩ | ⟨_, hy5⟩
-          · obtain ⟨rr, hrr, hy6⟩ := mem_gsupp_wireEval_bind_query hy5
-            rw [eq_of_mem_gsupp_wireEval_ret hy6]
-            exact hRR _ rr hrr
+          · rb_rr hy5, hRR
           · obtain ⟨rr, hrr, hy7⟩ := mem_gsupp_wireEval_bind_query (mem_gsupp_wireEval_bind_ret hy5)
-            rw [eq_of_mem_gsupp_wireEval_ret hy7]
+            rw [fst_of_mem_gsupp_wireEval_ret_pair hy7]
             exact hRR _ rr hrr
         · obtain ⟨rr, hrr, hy6⟩ := mem_gsupp_wireEval_bind_query (mem_gsupp_wireEval_bind_ret hy4)
-          rw [eq_of_mem_gsupp_wireEval_ret hy6]
+          rw [fst_of_mem_gsupp_wireEval_ret_pair hy6]
           exact hRR _ rr hrr
       · rb_none hy3, hNone
+
+private theorem resp_bits_kiOrCtlArmKeygen (S : Setup) (ℓ : ℕ) (b : QueryBudget) (w : ℕ)
+    (hwWin : RAMWordWindow w) {A : AnsPred (adapterCompileIfaceR S ℓ w (hwPos hwWin))}
+    (hA : Hop1AnsPredSpec S ℓ w (hwPos hwWin) A)
+    (s₀ : (cliAdapterKeygenStateTy S ℓ).denote) (gq : (BhCliGA S ℓ).Domain) (qv kc)
+    (hqv_def : (e2eAdapterCodec S ℓ bhCtlUnStart).qenc (clampSatGq w gq) = qv)
+    (hqv : qv = Sum.inl kc)
+    {y : (Ty.prod (e2eBhAdapterCodec S ℓ).R (cliAdapterKeygenStateTy S ℓ)).denote}
+    (hy1 : y ∈ gsupp _ (e2eAnsPred S ℓ w (hwPos hwWin) A)
+      (wireEval (cliAdapterKiOrCtlArmHop1Keygen S ℓ b x25519DecT x25519EncT)
+        (.cons kc (.cons s₀ (.cons qv .nil))))) :
+    (@BitCodec.encode ((BhCliGA S ℓ).Range gq) (_root_.MainSecurity.OracleRangeCodec.codec gq)
+      ((e2eAdapterCodec S ℓ bhCtlUnStart).rdec gq y.1)).length ≤ cliHop1KeygenTightRespBound S ℓ gq := by
+  obtain ⟨hKi, hCtl, _, _, _, _, _⟩ := hA
+  let hw0 := hwPos hwWin
+  unfold cliAdapterKiOrCtlArmHop1Keygen at hy1
+  rcases mem_gsupp_wireEval_caseSum hy1 with ⟨kq, hkc, hy2⟩ | ⟨sid, hkc, hy2⟩
+  · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hkc
+    obtain ⟨q_ki, rfl⟩ : ∃ q_ki, gq = .inl (.inl q_ki) := by
+      rw [← hqv_def, hkc] at hqv
+      rcases gq with (q_ki | _) | _ <;> dsimp only [clampSatGq, e2eAdapterCodec] at hqv
+      · exact ⟨q_ki, rfl⟩
+      · cases hqv
+      · cases hqv
+    have hNoneKi : (BitCodec.encode (KeyIndResponse.noneResp)).length ≤ 2 ^ 17 := by
+      have : (BitCodec.encode (0 : ℕ)).length = 2 := by
+        rw [encode_nat_len_formula 0]
+        simp [_root_.MainSecurity.natToBits]
+      change (BitCodec.encode (0 : ℕ)).length ≤ _
+      omega
+    have hKeyIndRdecEq : ∀ kr : CryptoVerification.E2E.Costed.keyIndRT.denote,
+        CryptoVerification.E2E.Costed.keyIndRdec (ℓ := ℓ) kr =
+          _root_.ReductionDsl.keyIndRdec (ℓ := ℓ) (Pt := X25519Pt) kr := fun kr => by
+      rcases kr with ⟨⟩ | ⟨_, _⟩ | _ | ⟨_, _⟩ | _ | _ | ⟨_, _⟩ | ⟨⟩ | _ | ⟨_, _, _, _⟩ | _ <;> rfl
+    rcases mem_gsupp_wireEval_ite hy2 with ⟨_, hy3⟩ | ⟨_, hy3⟩
+    · obtain ⟨kr, hkr, hy4⟩ := mem_gsupp_wireEval_bind_query hy3
+      rw [fst_of_mem_gsupp_wireEval_ret_pair hy4]
+      have := hKi _ kr ((e2eAnsPred_ki_iff S ℓ w hw0 A _ kr).1 hkr)
+      change (BitCodec.encode (CryptoVerification.E2E.Costed.keyIndRdec (ℓ := ℓ) kr)).length ≤ _
+      rwa [hKeyIndRdecEq]
+    · rcases mem_gsupp_wireEval_ite hy3 with ⟨_, hy4⟩ | ⟨_, hy4⟩
+      · rb_none hy4, hNoneKi
+      · rcases mem_gsupp_wireEval_caseSum hy4 with ⟨u, _, hy5⟩ | ⟨rest, _, hy5⟩
+        · obtain ⟨kr, hkr, hy6⟩ := mem_gsupp_wireEval_bind_query hy5
+          have hklen := hKi _ kr ((e2eAnsPred_ki_iff S ℓ w hw0 A _ kr).1 hkr)
+          rcases mem_gsupp_wireEval_caseSum hy6 with ⟨_, _, hy7⟩ | ⟨r1, hkr1, hy7⟩
+          · rb_none hy7, hNoneKi
+          · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hkr1
+            rcases mem_gsupp_wireEval_caseSum hy7 with ⟨p, hr1p, hy8⟩ | ⟨r2, _, hy8⟩
+            · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hr1p
+              obtain ⟨_, hy9⟩ := mem_gsupp_wireEval_bind_sample hy8
+              rw [fst_of_mem_gsupp_wireEval_ret_pair hy9]
+              change (BitCodec.encode (CryptoVerification.E2E.Costed.keyIndRdec (ℓ := ℓ) (.inr (.inl p)))).length ≤ _
+              rw [show (Sum.inr (Sum.inl p) : CryptoVerification.E2E.Costed.keyIndRT.denote) =
+                kr by rw [hkr1, hr1p], hKeyIndRdecEq]
+              exact hklen
+            · rw [fst_of_mem_gsupp_wireEval_ret_pair hy8]
+              exact (encode_translateKeyIndRUpExpr_len_le (ℓ := ℓ) (decT := x25519DecT) (encT := x25519EncT) .v2
+                (.cons r2 (.cons r1 (.cons kr (.cons u (.cons kq (.cons kc (.cons s₀
+                  (.cons qv .nil))))))))).trans hklen
+        · obtain ⟨kr, hkr, hy6⟩ := mem_gsupp_wireEval_bind_query hy5
+          rw [fst_of_mem_gsupp_wireEval_ret_pair hy6]
+          exact (encode_translateKeyIndRUpExpr_len_le (ℓ := ℓ) (decT := x25519DecT) (encT := x25519EncT) .v0
+            (.cons kr (.cons rest (.cons kq (.cons kc (.cons s₀ (.cons qv .nil))))))).trans
+            (hKi _ kr ((e2eAnsPred_ki_iff S ℓ w hw0 A _ kr).1 hkr))
+  · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hkc
+    obtain ⟨cq, rfl⟩ : ∃ cq, gq = .inl (.inr cq) := by
+      rw [← hqv_def, hkc] at hqv
+      rcases gq with (_ | cq) | _ <;> dsimp only [clampSatGq, e2eAdapterCodec] at hqv
+      · cases hqv
+      · exact ⟨cq, rfl⟩
+      · cases hqv
+    obtain ⟨rCtl, hrCtl, hy3⟩ := mem_gsupp_wireEval_bind_query hy2
+    have hclen := hCtl sid rCtl ((e2eAnsPred_ctl_iff S ℓ w hw0 A sid rCtl).1 hrCtl)
+    rcases mem_gsupp_wireEval_caseOpt hy3 with ⟨_, hy4⟩ | ⟨idx0, hrSome, hy4⟩
+    · rw [fst_of_mem_gsupp_wireEval_ret_pair hy4]
+      change ([false] : List Bool).length ≤ 512
+      rw [List.length_singleton]
+      decide
+    · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hrSome
+      subst hrSome
+      rcases mem_gsupp_wireEval_caseOpt hy4 with ⟨_, hy5⟩ | ⟨_, _, hy5⟩ <;>
+        (rw [fst_of_mem_gsupp_wireEval_ret_pair hy5]; have := hwWin.2; change (BitCodec.encode (some idx0)).length ≤ 512; omega)
+
+private theorem resp_bits_smDispatchKeygen (S : Setup) (ℓ w : ℕ)
+    (hwWin : RAMWordWindow w) {A : AnsPred (adapterCompileIfaceR S ℓ w (hwPos hwWin))}
+    (hA : Hop1AnsPredSpec S ℓ w (hwPos hwWin) A)
+    (s₀ : (cliAdapterKeygenStateTy S ℓ).denote) (idx : ℕ)
+    (sq : (CryptoVerification.E2E.cliGameSmSpec ℓ (BitVec 512)).Domain) (qv isq)
+    (hsq2 : isq.2 = CryptoVerification.E2E.Costed.smQenc (ℓ := ℓ) sq)
+    {y : (Ty.prod (e2eBhAdapterCodec S ℓ).R (cliAdapterKeygenStateTy S ℓ)).denote}
+    (hy2 : y ∈ gsupp _ (e2eAnsPred S ℓ w (hwPos hwWin) A)
+      (wireEval (cliAdapterSmDispatchKeygen S ℓ x25519DecT x25519EncT)
+        (.cons isq (.cons s₀ (.cons qv .nil))))) :
+    (@BitCodec.encode ((BhCliGA S ℓ).Range (Sum.inr ⟨idx, sq⟩))
+      (_root_.MainSecurity.OracleRangeCodec.codec (Sum.inr ⟨idx, sq⟩ : (BhCliGA S ℓ).Domain))
+      ((e2eAdapterCodec S ℓ bhCtlUnStart).rdec (Sum.inr ⟨idx, sq⟩) y.1)).length ≤
+      cliHop1KeygenTightRespBound S ℓ (Sum.inr ⟨idx, sq⟩) := by
+  obtain ⟨_, _, _, _, hDl0, hIj0, hCr⟩ := hA
+  have hDl := fun x y h => (hDl0 x y h).2
+  have hIj := fun x y h => (hIj0 x y h).2
+  let hw0 := hwPos hwWin
+  have hNone := smRdec_none_bits_le (S := S) (ℓ := ℓ) idx sq
+  unfold cliAdapterSmDispatchKeygen at hy2
+  rcases mem_gsupp_wireEval_caseSum hy2 with ⟨trP, hsq1, hy3⟩ | ⟨rest1, hsq1, hy3⟩
+  · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq1
+    rw [hsq2] at hsq1
+    have hsq_tr : ∃ x, sq = .inl (.inl (.inl (.inl x))) := by
+      rcases sq with (((x | _) | _) |
+        _) | _ <;> first | exact ⟨x, rfl⟩ | (dsimp only [CryptoVerification.E2E.Costed.smQenc] at hsq1; cases hsq1)
+    unfold cliAdapterTrArmKeygen at hy3
+    rcases mem_gsupp_wireEval_caseOpt hy3 with ⟨_, hy4⟩ | ⟨inst, _, hy4⟩
+    · rb_none hy4, hNone
+    · obtain ⟨_, _, hy5⟩ := mem_gsupp_wireEval_bind_query hy4
+      rcases mem_gsupp_wireEval_caseOpt hy5 with ⟨_, hy6⟩ | ⟨ct, _, hy6⟩
+      · rb_none hy6, hNone
+      · rw [fst_of_mem_gsupp_wireEval_ret_pair hy6]
+        exact wire_some_bits_le idx sq (Or.inl hsq_tr) _ _ ct _ _
+  · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq1
+    rcases mem_gsupp_wireEval_caseSum hy3 with ⟨chP, hsq2', hy4⟩ | ⟨rest2, hsq2', hy4⟩
+    · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq2'
+      rw [hsq2, hsq2'] at hsq1
+      have hsq_ch : ∃ x, sq = .inl (.inl (.inl (.inr x))) := by
+        rcases sq with (((_ | x) | _) |
+          _) | _ <;> first | exact ⟨x, rfl⟩ | (dsimp only [CryptoVerification.E2E.Costed.smQenc] at hsq1; cases hsq1)
+      unfold cliAdapterChArmKeygen at hy4
+      rcases mem_gsupp_wireEval_caseOpt hy4 with ⟨_, hy5⟩ | ⟨inst, _, hy5⟩
+      · rb_none hy5, hNone
+      · obtain ⟨_, _, hy6⟩ := mem_gsupp_wireEval_bind_query hy5
+        rcases mem_gsupp_wireEval_caseOpt hy6 with ⟨_, hy7⟩ | ⟨ct, _, hy7⟩
+        · rb_none hy7, hNone
+        · rw [fst_of_mem_gsupp_wireEval_ret_pair hy7]
+          exact wire_some_bits_le idx sq (Or.inr hsq_ch) _ _ ct _ _
+    · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq2'
+      rcases mem_gsupp_wireEval_caseSum hy4 with ⟨dlP, hsq3, hy5⟩ | ⟨rest3, hsq3, hy5⟩
+      · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq3
+        rw [hsq2, hsq2', hsq3] at hsq1
+        have hsq_dl : ∃ x, sq = .inl (.inl (.inr x)) := by
+          rcases sq with (((_ | _) | x) |
+            _) | _ <;> first | exact ⟨x, rfl⟩ | (dsimp only [CryptoVerification.E2E.Costed.smQenc] at hsq1; cases hsq1)
+        exact resp_bits_dlArmKeygen hwWin hDl s₀ qv isq rest1 rest2 dlP idx sq hsq_dl hy5
+      · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq3
+        rcases mem_gsupp_wireEval_caseSum hy5 with ⟨ijP, hsq4, hy6⟩ | ⟨crP, hsq4, hy6⟩
+        · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq4
+          rw [hsq2, hsq2', hsq3, hsq4] at hsq1
+          have hsq_ij : ∃ x, sq = .inl (.inr x) := by
+            rcases sq with (((_ | _) | _) |
+              x) | _ <;> first | exact ⟨x, rfl⟩ | (dsimp only [CryptoVerification.E2E.Costed.smQenc] at hsq1; cases hsq1)
+          exact resp_bits_ijArmKeygen hwWin hIj s₀ qv isq rest1 rest2 rest3 ijP idx sq hsq_ij hy6
+        · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq4
+          rw [hsq2, hsq2', hsq3, hsq4] at hsq1
+          have hsq_cr : ∃ x, sq = .inr x := by
+            rcases sq with (((_ | _) | _) |
+              _) | x <;> first | exact ⟨x, rfl⟩ | (dsimp only [CryptoVerification.E2E.Costed.smQenc] at hsq1; cases hsq1)
+          obtain ⟨p_cr, rfl⟩ := hsq_cr
+          unfold adapterCrArm at hy6
+          rcases mem_gsupp_wireEval_caseOpt hy6 with ⟨_, hy7⟩ | ⟨inst, _, hy7⟩
+          · rb_none hy7, hNone
+          · obtain ⟨gOpt, hgOpt, hy8⟩ := mem_gsupp_wireEval_bind_query hy7
+            rcases mem_gsupp_wireEval_caseOpt hy8 with ⟨_, hy9⟩ | ⟨gSt, hgEq, hy9⟩
+            · rb_none hy9, hNone
+            · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hgEq
+              subst hgEq
+              have hg_bits := hCr _ (some gSt) ((e2eAnsPred_cr_iff S ℓ w hw0 A _ (some gSt)).1 hgOpt)
+              have hs_g : (BitCodec.encode (some gSt)).length = (BitCodec.encode gSt).length + 1 := List.length_cons
+              rw [fst_of_mem_gsupp_wireEval_ret_pair hy9]
+              have hbs := encode_e2eEncodeSessionRecord_length_le (ℓ := ℓ) (Pt := X25519Pt) (inst.1, gSt)
+              change (true :: BitCodec.encode (e2eEncodeSessionRecord (ℓ := ℓ) (Pt := X25519Pt) (inst.1,
+                gSt))).length ≤ _
+              rw [List.length_cons]
+              dsimp only [cliHop1KeygenTightRespBound] at hbs ⊢
+              omega
 
 private theorem resp_bits_e2e_handle_keygen (S : Setup) (ℓ : ℕ) (b : QueryBudget) (qStart w : ℕ)
     (hwWin : RAMWordWindow w) {A : AnsPred (adapterCompileIfaceR S ℓ w (hwPos hwWin))}
@@ -1610,80 +1749,11 @@ private theorem resp_bits_e2e_handle_keygen (S : Setup) (ℓ : ℕ) (b : QueryBu
         (.cons s₀ (.cons ((e2eAdapterCodec S ℓ bhCtlUnStart).qenc (clampSatGq w gq)) .nil)))) :
     (@BitCodec.encode ((BhCliGA S ℓ).Range gq) (_root_.MainSecurity.OracleRangeCodec.codec gq)
       ((e2eAdapterCodec S ℓ bhCtlUnStart).rdec gq y.1)).length ≤ cliHop1KeygenTightRespBound S ℓ gq := by
-  let hw0 := hwPos hwWin
-  obtain ⟨hKi, hCtl, _, _, hDl, hIj, hCr⟩ := hA
   generalize hqv_def : (e2eAdapterCodec S ℓ bhCtlUnStart).qenc (clampSatGq w gq) = qv at hy
   unfold cliAdapterHop1KeygenHandle at hy
   rcases mem_gsupp_wireEval_caseSum hy with ⟨kc, hqv, hy1⟩ | ⟨isq, hisq, hy1⟩
   · dsimp only [Expr.eval, Expr.v1, env_get_zero, env_get_succ] at hqv
-    unfold cliAdapterKiOrCtlArmHop1Keygen at hy1
-    rcases mem_gsupp_wireEval_caseSum hy1 with ⟨kq, hkc, hy2⟩ | ⟨sid, hkc, hy2⟩
-    · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hkc
-      obtain ⟨q_ki, rfl⟩ : ∃ q_ki, gq = .inl (.inl q_ki) := by
-        rw [← hqv_def, hkc] at hqv
-        rcases gq with (q_ki | _) | _ <;> dsimp only [clampSatGq, e2eAdapterCodec] at hqv
-        · exact ⟨q_ki, rfl⟩
-        · cases hqv
-        · cases hqv
-      have hNoneKi : (BitCodec.encode (KeyIndResponse.noneResp)).length ≤ 2 ^ 17 := by
-        have : (BitCodec.encode (0 : ℕ)).length = 2 := by
-          rw [encode_nat_len_formula 0]
-          simp [_root_.MainSecurity.natToBits]
-        change (BitCodec.encode (0 : ℕ)).length ≤ _
-        omega
-      have hKeyIndRdecEq : ∀ kr : CryptoVerification.E2E.Costed.keyIndRT.denote,
-          CryptoVerification.E2E.Costed.keyIndRdec (ℓ := ℓ) kr =
-            _root_.ReductionDsl.keyIndRdec (ℓ := ℓ) (Pt := X25519Pt) kr := fun kr => by
-        rcases kr with ⟨⟩ | ⟨_, _⟩ | _ | ⟨_, _⟩ | _ | _ | ⟨_, _⟩ | ⟨⟩ | _ | ⟨_, _, _, _⟩ | _ <;> rfl
-      rcases mem_gsupp_wireEval_ite hy2 with ⟨_, hy3⟩ | ⟨_, hy3⟩
-      · obtain ⟨kr, hkr, hy4⟩ := mem_gsupp_wireEval_bind_query hy3
-        rw [eq_of_mem_gsupp_wireEval_ret hy4]
-        have := hKi _ kr ((e2eAnsPred_ki_iff S ℓ w hw0 A _ kr).1 hkr)
-        change (BitCodec.encode (CryptoVerification.E2E.Costed.keyIndRdec (ℓ := ℓ) kr)).length ≤ _
-        rwa [hKeyIndRdecEq]
-      · rcases mem_gsupp_wireEval_ite hy3 with ⟨_, hy4⟩ | ⟨_, hy4⟩
-        · rb_none hy4, hNoneKi
-        · rcases mem_gsupp_wireEval_caseSum hy4 with ⟨u, _, hy5⟩ | ⟨rest, _, hy5⟩
-          · obtain ⟨kr, hkr, hy6⟩ := mem_gsupp_wireEval_bind_query hy5
-            have hklen := hKi _ kr ((e2eAnsPred_ki_iff S ℓ w hw0 A _ kr).1 hkr)
-            rcases mem_gsupp_wireEval_caseSum hy6 with ⟨_, _, hy7⟩ | ⟨r1, hkr1, hy7⟩
-            · rb_none hy7, hNoneKi
-            · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hkr1
-              rcases mem_gsupp_wireEval_caseSum hy7 with ⟨p, hr1p, hy8⟩ | ⟨r2, _, hy8⟩
-              · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hr1p
-                obtain ⟨_, hy9⟩ := mem_gsupp_wireEval_bind_sample hy8
-                rw [eq_of_mem_gsupp_wireEval_ret hy9]
-                change (BitCodec.encode (CryptoVerification.E2E.Costed.keyIndRdec (ℓ := ℓ) (.inr (.inl p)))).length ≤ _
-                rw [show (Sum.inr (Sum.inl p) : CryptoVerification.E2E.Costed.keyIndRT.denote) =
-                  kr by rw [hkr1, hr1p], hKeyIndRdecEq]
-                exact hklen
-              · rw [eq_of_mem_gsupp_wireEval_ret hy8]
-                exact (encode_translateKeyIndRUpExpr_len_le (ℓ := ℓ) (decT := x25519DecT) (encT := x25519EncT) .v2
-                  (.cons r2 (.cons r1 (.cons kr (.cons u (.cons kq (.cons kc (.cons s₀
-                    (.cons qv .nil))))))))).trans hklen
-          · obtain ⟨kr, hkr, hy6⟩ := mem_gsupp_wireEval_bind_query hy5
-            rw [eq_of_mem_gsupp_wireEval_ret hy6]
-            exact (encode_translateKeyIndRUpExpr_len_le (ℓ := ℓ) (decT := x25519DecT) (encT := x25519EncT) .v0
-              (.cons kr (.cons rest (.cons kq (.cons kc (.cons s₀ (.cons qv .nil))))))).trans
-              (hKi _ kr ((e2eAnsPred_ki_iff S ℓ w hw0 A _ kr).1 hkr))
-    · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hkc
-      obtain ⟨cq, rfl⟩ : ∃ cq, gq = .inl (.inr cq) := by
-        rw [← hqv_def, hkc] at hqv
-        rcases gq with (_ | cq) | _ <;> dsimp only [clampSatGq, e2eAdapterCodec] at hqv
-        · cases hqv
-        · exact ⟨cq, rfl⟩
-        · cases hqv
-      obtain ⟨rCtl, hrCtl, hy3⟩ := mem_gsupp_wireEval_bind_query hy2
-      have hclen := hCtl sid rCtl ((e2eAnsPred_ctl_iff S ℓ w hw0 A sid rCtl).1 hrCtl)
-      rcases mem_gsupp_wireEval_caseOpt hy3 with ⟨_, hy4⟩ | ⟨idx0, hrSome, hy4⟩
-      · rw [eq_of_mem_gsupp_wireEval_ret hy4]
-        change ([false] : List Bool).length ≤ 512
-        rw [List.length_singleton]
-        decide
-      · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hrSome
-        subst hrSome
-        rcases mem_gsupp_wireEval_caseOpt hy4 with ⟨_, hy5⟩ | ⟨_, _, hy5⟩ <;>
-          (rw [eq_of_mem_gsupp_wireEval_ret hy5]; have := hwWin.2; change (BitCodec.encode (some idx0)).length ≤ 512; omega)
+    exact resp_bits_kiOrCtlArmKeygen S ℓ b w hwWin hA s₀ gq qv kc hqv_def hqv hy1
   · dsimp only [Expr.eval, Expr.v1, env_get_zero, env_get_succ] at hisq
     obtain ⟨idx, sq, rfl, hisq_eq⟩ : ∃ idx sq, gq = .inr ⟨idx, sq⟩ ∧
         isq = (min idx (2 ^ (w - 2)), CryptoVerification.E2E.Costed.smQenc (ℓ := ℓ) sq) := by
@@ -1693,78 +1763,8 @@ private theorem resp_bits_e2e_handle_keygen (S : Setup) (ℓ : ℕ) (b : QueryBu
       · cases hisq
       · exact ⟨idx, sq, rfl, Sum.inr.inj hisq.symm⟩
     have hNone := smRdec_none_bits_le (S := S) (ℓ := ℓ) idx sq
-    have hsq2 : isq.2 = CryptoVerification.E2E.Costed.smQenc (ℓ := ℓ) sq := congrArg Prod.snd hisq_eq
     rcases mem_gsupp_wireEval_ite hy1 with ⟨_, hy2⟩ | ⟨_, hy2⟩
-    · unfold cliAdapterSmDispatchKeygen at hy2
-      rcases mem_gsupp_wireEval_caseSum hy2 with ⟨trP, hsq1, hy3⟩ | ⟨rest1, hsq1, hy3⟩
-      · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq1
-        rw [hsq2] at hsq1
-        have hsq_tr : ∃ x, sq = .inl (.inl (.inl (.inl x))) := by
-          rcases sq with (((x | _) | _) |
-            _) | _ <;> first | exact ⟨x, rfl⟩ | (dsimp only [CryptoVerification.E2E.Costed.smQenc] at hsq1; cases hsq1)
-        unfold cliAdapterTrArmKeygen at hy3
-        rcases mem_gsupp_wireEval_caseOpt hy3 with ⟨_, hy4⟩ | ⟨inst, _, hy4⟩
-        · rb_none hy4, hNone
-        · obtain ⟨_, _, hy5⟩ := mem_gsupp_wireEval_bind_query hy4
-          rcases mem_gsupp_wireEval_caseOpt hy5 with ⟨_, hy6⟩ | ⟨ct, _, hy6⟩
-          · rb_none hy6, hNone
-          · rw [congrArg Prod.fst (eq_of_mem_gsupp_wireEval_ret hy6)]
-            exact wire_some_bits_le idx sq (Or.inl hsq_tr) _ _ ct _ _
-      · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq1
-        rcases mem_gsupp_wireEval_caseSum hy3 with ⟨chP, hsq2', hy4⟩ | ⟨rest2, hsq2', hy4⟩
-        · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq2'
-          rw [hsq2, hsq2'] at hsq1
-          have hsq_ch : ∃ x, sq = .inl (.inl (.inl (.inr x))) := by
-            rcases sq with (((_ | x) | _) |
-              _) | _ <;> first | exact ⟨x, rfl⟩ | (dsimp only [CryptoVerification.E2E.Costed.smQenc] at hsq1; cases hsq1)
-          unfold cliAdapterChArmKeygen at hy4
-          rcases mem_gsupp_wireEval_caseOpt hy4 with ⟨_, hy5⟩ | ⟨inst, _, hy5⟩
-          · rb_none hy5, hNone
-          · obtain ⟨_, _, hy6⟩ := mem_gsupp_wireEval_bind_query hy5
-            rcases mem_gsupp_wireEval_caseOpt hy6 with ⟨_, hy7⟩ | ⟨ct, _, hy7⟩
-            · rb_none hy7, hNone
-            · rw [congrArg Prod.fst (eq_of_mem_gsupp_wireEval_ret hy7)]
-              exact wire_some_bits_le idx sq (Or.inr hsq_ch) _ _ ct _ _
-        · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq2'
-          rcases mem_gsupp_wireEval_caseSum hy4 with ⟨dlP, hsq3, hy5⟩ | ⟨rest3, hsq3, hy5⟩
-          · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq3
-            rw [hsq2, hsq2', hsq3] at hsq1
-            have hsq_dl : ∃ x, sq = .inl (.inl (.inr x)) := by
-              rcases sq with (((_ | _) | x) |
-                _) | _ <;> first | exact ⟨x, rfl⟩ | (dsimp only [CryptoVerification.E2E.Costed.smQenc] at hsq1; cases hsq1)
-            exact resp_bits_dlArmKeygen hwWin (fun x y h => (hDl x y h).2) s₀ qv isq rest1 rest2 dlP idx sq hsq_dl hy5
-          · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq3
-            rcases mem_gsupp_wireEval_caseSum hy5 with ⟨ijP, hsq4, hy6⟩ | ⟨crP, hsq4, hy6⟩
-            · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq4
-              rw [hsq2, hsq2', hsq3, hsq4] at hsq1
-              have hsq_ij : ∃ x, sq = .inl (.inr x) := by
-                rcases sq with (((_ | _) | _) |
-                  x) | _ <;> first | exact ⟨x, rfl⟩ | (dsimp only [CryptoVerification.E2E.Costed.smQenc] at hsq1; cases hsq1)
-              exact resp_bits_ijArmKeygen hwWin (fun x y h =>
-                (hIj x y h).2) s₀ qv isq rest1 rest2 rest3 ijP idx sq hsq_ij hy6
-            · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq4
-              rw [hsq2, hsq2', hsq3, hsq4] at hsq1
-              have hsq_cr : ∃ x, sq = .inr x := by
-                rcases sq with (((_ | _) | _) |
-                  _) | x <;> first | exact ⟨x, rfl⟩ | (dsimp only [CryptoVerification.E2E.Costed.smQenc] at hsq1; cases hsq1)
-              obtain ⟨p_cr, rfl⟩ := hsq_cr
-              unfold adapterCrArm at hy6
-              rcases mem_gsupp_wireEval_caseOpt hy6 with ⟨_, hy7⟩ | ⟨inst, _, hy7⟩
-              · rb_none hy7, hNone
-              · obtain ⟨gOpt, hgOpt, hy8⟩ := mem_gsupp_wireEval_bind_query hy7
-                rcases mem_gsupp_wireEval_caseOpt hy8 with ⟨_, hy9⟩ | ⟨gSt, hgEq, hy9⟩
-                · rb_none hy9, hNone
-                · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hgEq
-                  subst hgEq
-                  have hg_bits := hCr _ (some gSt) ((e2eAnsPred_cr_iff S ℓ w hw0 A _ (some gSt)).1 hgOpt)
-                  have hs_g : (BitCodec.encode (some gSt)).length = (BitCodec.encode gSt).length + 1 := List.length_cons
-                  rw [eq_of_mem_gsupp_wireEval_ret hy9]
-                  have hbs := encode_e2eEncodeSessionRecord_length_le (ℓ := ℓ) (Pt := X25519Pt) (inst.1, gSt)
-                  change (true :: BitCodec.encode (e2eEncodeSessionRecord (ℓ := ℓ) (Pt := X25519Pt) (inst.1,
-                    gSt))).length ≤ _
-                  rw [List.length_cons]
-                  dsimp only [cliHop1KeygenTightRespBound] at hbs ⊢
-                  linarith
+    · exact resp_bits_smDispatchKeygen S ℓ w hwWin hA s₀ idx sq qv isq (congrArg Prod.snd hisq_eq) hy2
     · rb_none hy2, hNone
 
 end WireEvalIrred
@@ -1944,6 +1944,53 @@ private theorem dynX_bind_sample_le {S₀ : Sig} {O : Ops S₀} {ι : Type} {T :
     (hes : exprWork W.f e ρ + W.s s (e.eval ρ) ≤ B₁) (hk : ∀ x, dynX A W k (.cons x ρ) ≤ B₂) :
     dynX A W (.bind (.sample s e) k) ρ ≤ B₁ + B₂ :=
   Nat.add_le_add hes (csSup_image_le_of_forall _ B₂ fun x _ => hk x)
+
+private theorem dynX_ite0_le {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S₀ T} {A : AnsPred I} {W : SiteD O I} {Γ : List (Ty S₀)} {t : Ty S₀}
+    {b : Expr O Γ .bool} {c d : Comp O I Γ t} {ρ : Env Γ} {B : ℕ}
+    (hb : exprWork W.f b ρ ≤ 0) (hc : b.eval ρ = true → dynX A W c ρ ≤ B) (hd : b.eval ρ = false → dynX A W d ρ ≤ B) :
+    dynX A W (.ite b c d) ρ ≤ B :=
+  (dynX_ite_le hb hc hd).trans (Nat.zero_add B).le
+
+private theorem dynX_caseOpt0_le {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S₀ T} {A : AnsPred I} {W : SiteD O I} {Γ : List (Ty S₀)} {u t : Ty S₀}
+    {e : Expr O Γ (.opt u)} {n : Comp O I Γ t} {s : Comp O I (u :: Γ) t} {ρ : Env Γ} {B : ℕ}
+    (he : exprWork W.f e ρ ≤ 0) (hn : e.eval ρ = none → dynX A W n ρ ≤ B)
+    (hs : ∀ x, e.eval ρ = some x → dynX A W s (.cons x ρ) ≤ B) :
+    dynX A W (.caseOpt e n s) ρ ≤ B :=
+  (dynX_caseOpt_le he hn hs).trans (Nat.zero_add B).le
+
+private theorem dynX_caseSum0_le {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S₀ T} {A : AnsPred I} {W : SiteD O I} {Γ : List (Ty S₀)} {u₁ u₂ t : Ty S₀}
+    {e : Expr O Γ (.sum u₁ u₂)} {l : Comp O I (u₁ :: Γ) t} {r : Comp O I (u₂ :: Γ) t} {ρ : Env Γ} {B : ℕ}
+    (he : exprWork W.f e ρ ≤ 0) (hl : ∀ x, e.eval ρ = .inl x → dynX A W l (.cons x ρ) ≤ B)
+    (hr : ∀ y, e.eval ρ = .inr y → dynX A W r (.cons y ρ) ≤ B) :
+    dynX A W (.caseSum e l r) ρ ≤ B :=
+  (dynX_caseSum_le he hl hr).trans (Nat.zero_add B).le
+
+private theorem dynX_bind_ret0_le {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S₀ T} {A : AnsPred I} {W : SiteD O I} {Γ : List (Ty S₀)} {u t : Ty S₀}
+    {e : Expr O Γ u} {k : Comp O I (u :: Γ) t} {ρ : Env Γ} {B : ℕ}
+    (he : exprWork W.f e ρ ≤ 0) (hk : dynX A W k (.cons (e.eval ρ) ρ) ≤ B) :
+    dynX A W (.bind (.ret e) k) ρ ≤ B :=
+  (dynX_bind_ret_le he hk).trans (Nat.zero_add B).le
+
+private theorem dynX_bind_query0_le {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S₀ T} {A : AnsPred I} {W : SiteD O I} {Γ : List (Ty S₀)} {t : Ty S₀}
+    {g : I.Tag} {e : Expr O Γ (I.dom g)} {k : Comp O I (I.cod g :: Γ) t} {ρ : Env Γ} {B : ℕ}
+    (heq : exprWork W.f e ρ + W.q g (e.eval ρ) ≤ B) (hk : ∀ y, A g (e.eval ρ) y → dynX A W k (.cons y ρ) ≤ 0) :
+    dynX A W (.bind (.query g e) k) ρ ≤ B :=
+  (dynX_bind_query_le heq hk).trans (Nat.add_zero B).le
+
+private theorem add_lin_le {a₁ b₁ a₂ b₂ a b n : ℕ} (ha : a₁ + a₂ ≤ a) (hb : b₁ + b₂ ≤ b) :
+    (a₁ * n + b₁) + (a₂ * n + b₂) ≤ a * n + b := by
+  calc (a₁ * n + b₁) + (a₂ * n + b₂)
+      = (a₁ + a₂) * n + (b₁ + b₂) := by rw [Nat.add_mul]; omega
+    _ ≤ a * n + b := Nat.add_le_add (Nat.mul_le_mul_right n ha) hb
+
+private theorem lin_le_lin {a₁ b₁ a₂ b₂ n : ℕ} (ha : a₁ ≤ a₂) (hb : b₁ ≤ b₂) :
+    a₁ * n + b₁ ≤ a₂ * n + b₂ :=
+  Nat.add_le_add (Nat.mul_le_mul_right n ha) hb
 
 private theorem bhQueryKind_eq_one_iff {S : Setup} {ℓ : ℕ} (gq : (BhCliGA S ℓ).Domain) :
     bhQueryKind gq = 1 → ∃ sec, gq = .inl (.inl (.roQuery sec)) := by
@@ -2657,18 +2704,83 @@ private theorem cliAdapterHop1KeygenHandle_cost_ge (S : Setup) (ℓ : ℕ) (b : 
           [.nat, .opt .nat, CryptoVerification.E2E.Costed.sidT S,
             .sum (CryptoVerification.E2E.Costed.keyIndQT S) (CryptoVerification.E2E.Costed.sidT S),
             cliAdapterKeygenStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q]) (.fst .v0) (.snd .v1)).cost := by
-      dsimp [sidEqExpr, Expr.cost, Computational.Proofs.E2E.Dsl.TablesHonest.cost_adapterPureOp, E2EPureOp.cost]
-      omega
-    have hSendM := Nat.mul_le_mul_left (M_send_on S b) (Nat.add_le_add_right hSend 1)
-    dsimp only [guardPromoteKeygenExpr, initRegIdExpr, sidInitPrinExpr, shiftHdrUpExpr, shiftPu32UpExpr,
-      Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.cost,
-      Computational.Proofs.E2E.Dsl.TablesHonest.cost_adapterPureOp, E2EPureOp.cost] at hSendM ⊢
-    simp only [PNat.val_ofNat]
-    omega
-  dsimp only [Expr.v2, Expr.v4] at h1
-  dsimp only [cliAdapterHop1KeygenProg, cliAdapterHop1KeygenHandle, cliAdapterKiOrCtlArmHop1Keygen, Comp.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.cost]
-  omega
+      dsimp only [sidEqExpr, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
+        Computational.Proofs.E2E.Dsl.TablesHonest.cost_adapterPureOp, E2EPureOp.cost]
+      clear * -; omega
+    have hSendM : 10 * M_send_on S b ≤ M_send_on S b * ((sidEqExpr (S := S) (ℓ := ℓ)
+        (decT := x25519DecT) (encT := x25519EncT)
+        (Γ := .prod (CryptoVerification.E2E.Costed.sidT S)
+          (.prod CryptoVerification.E2E.Costed.bundleT CryptoVerification.E2E.Costed.hdrT) ::
+          .prod (drvMirrorKeygenTy S ℓ) (CryptoVerification.E2E.Costed.sidT S) ::
+          [.nat, .opt .nat, CryptoVerification.E2E.Costed.sidT S,
+            .sum (CryptoVerification.E2E.Costed.keyIndQT S) (CryptoVerification.E2E.Costed.sidT S),
+            cliAdapterKeygenStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q]) (.fst .v0) (.snd .v1)).cost + 1) := by
+      rw [Nat.mul_comm 10]; exact Nat.mul_le_mul_left _ (Nat.add_le_add_right hSend 1)
+    have hAddR : ∀ {a b c d : ℕ}, a ≤ c → b ≤ d → a + b ≤ c + d := Nat.add_le_add
+    have hStepCase : ∀ {a b c d e : ℕ}, a ≤ c → b ≤ e → a + b ≤ (c + max d e + 1) :=
+      fun {_ _ _ d e} h1 h2 => le_trans (hAddR h1 (le_trans h2 (le_max_right d e))) (Nat.le_add_right _ 1)
+    unfold guardPromoteKeygenExpr
+    change _ ≤ _ + _ + 1
+    refine le_trans ?_ (Nat.le_add_right _ 1)
+    refine le_trans ?_ (Nat.le_add_left _ _)
+    rw [Nat.add_assoc (10 * M_send_on S b), Nat.add_assoc (10 * M_send_on S b), Nat.add_assoc (3200 * M_spk_on S b)]
+    refine hStepCase ?_ (hStepCase ?_ (hStepCase ?_ ?_))
+    · change 10 * M_send_on S b ≤ _ + M_send_on S b * _ + 1
+      exact le_trans hSendM (le_trans (Nat.le_add_left _ _) (Nat.le_add_right _ 1))
+    · change 3200 * M_spk_on S b ≤ _ + M_spk_on S b * _ + 1
+      refine le_trans ?_ (le_trans (Nat.le_add_left _ _) (Nat.le_add_right _ 1))
+      rw [Nat.mul_comm 3200]
+      exact Nat.mul_le_mul_left _ (by
+        dsimp only [Expr.cost, Expr.v0, Expr.v1,
+          Computational.Proofs.E2E.Dsl.TablesHonest.cost_adapterPureOp, E2EPureOp.cost, PNat.val_ofNat]
+        decide)
+    · change 64 * M_id_on S b ≤ _ + M_id_on S b * _ + 1
+      refine le_trans ?_ (le_trans (Nat.le_add_left _ _) (Nat.le_add_right _ 1))
+      rw [Nat.mul_comm 64]
+      exact Nat.mul_le_mul_left _ (by
+        dsimp only [Expr.cost, Expr.v0, Expr.v1, Expr.v2,
+          Computational.Proofs.E2E.Dsl.TablesHonest.cost_adapterPureOp, E2EPureOp.cost, PNat.val_ofNat]
+        decide)
+    · change 96 * M_opk_on S b ≤ _ + max _ _ + 1
+      refine le_trans ?_ (Nat.le_add_right _ 1)
+      refine le_trans ?_ (Nat.le_add_right _ _)
+      change 96 * M_opk_on S b ≤ _ + max _ _ + 1
+      refine le_trans ?_ (Nat.le_add_right _ 1)
+      refine le_trans ?_ (Nat.le_add_left _ _)
+      refine le_trans ?_ (le_max_right _ _)
+      change 96 * M_opk_on S b ≤ _ + M_opk_on S b * _ + 1
+      refine le_trans ?_ (le_trans (Nat.le_add_left _ _) (Nat.le_add_right _ 1))
+      rw [Nat.mul_comm 96]
+      exact Nat.mul_le_mul_left _ (by
+        dsimp only [Expr.cost, Expr.v0, Expr.v1, Expr.v3,
+          Computational.Proofs.E2E.Dsl.TablesHonest.cost_adapterPureOp, E2EPureOp.cost, PNat.val_ofNat]
+        decide)
+  have hToCtl : (guardPromoteKeygenExpr S b (ℓ := ℓ) (decT := x25519DecT) (encT := x25519EncT)
+      (Γ := [.nat, .opt .nat, CryptoVerification.E2E.Costed.sidT S,
+        .sum (CryptoVerification.E2E.Costed.keyIndQT S) (CryptoVerification.E2E.Costed.sidT S),
+        cliAdapterKeygenStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q]) (.snd (.snd .v4)) .v2).cost ≤
+      (cliAdapterKiOrCtlArmHop1Keygen S ℓ b x25519DecT x25519EncT).cost := by
+    unfold cliAdapterKiOrCtlArmHop1Keygen
+    change _ ≤ _ + max _ _ + 1
+    refine le_trans ?_ (Nat.le_add_right _ 1)
+    refine le_trans ?_ (Nat.le_add_left _ _)
+    refine le_trans ?_ (le_max_right _ _)
+    change _ ≤ _ + _ + 1
+    refine le_trans ?_ (Nat.le_add_right _ 1)
+    refine le_trans ?_ (Nat.le_add_left _ _)
+    change _ ≤ _ + max _ _ + 1
+    refine le_trans ?_ (Nat.le_add_right _ 1)
+    refine le_trans ?_ (Nat.le_add_left _ _)
+    refine le_trans ?_ (le_max_right _ _)
+    change _ ≤ _ + max _ _ + 1
+    exact le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ 1)
+  have hToHandle : (cliAdapterKiOrCtlArmHop1Keygen S ℓ b x25519DecT x25519EncT).cost ≤
+      (cliAdapterHop1KeygenProg S ℓ b qStart x25519DecT x25519EncT).handle.cost := by
+    change _ ≤ (cliAdapterHop1KeygenHandle S ℓ b qStart x25519DecT x25519EncT).cost
+    unfold cliAdapterHop1KeygenHandle
+    change _ ≤ _ + max _ _ + 1
+    exact le_trans (le_max_left _ _) (le_trans (Nat.le_add_left _ _) (Nat.le_add_right _ 1))
+  exact le_trans h1 (le_trans hToCtl hToHandle)
 
 private abbrev DrvKeygenBytesOK (S : Setup) (ℓ w : ℕ) (d : (drvMirrorKeygenTy S ℓ).denote) : Prop :=
   (∀ e ∈ d.1, e.2.1.length ≤ 15000) ∧
@@ -2926,11 +3038,11 @@ private theorem dynX_ijWrap_query_le {S : Setup} (ℓ w n idxVal : ℕ) (hwWin :
 
 local macro "dx_ijW" ℓ:ident "," w:ident "," n:ident "," isq:ident "," hwWin:ident "," hℓ:ident "," hqIj:ident :
   tactic =>
-  `(tactic| exact (dynX_bind_query_le (B₁ := 142 * $n + 33600000000) (B₂ := 0)
+  `(tactic| exact (dynX_bind_query0_le (B := 142 * $n + 33600000000)
       (dynX_ijWrap_query_le $ℓ $w $n ($isq).1 $hwWin $hℓ _ _ _ _ rfl rfl rfl
         (by dsimp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, env_get_zero, env_get_succ]; linarith)
           $hqIj)
-      (fun _ _ => le_rfl)).trans (by linarith))
+      (fun _ _ => le_rfl)).trans (lin_le_lin (by decide) (by decide)))
 
 private theorem dynX_dlArmKeygen_le (S : Setup) (ℓ w n : ℕ) (hwWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
     {A : AnsPred (adapterCompileIfaceR S ℓ w (hwPos hwWin))} {qc : QueryCode (adapterCompileIfaceR S ℓ w (hwPos hwWin))}
@@ -2954,79 +3066,77 @@ private theorem dynX_dlArmKeygen_le (S : Setup) (ℓ w n : ℕ) (hwWin : RAMWord
     (p, c')) ≤ 130 * n + 33400000000 := fun p c' hc' =>
     by siteD_nonKi S, ℓ, w, hwWin, hQ, ij, e2eSiteD_ij_eq, (isq.1, (p, c')), (encode_bh_ij_len_le isq.1 p c' hi190 hc')
   unfold cliAdapterDlArmKeygen
-  refine (dynX_ite_le (B₀ := 0) (B := 190 * n + 40000000000) (ew0 _ _ rfl) (fun _ => ?_) (fun _ =>
-    ?_)).trans (by linarith)
-  · refine (dynX_caseOpt_le (B₀ := 0) (B := 190 * n + 40000000000) (ew0 _ _ rfl) (fun _ =>
-      Nat.zero_le _) fun inst hInst => ?_).trans (by linarith)
+  refine dynX_ite0_le (ew0 _ _ rfl) (fun _ => ?_) (fun _ => ?_)
+  · refine dynX_caseOpt0_le (ew0 _ _ rfl) (fun _ => Nat.zero_le _) fun inst hInst => ?_
     dsimp only [Expr.eval, Expr.v3, Expr.v4, env_get_zero, env_get_succ] at hInst
     have hhdr1 := hInstBytes isq.1 hisqFit inst hInst
-    refine (dynX_caseOpt_le (B₀ := 0) (B := 190 * n + 40000000000) (ew0 _ _ rfl) (fun _ =>
-      Nat.zero_le _) fun orig hOrig => ?_).trans (by linarith)
+    refine dynX_caseOpt0_le (ew0 _ _ rfl) (fun _ => Nat.zero_le _) fun orig hOrig => ?_
     dsimp only [Expr.eval, Expr.v4, Expr.v5, env_get_zero, env_get_succ] at hOrig
     have hhdr0 := hOrigBytes isq.1 hisqFit orig hOrig
     refine (dynX_caseOpt_le (B₀ := 12 * n + 2700000) (B := 178 * n + 39000000000)
       ((op_work_parsePreKeyWire ℓ w (.snd .v2) _ rfl).trans
-        (by dsimp only [Expr.eval, Expr.v2, env_get_zero, env_get_succ]; linarith))
-      (fun _ => ?_) (fun out hPPK => ?_)).trans (by linarith)
+        (by dsimp only [Expr.eval, Expr.v2, env_get_zero, env_get_succ]; clear * - hc_n; omega))
+      (fun _ => ?_) (fun out hPPK => ?_)).trans (add_lin_le (by decide) (by decide))
     · refine (dynX_caseOpt_le (B₀ := 12 * n + 20000) (B := 166 * n + 34800000000)
         ((op_work_splitWhisperWire ℓ w (.snd .v2) _ rfl).trans
-          (by dsimp only [Expr.eval, Expr.v2, env_get_zero, env_get_succ]; linarith))
-        (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj) fun body hSW => ?_).trans (by linarith)
+          (by dsimp only [Expr.eval, Expr.v2, env_get_zero, env_get_succ]; clear * - hc_n; omega))
+        (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj) fun body hSW => ?_).trans (add_lin_le (by decide) (by decide))
       have hb_le := splitWhisperWire_length_le dlP.2 body hSW
       refine (dynX_caseOpt_le (B₀ := 12 * n + 2700000) (B := 154 * n + 34700000000)
         ((op_work_parsePreKeyWire ℓ w .v0 _ rfl).trans
-          (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith))
+          (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; clear * - hc_n hb_le; omega))
         (fun _ => (dynX_ite_le (B₀ := 6 * n + 30000) (B := 142 * n + 33600000000)
           ((op_work_bytesLen ℓ w .v0 _ rfl (lt_of_le_of_lt hb_le hc192)).trans
-            (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith))
+            (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; clear * - hc_n hb_le; omega))
           (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj)
-          (fun _ => (dynX_bind_query_le (B₁ := 130 * n + 33400000000) (B₂ := 0)
-            (by have := hqDl true body (by linarith); dsimp only [exprWork, Expr.eval, Expr.v0, Expr.v6, env_get_zero, env_get_succ]; linarith) (fun _ _ => le_rfl)).trans (by linarith))).trans (by linarith))
-        (fun _ _ => (dynX_bind_query_le (B₁ := 130 * n + 33400000000) (B₂ := 0)
-          (by have := hqIj true dlP.2 (by linarith); dsimp only [exprWork, Expr.eval, Expr.v4, env_get_zero, env_get_succ]; linarith) (fun _ _ => le_rfl)).trans (by linarith))).trans (by linarith)
+          (fun _ => (dynX_bind_query0_le (B := 130 * n + 33400000000)
+            (by have h := hqDl true body (by clear * - hc_n hb_le; omega); dsimp only [exprWork, Expr.eval, Expr.v0, Expr.v6, env_get_zero, env_get_succ]; exact (Nat.zero_add _).le.trans h)
+            (fun _ _ => le_rfl)).trans (lin_le_lin (by decide) (by decide)))).trans (add_lin_le (by decide) (by decide)))
+        (fun _ _ => (dynX_bind_query0_le (B := 130 * n + 33400000000)
+          (by have h := hqIj true dlP.2 (by clear * - hc_n; omega); dsimp only [exprWork, Expr.eval, Expr.v4, env_get_zero, env_get_succ]; exact (Nat.zero_add _).le.trans h)
+          (fun _ _ => le_rfl)).trans (lin_le_lin (by decide) (by decide)))).trans (add_lin_le (by decide) (by decide))
     · have hin_le := (parsePreKeyWire_out_props dlP.2 out hPPK).2
       refine (dynX_ite_le (B₀ := 6 * n + 30000) (B := 172 * n + 38000000000)
         ((op_work_bytesLen ℓ w (.snd (.snd .v0)) _ rfl (lt_of_le_of_lt hin_le hc192)).trans
-          (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith))
-        (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj) fun _ => ?_).trans (by linarith)
+          (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; clear * - hc_n hin_le; omega))
+        (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj) fun _ => ?_).trans (add_lin_le (by decide) (by decide))
       refine (dynX_caseOpt_le (B₀ := 12 * n + 2800000) (B := 142 * n + 37000000000) ?_
-        (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj) fun inner' hPib => ?_).trans (by linarith)
+        (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj) fun inner' hPib => ?_).trans (add_lin_le (by decide) (by decide))
       · exact (op_work_partneredInnerBytes ℓ w _ _
           rfl (by dsimp only [Expr.eval, Expr.v2, env_get_zero, env_get_succ]; exact hhdr1)).trans
-          (by dsimp only [Expr.eval, Expr.v3, env_get_zero, env_get_succ]; linarith)
+          (by dsimp only [Expr.eval, Expr.v3, env_get_zero, env_get_succ]; clear * - hc_n; omega)
       have hInLe : inner'.length ≤ dlP.2.length := partneredInnerBytes_length_le (ℓ := ℓ) (inst.2, (inst.1.1,
         (inst.1.2.2.2, dlP.2))) inner' hPib
-      refine (dynX_bind_ret_le (B₁ := 0) (B₂ := 142 * n + 37000000000) (ew0 _ _ rfl) ?_).trans (by linarith)
-      refine (dynX_bind_ret_le (B₁ := 0) (B₂ := 142 * n + 37000000000) (ew0 _ _ rfl) ?_).trans (by linarith)
-      refine (dynX_bind_query_le (B₁ := 142 * n + 37000000000) (B₂ :=
-        0) ?_ (fun _ _ => by dsimp only [dynX]; exact ew0 _ _ rfl)).trans (by linarith)
+      refine dynX_bind_ret0_le (ew0 _ _ rfl) (dynX_bind_ret0_le (ew0 _ _ rfl)
+        (dynX_bind_query0_le ?_ (fun _ _ => by dsimp only [dynX]; exact ew0 _ _ rfl)))
       have hq1 := hqDlWrap true ((e2ePureOps ℓ).eval .wrapPreKeyWire (orig.1, (orig.2,
         inner'))) (wrapPreKeyWire_length_le _)
       refine (Nat.add_le_add (exprWork_pair_le (B₁ := 0) (B₂ := 50 * dlP.2.length +
         250000000) (ew0 _ _ rfl) ((exprWork_pair_le (B₁ := 0) (B₂ := 50 * dlP.2.length +
-        250000000) (ew0 _ _ rfl) ?_).trans (by omega)))
+        250000000) (ew0 _ _ rfl) ?_).trans (Nat.zero_add _).le))
         (show (e2eSiteD S ℓ w (hwPos hwWin) (fun g x => qc.XQ g x + 6)).q .dl _ ≤
-          36000000000 from hq1)).trans (by linarith)
+          36000000000 from hq1)).trans (by clear * - hc_n; omega)
       exact op_work_wrapPreKeyWire_gen ℓ w dlP.2.length hℓ _ _ rfl
         (by dsimp only [Expr.eval, Expr.v0, env_get_zero]; exact hhdr0)
         (by dsimp only [Expr.eval, Expr.v2, env_get_zero, env_get_succ]; exact hInLe)
   · refine (dynX_caseOpt_le (B₀ := 12 * n + 20000) (B := 148 * n + 33500000000)
       ((op_work_splitWhisperWire ℓ w (.snd .v0) _ rfl).trans
-        (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith))
+        (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; clear * - hc_n; omega))
       (fun _ => (dynX_ite_le (B₀ := 6 * n + 30000) (B := 130 * n + 33400000000)
         ((op_work_bytesLen ℓ w (.snd .v0) _ rfl (by dsimp only [Expr.eval, Expr.v0, env_get_zero]; exact hc192)).trans
-          (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith))
-        (fun _ => (dynX_bind_query_le (B₁ := 130 * n + 33400000000) (B₂ := 0)
-          (by have := hqDl dlP.1 dlP.2 (by linarith); dsimp only [exprWork, Expr.eval, Expr.v0, Expr.v3, env_get_zero, env_get_succ]; linarith) (fun _ _ => le_rfl)).trans (by linarith))
-        (fun _ => Nat.zero_le _)).trans (by linarith)) fun body hSW => ?_).trans (by linarith)
+          (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; clear * - hc_n; omega))
+        (fun _ => dynX_bind_query0_le
+          (by have h := hqDl dlP.1 dlP.2 (by clear * - hc_n; omega); dsimp only [exprWork, Expr.eval, Expr.v0, Expr.v3, env_get_zero, env_get_succ]; exact (Nat.zero_add _).le.trans h)
+          (fun _ _ => le_rfl))
+        (fun _ => Nat.zero_le _)).trans (add_lin_le (by decide) (by decide))) fun body hSW => ?_).trans (add_lin_le (by decide) (by decide))
     have hb_le := splitWhisperWire_length_le dlP.2 body hSW
     refine (dynX_ite_le (B₀ := 6 * n + 30000) (B := 130 * n + 33400000000)
       ((op_work_bytesLen ℓ w .v0 _ rfl (lt_of_le_of_lt hb_le hc192)).trans
-        (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith))
-      (fun _ => Nat.zero_le _) fun _ => (dynX_bind_ret_le (B₁ := 0) (B₂ := 130 * n + 33400000000) (ew0 _ _ rfl)
-        (dynX_bind_query_le (B₁ := 130 * n + 33400000000) (B₂ := 0)
-          (by have := hqDl false body (by linarith); dsimp only [exprWork, Expr.eval, Expr.v0, Expr.v1, Expr.v4, env_get_zero, env_get_succ]; linarith)
-          (fun _ _ => by dsimp only [dynX]; exact ew0 _ _ rfl))).trans (by linarith)).trans (by linarith)
+        (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; clear * - hc_n hb_le; omega))
+      (fun _ => Nat.zero_le _) fun _ => dynX_bind_ret0_le (ew0 _ _ rfl)
+        (dynX_bind_query0_le
+          (by have h := hqDl false body (by clear * - hc_n hb_le; omega); dsimp only [exprWork, Expr.eval, Expr.v0, Expr.v1, Expr.v4, env_get_zero, env_get_succ]; exact (Nat.zero_add _).le.trans h)
+          (fun _ _ => by dsimp only [dynX]; exact ew0 _ _ rfl))).trans (add_lin_le (by decide) (by decide))
 
 private theorem dynX_ijArmKeygen_false_le (S : Setup) (ℓ w n : ℕ) (hwWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
     {A : AnsPred (adapterCompileIfaceR S ℓ w (hwPos hwWin))} {qc : QueryCode (adapterCompileIfaceR S ℓ w (hwPos hwWin))}
@@ -3040,13 +3150,12 @@ private theorem dynX_ijArmKeygen_false_le (S : Setup) (ℓ w n : ℕ) (hwWin : R
       (.cons ijP (.cons rest3 (.cons rest2 (.cons rest1 (.cons isq (.cons s (.cons qv .nil))))))) ≤ 218 * n +
         35000000000 := by
   unfold cliAdapterIjArmKeygen
-  refine (dynX_ite_le (B₀ := 0) (B := 218 * n + 35000000000) (ew0 _ _ rfl)
-    (fun hT => by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hT; rw [hijF] at hT; cases hT) fun _ =>
-      ?_).trans (by linarith)
+  refine dynX_ite0_le (ew0 _ _ rfl)
+    (fun hT => by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hT; rw [hijF] at hT; cases hT) fun _ => ?_
   refine (dynX_caseOpt_le (B₀ := 12 * n + 20000) (B := 178 * n + 34900000000)
     ((op_work_splitWhisperWire ℓ w (.snd .v0) _ rfl).trans
-      (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith))
-    (fun _ => Nat.zero_le _) fun body hSW => ?_).trans (by linarith)
+      (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; clear * - hc_n; omega))
+    (fun _ => Nat.zero_le _) fun body hSW => ?_).trans (add_lin_le (by decide) (by decide))
   have hb_le := splitWhisperWire_length_le ijP.2 body hSW
   let ρ_b := Env.cons body (.cons ijP (.cons rest3 (.cons rest2 (.cons rest1 (.cons isq (.cons s (.cons qv .nil)))))))
   have hChk : exprWork (e2eOpWeight ℓ w)
@@ -3058,25 +3167,25 @@ private theorem dynX_ijArmKeygen_false_le (S : Setup) (ℓ w n : ℕ) (hwWin : R
       .none) ρ_b rfl (by dsimp only [ρ_b, Expr.eval, Expr.v1, env_get_zero, env_get_succ]; exact le_rfl)
       (fun _ h => by dsimp only [ρ_b, Expr.eval] at h; cases h)
     dsimp only [ρ_b, capOkBytesExpr, exprWork, Expr.eval, Expr.v1, env_get_zero, env_get_succ] at c1 c2 ⊢
-    linarith
+    clear * - c1 c2 hc_n; omega
   refine (dynX_ite_le (B₀ := 18 * n + 55000) (B := 160 * n + 34700000000) hChk
     (fun _ => (dynX_caseOpt_le (B₀ := 12 * n + 2700000) (B := 148 * n + 34600000000)
       ((op_work_parsePreKeyWire ℓ w .v0 _ rfl).trans
-        (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith))
+        (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; clear * - hc_n hb_le; omega))
       (fun _ => (dynX_ite_le (B₀ := 6 * n + 30000) (B := 142 * n + 33600000000)
         ((op_work_bytesLen ℓ w .v0 _ rfl (lt_of_le_of_lt hb_le hc192)).trans
-          (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith))
+          (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; clear * - hc_n hb_le; omega))
         (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj)
-        (fun _ => (dynX_bind_ret_le (B₁ := 0) (B₂ := 130 * n + 33400000000) (ew0 _ _ rfl)
-          (dynX_bind_query_le (B₁ := 130 * n + 33400000000) (B₂ := 0)
-            (by have := hqIj false body (by linarith); dsimp only [exprWork, Expr.eval, Expr.v0, Expr.v1, Expr.v5, env_get_zero, env_get_succ]; linarith)
-            (fun _ _ => by dsimp only [dynX]; exact ew0 _ _ rfl))).trans (by linarith))).trans (by linarith))
-      (fun _ _ => (dynX_bind_ret_le (B₁ := 0) (B₂ := 142 * n + 33600000000) (ew0 _ _ rfl)
-        (dynX_bind_query_le (B₁ := 142 * n + 33600000000) (B₂ := 0)
+        (fun _ => dynX_bind_ret0_le (ew0 _ _ rfl)
+          ((dynX_bind_query0_le (B := 130 * n + 33400000000)
+            (by have h := hqIj false body (by clear * - hc_n hb_le; omega); dsimp only [exprWork, Expr.eval, Expr.v0, Expr.v1, Expr.v5, env_get_zero, env_get_succ]; exact (Nat.zero_add _).le.trans h)
+            (fun _ _ => by dsimp only [dynX]; exact ew0 _ _ rfl)).trans (lin_le_lin (by decide) (by decide))))).trans (add_lin_le (by decide) (by decide)))
+      (fun _ _ => dynX_bind_ret0_le (ew0 _ _ rfl)
+        ((dynX_bind_query0_le (B := 142 * n + 33600000000)
           (dynX_ijWrap_query_le ℓ w n isq.1 hwWin hℓ _ _ _ _
-            rfl rfl rfl (by dsimp only [Expr.eval, Expr.v2, env_get_zero, env_get_succ]; linarith) hqIj)
-          (fun _ _ => by dsimp only [dynX]; exact ew0 _ _ rfl))).trans (by linarith))).trans (by linarith))
-    (fun _ => Nat.zero_le _)).trans (by linarith)
+            rfl rfl rfl (by dsimp only [Expr.eval, Expr.v2, env_get_zero, env_get_succ]; clear * - hc_n hb_le; omega) hqIj)
+          (fun _ _ => by dsimp only [dynX]; exact ew0 _ _ rfl)).trans (lin_le_lin (by decide) (by decide))))).trans (add_lin_le (by decide) (by decide)))
+    (fun _ => Nat.zero_le _)).trans (add_lin_le (by decide) (by decide))
 
 private theorem dynX_ijArmKeygen_le (S : Setup) (ℓ w n : ℕ) (hwWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
     {A : AnsPred (adapterCompileIfaceR S ℓ w (hwPos hwWin))} {qc : QueryCode (adapterCompileIfaceR S ℓ w (hwPos hwWin))}
@@ -3095,16 +3204,16 @@ private theorem dynX_ijArmKeygen_le (S : Setup) (ℓ w n : ℕ) (hwWin : RAMWord
   by_cases hijF : ijP.1 = false
   · exact dynX_ijArmKeygen_false_le S ℓ w n hwWin hℓ s qv isq rest1 rest2 rest3 ijP hijF hc_n hc192 hqIj
   unfold cliAdapterIjArmKeygen
-  refine (dynX_ite_le (B₀ := 0) (B := 218 * n + 35000000000) (ew0 _ _ rfl) (fun _ => ?_)
-    (fun hF => by dsimp only [Expr.eval, Expr.v0, env_get_zero] at hF; exact False.elim (hijF hF))).trans (by linarith)
+  refine dynX_ite0_le (ew0 _ _ rfl) (fun _ => ?_)
+    (fun hF => by dsimp only [Expr.eval, Expr.v0, env_get_zero] at hF; exact False.elim (hijF hF))
   refine (dynX_caseOpt_le (B₀ := 12 * n + 20000) (B := 206 * n + 34900000000)
     ((op_work_splitWhisperWire ℓ w (.snd .v0) _ rfl).trans
-      (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith))
-    (fun _ => ?_) (fun body hSW => ?_)).trans (by linarith)
+      (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; clear * - hc_n; omega))
+    (fun _ => ?_) (fun body hSW => ?_)).trans (add_lin_le (by decide) (by decide))
   · refine (dynX_caseOpt_le (B₀ := 12 * n + 2700000) (B := 194 * n + 34800000000)
       ((op_work_parsePreKeyWire ℓ w (.snd .v0) _ rfl).trans
-        (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith))
-      (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj) fun out hPPK => ?_).trans (by linarith)
+        (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; clear * - hc_n; omega))
+      (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj) fun out hPPK => ?_).trans (add_lin_le (by decide) (by decide))
     have hin_le := (parsePreKeyWire_out_props ijP.2 out hPPK).2
     let ρ_o := Env.cons out (.cons ijP (.cons rest3 (.cons rest2 (.cons rest1 (.cons isq (.cons s (.cons qv .nil)))))))
     have hChk : exprWork (e2eOpWeight ℓ w) (.and (capOkBytesExpr (.snd .v1))
@@ -3115,34 +3224,34 @@ private theorem dynX_ijArmKeygen_le (S : Setup) (ℓ w n : ℕ) (hwWin : RAMWord
         (.snd .v0)))) ρ_o rfl (by dsimp only [ρ_o, Expr.eval, Expr.v1, env_get_zero, env_get_succ]; exact le_rfl)
         (fun _ h => by dsimp only [ρ_o, Expr.eval, Expr.v0, env_get_zero, env_get_succ] at h; rw [← Option.some.inj h]; exact hin_le)
       dsimp only [ρ_o, capOkBytesExpr, exprWork, Expr.eval, Expr.v1, env_get_zero, env_get_succ] at c1 c2 ⊢
-      linarith
+      clear * - c1 c2 hc_n; omega
     refine (dynX_ite_le (B₀ := 18 * n + 55000) (B := 176 * n + 34700000000) hChk
-      (fun _ => (dynX_caseOpt_le (B₀ := 0) (B := 176 * n + 34700000000) (ew0 _ _ rfl) (fun _ =>
-        Nat.zero_le _) fun inst hInst => ?_).trans (by linarith))
-      (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj)).trans (by linarith)
+      (fun _ => dynX_caseOpt0_le (ew0 _ _ rfl) (fun _ => Nat.zero_le _) fun inst hInst => ?_)
+      (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj)).trans (add_lin_le (by decide) (by decide))
     dsimp only [Expr.eval, Expr.v5, Expr.v6, env_get_zero, env_get_succ] at hInst
     have hhdrB := hInstBytes isq.1 hisqFit inst hInst
-    refine (dynX_caseOpt_le (B₀ := 0) (B := 176 * n + 34700000000) (ew0 _ _ rfl) (fun _ => Nat.zero_le _) fun _ _ =>
-      (dynX_ite_le (B₀ := 0) (B := 176 * n + 34700000000) (ew0 _ _ rfl)
+    refine dynX_caseOpt0_le (ew0 _ _ rfl) (fun _ => Nat.zero_le _) fun _ _ =>
+      dynX_ite0_le (ew0 _ _ rfl)
         (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj) fun _ =>
         (dynX_caseOpt_le (B₀ := 12 * n + 2800000) (B := 160 * n + 34600000000)
           ((op_work_partneredInnerBytes ℓ w _ _
             rfl (by dsimp only [Expr.eval, Expr.v1, env_get_zero, env_get_succ]; exact hhdrB)).trans
-            (by dsimp only [Expr.eval, Expr.v3, env_get_zero, env_get_succ]; linarith))
+            (by dsimp only [Expr.eval, Expr.v3, env_get_zero, env_get_succ]; clear * - hc_n; omega))
           (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj) fun inner' hPib =>
-            ?_).trans (by linarith)).trans (by linarith)).trans (by linarith)
+            ?_).trans (add_lin_le (by decide) (by decide))
     have hInLe : inner'.length ≤ ijP.2.length := partneredInnerBytes_length_le (ℓ := ℓ) (true, (inst.1.1,
       (inst.1.2.2.2, ijP.2))) inner' hPib
     exact (dynX_ite_le (B₀ := 6 * n + 30000) (B := 154 * n + 34500000000)
       ((op_work_bytesLen ℓ w .v0 _ rfl (lt_of_le_of_lt hInLe hc192)).trans
-        (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith))
+        (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; clear * - hc_n hInLe; omega))
       (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj) fun _ =>
       (dynX_caseOpt_le (B₀ := 12 * n + 2700000) (B := 142 * n + 33600000000)
         ((op_work_parsePreKeyWire ℓ w .v0 _ rfl).trans
-          (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith))
-        (fun _ => (dynX_bind_query_le (B₁ := 130 * n + 33400000000) (B₂ := 0)
-          (by have := hqIj true inner' (by linarith); dsimp only [exprWork, Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith) (fun _ _ => le_rfl)).trans (by linarith))
-        (fun _ _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj)).trans (by linarith)).trans (by linarith)
+          (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; clear * - hc_n hInLe; omega))
+        (fun _ => (dynX_bind_query0_le (B := 130 * n + 33400000000)
+          (by have h := hqIj true inner' (by clear * - hc_n hInLe; omega); dsimp only [exprWork, Expr.eval, Expr.v0, env_get_zero, env_get_succ]; exact (Nat.zero_add _).le.trans h)
+          (fun _ _ => le_rfl)).trans (lin_le_lin (by decide) (by decide)))
+        (fun _ _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj)).trans (add_lin_le (by decide) (by decide))).trans (add_lin_le (by decide) (by decide))
   · have hb_le := splitWhisperWire_length_le ijP.2 body hSW
     let ρ_b := Env.cons body (.cons ijP (.cons rest3 (.cons rest2 (.cons rest1 (.cons isq (.cons s (.cons qv .nil)))))))
     have hChk : exprWork (e2eOpWeight ℓ w)
@@ -3154,19 +3263,20 @@ private theorem dynX_ijArmKeygen_le (S : Setup) (ℓ w n : ℕ) (hwWin : RAMWord
         .none) ρ_b rfl (by dsimp only [ρ_b, Expr.eval, Expr.v1, env_get_zero, env_get_succ]; exact le_rfl)
         (fun _ h => by dsimp only [ρ_b, Expr.eval] at h; cases h)
       dsimp only [ρ_b, capOkBytesExpr, exprWork, Expr.eval, Expr.v1, env_get_zero, env_get_succ] at c1 c2 ⊢
-      linarith
+      clear * - c1 c2 hc_n; omega
     exact (dynX_ite_le (B₀ := 18 * n + 55000) (B := 160 * n + 34700000000) hChk
       (fun _ => (dynX_caseOpt_le (B₀ := 12 * n + 2700000) (B := 148 * n + 34600000000)
         ((op_work_parsePreKeyWire ℓ w .v0 _ rfl).trans
-          (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith))
+          (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; clear * - hc_n hb_le; omega))
         (fun _ => (dynX_ite_le (B₀ := 6 * n + 30000) (B := 142 * n + 33600000000)
           ((op_work_bytesLen ℓ w .v0 _ rfl (lt_of_le_of_lt hb_le hc192)).trans
-            (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith))
+            (by dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ]; clear * - hc_n hb_le; omega))
           (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj)
-          (fun _ => (dynX_bind_query_le (B₁ := 130 * n + 33400000000) (B₂ := 0)
-            (by have := hqIj true body (by linarith); dsimp only [exprWork, Expr.eval, Expr.v0, Expr.v5, env_get_zero, env_get_succ]; linarith) (fun _ _ => le_rfl)).trans (by linarith))).trans (by linarith))
-        (fun _ _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj)).trans (by linarith))
-      (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj)).trans (by linarith)
+          (fun _ => (dynX_bind_query0_le (B := 130 * n + 33400000000)
+            (by have h := hqIj true body (by clear * - hc_n hb_le; omega); dsimp only [exprWork, Expr.eval, Expr.v0, Expr.v5, env_get_zero, env_get_succ]; exact (Nat.zero_add _).le.trans h)
+            (fun _ _ => le_rfl)).trans (lin_le_lin (by decide) (by decide)))).trans (add_lin_le (by decide) (by decide)))
+        (fun _ _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj)).trans (add_lin_le (by decide) (by decide)))
+      (fun _ => by dx_ijW ℓ, w, n, isq, hwWin, hℓ, hqIj)).trans (add_lin_le (by decide) (by decide))
 
 private theorem e2eSiteD_ki_translateDown_le (S : Setup) (ℓ w n : ℕ) (hwWin : RAMWordWindow w)
     (qc : QueryCode (adapterCompileIfaceR S ℓ w (hwPos hwWin))) (hQ : Hop1QueryXQSpec S ℓ w (hwPos hwWin) qc)
@@ -3222,6 +3332,191 @@ private theorem dynX_send_wrap_le {ℓ w : ℕ} (hℓ : ℓ < 10 ^ 6) {Γ : List
       ((exprWork_ite_le (B₀ := 0) (B := 2000000000) (ew0 b2 ρ hb2) w1 w2).trans (by omega))).trans (by omega)))
     (ew0 _ _ rfl))) (ew0 sE ρ hs)).trans (by omega)
 
+private theorem dynX_kiOrCtlArmKeygen_le (S : Setup) (ℓ : ℕ) (b : QueryBudget) (qStart w n : ℕ)
+    (hwWin : RAMWordWindow w) (hS : SetupFits32 S) (hℓ : ℓ < 10 ^ 6)
+    {A : AnsPred (adapterCompileIfaceR S ℓ w (hwPos hwWin))}
+    (hA : Hop1AnsPredSpec S ℓ w (hwPos hwWin) A)
+    {qc : QueryCode (adapterCompileIfaceR S ℓ w (hwPos hwWin))} (hQ : Hop1QueryXQSpec S ℓ w (hwPos hwWin) qc)
+    (s₀ : (cliAdapterKeygenStateTy S ℓ).denote) (hDrvBytes : DrvKeygenBytesOK S ℓ w s₀.2.2)
+    {gq : (BhCliGA S ℓ).Domain} (hlen : (BitCodec.encode gq).length ≤ n)
+    (qv kc) (hqv_def : (e2eAdapterCodec S ℓ bhCtlUnStart).qenc (clampSatGq w gq) = qv)
+    (hqv : qv = Sum.inl kc)
+    (hCostGe : 10 * M_send_on S b + 3200 * M_spk_on S b + 64 * M_id_on S b + 96 * M_opk_on S b ≤
+      (cliAdapterHop1KeygenProg S ℓ b qStart x25519DecT x25519EncT).handle.cost) :
+    dynX (e2eAnsPred S ℓ w (hwPos hwWin) A) (e2eSiteD S ℓ w (hwPos hwWin) (fun g x => qc.XQ g x + 6))
+      (cliAdapterKiOrCtlArmHop1Keygen S ℓ b x25519DecT x25519EncT) (.cons kc (.cons s₀ (.cons qv .nil))) ≤
+      16000 * (cliAdapterHop1KeygenProg S ℓ b qStart x25519DecT x25519EncT).handle.cost + 220 * n + 125000000000 := by
+  obtain ⟨hKi, _, _, _, _, _, _⟩ := hA
+  let hc := (cliAdapterHop1KeygenProg S ℓ b qStart x25519DecT x25519EncT).handle.cost
+  let B_tot := 16000 * hc + 220 * n + 125000000000
+  change _ ≤ B_tot
+  unfold cliAdapterKiOrCtlArmHop1Keygen
+  refine dynX_caseSum0_le (ew0 _ _ rfl) (fun kq hkc => ?_) (fun sid hkc => ?_)
+  · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hkc
+    obtain ⟨q_ki, hgq_eq,
+      rfl⟩ : ∃ q_ki, gq = .inl (.inl q_ki) ∧ kq = CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) q_ki := by
+      rw [← hqv_def, hkc] at hqv
+      rcases gq with (q_ki | _) | _ <;> dsimp only [clampSatGq, e2eAdapterCodec] at hqv
+      · exact ⟨q_ki, rfl, Sum.inl.inj (Sum.inl.inj hqv.symm)⟩
+      · cases hqv
+      · cases hqv
+    have hqW : (e2eSiteD S ℓ w (hwPos hwWin) (fun g x => qc.XQ g x + 6)).q .ki
+        (CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) q_ki) ≤ 97 * (n + 1) + 60000006 := by
+      rw [e2eSiteD_ki_eq]
+      have hxq := hQ.1 (CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) q_ki)
+      have hbij : (BitCodec.encode ((adapterWireBijR S ℓ w (hwPos hwWin)).toQ (.inl (.inr (.inr .ki)))
+          (CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) q_ki))).length ≤ n + 1 := by
+        change (true :: BitCodec.encode (bhAdapterToQ S ℓ X25519Pt .ki _)).length ≤ n + 1
+        rw [List.length_cons]
+        have := encode_bh_ki_len_le q_ki hgq_eq hlen
+        omega
+      clear * - hxq hbij; omega
+    refine (dynX_ite0_le (B := 97 * (n + 1) + 90000000 + M_id_on S b * 10000)
+      (le_of_eq (exprWork_isRoQueryExpr_zero .v0 _ rfl))
+      (fun _ => (dynX_bind_query0_le (B := 97 * (n + 1) + 60000006)
+        (by dsimp only [exprWork, Expr.eval, Expr.v0, env_get_zero, env_get_succ]; exact (Nat.zero_add _).le.trans hqW)
+        (fun _ _ => le_rfl)).trans (by clear * -; omega))
+      (fun _ => (dynX_ite_le (B₀ := M_id_on S b * 10000) (B := 97 * (n + 1) + 90000000)
+        (exprWork_isUninitGenOpkExpr_le S b ℓ w hS (.snd (.snd .v2)) .v0 _ rfl rfl)
+        (fun _ => Nat.zero_le _) fun _ => dynX_caseSum0_le (ew0 _ _ rfl)
+          (fun u hEqU => ?_) (fun rest hEqR => ?_)).trans (by clear * -; omega))).trans
+      (by dsimp only [B_tot, hc]; clear * - hCostGe; omega)
+    · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hEqU
+      refine (dynX_bind_query_le (B₁ := 97 * (n + 1) + 60000006) (B₂ := 24000000)
+        (by dsimp only [exprWork, Expr.eval, Expr.v0, env_get_zero, env_get_succ]; rw [← hEqU]; exact (Nat.zero_add _).le.trans hqW)
+          fun kr hkr => ?_).trans (by clear * -; omega)
+      have hkrLen := hKi _ kr ((e2eAnsPred_ki_iff S ℓ w (hwPos hwWin) A _ kr).1 hkr)
+      refine dynX_caseSum0_le (ew0 _ _ rfl) (fun _ _ => Nat.zero_le _) fun _ _ =>
+        dynX_caseSum0_le (ew0 _ _ rfl)
+          (fun _ _ => (dynX_bind_sample_le (B₁ := 6) (B₂ :=
+            12000000) (by dsimp only [e2eSiteD, exprWork]; omega) fun _ => by
+            dsimp only [dynX]
+            exact (Nat.add_le_add (ew0 _ _ rfl) (Nat.add_le_add (ew0 _ _ rfl) (Nat.add_le_add (ew0 _ _ rfl)
+              (Nat.add_le_add (Nat.add_le_add (ew0 _ _ rfl) (Nat.add_le_add (Nat.add_le_add (ew0 _ _ rfl)
+                (Nat.add_le_add (ew0 _ _ rfl) (exprWork_bv256LowU32Expr_le ℓ w .v0 _ rfl))) (ew0 _ _ rfl))) (ew0 _ _ rfl))))).trans (by decide)).trans (by decide))
+          (fun _ _ => by
+            dsimp only [dynX]
+            exact (Nat.add_le_add (exprWork_translateKeyIndRUpExpr_le ℓ w .v2 _ rfl (by dsimp only [Expr.eval, Expr.v2, env_get_zero, env_get_succ]; exact hkrLen)) (ew0 _ _ rfl)).trans (by decide))
+    · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hEqR
+      refine (dynX_bind_query_le (B₁ := 97 * (n + 1) + 60100000) (B₂ := 24000000) ?_
+        fun kr hkr => by
+          have hkrLen := hKi _ kr ((e2eAnsPred_ki_iff S ℓ w (hwPos hwWin) A _ kr).1 hkr)
+          dsimp only [dynX]
+          exact (Nat.add_le_add (exprWork_translateKeyIndRUpExpr_le ℓ w .v0 _ rfl (by dsimp only [Expr.eval, Expr.v0, env_get_zero]; exact hkrLen))
+            (Nat.add_le_add (ew0 _ _ rfl) (Nat.add_le_add (ew0 _ _ rfl)
+              (exprWork_stepBaseMirrorKeygenNonInitExpr_le S b ℓ w (.snd (.snd .v4)) (translateKeyIndQDownExpr (.inr .v1)) .v0 _
+                rfl (exprWork_translateKeyIndQDownExpr_le ℓ w (.inr .v1) _ rfl) rfl)))).trans (by decide)).trans (by clear * -; omega)
+      exact (Nat.add_le_add (exprWork_translateKeyIndQDownExpr_le ℓ w _ _ rfl)
+        (e2eSiteD_ki_translateDown_le S ℓ w n hwWin qc hQ gq _ _ q_ki hgq_eq hlen
+          (by dsimp only [Expr.eval, Expr.v0, env_get_zero]; exact hEqR.symm))).trans (by clear * -; omega)
+  · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hkc
+    obtain ⟨cq, hgq_eq,
+      rfl⟩ : ∃ cq, gq = .inl (.inr cq) ∧ sid = CryptoVerification.E2E.Costed.sidV (ℓ := ℓ) (bhCtlUnStart cq) := by
+      rw [← hqv_def, hkc] at hqv
+      rcases gq with (_ | cq) | _ <;> dsimp only [clampSatGq, e2eAdapterCodec] at hqv
+      · cases hqv
+      · exact ⟨cq, rfl, Sum.inr.inj (Sum.inl.inj hqv.symm)⟩
+      · cases hqv
+    have hqW : (e2eSiteD S ℓ w (hwPos hwWin) (fun g x => qc.XQ g x +
+      6)).q .ctl (CryptoVerification.E2E.Costed.sidV (ℓ := ℓ) (bhCtlUnStart cq)) ≤ 130 * (n + 1) + 33300000000 := by
+      siteD_nonKi S, ℓ, w, hwWin, hQ, ctl, e2eSiteD_ctl_eq, (CryptoVerification.E2E.Costed.sidV (ℓ :=
+        ℓ) (bhCtlUnStart cq)), (encode_bh_ctl_len_le cq hgq_eq hlen)
+    exact (dynX_bind_query_le (B₁ := 130 * (n + 1) + 33300000000) (B₂ := 16000 * hc + 200000)
+      (by dsimp only [exprWork, Expr.eval, Expr.v0, env_get_zero, env_get_succ]; exact (Nat.zero_add _).le.trans hqW)
+      (fun _ _ => dynX_caseOpt0_le (ew0 _ _ rfl) (fun _ => Nat.zero_le _)
+        (fun _ _ => (dynX_caseOpt_le (B₀ := 16000 * hc + 200000) (B := 0)
+          (exprWork_guardPromoteKeygenExpr_le S ℓ b qStart w hwWin hS (.snd
+            (.snd .v4)) .v2 _
+            rfl rfl (by dsimp only [Expr.eval, Expr.v4, env_get_zero, env_get_succ]; exact hDrvBytes))
+          (fun _ => le_rfl) (fun _ _ => le_rfl)).trans (Nat.add_zero _).le))).trans
+      (by dsimp only [B_tot]; clear * -; omega)
+
+private theorem dynX_smDispatchKeygen_le (S : Setup) (ℓ w n : ℕ)
+    (hwWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hn192 : n < 2 ^ 192)
+    {A : AnsPred (adapterCompileIfaceR S ℓ w (hwPos hwWin))}
+    (hA : Hop1AnsPredSpec S ℓ w (hwPos hwWin) A)
+    {qc : QueryCode (adapterCompileIfaceR S ℓ w (hwPos hwWin))} (hQ : Hop1QueryXQSpec S ℓ w (hwPos hwWin) qc)
+    (s₀ : (cliAdapterKeygenStateTy S ℓ).denote)
+    (hInstBytes : InstTblBytesBounded w (ℓ := ℓ) s₀.1)
+    (hOrigBytes : ∀ i, Fits w i → ∀ om, s₀.2.2.2.2.2.2 i = some om → HdrBytesBounded 15000 om.2)
+    (qv isq) (hisqFit : Fits w isq.1) (hi190 : isq.1 < 2 ^ 190)
+    (sq : (CryptoVerification.E2E.cliGameSmSpec ℓ (BitVec 512)).Domain)
+    (hsq2 : isq.2 = CryptoVerification.E2E.Costed.smQenc (ℓ := ℓ) sq)
+    (hdl_c : ∀ p c, CryptoVerification.E2E.Costed.smQenc (ℓ := ℓ) sq = .inr (.inr (.inl (p, c))) → 9 * c.length + 8 ≤ n)
+    (hij_c : ∀ p c, CryptoVerification.E2E.Costed.smQenc (ℓ := ℓ) sq = .inr (.inr (.inr (.inl (p, c)))) → 9 * c.length + 7 ≤ n) :
+    dynX (e2eAnsPred S ℓ w (hwPos hwWin) A) (e2eSiteD S ℓ w (hwPos hwWin) (fun g x => qc.XQ g x + 6))
+      (cliAdapterSmDispatchKeygen S ℓ x25519DecT x25519EncT) (.cons isq (.cons s₀ (.cons qv .nil))) ≤
+      220 * n + 125000000000 := by
+  obtain ⟨_, _, hTr, hCh, _, _, hCr⟩ := hA
+  let B_sm := 220 * n + 125000000000
+  change _ ≤ B_sm
+  unfold cliAdapterSmDispatchKeygen
+  refine dynX_caseSum0_le (ew0 _ _ rfl) (fun trP _ => ?_) (fun rest1 hsq1 => ?_)
+  · unfold cliAdapterTrArmKeygen
+    refine (dynX_caseOpt0_le (B := 39000000000) (ew0 _ _ rfl) (fun _ => Nat.zero_le _) fun inst hInst => ?_).trans
+      (by dsimp only [B_sm]; clear * -; omega)
+    dsimp only [Expr.eval, Expr.v1, Expr.v2, env_get_zero, env_get_succ] at hInst
+    have hhdrB := hInstBytes isq.1 hisqFit inst hInst
+    have hqW : (e2eSiteD S ℓ w (hwPos hwWin) (fun g x => qc.XQ g x + 6)).q .tr (isq.1, trP) ≤ 36000000000 := by
+      siteD_nonKi S, ℓ, w, hwWin, hQ, tr, e2eSiteD_tr_eq, (isq.1, trP), (encode_bh_tr_len_le (S := S) (ℓ := ℓ) (isq.1,
+        trP) hi190)
+    exact (dynX_bind_query_le (B₁ := 36000000000) (B₂ := 3000000000)
+      (by dsimp only [exprWork, Expr.eval, Expr.v1, Expr.v2, env_get_zero, env_get_succ]; exact (Nat.zero_add _).le.trans hqW)
+      fun y hy => dynX_caseOpt0_le (ew0 _ _ rfl) (fun _ => Nat.zero_le _) fun ct hct => by
+        dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hct
+        rw [hct] at hy
+        dsimp only [dynX]
+        exact dynX_send_wrap_le hℓ _ rfl rfl rfl rfl rfl (by dsimp only [Expr.eval, Expr.v2, env_get_zero, env_get_succ]; exact hhdrB)
+          (by dsimp only [Expr.eval, Expr.v0, env_get_zero]; exact ct_len_le_9500000 hℓ (hTr _ (some ct) ((e2eAnsPred_tr_iff S ℓ w (hwPos hwWin) A _ (some ct)).1 hy)))).trans (by decide)
+  · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq1
+    refine dynX_caseSum0_le (ew0 _ _ rfl) (fun chP _ => ?_) (fun rest2 hsq2' => ?_)
+    · unfold cliAdapterChArmKeygen
+      refine (dynX_caseOpt0_le (B := 39000000000) (ew0 _ _ rfl) (fun _ => Nat.zero_le _) fun inst hInst => ?_).trans
+        (by dsimp only [B_sm]; clear * -; omega)
+      dsimp only [Expr.eval, Expr.v2, Expr.v3, env_get_zero, env_get_succ] at hInst
+      have hhdrB := hInstBytes isq.1 hisqFit inst hInst
+      have hqW : (e2eSiteD S ℓ w (hwPos hwWin) (fun g x => qc.XQ g x + 6)).q .ch (isq.1, chP) ≤ 36000000000 := by
+        siteD_nonKi S, ℓ, w, hwWin, hQ, ch, e2eSiteD_ch_eq, (isq.1,
+          chP), (encode_bh_ch_len_le (S := S) (ℓ := ℓ) (isq.1, chP) hi190)
+      exact (dynX_bind_query_le (B₁ := 36000000000) (B₂ := 3000000000)
+        (by dsimp only [exprWork, Expr.eval, Expr.v1, Expr.v3, env_get_zero, env_get_succ]; exact (Nat.zero_add _).le.trans hqW)
+        fun y hy => dynX_caseOpt0_le (ew0 _ _ rfl) (fun _ => Nat.zero_le _) fun ct hct => by
+          dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hct
+          rw [hct] at hy
+          dsimp only [dynX]
+          exact dynX_send_wrap_le hℓ _ rfl rfl rfl rfl rfl (by dsimp only [Expr.eval, Expr.v2, env_get_zero, env_get_succ]; exact hhdrB)
+            (by dsimp only [Expr.eval, Expr.v0, env_get_zero]; exact ct_len_le_9500000 hℓ (hCh _ (some ct) ((e2eAnsPred_ch_iff S ℓ w (hwPos hwWin) A _ (some ct)).1 hy)))).trans (by decide)
+    · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq2'
+      refine dynX_caseSum0_le (ew0 _ _ rfl) (fun dlP hsq3 => ?_) (fun rest3 hsq3 => ?_)
+      · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq3
+        have hc_n := hdl_c dlP.1 dlP.2 (by rw [← hsq2, hsq1, hsq2', hsq3])
+        exact (dynX_dlArmKeygen_le S ℓ w n hwWin hℓ hQ s₀ qv isq rest1 rest2 dlP hisqFit hi190 hInstBytes
+          hOrigBytes hc_n (lt_of_le_of_lt (by clear * - hc_n; omega) hn192)).trans (lin_le_lin (by decide) (by decide))
+      · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq3
+        refine dynX_caseSum0_le (ew0 _ _ rfl) (fun ijP hsq4 => ?_) (fun crP _ => ?_)
+        · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq4
+          have hc_n := hij_c ijP.1 ijP.2 (by rw [← hsq2, hsq1, hsq2', hsq3, hsq4])
+          exact (dynX_ijArmKeygen_le S ℓ w n hwWin hℓ hQ s₀ qv isq rest1 rest2 rest3 ijP hisqFit hi190 hInstBytes hc_n
+            (lt_of_le_of_lt (by clear * - hc_n; omega) hn192)).trans (lin_le_lin (by decide) (by decide))
+        · unfold adapterCrArm
+          refine (dynX_caseOpt0_le (B := 124500000000) (ew0 _ _ rfl) (fun _ => Nat.zero_le _) fun inst hInst => ?_).trans
+            (by dsimp only [B_sm]; clear * -; omega)
+          dsimp only [Expr.eval, Expr.v4, Expr.v5, env_get_zero, env_get_succ] at hInst
+          have hhdrB := hInstBytes isq.1 hisqFit inst hInst
+          have hqW : (e2eSiteD S ℓ w (hwPos hwWin) (fun g x => qc.XQ g x + 6)).q .cr (isq.1, crP) ≤ 33500000000 := by
+            siteD_nonKi S, ℓ, w, hwWin, hQ, cr, e2eSiteD_cr_eq, (isq.1,
+              crP), (encode_bh_cr_len_le (S := S) (ℓ := ℓ) isq.1 crP hi190)
+          exact (dynX_bind_query_le (B₁ := 33500000000) (B₂ := 91000000000)
+            (by dsimp only [exprWork, Expr.eval, Expr.v1, Expr.v5, env_get_zero, env_get_succ]; exact (Nat.zero_add _).le.trans hqW)
+            fun y hy => dynX_caseOpt0_le (ew0 _ _ rfl) (fun _ => Nat.zero_le _) fun gSt hgSt => by
+              dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hgSt
+              rw [hgSt] at hy
+              have hg_bits := hCr _ (some gSt) ((e2eAnsPred_cr_iff S ℓ w (hwPos hwWin) A _ (some gSt)).1 hy)
+              have hs : (BitCodec.encode (some gSt)).length = (BitCodec.encode gSt).length + 1 := List.length_cons
+              dsimp only [dynX]
+              exact (Nat.add_le_add (Nat.add_le_add (ew0 _ _ rfl) (Nat.add_le_add (ew0 _ _ rfl)
+                (op_work_encodeSessionRecord ℓ w hℓ _ _ rfl (by dsimp only [Expr.eval, Expr.v2, env_get_zero, env_get_succ]; exact hhdrB) (by dsimp only [Expr.eval, Expr.v0, env_get_zero]; clear * - hg_bits hs; omega)))) (ew0 _ _ rfl)).trans (by clear * - hℓ; omega)).trans (by decide)
+
 private theorem dynX_e2e_handle_keygen_le (S : Setup) (ℓ qep : ℕ) (b : QueryBudget) (qStart qDR w n : ℕ)
     (hwWin : RAMWordWindow w) (hS : SetupFits32 S) (hℓ : ℓ < 10 ^ 6)
     (hWC : Hop1WidthCore w ℓ qep n b.q_total qStart qDR)
@@ -3243,7 +3538,6 @@ private theorem dynX_e2e_handle_keygen_le (S : Setup) (ℓ qep : ℕ) (b : Query
     lt_of_le_of_lt hqSub2 (Nat.pow_lt_pow_right (by decide) (by have := hwWin.1; omega))
   obtain ⟨_, _, hSmLen⟩ := qenc_clampSatGq_props hwWin hℓ (lt_of_le_of_lt hn_le_nIO hnIOFit)
     (le_of_lt (lt_of_le_of_lt hn_le_nIO hnIO_sub20)) gq hlen
-  obtain ⟨hKi, _, hTr, hCh, _, _, hCr⟩ := hA
   have hCostGe := cliAdapterHop1KeygenHandle_cost_ge S ℓ b qStart
   let hc := (cliAdapterHop1KeygenProg S ℓ b qStart x25519DecT x25519EncT).handle.cost
   let B_tot := 16000 * hc + 220 * n + 125000000000
@@ -3251,93 +3545,11 @@ private theorem dynX_e2e_handle_keygen_le (S : Setup) (ℓ qep : ℕ) (b : Query
   change dynX (e2eAnsPred S ℓ w (hwPos hwWin) A) (e2eSiteD S ℓ w (hwPos hwWin) (fun g x => qc.XQ g x + 6))
     (cliAdapterHop1KeygenHandle S ℓ b qStart x25519DecT x25519EncT) (.cons s₀ (.cons qv .nil)) ≤ B_tot
   unfold cliAdapterHop1KeygenHandle
-  refine (dynX_caseSum_le (B₀ := 0) (B := B_tot) (ew0 _ _ rfl) (fun kc hqv => ?_) (fun isq hisq =>
-    ?_)).trans (by linarith)
+  refine dynX_caseSum0_le (ew0 _ _ rfl) (fun kc hqv => ?_) (fun isq hisq => ?_)
   · dsimp only [Expr.eval, Expr.v1, env_get_zero, env_get_succ] at hqv
-    unfold cliAdapterKiOrCtlArmHop1Keygen
-    refine (dynX_caseSum_le (B₀ := 0) (B := B_tot) (ew0 _ _ rfl) (fun kq hkc => ?_) (fun sid hkc =>
-      ?_)).trans (by linarith)
-    · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hkc
-      obtain ⟨q_ki, hgq_eq,
-        rfl⟩ : ∃ q_ki, gq = .inl (.inl q_ki) ∧ kq = CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) q_ki := by
-        rw [← hqv_def, hkc] at hqv
-        rcases gq with (q_ki | _) | _ <;> dsimp only [clampSatGq, e2eAdapterCodec] at hqv
-        · exact ⟨q_ki, rfl, Sum.inl.inj (Sum.inl.inj hqv.symm)⟩
-        · cases hqv
-        · cases hqv
-      have hqW : (e2eSiteD S ℓ w (hwPos hwWin) (fun g x => qc.XQ g x + 6)).q .ki
-          (CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) q_ki) ≤ 97 * (n + 1) + 60000006 := by
-        rw [e2eSiteD_ki_eq]
-        have hxq := hQ.1 (CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) q_ki)
-        have hbij : (BitCodec.encode ((adapterWireBijR S ℓ w (hwPos hwWin)).toQ (.inl (.inr (.inr .ki)))
-            (CryptoVerification.E2E.Costed.keyIndQenc (ℓ := ℓ) q_ki))).length ≤ n + 1 := by
-          change (true :: BitCodec.encode (bhAdapterToQ S ℓ X25519Pt .ki _)).length ≤ n + 1
-          rw [List.length_cons]
-          have := encode_bh_ki_len_le q_ki hgq_eq hlen
-          omega
-        linarith
-      refine (dynX_ite_le (B₀ := 0) (B := M_id_on S b * 10000 + 97 * (n + 1) +
-        90000000) (le_of_eq (exprWork_isRoQueryExpr_zero .v0 _ rfl))
-        (fun _ => (dynX_bind_query_le (B₁ := 97 * (n + 1) + 60000006) (B₂ := 0)
-          (by dsimp only [exprWork, Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith) (fun _ _ =>
-            le_rfl)).trans (by linarith))
-        (fun _ => (dynX_ite_le (B₀ := M_id_on S b * 10000) (B := 97 * (n + 1) + 90000000)
-          (exprWork_isUninitGenOpkExpr_le S b ℓ w hS (.snd (.snd .v2)) .v0 _ rfl rfl)
-          (fun _ => Nat.zero_le _) fun _ => (dynX_caseSum_le (B₀ := 0) (B := 97 * (n + 1) + 90000000) (ew0 _ _ rfl)
-            (fun u hEqU => ?_) (fun rest hEqR =>
-              ?_)).trans (by linarith)).trans (by linarith))).trans (by dsimp only [B_tot, hc]; linarith)
-      · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hEqU
-        refine (dynX_bind_query_le (B₁ := 97 * (n + 1) + 60000006) (B₂ := 24000000)
-          (by dsimp only [exprWork, Expr.eval, Expr.v0, env_get_zero, env_get_succ]; rw [← hEqU]; linarith)
-            fun kr hkr => ?_).trans (by linarith)
-        have hkrLen := hKi _ kr ((e2eAnsPred_ki_iff S ℓ w (hwPos hwWin) A _ kr).1 hkr)
-        refine (dynX_caseSum_le (B₀ := 0) (B := 24000000) (ew0 _ _ rfl) (fun _ _ => Nat.zero_le _) fun _ _ =>
-          (dynX_caseSum_le (B₀ := 0) (B := 24000000) (ew0 _ _ rfl)
-            (fun _ _ => (dynX_bind_sample_le (B₁ := 6) (B₂ :=
-              12000000) (by dsimp only [e2eSiteD, exprWork]; omega) fun _ => by
-              dsimp only [dynX]
-              exact (Nat.add_le_add (ew0 _ _ rfl) (Nat.add_le_add (ew0 _ _ rfl) (Nat.add_le_add (ew0 _ _ rfl)
-                (Nat.add_le_add (Nat.add_le_add (ew0 _ _ rfl) (Nat.add_le_add (Nat.add_le_add (ew0 _ _ rfl)
-                  (Nat.add_le_add (ew0 _ _ rfl) (exprWork_bv256LowU32Expr_le ℓ w .v0 _ rfl))) (ew0 _ _ rfl))) (ew0 _ _ rfl))))).trans (by linarith)).trans (by linarith))
-            (fun _ _ => by
-              dsimp only [dynX]
-              exact (Nat.add_le_add (exprWork_translateKeyIndRUpExpr_le ℓ w .v2 _ rfl (by dsimp only [Expr.eval, Expr.v2, env_get_zero, env_get_succ]; exact hkrLen)) (ew0 _ _ rfl)).trans (by linarith))).trans (by linarith)).trans (by linarith)
-      · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hEqR
-        refine (dynX_bind_query_le (B₁ := 97 * (n + 1) + 60100000) (B₂ := 24000000) ?_
-          fun kr hkr => by
-            have hkrLen := hKi _ kr ((e2eAnsPred_ki_iff S ℓ w (hwPos hwWin) A _ kr).1 hkr)
-            dsimp only [dynX]
-            exact (Nat.add_le_add (exprWork_translateKeyIndRUpExpr_le ℓ w .v0 _ rfl (by dsimp only [Expr.eval, Expr.v0, env_get_zero]; exact hkrLen))
-              (Nat.add_le_add (ew0 _ _ rfl) (Nat.add_le_add (ew0 _ _ rfl)
-                (exprWork_stepBaseMirrorKeygenNonInitExpr_le S b ℓ w (.snd (.snd .v4)) (translateKeyIndQDownExpr (.inr .v1)) .v0 _
-                  rfl (exprWork_translateKeyIndQDownExpr_le ℓ w (.inr .v1) _ rfl) rfl)))).trans (by linarith)).trans (by linarith)
-        exact (Nat.add_le_add (exprWork_translateKeyIndQDownExpr_le ℓ w _ _ rfl)
-          (e2eSiteD_ki_translateDown_le S ℓ w n hwWin qc hQ gq _ _ q_ki hgq_eq hlen
-            (by dsimp only [Expr.eval, Expr.v0, env_get_zero]; exact hEqR.symm))).trans (by clear * -; omega)
-    · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hkc
-      obtain ⟨cq, hgq_eq,
-        rfl⟩ : ∃ cq, gq = .inl (.inr cq) ∧ sid = CryptoVerification.E2E.Costed.sidV (ℓ := ℓ) (bhCtlUnStart cq) := by
-        rw [← hqv_def, hkc] at hqv
-        rcases gq with (_ | cq) | _ <;> dsimp only [clampSatGq, e2eAdapterCodec] at hqv
-        · cases hqv
-        · exact ⟨cq, rfl, Sum.inr.inj (Sum.inl.inj hqv.symm)⟩
-        · cases hqv
-      have hqW : (e2eSiteD S ℓ w (hwPos hwWin) (fun g x => qc.XQ g x +
-        6)).q .ctl (CryptoVerification.E2E.Costed.sidV (ℓ := ℓ) (bhCtlUnStart cq)) ≤ 130 * (n + 1) + 33300000000 := by
-        siteD_nonKi S, ℓ, w, hwWin, hQ, ctl, e2eSiteD_ctl_eq, (CryptoVerification.E2E.Costed.sidV (ℓ :=
-          ℓ) (bhCtlUnStart cq)), (encode_bh_ctl_len_le cq hgq_eq hlen)
-      exact (dynX_bind_query_le (B₁ := 130 * (n + 1) + 33300000000) (B₂ := 16000 * hc + 200000)
-        (by dsimp only [exprWork, Expr.eval, Expr.v0, env_get_zero, env_get_succ]; linarith)
-        (fun _ _ => (dynX_caseOpt_le (B₀ := 0) (B := 16000 * hc + 200000) (ew0 _ _ rfl) (fun _ => Nat.zero_le _)
-          (fun _ _ => (dynX_caseOpt_le (B₀ := 16000 * hc + 200000) (B := 0)
-            (exprWork_guardPromoteKeygenExpr_le S ℓ b qStart w hwWin hS (.snd
-              (.snd .v4)) .v2 _
-              rfl rfl (by dsimp only [Expr.eval, Expr.v4, env_get_zero, env_get_succ]; exact hDrvBytes))
-            (fun _ => le_rfl) (fun _ _ =>
-              le_rfl)).trans (by linarith))).trans (by linarith))).trans (by dsimp only [B_tot]; linarith)
+    exact dynX_kiOrCtlArmKeygen_le S ℓ b qStart w n hwWin hS hℓ hA hQ s₀ hDrvBytes hlen qv kc hqv_def hqv hCostGe
   · dsimp only [Expr.eval, Expr.v1, env_get_zero, env_get_succ] at hisq
-    refine (dynX_ite_le (B₀ := 0) (B := B_tot) (ew0 _ _ rfl) (fun hlt_b => ?_) (fun _ =>
-      Nat.zero_le _)).trans (by linarith)
+    refine dynX_ite0_le (ew0 _ _ rfl) (fun hlt_b => ?_) (fun _ => Nat.zero_le _)
     dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hlt_b
     have hlt := of_decide_eq_true hlt_b
     have hisqFit : Fits w isq.1 := lt_trans hlt hqStartFit
@@ -3350,82 +3562,8 @@ private theorem dynX_e2e_handle_keygen_le (S : Setup) (ℓ qep : ℕ) (b : Query
       · cases hisq
       · exact ⟨idx, sq, rfl, Sum.inr.inj hisq.symm⟩
     obtain ⟨hdl_c, hij_c⟩ := hSmLen idx sq hgq_eq
-    unfold cliAdapterSmDispatchKeygen
-    refine (dynX_caseSum_le (B₀ := 0) (B := B_tot) (ew0 _ _ rfl) (fun trP _ => ?_) (fun rest1 hsq1 =>
-      ?_)).trans (by linarith)
-    · unfold cliAdapterTrArmKeygen
-      refine (dynX_caseOpt_le (B₀ := 0) (B := 40000000000) (ew0 _ _ rfl) (fun _ => Nat.zero_le _) fun inst hInst =>
-        ?_).trans (by dsimp only [B_tot]; linarith)
-      dsimp only [Expr.eval, Expr.v1, Expr.v2, env_get_zero, env_get_succ] at hInst
-      have hhdrB := hInstBytes isq.1 hisqFit inst hInst
-      have hqW : (e2eSiteD S ℓ w (hwPos hwWin) (fun g x => qc.XQ g x + 6)).q .tr (isq.1, trP) ≤ 36000000000 := by
-        siteD_nonKi S, ℓ, w, hwWin, hQ, tr, e2eSiteD_tr_eq, (isq.1, trP), (encode_bh_tr_len_le (S := S) (ℓ := ℓ) (isq.1,
-          trP) hi190)
-      exact (dynX_bind_query_le (B₁ := 36000000000) (B₂ := 3000000000)
-        (by dsimp only [exprWork, Expr.eval, Expr.v1, Expr.v2, env_get_zero, env_get_succ]; linarith)
-        fun y hy => (dynX_caseOpt_le (B₀ := 0) (B := 3000000000) (ew0 _ _ rfl) (fun _ => Nat.zero_le _) fun ct hct => by
-          dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hct
-          rw [hct] at hy
-          dsimp only [dynX]
-          exact dynX_send_wrap_le hℓ _ rfl rfl rfl rfl rfl (by dsimp only [Expr.eval, Expr.v2, env_get_zero, env_get_succ]; exact hhdrB)
-            (by dsimp only [Expr.eval, Expr.v0, env_get_zero]; exact ct_len_le_9500000 hℓ (hTr _ (some ct) ((e2eAnsPred_tr_iff S ℓ w (hwPos hwWin) A _ (some ct)).1 hy)))).trans (by linarith)).trans (by linarith)
-    · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq1
-      refine (dynX_caseSum_le (B₀ := 0) (B := B_tot) (ew0 _ _ rfl) (fun chP _ => ?_) (fun rest2 hsq2 =>
-        ?_)).trans (by linarith)
-      · unfold cliAdapterChArmKeygen
-        refine (dynX_caseOpt_le (B₀ := 0) (B := 40000000000) (ew0 _ _ rfl) (fun _ => Nat.zero_le _) fun inst hInst =>
-          ?_).trans (by dsimp only [B_tot]; linarith)
-        dsimp only [Expr.eval, Expr.v2, Expr.v3, env_get_zero, env_get_succ] at hInst
-        have hhdrB := hInstBytes isq.1 hisqFit inst hInst
-        have hqW : (e2eSiteD S ℓ w (hwPos hwWin) (fun g x => qc.XQ g x + 6)).q .ch (isq.1, chP) ≤ 36000000000 := by
-          siteD_nonKi S, ℓ, w, hwWin, hQ, ch, e2eSiteD_ch_eq, (isq.1,
-            chP), (encode_bh_ch_len_le (S := S) (ℓ := ℓ) (isq.1, chP) hi190)
-        exact (dynX_bind_query_le (B₁ := 36000000000) (B₂ := 3000000000)
-          (by dsimp only [exprWork, Expr.eval, Expr.v1, Expr.v3, env_get_zero, env_get_succ]; linarith)
-          fun y hy =>
-            (dynX_caseOpt_le (B₀ := 0) (B := 3000000000) (ew0 _ _ rfl) (fun _ => Nat.zero_le _) fun ct hct => by
-            dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hct
-            rw [hct] at hy
-            dsimp only [dynX]
-            exact dynX_send_wrap_le hℓ _ rfl rfl rfl rfl rfl (by dsimp only [Expr.eval, Expr.v2, env_get_zero, env_get_succ]; exact hhdrB)
-              (by dsimp only [Expr.eval, Expr.v0, env_get_zero]; exact ct_len_le_9500000 hℓ (hCh _ (some ct) ((e2eAnsPred_ch_iff S ℓ w (hwPos hwWin) A _ (some ct)).1 hy)))).trans (by linarith)).trans (by linarith)
-      · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq2
-        refine (dynX_caseSum_le (B₀ := 0) (B := B_tot) (ew0 _ _ rfl) (fun dlP hsq3 => ?_) (fun rest3 hsq3 =>
-          ?_)).trans (by linarith)
-        · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq3
-          have hc_n :=
-            hdl_c dlP.1 dlP.2
-            (by rw [show CryptoVerification.E2E.Costed.smQenc (ℓ := ℓ) sq = isq.2 from (congrArg Prod.snd hisq_eq).symm, hsq1, hsq2, hsq3])
-          exact (dynX_dlArmKeygen_le S ℓ w n hwWin hℓ hQ s₀ qv isq rest1 rest2 dlP hisqFit hi190 hInstBytes
-            hOrigBytes hc_n (lt_of_le_of_lt (by omega) hn192)).trans (by dsimp only [B_tot]; linarith)
-        · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq3
-          refine (dynX_caseSum_le (B₀ := 0) (B := B_tot) (ew0 _ _ rfl) (fun ijP hsq4 => ?_) (fun crP _ =>
-            ?_)).trans (by linarith)
-          · dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hsq4
-            have hc_n :=
-              hij_c ijP.1 ijP.2
-              (by rw [show CryptoVerification.E2E.Costed.smQenc (ℓ := ℓ) sq = isq.2 from (congrArg Prod.snd hisq_eq).symm, hsq1, hsq2, hsq3, hsq4])
-            exact (dynX_ijArmKeygen_le S ℓ w n hwWin hℓ hQ s₀ qv isq rest1 rest2 rest3 ijP hisqFit hi190 hInstBytes hc_n
-              (lt_of_le_of_lt (by omega) hn192)).trans (by dsimp only [B_tot]; linarith)
-          · unfold adapterCrArm
-            refine (dynX_caseOpt_le (B₀ := 0) (B := 125000000000) (ew0 _ _ rfl) (fun _ =>
-              Nat.zero_le _) fun inst hInst => ?_).trans (by dsimp only [B_tot]; linarith)
-            dsimp only [Expr.eval, Expr.v4, Expr.v5, env_get_zero, env_get_succ] at hInst
-            have hhdrB := hInstBytes isq.1 hisqFit inst hInst
-            have hqW : (e2eSiteD S ℓ w (hwPos hwWin) (fun g x => qc.XQ g x + 6)).q .cr (isq.1, crP) ≤ 33500000000 := by
-              siteD_nonKi S, ℓ, w, hwWin, hQ, cr, e2eSiteD_cr_eq, (isq.1,
-                crP), (encode_bh_cr_len_le (S := S) (ℓ := ℓ) isq.1 crP hi190)
-            exact (dynX_bind_query_le (B₁ := 33500000000) (B₂ := 91000000000)
-              (by dsimp only [exprWork, Expr.eval, Expr.v1, Expr.v5, env_get_zero, env_get_succ]; linarith)
-              fun y hy =>
-                (dynX_caseOpt_le (B₀ := 0) (B := 91000000000) (ew0 _ _ rfl) (fun _ => Nat.zero_le _) fun gSt hgSt => by
-                dsimp only [Expr.eval, Expr.v0, env_get_zero, env_get_succ] at hgSt
-                rw [hgSt] at hy
-                have hg_bits := hCr _ (some gSt) ((e2eAnsPred_cr_iff S ℓ w (hwPos hwWin) A _ (some gSt)).1 hy)
-                have hs : (BitCodec.encode (some gSt)).length = (BitCodec.encode gSt).length + 1 := List.length_cons
-                dsimp only [dynX]
-                exact (Nat.add_le_add (Nat.add_le_add (ew0 _ _ rfl) (Nat.add_le_add (ew0 _ _ rfl)
-                  (op_work_encodeSessionRecord ℓ w hℓ _ _ rfl (by dsimp only [Expr.eval, Expr.v2, env_get_zero, env_get_succ]; exact hhdrB) (by dsimp only [Expr.eval, Expr.v0, env_get_zero]; linarith)))) (ew0 _ _ rfl)).trans (by linarith)).trans (by linarith)).trans (by linarith)
+    exact (dynX_smDispatchKeygen_le S ℓ w n hwWin hℓ hn192 hA hQ s₀ hInstBytes hOrigBytes
+      qv isq hisqFit hi190 sq (congrArg Prod.snd hisq_eq) hdl_c hij_c).trans (by dsimp only [B_tot]; clear * -; omega)
 
 private theorem kind0_budget_arith_keygen {w n ℓ qep cA hc xs k16 : ℕ}
     (hw : w ≤ 192) (_hℓ : ℓ < 10 ^ 6) (hcA : cA ≤ hc)

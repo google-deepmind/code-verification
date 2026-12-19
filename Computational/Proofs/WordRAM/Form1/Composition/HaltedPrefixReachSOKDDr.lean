@@ -9,6 +9,9 @@ limitations under the License.
 
 module
 
+meta import Lean
+import Computational.Proofs.WordRAM.Compile.Auto.AstMetric
+meta import Computational.Proofs.WordRAM.Compile.Auto.AstTactic
 -- proof-setup: allow-public-import (`PrefixHeadroom`, `prefixReachShp`, etc. in exported signatures)
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixReachSOKDShp
 -- proof-setup: allow-public-import (`MPrimGuardOn`, `PSuppNF`, `PrefixStateSem`, `KindGsInv`, `lowerPrefixC`)
@@ -88,6 +91,49 @@ public section
 set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixReachSOKDDr
+
+private meta def pmOmegaCore : Lean.Elab.Tactic.TacticM Unit := do
+  Lean.Elab.Tactic.withMainContext do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let lctx ← Lean.getLCtx
+    let target ← Lean.instantiateMVars (← g.getType)
+    let mut keep : Lean.FVarIdHashSet := {}
+    let mut worklist : List Lean.Expr := [target]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      let ty ← Lean.instantiateMVars decl.type
+      if (← Lean.Meta.isProp ty) then
+        let s := (← Lean.Meta.ppExpr ty).pretty
+        if s.contains '≤' || s.contains '<' || s.contains '=' || s.contains '≠' ||
+           s.contains '+' || s.contains '-' || s.contains '*' || s.contains '/' ||
+           s.contains '≥' || s.contains '>' || s.contains '¬' then
+          if s.length ≤ 280 then
+            keep := keep.insert decl.fvarId
+            worklist := ty :: worklist
+    let mut changed := true
+    while changed do
+      changed := false
+      let mut nextWork : List Lean.Expr := []
+      for e in worklist do
+        for fv in (Lean.collectFVars {} e).fvarIds do
+          if !keep.contains fv then
+            keep := keep.insert fv
+            changed := true
+            if let some d := lctx.find? fv then
+              nextWork := (← Lean.instantiateMVars d.type) :: nextWork
+              if let some v := d.value? then
+                nextWork := (← Lean.instantiateMVars v) :: nextWork
+      worklist := nextWork
+    let mut toClear : Array Lean.FVarId := #[]
+    for decl in lctx do
+      if decl.isImplementationDetail then continue
+      if !keep.contains decl.fvarId then
+        toClear := toClear.push decl.fvarId
+    let g' ← if toClear.isEmpty then pure g else g.tryClearMany toClear
+    Lean.Elab.Tactic.replaceMainGoal [g']
+    Lean.Elab.Tactic.evalTactic (← `(tactic| omega))
+
+local elab "pm_omega" : tactic => pmOmegaCore
 
 open OracleComp OracleSpec
 open _root_.MainSecurity (BitCodec Fits RAMWordWindow ShortAnsAt)
@@ -343,20 +389,20 @@ private theorem pow2_div_succ_mono : ∀ d : ℕ, d ≤ 192 → 193 * 2 ^ (192 -
   | d + 1, hd => by
       have ih := pow2_div_succ_mono d (Nat.le_of_succ_le hd)
       have hpow : 2 ^ (192 - d) = 2 * 2 ^ (192 - (d + 1)) := by
-        rw [← pow_succ']; congr 1; omega
+        rw [← pow_succ']; congr 1; pm_omega
       rw [hpow] at ih
-      have h2 : 193 - d ≤ 2 * (193 - (d + 1)) := by omega
-      have := ih.trans (Nat.mul_le_mul_right (2 ^ 192) h2); omega
+      have h2 : 193 - d ≤ 2 * (193 - (d + 1)) := by pm_omega
+      have := ih.trans (Nat.mul_le_mul_right (2 ^ 192) h2); pm_omega
 
 private theorem headroom_mul193 {M K s w : ℕ} (hw192 : w ≤ 192)
     (hlt : (2 * (M + K) + s + 1) * (w + 1) < 2 ^ w) : 193 * (2 * (M + K)) < 2 ^ 192 := by
   have h1 : 193 * 2 ^ w ≤ (w + 1) * 2 ^ 192 := by
     have := pow2_div_succ_mono (192 - w) (Nat.sub_le _ _)
-    rwa [show 192 - (192 - w) = w by omega, show 193 - (192 - w) = w + 1 by omega] at this
+    rwa [show 192 - (192 - w) = w by pm_omega, show 193 - (192 - w) = w + 1 by pm_omega] at this
   have h2 : (193 * (2 * (M + K))) * (w + 1) < (2 ^ 192) * (w + 1) := by
     have := Nat.mul_lt_mul_of_pos_left hlt (by decide : 0 < 193)
     have hle : (193 * (2 * (M + K))) * (w + 1) ≤ 193 * ((2 * (M + K) + s + 1) * (w + 1)) := by
-      have h' : 2 * (M + K) ≤ 2 * (M + K) + s + 1 := by omega
+      have h' : 2 * (M + K) ≤ 2 * (M + K) + s + 1 := by pm_omega
       calc (193 * (2 * (M + K))) * (w + 1)
           = 193 * (2 * (M + K) * (w + 1)) := by rw [Nat.mul_assoc]
         _ ≤ 193 * ((2 * (M + K) + s + 1) * (w + 1)) :=
@@ -378,14 +424,15 @@ theorem four_qTot_add_five_le_144 {Pt : Type} [BitCodec Pt]
   set K := modelRAMTimeByKind S ℓ qep b qStart qs (sessionIOBound ℓ qep n)
   have h193 : 193 * (2 * (M + K)) < 2 ^ 192 := headroom_mul193 H.hw192 H.hW_lt
   suffices hQ : Q < 2 ^ 142 by
-    have : 2 ^ 144 = 4 * 2 ^ 142 := by norm_num
-    omega
+    have : 2 ^ 144 = 4 * 2 ^ 142 := by
+      rw [show (144 : ℕ) = 142 + 2 from rfl, Nat.pow_add, Nat.mul_comm]
+    pm_omega
   have hN28 : 2 ^ 28 ≤ sessionIOBound ℓ qep n + 1 := by
-    simp only [sessionIOBound, sessionGameAnsBound, sessionAnsSlack]; omega
+    simp only [sessionIOBound, sessionGameAnsBound, sessionAnsSlack]; pm_omega
   have hQN : Q * 2 ^ 28 ≤ Q * (sessionIOBound ℓ qep n + 1) := Nat.mul_le_mul_left _ hN28
   have hmfj : _root_.CryptoGames.LibsignalSession.maxForwardJumps = 25000 := rfl
   have h25k : ∀ a, 25001 ≤ a + _root_.CryptoGames.LibsignalSession.maxForwardJumps + ℓ + 1 :=
-    fun a => by rw [hmfj]; omega
+    fun a => by rw [hmfj]; pm_omega
   have hM0 : 2 ^ 16 * bhE2ECostBudgetMin S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ +
       1024 * (Q * (sessionIOBound ℓ qep n + 1)) ≤ M := by
     simp only [M, modelRAMTime, ramTime, ramTimeK, ramQueryIOK, ramTime0, Q, qDR]
@@ -396,8 +443,7 @@ theorem four_qTot_add_five_le_144 {Pt : Type} [BitCodec Pt]
     exact Nat.le_add_right _ _
   have hFinish : Q * 2 ^ 50 ≤ 193 * (2 * (M + K)) → Q < 2 ^ 142 := fun h => by
     have hlt : Q * 2 ^ 50 < 2 ^ 142 * 2 ^ 50 := by
-      have hpow : 2 ^ 142 * 2 ^ 50 = (2 : ℕ) ^ 192 := by norm_num
-      rw [hpow]; exact lt_of_le_of_lt h h193
+      rw [← Nat.pow_add]; exact lt_of_le_of_lt h h193
     exact Nat.lt_of_mul_lt_mul_right hlt
   rcases le_total
       (bhE2ECostBudget S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ)
@@ -413,19 +459,30 @@ theorem four_qTot_add_five_le_144 {Pt : Type} [BitCodec Pt]
     have hC2 : 2 ^ 10 * Q * b.q_total ≤
         bhE2ECostBudget S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ := by
       simp only [bhE2ECostBudget, Q]
-      exact le_trans (Nat.mul_le_mul_left _ (by omega)) (Nat.le_add_right _ _)
+      exact le_trans (Nat.mul_le_mul_left _ (by pm_omega)) (Nat.le_add_right _ _)
     rcases le_or_gt (10 ^ 10) b.q_total with hBig | hSmall
     · refine hFinish ?_
       have hQB : Q * 10 ^ 10 ≤ Q * b.q_total := Nat.mul_le_mul_left _ hBig
-      have h10 : (2 : ℕ) ^ 10 = 1024 := by norm_num
-      have h16 : (2 : ℕ) ^ 16 = 65536 := by norm_num
-      have h26 : (2 : ℕ) ^ 26 = 65536 * 1024 := by norm_num
       have hMC : 2 ^ 26 * (Q * 10 ^ 10) ≤ M := by
-        have h1 := Nat.mul_le_mul_left 1024 hQB
-        rw [h10] at hC2; rw [h16] at hM; rw [h26]; linarith
-      have hcoef : 2 ^ 50 ≤ 193 * (2 * (2 ^ 26 * 10 ^ 10)) := by norm_num
+        have h26 : (2 : ℕ) ^ 26 = 2 ^ 16 * 2 ^ 10 := Nat.pow_add 2 16 10
+        have h1 : 2 ^ 10 * (Q * 10 ^ 10) ≤ bhE2ECostBudget S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ :=
+          le_trans (Nat.mul_le_mul_left _ hQB) (by rw [Nat.mul_assoc] at hC2; exact hC2)
+        have h2 := Nat.mul_le_mul_left (2 ^ 16) h1
+        rw [h26, Nat.mul_assoc]; exact le_trans h2 (le_trans (Nat.le_add_right _ _) hM)
+      have hcoef : 2 ^ 50 ≤ 193 * (2 * (2 ^ 26 * 10 ^ 10)) := by
+        rw [show (50 : ℕ) = 26 + 24 from rfl, Nat.pow_add]
+        have h24 : (2 : ℕ) ^ 24 ≤ 193 * (2 * 10 ^ 10) := by
+          have h1 : (2 : ℕ) ^ 24 = 8 ^ 8 := (Nat.pow_mul 2 3 8).symm
+          have h2 : (8 : ℕ) ^ 8 ≤ 10 ^ 8 := Nat.pow_le_pow_left (by pm_omega) 8
+          have h3 : (10 : ℕ) ^ 8 ≤ 10 ^ 10 := Nat.pow_le_pow_right (by pm_omega) (by pm_omega)
+          have h4 : (10 : ℕ) ^ 10 ≤ 2 * 10 ^ 10 := Nat.le_mul_of_pos_left _ (by pm_omega)
+          exact ((h1 ▸ h2.trans h3).trans h4).trans (Nat.le_mul_of_pos_left _ (by pm_omega))
+        calc 2 ^ 26 * 2 ^ 24 ≤ 2 ^ 26 * (193 * (2 * 10 ^ 10)) := Nat.mul_le_mul_left _ h24
+          _ = 193 * (2 * (2 ^ 26 * 10 ^ 10)) := by
+              generalize (2 : ℕ) ^ 26 = p26; generalize (10 : ℕ) ^ 10 = t10; ring
       calc Q * 2 ^ 50 ≤ Q * (193 * (2 * (2 ^ 26 * 10 ^ 10))) := Nat.mul_le_mul_left Q hcoef
-        _ = 193 * (2 * (2 ^ 26 * (Q * 10 ^ 10))) := by ring
+        _ = 193 * (2 * (2 ^ 26 * (Q * 10 ^ 10))) := by
+            generalize (2 : ℕ) ^ 26 = p26; generalize (10 : ℕ) ^ 10 = t10; ring
         _ ≤ 193 * (2 * (M + K)) := Nat.mul_le_mul_left 193 (Nat.mul_le_mul_left 2 (Nat.le_add_right_of_le hMC))
     · set Qon := min b.q_on b.q_total + qStart + qDR
       have hCk : 2 ^ 10 * (Qon + 1) * 25001 ≤
@@ -433,18 +490,69 @@ theorem four_qTot_add_five_le_144 {Pt : Type} [BitCodec Pt]
         unfold bhE2ECostBudgetByKindN; dsimp only [Qon]
         exact le_trans (le_trans (Nat.mul_le_mul_left _ (h25k _)) (Nat.le_add_right _ _)) (Nat.le_add_right _ _)
       by_cases hQsm : Q ≤ 2 * 10 ^ 10
-      · exact lt_of_le_of_lt hQsm (by norm_num)
+      · refine lt_of_le_of_lt hQsm ?_
+        have h1 : 2 * 10 ^ 10 < 2 * 16 ^ 10 :=
+          Nat.mul_lt_mul_of_pos_left (Nat.pow_lt_pow_left (by pm_omega) (by pm_omega)) (by pm_omega)
+        have h2 : 2 * 16 ^ 10 = 2 ^ 41 := by
+          rw [show (16 : ℕ) = 2 ^ 4 from rfl, ← Nat.pow_mul, ← Nat.pow_succ']
+        exact lt_of_lt_of_le (h2 ▸ h1) (Nat.pow_le_pow_right (by pm_omega) (by pm_omega))
       · refine hFinish ?_
-        have hQonGe : Q ≤ 2 * (Qon + 1) := by omega
+        have hQonGe : Q ≤ 2 * (Qon + 1) := by pm_omega
         have h2MK : 2 ^ 26 * 25001 * (3 * Q) + 2 ^ 39 * (2 * Q) ≤ 2 * (M + K) := by
           have h1 := Nat.mul_le_mul_left (2 ^ 16) hC1
           have h2 := Nat.mul_le_mul_left (2 ^ 16) hCk
-          have : (2 : ℕ) ^ 39 = 2048 * 2 ^ 28 := by norm_num
-          have : (2 : ℕ) ^ 26 = 2 ^ 16 * 2 ^ 10 := by norm_num
-          linarith
-        have hcoef : 2 ^ 50 ≤ 193 * (2 ^ 26 * 25001 * 3 + 2 ^ 39 * 2) := by norm_num
+          have h39 : (2 : ℕ) ^ 39 = 2048 * 2 ^ 28 := by
+            rw [show (39 : ℕ) = 11 + 28 from rfl, Nat.pow_add]
+          have h26 : (2 : ℕ) ^ 26 = 2 ^ 16 * 2 ^ 10 := Nat.pow_add 2 16 10
+          have hA : 2 ^ 26 * 25001 * (2 * Q) ≤ 2 * (2 ^ 16 * bhE2ECostBudget S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ) := by
+            have h1' : 2 ^ 26 * 25001 * Q ≤ 2 ^ 16 * bhE2ECostBudget S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ := by
+              rw [h26]; exact le_trans (le_of_eq (by generalize (2 : ℕ) ^ 16 = a; generalize (2 : ℕ) ^ 10 = c; ring)) h1
+            calc 2 ^ 26 * 25001 * (2 * Q) = 2 * (2 ^ 26 * 25001 * Q) := by generalize (2 : ℕ) ^ 26 = a; ring
+              _ ≤ _ := Nat.mul_le_mul_left 2 h1'
+          have hB : 2 ^ 26 * 25001 * Q ≤ 2 * (2 ^ 16 * bhE2ECostBudgetByKindN S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ) := by
+            have h2' : 2 ^ 26 * 25001 * (Qon + 1) ≤ 2 ^ 16 * bhE2ECostBudgetByKindN S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ := by
+              rw [h26]; exact le_trans (le_of_eq (by generalize (2 : ℕ) ^ 16 = a; generalize (2 : ℕ) ^ 10 = c; ring)) h2
+            calc 2 ^ 26 * 25001 * Q ≤ 2 ^ 26 * 25001 * (2 * (Qon + 1)) := Nat.mul_le_mul_left _ hQonGe
+              _ = 2 * (2 ^ 26 * 25001 * (Qon + 1)) := by generalize (2 : ℕ) ^ 26 = a; ring
+              _ ≤ _ := Nat.mul_le_mul_left 2 h2'
+          have hC : 2 ^ 39 * (2 * Q) ≤ 2 * (1024 * (Q * (sessionIOBound ℓ qep n + 1))) + 2 * (1024 * (Q * (sessionIOBound ℓ qep n + 1))) := by
+            have hQN' := Nat.mul_le_mul_left 2048 hQN
+            calc 2 ^ 39 * (2 * Q) = 2048 * (Q * 2 ^ 28) + 2048 * (Q * 2 ^ 28) := by rw [h39]; generalize (2 : ℕ) ^ 28 = a; ring
+              _ ≤ 2048 * (Q * (sessionIOBound ℓ qep n + 1)) + 2048 * (Q * (sessionIOBound ℓ qep n + 1)) := Nat.add_le_add hQN' hQN'
+              _ = _ := by ring
+          have hSplit : 2 ^ 26 * 25001 * (3 * Q) = 2 ^ 26 * 25001 * (2 * Q) + 2 ^ 26 * 25001 * Q := by
+            generalize (2 : ℕ) ^ 26 = a; ring
+          have h2M := Nat.mul_le_mul_left 2 hM
+          have h2K := Nat.mul_le_mul_left 2 hK0
+          rw [Nat.mul_add] at h2M h2K
+          rw [hSplit]
+          calc 2 ^ 26 * 25001 * (2 * Q) + 2 ^ 26 * 25001 * Q + 2 ^ 39 * (2 * Q)
+              ≤ (2 * (2 ^ 16 * bhE2ECostBudget S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ) +
+                 2 * (2 ^ 16 * bhE2ECostBudgetByKindN S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ)) +
+                (2 * (1024 * (Q * (sessionIOBound ℓ qep n + 1))) + 2 * (1024 * (Q * (sessionIOBound ℓ qep n + 1)))) :=
+                Nat.add_le_add (Nat.add_le_add hA hB) hC
+            _ = (2 * (2 ^ 16 * bhE2ECostBudget S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ) +
+                 2 * (1024 * (Q * (sessionIOBound ℓ qep n + 1)))) +
+                (2 * (2 ^ 16 * bhE2ECostBudgetByKindN S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ) +
+                 2 * (1024 * (Q * (sessionIOBound ℓ qep n + 1)))) := by
+                generalize 2 * (2 ^ 16 * bhE2ECostBudget S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ) = a1
+                generalize 2 * (2 ^ 16 * bhE2ECostBudgetByKindN S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ) = a2
+                generalize 2 * (1024 * (Q * (sessionIOBound ℓ qep n + 1))) = a3; pm_omega
+            _ ≤ 2 * M + 2 * K := Nat.add_le_add h2M h2K
+            _ = 2 * (M + K) := (Nat.mul_add 2 M K).symm
+        have hcoef : 2 ^ 50 ≤ 193 * (2 ^ 26 * 25001 * 3 + 2 ^ 39 * 2) := by
+          rw [show (50 : ℕ) = 26 + 24 from rfl, Nat.pow_add,
+              show (39 : ℕ) = 26 + 13 from rfl, Nat.pow_add]
+          have h24 : (2 : ℕ) ^ 24 ≤ 193 * (25001 * 3 + 2 ^ 13 * 2) := by
+            rw [show (24 : ℕ) = 11 + 13 from rfl, Nat.pow_add,
+                show (2 : ℕ) ^ 13 = 8192 from rfl, show (2 : ℕ) ^ 11 = 2048 from rfl]
+            exact Nat.le_of_ble_eq_true rfl
+          calc 2 ^ 26 * 2 ^ 24 ≤ 2 ^ 26 * (193 * (25001 * 3 + 2 ^ 13 * 2)) := Nat.mul_le_mul_left _ h24
+            _ = 193 * (2 ^ 26 * 25001 * 3 + 2 ^ 26 * 2 ^ 13 * 2) := by
+                generalize (2 : ℕ) ^ 26 = p26; generalize (2 : ℕ) ^ 13 = p13; ring
         calc Q * 2 ^ 50 ≤ Q * (193 * (2 ^ 26 * 25001 * 3 + 2 ^ 39 * 2)) := Nat.mul_le_mul_left Q hcoef
-          _ = 193 * (2 ^ 26 * 25001 * (3 * Q) + 2 ^ 39 * (2 * Q)) := by ring
+          _ = 193 * (2 ^ 26 * 25001 * (3 * Q) + 2 ^ 39 * (2 * Q)) := by
+              generalize (2 : ℕ) ^ 26 = p26; generalize (2 : ℕ) ^ 39 = p39; ring
           _ ≤ 193 * (2 * (M + K)) := Nat.mul_le_mul_left 193 h2MK
   · have hM : 2 ^ 16 * bhE2ECostBudgetSplit S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ +
         1024 * (Q * (sessionIOBound ℓ qep n + 1)) ≤ M := by
@@ -456,12 +564,38 @@ theorem four_qTot_add_five_le_144 {Pt : Type} [BitCodec Pt]
     refine hFinish ?_
     have hMK : 2 ^ 27 * 25001 * Q + 2 ^ 39 * Q ≤ M + K := by
       have h1 := Nat.mul_le_mul_left (2 ^ 16) hC1
-      have : (2 : ℕ) ^ 39 = 2048 * 2 ^ 28 := by norm_num
-      have : (2 : ℕ) ^ 27 = 2 ^ 16 * 2 ^ 11 := by norm_num
-      linarith
-    have hcoef : 2 ^ 50 ≤ 193 * (2 * (2 ^ 27 * 25001 + 2 ^ 39)) := by norm_num
+      have h39 : (2 : ℕ) ^ 39 = 2048 * 2 ^ 28 := by
+        rw [show (39 : ℕ) = 11 + 28 from rfl, Nat.pow_add]
+      have h27 : (2 : ℕ) ^ 27 = 2 ^ 16 * 2 ^ 11 := Nat.pow_add 2 16 11
+      have hA : 2 ^ 27 * 25001 * Q ≤ 2 ^ 16 * bhE2ECostBudgetSplit S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ := by
+        rw [h27]; exact le_trans (le_of_eq (by generalize (2 : ℕ) ^ 16 = a; generalize (2 : ℕ) ^ 11 = c; ring)) h1
+      have hC : 2 ^ 39 * Q ≤ 1024 * (Q * (sessionIOBound ℓ qep n + 1)) + 1024 * (Q * (sessionIOBound ℓ qep n + 1)) := by
+        have hQN' := Nat.mul_le_mul_left 2048 hQN
+        calc 2 ^ 39 * Q = 2048 * (Q * 2 ^ 28) := by rw [h39]; generalize (2 : ℕ) ^ 28 = a; ring
+          _ ≤ 2048 * (Q * (sessionIOBound ℓ qep n + 1)) := hQN'
+          _ = _ := by ring
+      have hK1 : 1024 * (Q * (sessionIOBound ℓ qep n + 1)) ≤ K := le_trans (Nat.le_add_left _ _) hK0
+      calc 2 ^ 27 * 25001 * Q + 2 ^ 39 * Q
+          ≤ 2 ^ 16 * bhE2ECostBudgetSplit S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ +
+            (1024 * (Q * (sessionIOBound ℓ qep n + 1)) + 1024 * (Q * (sessionIOBound ℓ qep n + 1))) :=
+            Nat.add_le_add hA hC
+        _ = (2 ^ 16 * bhE2ECostBudgetSplit S b qStart qDR (Finset.sup (Finset.range qStart) qs) qep ℓ +
+             1024 * (Q * (sessionIOBound ℓ qep n + 1))) + 1024 * (Q * (sessionIOBound ℓ qep n + 1)) :=
+            (Nat.add_assoc _ _ _).symm
+        _ ≤ M + K := Nat.add_le_add hM hK1
+    have hcoef : 2 ^ 50 ≤ 193 * (2 * (2 ^ 27 * 25001 + 2 ^ 39)) := by
+      rw [show (50 : ℕ) = 27 + 23 from rfl, Nat.pow_add,
+          show (39 : ℕ) = 27 + 12 from rfl, Nat.pow_add]
+      have h23 : (2 : ℕ) ^ 23 ≤ 193 * (2 * (25001 + 2 ^ 12)) := by
+        rw [show (23 : ℕ) = 11 + 12 from rfl, Nat.pow_add,
+            show (2 : ℕ) ^ 12 = 4096 from rfl, show (2 : ℕ) ^ 11 = 2048 from rfl]
+        exact Nat.le_of_ble_eq_true rfl
+      calc 2 ^ 27 * 2 ^ 23 ≤ 2 ^ 27 * (193 * (2 * (25001 + 2 ^ 12))) := Nat.mul_le_mul_left _ h23
+        _ = 193 * (2 * (2 ^ 27 * 25001 + 2 ^ 27 * 2 ^ 12)) := by
+            generalize (2 : ℕ) ^ 27 = p27; generalize (2 : ℕ) ^ 12 = p12; ring
     calc Q * 2 ^ 50 ≤ Q * (193 * (2 * (2 ^ 27 * 25001 + 2 ^ 39))) := Nat.mul_le_mul_left Q hcoef
-      _ = 193 * (2 * (2 ^ 27 * 25001 * Q + 2 ^ 39 * Q)) := by ring
+      _ = 193 * (2 * (2 ^ 27 * 25001 * Q + 2 ^ 39 * Q)) := by
+          generalize (2 : ℕ) ^ 27 = p27; generalize (2 : ℕ) ^ 39 = p39; ring
       _ ≤ 193 * (2 * (M + K)) := Nat.mul_le_mul_left 193 (Nat.mul_le_mul_left 2 hMK)
 
 private theorem prefixUniformShp_eq_kindUniformShp {S₀ : Sig} (wC bC lC nC : ℕ) :
@@ -489,12 +623,12 @@ theorem gsShpK_le (ℓ : ℕ) (Pt : Type) {k₁ k₂ : ℕ} (hk : k₁ ≤ k₂)
     Shp.Le (gsAtomicTy ℓ Pt) (gsShpK ℓ Pt k₁) (gsShpK ℓ Pt k₂) := by
   unfold gsShpK
   rw [← prefixUniformShp_eq_kindUniformShp, ← prefixUniformShp_eq_kindUniformShp]
-  exact prefixUniformShp_le le_rfl le_rfl hk (by omega) _
+  exact prefixUniformShp_le le_rfl le_rfl hk (by pm_omega) _
 
 theorem gsTight_mono {S : Setup} {ℓ u₁ u₂ : ℕ} {Pt : Type} [BitCodec Pt] (hu : u₁ ≤ u₂)
     {s : (drvTy S ℓ Pt).denote × List (sessHTy ℓ Pt).denote}
     (h : GsTight S ℓ u₁ s) : GsTight S ℓ u₂ s :=
-  fun d hd gs hg => sat_mono (aEnc ℓ Pt) _ _ _ _ (gsShpK_le ℓ Pt (by omega)) (h d hd gs hg)
+  fun d hd gs hg => sat_mono (aEnc ℓ Pt) _ _ _ _ (gsShpK_le ℓ Pt (by pm_omega)) (h d hd gs hg)
 
 private theorem stepShpPre_of_prefixReach {Pt : Type} [BitCodec Pt]
     {S : Setup} {ℓ nIO : ℕ} {b : QueryBudget} {qStart u : ℕ}
@@ -504,8 +638,8 @@ private theorem stepShpPre_of_prefixReach {Pt : Type} [BitCodec Pt]
     StepShpPre S ℓ Pt (2 * u) s := by
   obtain ⟨-, hgs, -, hsh⟩ := hSem
   refine ⟨fun d hd gs hg => ⟨hGsK d hd gs hg,
-      ⟨ghostSnapWFW_mono (by omega) (hgs d hd gs hg).1,
-       ghostSnapWFW_mono (by omega) (hgs d hd gs hg).2⟩⟩,
+      ⟨ghostSnapWFW_mono (by pm_omega) (hgs d hd gs hg).1,
+       ghostSnapWFW_mono (by pm_omega) (hgs d hd gs hg).2⟩⟩,
     fun sh h => ⟨?_, hsh sh h⟩⟩
   have hsh0 := hShp.2.2 sh h; dsimp only [prefixReachShp] at hsh0
   rwa [prefixSessHWalkShp_eq_kindSessHShp] at hsh0
@@ -576,25 +710,25 @@ theorem haltedStepLocalSmGenC_prefix_compFitsW_tight {Pt : Type} [BitCodec Pt] [
   let Q_dom : ∀ g : (compKindIface S ℓ Pt MP w (hwPos hWin)).Tag,
       ((compKindIface S ℓ Pt MP w (hwPos hWin)).dom g).denote → Prop := fun _ _ => True
   let nIO := sessionIOBound ℓ qep n
-  have hk1 : k + 1 ≤ 2 ^ 144 := by have := four_qTot_add_five_le_144 H; omega
+  have hk1 : k + 1 ≤ 2 ^ 144 := le_trans (by pm_omega : k + 1 ≤ 4 * prefixQTot b qStart qs + 5) (four_qTot_add_five_le_144 H)
   have hS : SetupFits32 S := ⟨H.hS_id, H.hS_recv, H.hS_opk, H.hS_noopk, H.hS_sopk, H.hS_snoopk⟩
   have hPt768 : ∀ p : Pt, (BitCodec.encode p).length ≤ 768 := fun p => (H.hPt512 p).trans (by decide)
   have hFqOn : Fits w (onlineClampedBudget b).q_total :=
-    H.fits_linear (by have := onlineClampedBudget_q_total_le b; omega)
+    H.fits_linear (by have := onlineClampedBudget_q_total_le b; pm_omega)
   have hFitIdx : ∀ idx : ℕ, idx ≤ 2 ^ (w - 2) →
       Fits w (nInstOf S (onlineClampedBudget b) qStart + 1 + idx) := fun idx hidx => by
     have hK : nInstOf S (onlineClampedBudget b) qStart ≤ qStart := Nat.min_le_left _ _
     have h4 : 2 ^ w = 2 ^ (w - 2) * 4 := by
-      have := hWin.1; rw [show (4 : ℕ) = 2 ^ 2 by norm_num, ← pow_add]; congr 1; omega
+      have := hWin.1; rw [show (4 : ℕ) = 2 ^ 2 from rfl, ← pow_add]; congr 1; pm_omega
     have hF' : 2 ^ 39 * (qStart + 2) < 2 ^ (w - 2) * 4 := by
-      rw [← h4]; exact lt_of_le_of_lt (Nat.mul_le_mul_left _ (by omega)) H.hqTot_w
-    unfold Fits; rw [h4]; generalize 2 ^ (w - 2) = a at hF' hidx ⊢; omega
+      rw [← h4]; exact lt_of_le_of_lt (Nat.mul_le_mul_left _ (by pm_omega)) H.hqTot_w
+    unfold Fits; rw [h4]; generalize 2 ^ (w - 2) = a at hF' hidx ⊢; pm_omega
   have hFqArm : Fits w (qInst + stepQepC qInst qep + k + 2 ^ 34) := H.fits_linear (by
     have := H.hqInst_le; have : stepQepC qInst qep ≤ qInst + 4 := Nat.min_le_right _ _
-    have hu' : u ≤ 2 * (b.q_total + qStart + ∑ i ∈ Finset.range qStart, qs i) + 2 := hu; omega)
+    have hu' : u ≤ 2 * (b.q_total + qStart + ∑ i ∈ Finset.range qStart, qs i) + 2 := hu; pm_omega)
   have hFw : Fits w (16 * w * (nIO + 4 * ℓ + 2 ^ 23)) := by
-    have h1 := H.fits_opIo (io := nIO + 4 * ℓ + 2 ^ 23 - 1) (by have := H.hnIO_18; dsimp only [nIO]; omega)
-    rwa [show (nIO + 4 * ℓ + 2 ^ 23 - 1) + 1 = nIO + 4 * ℓ + 2 ^ 23 by omega] at h1
+    have h1 := H.fits_opIo (io := nIO + 4 * ℓ + 2 ^ 23 - 1) (by have := H.hnIO_18; dsimp only [nIO]; pm_omega)
+    rwa [show (nIO + 4 * ℓ + 2 ^ 23 - 1) + 1 = nIO + 4 * ℓ + 2 ^ 23 by pm_omega] at h1
   let PStep : Env (stepCtx S ℓ Pt Γ') → Prop := fun ρs =>
     Sat (aEnc ℓ Pt) _ (prefixReachShp S ℓ nIO u) (ρs.get (.succ .zero)) ∧
     PrefixStateSem S ℓ b qStart u (ρs.get (.succ .zero)) ∧
@@ -604,8 +738,8 @@ theorem haltedStepLocalSmGenC_prefix_compFitsW_tight {Pt : Type} [BitCodec Pt] [
   have hShpPre : ∀ ρs : Env (stepCtx S ℓ Pt Γ'), PStep ρs → StepShpPre S ℓ Pt k (envHd (envTl ρs)) :=
     fun ρs hp => by rcases ρs with _ | ⟨_, _ | ⟨_, _⟩⟩; exact stepShpPre_of_prefixReach hp.1 hp.2.1 hp.2.2.2.1
   have hTrA := trArmKCOK_17_cap17 S ℓ Pt MP w hWin hℓ hPt768
-  have hChA := chArmKCOK17 S ℓ Pt MP w hWin (2 ^ 17) (by omega) (by decide) hPt768
-  have hRtA := recvTailKCOK_xq17 S ℓ Pt MP w hWin (2 ^ 17) (by omega) le_rfl hPt768
+  have hChA := chArmKCOK17 S ℓ Pt MP w hWin (2 ^ 17) (by pm_omega) (by decide) hPt768
+  have hRtA := recvTailKCOK_xq17 S ℓ Pt MP w hWin (2 ^ 17) (by pm_omega) le_rfl hPt768
   have hKCOK : ∃ B, KCOK S ℓ w (2 ^ 17) MP hWin qc Q_dom PStep
       (haltedStepLocalSmGenC (stOps ℓ MP) (e2eKeyIndTargetIface S ℓ Pt) rfl
         (onlineClampedBudget b) qStart qInst qep (Γ := stepCtx S ℓ Pt Γ') .v1 (.fst .v0) (.snd .v0))
@@ -689,7 +823,7 @@ theorem haltedStepLocalSmGenC_prefix_compFitsW_tight {Pt : Type} [BitCodec Pt] [
             rcases ρ5 with _ | ⟨_, _ | ⟨sh, _ | ⟨act, ρ3⟩⟩⟩
             exact armShpIn_of_stepArmPre (MP := MP) (onlineClampedBudget b) qStart k PStep hShpPre (.cons sh (.cons act ρ3)) h5.1)
           fun _ _ _ => le_rfl))
-        (fun _ h _ => h) (fun _ _ _ _ h => h) (by dsimp only [Barm, Bsend]; omega)
+        (fun _ h _ => h) (fun _ _ _ _ h => h) (by dsimp only [Barm, Bsend]; pm_omega)
     refine HaltedKindDrSimSOKD.KCOK.caseSum_pure (by trivial) (Qe := fun ρ5 y => envHd ρ5 = y)
       (Be := 0) (Bbody := Barm)
       (KEOK.pure _ (by trivial) (fun _ _ _ => by trivial) (fun ρ5 _ _ => by rcases ρ5 with _ | ⟨_, _⟩; rfl)
@@ -700,9 +834,9 @@ theorem haltedStepLocalSmGenC_prefix_compFitsW_tight {Pt : Type} [BitCodec Pt] [
             rcases ρ6 with _ | ⟨_, _ | ⟨_, _ | ⟨sh, _ | ⟨act, ρ3⟩⟩⟩⟩
             exact armShpIn_of_stepArmPre (MP := MP) (onlineClampedBudget b) qStart k PStep hShpPre (.cons sh (.cons act ρ3)) h6.1.1)
           fun _ _ _ => le_rfl))
-        (fun _ h _ => h) (fun _ _ _ _ h => h) (by dsimp only [Barm, Bsend]; omega)
+        (fun _ h _ => h) (fun _ _ _ _ h => h) (by dsimp only [Barm, Bsend]; pm_omega)
     · refine HaltedKindDrSimSOKD.KCOK.conseq (hRtA k qInst (stepQepC qInst qep) nIO le_rfl hk1
-        (by unfold Fits at hFqArm ⊢; omega) hFw _ _ (.fst .v3) .v2 .v0 0
+        (by unfold Fits at hFqArm ⊢; pm_omega) hFw _ _ (.fst .v3) .v2 .v0 0
         (KEOK.pure _ (by trivial) (fun _ _ _ => by trivial)
           (fun ρ6 h6 _ => by
             rcases ρ6 with _ | ⟨tl, _ | ⟨tg, _ | ⟨sh, _ | ⟨act, ρ3⟩⟩⟩⟩
@@ -723,7 +857,7 @@ theorem haltedStepLocalSmGenC_prefix_compFitsW_tight {Pt : Type} [BitCodec Pt] [
               rcases tail0 with x | x | x; exact hd1 x rfl; exact hd2 x rfl; trivial
             exact ⟨h1, h2, h3⟩)
           fun _ _ _ => le_rfl))
-        (fun _ h _ => h) (fun _ _ _ _ h => h) (by dsimp only [Barm, Brecv]; omega)
+        (fun _ h _ => h) (fun _ _ _ _ h => h) (by dsimp only [Barm, Brecv]; pm_omega)
   obtain ⟨_, hK⟩ := hKCOK
   exact compFitsW_lowerPrefixOpC_of_lowerKindC (2 ^ 17) hA
     (sameKeySessNoQ_haltedStepLocalSmGenC (onlineClampedBudget b) qStart qInst qep
@@ -765,11 +899,20 @@ private theorem sat_prefixGs_of_gsShpK_and_len {ℓ u : ℕ} {Pt : Type} [BitCod
   have hShp' : Sat (aEnc ℓ Pt) (gsAtomicTy ℓ Pt)
       (prefixUniformShp (2 * ℓ + 2 ^ 21) (18 * ℓ + 2 ^ 25) (2 * u + 1) (4 * (u + 1) + 4 + 2 ^ 32) _) gs := by
     unfold gsShpK at hShp; rw [← prefixUniformShp_eq_kindUniformShp] at hShp
-    exact sat_mono (aEnc ℓ Pt) _ _ _ _ (prefixUniformShp_le le_rfl le_rfl le_rfl (by omega) _) hShp
+    exact sat_mono (aEnc ℓ Pt) _ _ _ _ (prefixUniformShp_le le_rfl le_rfl le_rfl (by pm_omega) _) hShp
+  have hMono : ∀ (t : Ty (atomicSig ℓ Pt)) (x : t.denote),
+      Sat (aEnc ℓ Pt) t (prefixUniformShp (2 * ℓ + 2 ^ 21) (18 * ℓ + 2 ^ 25) (2 * u + 1) (4 * (u + 1) + 4 + 2 ^ 32) t) x →
+      Sat (aEnc ℓ Pt) t (prefixUniformShp (2 * ℓ + 2 ^ 21) (18 * ℓ + 2 ^ 25) (2 * (u + 1)) (4 * (u + 1) + 4 + 2 ^ 32) t) x :=
+    fun t x => sat_mono (aEnc ℓ Pt) t _ _ x (prefixUniformShp_le le_rfl le_rfl (by pm_omega) le_rfl t)
   rcases gs with ⟨st, b, win, ep, idx, tL, trs, chall, comp, mx, leaks, corrs⟩
   obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩ := hShp'
-  exact ⟨h1, h2, h3, h4, h5, h6, ⟨hLen.1, h7.2⟩, ⟨hLen.2.1, h8.2⟩, ⟨hLen.2.2.1, h9.2⟩,
-    h10, ⟨hLen.2.2.2.1, h11.2⟩, ⟨hLen.2.2.2.2, h12.2⟩⟩
+  exact ⟨hMono _ _ h1, hMono _ _ h2, hMono _ _ h3, hMono _ _ h4, hMono _ _ h5, hMono _ _ h6,
+    ⟨hLen.1, fun x hx => hMono _ _ (h7.2 x hx)⟩,
+    ⟨hLen.2.1, fun x hx => hMono _ _ (h8.2 x hx)⟩,
+    ⟨hLen.2.2.1, fun x hx => hMono _ _ (h9.2 x hx)⟩,
+    hMono _ _ h10,
+    ⟨hLen.2.2.2.1, fun x hx => hMono _ _ (h11.2 x hx)⟩,
+    ⟨hLen.2.2.2.2, fun x hx => hMono _ _ (h12.2 x hx)⟩⟩
 
 private theorem foldr_ite_cons_len_le {α : Type} (p : α → List α → Bool) :
     ∀ xs : List α, (xs.foldr (fun x acc => if p x acc = true then x :: acc else acc) []).length ≤ xs.length
@@ -934,6 +1077,50 @@ private theorem sendArm_len_and_sh [Inhabited Pt] [Zero Pt] (q u : ℕ)
     (KESuppNF.of_qFree rfl fun ρ hp => by rcases ρ with _ | ⟨_, _ | ⟨_, _⟩⟩; exact ⟨hp.2, hp.1.2.1, hp.1.2.2⟩)
     (finishSendBody_len_and_sh hWin q u fun _ hp => hp.2)
 
+omit [BitCodec Pt] in
+private theorem qFree_liftE2EExpr_of_noOps {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
+    (e : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ t)
+    (h : Computational.Proofs.WordRAM.Compile.Auto.AstMetric.astExprM
+      (Computational.Proofs.WordRAM.Compile.Auto.AstMetric.badOpSpec (emptyTargetE2EIface ℓ) (fun _ => false)) e ≤ 0) :
+    Computational.Proofs.ReductionDsl.OpQuery.qFree (modelRawTbl ℓ Pt (keyIndSpec S) MP) (liftE2EExpr (Pt := Pt) e) = true := by
+  have hOps := Computational.Proofs.WordRAM.Compile.Auto.AstMetric.exprOps_of_badOp_zero (I := emptyTargetE2EIface ℓ) (fun _ => false) e h
+  clear h; revert hOps
+  induction e with
+  | op _ _ => intro hOps; exact Bool.noConfusion hOps.1
+  | _ => intro hOps; simp_all [ExprOps, liftE2EExpr, Computational.Proofs.ReductionDsl.OpQuery.qFree]
+
+omit [BitCodec Pt] in
+private theorem liftE2ECoinComp_ret {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
+    (e : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ t) :
+    liftE2ECoinComp (e2eKeyIndTargetIface S ℓ Pt) rfl (.ret e) = .ret (liftE2EExpr (Pt := Pt) e) := rfl
+
+omit [BitCodec Pt] in
+private theorem liftE2ECoinComp_bind {Γ : List (Ty (e2eSig ℓ))} {a b : Ty (e2eSig ℓ)}
+    (c : Comp (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) _ Γ a)
+    (k : Comp (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) _ (a :: Γ) b) :
+    liftE2ECoinComp (e2eKeyIndTargetIface S ℓ Pt) rfl (.bind c k) =
+      .bind (liftE2ECoinComp (e2eKeyIndTargetIface S ℓ Pt) rfl c)
+        (liftE2ECoinComp (e2eKeyIndTargetIface S ℓ Pt) rfl k) := rfl
+
+omit [BitCodec Pt] in
+private theorem liftE2ECoinComp_ite {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
+    (b : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ .bool)
+    (c d : Comp (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) _ Γ t) :
+    liftE2ECoinComp (e2eKeyIndTargetIface S ℓ Pt) rfl (.ite b c d) =
+      .ite (liftE2EExpr (Pt := Pt) b)
+        (liftE2ECoinComp (e2eKeyIndTargetIface S ℓ Pt) rfl c)
+        (liftE2ECoinComp (e2eKeyIndTargetIface S ℓ Pt) rfl d) := rfl
+
+omit [BitCodec Pt] in
+private theorem liftE2ECoinComp_caseOpt {Γ : List (Ty (e2eSig ℓ))} {a t : Ty (e2eSig ℓ)}
+    (e : Expr (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ (.opt a))
+    (n : Comp (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) _ Γ t)
+    (s : Comp (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) _ (a :: Γ) t) :
+    liftE2ECoinComp (e2eKeyIndTargetIface S ℓ Pt) rfl (.caseOpt e n s) =
+      .caseOpt (liftE2EExpr (Pt := Pt) e)
+        (liftE2ECoinComp (e2eKeyIndTargetIface S ℓ Pt) rfl n)
+        (liftE2ECoinComp (e2eKeyIndTargetIface S ℓ Pt) rfl s) := rfl
+
 private theorem trArm_len_and_sh [Inhabited Pt] [Zero Pt] (q qep u : ℕ)
     {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
     {gsE : Expr (KO ℓ MP) Γ (gsAtomicTy ℓ Pt)} {shE : Expr (KO ℓ MP) Γ (sessHTy ℓ Pt)}
@@ -945,16 +1132,18 @@ private theorem trArm_len_and_sh [Inhabited Pt] [Zero Pt] (q qep u : ℕ)
         (ShTrackWF ℓ y.2.2 → Sat (aEnc ℓ Pt) _ (kindSessHShp ℓ (2 * u + 1)) y.2.2)) := by
   refine sendArm_len_and_sh hWin q u
     (drTrSendStageC (ℓ := ℓ) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT q (2 + 1) qep) ?_ hgs hsh
-  unfold drTrSendStageC; simp only [liftE2ECoinComp]
+  unfold drTrSendStageC
+  rw [liftE2ECoinComp_ite, liftE2ECoinComp_ret, liftE2ECoinComp_bind, liftE2ECoinComp_caseOpt,
+    liftE2ECoinComp_ret, liftE2ECoinComp_bind, liftE2ECoinComp_bind, liftE2ECoinComp_ret]
   refine KSuppNF.ite (Rb := fun _ _ => True) (kET hWin _ _) (KESuppNF.of_qFree rfl fun _ _ _ hv => by cases hv) ?_
   refine KSuppNF.bind (Ra := fun _ _ => True) (kT hWin _ _) ?_
   refine KSuppNF.caseOpt (Re := fun _ (o : Option (gsAtomicTy ℓ Pt).denote) => ∀ s1, o = some s1 → GsEpLen (2 * u) s1)
-    (KESuppNF.of_qFree rfl fun ρ hp s1 hs1 =>
+    (KESuppNF.of_qFree (qFree_liftE2EExpr_of_noOps _ (by auto_ast)) fun ρ hp s1 hs1 =>
       e2eEpMgmtE_len (Γ := [.prod e2eBV512 .bool, e2eTrInTy ℓ]) (2 + 1) qep (.fst .v1) (.fst (.snd .v1)) (.snd .v0)
         ρ (by rcases ρ with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hp.1.1) s1 hs1)
     (KESuppNF.of_qFree rfl fun _ _ _ hv => by cases hv) ?_
   refine KSuppNF.bind (Ra := fun _ _ => True) (kT hWin _ _) (KSuppNF.bind (Ra := fun _ _ => True) (kT hWin _ _) ?_)
-  refine KESuppNF.of_qFree rfl fun ρ hp v hv => ?_
+  refine KESuppNF.of_qFree (qFree_liftE2EExpr_of_noOps _ (by auto_ast)) fun ρ hp v hv => ?_
   obtain rfl := Option.some.inj hv
   rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨s1, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩
   exact e2eRecordE_len (q := q) (Δ := 2 + 1) _ _ _ _ _ _ _ _ (hp.1.1.2 s1 rfl)
@@ -970,17 +1159,20 @@ private theorem chArm_len_and_sh [Inhabited Pt] [Zero Pt] (q qep u : ℕ)
         (ShTrackWF ℓ y.2.2 → Sat (aEnc ℓ Pt) _ (kindSessHShp ℓ (2 * u + 1)) y.2.2)) := by
   refine sendArm_len_and_sh hWin q u
     (drChSendStageC (ℓ := ℓ) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT q (2 + 1) qep) ?_ hgs hsh
-  unfold drChSendStageC; simp only [liftE2ECoinComp]
+  unfold drChSendStageC
+  rw [liftE2ECoinComp_ite, liftE2ECoinComp_ret, liftE2ECoinComp_bind, liftE2ECoinComp_caseOpt,
+    liftE2ECoinComp_ret, liftE2ECoinComp_ite, liftE2ECoinComp_ret, liftE2ECoinComp_bind,
+    liftE2ECoinComp_bind, liftE2ECoinComp_ret]
   refine KSuppNF.ite (Rb := fun _ _ => True) (kET hWin _ _) (KESuppNF.of_qFree rfl fun _ _ _ hv => by cases hv) ?_
   refine KSuppNF.bind (Ra := fun _ _ => True) (kT hWin _ _) ?_
   refine KSuppNF.caseOpt (Re := fun _ (o : Option (gsAtomicTy ℓ Pt).denote) => ∀ s1, o = some s1 → GsEpLen (2 * u) s1)
-    (KESuppNF.of_qFree rfl fun ρ hp s1 hs1 =>
+    (KESuppNF.of_qFree (qFree_liftE2EExpr_of_noOps _ (by auto_ast)) fun ρ hp s1 hs1 =>
       e2eEpMgmtE_len (Γ := [.prod e2eBV512 .bool, e2eChInTy ℓ]) (2 + 1) qep (.fst .v1) (.fst (.snd .v1)) (.snd .v0)
         ρ (by rcases ρ with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hp.1.1) s1 hs1)
     (KESuppNF.of_qFree rfl fun _ _ _ hv => by cases hv) ?_
   refine KSuppNF.ite (Rb := fun _ _ => True) (kET hWin _ _) (KESuppNF.of_qFree rfl fun _ _ _ hv => by cases hv) ?_
   refine KSuppNF.bind (Ra := fun _ _ => True) (kT hWin _ _) (KSuppNF.bind (Ra := fun _ _ => True) (kT hWin _ _) ?_)
-  refine KESuppNF.of_qFree rfl fun ρ hp v hv => ?_
+  refine KESuppNF.of_qFree (qFree_liftE2EExpr_of_noOps _ (by auto_ast)) fun ρ hp v hv => ?_
   obtain rfl := Option.some.inj hv
   rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨s1, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩
   exact e2eRecordE_len (q := q) (Δ := 2 + 1) _ _ _ _ _ _ _ _ (hp.1.1.1.2 s1 rfl)
@@ -999,7 +1191,10 @@ private theorem dlArm_len_and_sh (q u : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
       (liftE2ECoinComp (e2eKeyIndTargetIface S ℓ Pt) rfl
         (dlCoreUnlifted ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT q))
       (fun _ y => GsListLenLe (2 * u + 1) y.2) := by
-    simp only [dlCoreUnlifted, drDlArmC, liftE2ECoinComp]
+    unfold dlCoreUnlifted drDlArmC
+    rw [liftE2ECoinComp_bind, liftE2ECoinComp_ret, liftE2ECoinComp_ite, liftE2ECoinComp_ret,
+      liftE2ECoinComp_caseOpt, liftE2ECoinComp_ret, liftE2ECoinComp_bind, liftE2ECoinComp_bind,
+      liftE2ECoinComp_caseOpt, liftE2ECoinComp_ret, liftE2ECoinComp_ret]
     refine KSuppNF.bind (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt) (liftTy (Pt := Pt) (e2eDlArgT ℓ))).denote) =>
         GsListLenLe (2 * u) x.1)
       (KESuppNF.of_qFree rfl fun ρ hp => by rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩; exact hp) ?_
@@ -1011,7 +1206,7 @@ private theorem dlArm_len_and_sh (q u : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
     refine KSuppNF.caseOpt (Re := fun _ _ => True) (kET hWin _ _)
       (KESuppNF.of_qFree rfl fun ρ hp => by
         rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩; exact gsListLenLe_mono (Nat.le_succ _) hp.1.1.1.1.1.2)
-      (KESuppNF.of_qFree rfl fun ρ hp => by
+      (KESuppNF.of_qFree (qFree_liftE2EExpr_of_noOps _ (by auto_ast)) fun ρ hp => by
         rcases ρ with _ | ⟨v, _ | ⟨_, _ | ⟨_, _ | ⟨r, _ | ⟨x, ρ0⟩⟩⟩⟩⟩
         exact gsListLenLe_mono (Nat.le_succ _)
           (e2eAcceptE_len q (.fst .v4) (.fst (.snd .v4)) (.fst .v0) _
@@ -1106,7 +1301,10 @@ private theorem ijArm_len_and_sh (q qep u : ℕ) {Γ : List (Ty (atomicSig ℓ P
         (ShTrackWF ℓ y.2.2 → Sat (aEnc ℓ Pt) _ (kindSessHShp ℓ (2 * u + 1)) y.2.2)) := by
   unfold haltedDrIjArmC runLiftedIjCore
   refine recvWk6_len_and_sh hWin (argT := e2eDlArgT ℓ) u ?_ hgs hsh
-  simp only [ijCoreUnlifted, drIjArmC, liftE2ECoinComp]
+  unfold ijCoreUnlifted drIjArmC
+  rw [liftE2ECoinComp_bind, liftE2ECoinComp_ret, liftE2ECoinComp_ite, liftE2ECoinComp_ret,
+    liftE2ECoinComp_bind, liftE2ECoinComp_bind, liftE2ECoinComp_caseOpt, liftE2ECoinComp_ret,
+    liftE2ECoinComp_ite, liftE2ECoinComp_ret, liftE2ECoinComp_ite, liftE2ECoinComp_ret, liftE2ECoinComp_ret]
   refine KSuppNF.bind (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt) (liftTy (Pt := Pt) (e2eDlArgT ℓ))).denote) =>
       GsListLenLe (2 * u) x.1)
     (KESuppNF.of_qFree rfl fun ρ hp => by rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩; exact hp) ?_
@@ -1118,12 +1316,12 @@ private theorem ijArm_len_and_sh (q qep u : ℕ) {Γ : List (Ty (atomicSig ℓ P
   refine KSuppNF.ite (Rb := fun _ _ => True) (kET hWin _ _)
     (KESuppNF.of_qFree rfl fun ρ hp => by rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩; exact gsListLenLe_mono (Nat.le_succ _) hp.1.1.1.1.1.2) ?_
   refine KSuppNF.ite (Rb := fun _ _ => True) (kET hWin _ _)
-    (KESuppNF.of_qFree rfl fun ρ hp => by
+    (KESuppNF.of_qFree (qFree_liftE2EExpr_of_noOps _ (by auto_ast)) fun ρ hp => by
       rcases ρ with _ | ⟨v, _ | ⟨r1, _ | ⟨r2, _ | ⟨x, ρ0⟩⟩⟩⟩
       exact gsListLenLe_mono (Nat.le_succ _)
         (e2eAcceptE_len q (.fst .v3) (.fst (.snd .v3)) (.fst .v0) _
           (.cons v (.cons r1 (.cons r2 (.cons x ρ0)))) hp.1.1.1.1.1.1.2))
-    (KESuppNF.of_qFree rfl fun ρ hp => by
+    (KESuppNF.of_qFree (qFree_liftE2EExpr_of_noOps _ (by auto_ast)) fun ρ hp => by
       rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩
       dsimp only [e2eGsSetWin, e2eGsMk, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsLeaks, e2eGsCorrs,
         liftE2EExpr, Expr.eval, Expr.v0, Expr.v3, Env.get, liftVar]
@@ -1139,12 +1337,13 @@ private theorem crArm_len_and_sh (q u : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
         (ShTrackWF ℓ y.2.2 → Sat (aEnc ℓ Pt) _ (kindSessHShp ℓ (2 * u + 1)) y.2.2)) := by
   unfold haltedDrCrArmC runLiftedCrCore
   refine recvWk6_len_and_sh hWin (argT := .bool) u ?_ hgs hsh
-  simp only [crCoreUnlifted, drCrArmC, liftE2ECoinComp]
+  unfold crCoreUnlifted drCrArmC
+  rw [liftE2ECoinComp_bind, liftE2ECoinComp_ret, liftE2ECoinComp_ite, liftE2ECoinComp_ret, liftE2ECoinComp_ret]
   refine KSuppNF.bind (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt) .bool).denote) => GsListLenLe (2 * u) x.1)
     (KESuppNF.of_qFree rfl fun ρ hp => by rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩; exact hp) ?_
   refine KSuppNF.ite (Rb := fun _ _ => True) (kET hWin _ _)
     (KESuppNF.of_qFree rfl fun ρ hp => by rcases ρ with _ | ⟨_, _⟩; exact gsListLenLe_mono (Nat.le_succ _) hp.1.2)
-    (KESuppNF.of_qFree rfl fun ρ hp => by
+    (KESuppNF.of_qFree (qFree_liftE2EExpr_of_noOps _ (by auto_ast)) fun ρ hp => by
       rcases ρ with _ | ⟨⟨gs, p⟩, _⟩
       dsimp only [GsListLenLe, e2eAfterCorrAllowedE, e2eLeakE, e2eGsMk, e2eGsTrans, e2eGsChall,
         e2eGsComp, e2eGsLeaks, e2eGsCorrs, liftE2EExpr, liftExpr, Expr.eval, Expr.v0, Expr.v1, Env.get, liftVar]
@@ -1230,7 +1429,7 @@ private theorem inlRetE_prefixReachShp {S : Setup} {ℓ nIO u : ℕ} {Pt : Type}
     dsimp only at hst hlen hmem; subst hst; obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hσ1
     exact ⟨sat_mono (aEnc ℓ Pt) _ _ _ _ (prefixReachShp_le S ℓ nIO (Nat.le_succ u))
         ⟨⟨h1, h2, h3, h4, sat_metas_prefix u _ metas ms hlen hmem h5, h6⟩, hσ.2⟩,
-      fun d hd gs hg => sat_mono (aEnc ℓ Pt) _ _ _ _ (gsShpK_le ℓ Pt (by omega)) (hGsK1 d hd gs hg)⟩
+      fun d hd gs hg => sat_mono (aEnc ℓ Pt) _ _ _ _ (gsShpK_le ℓ Pt (by pm_omega)) (hGsK1 d hd gs hg)⟩
 
 private theorem finRetE_prefixReachShp {S : Setup} {ℓ nIO u : ℕ} {Pt : Type} [BitCodec Pt]
     {MP : ModelPrimArgs ℓ Pt} {Γ' : List (Ty (atomicSig ℓ Pt))} (b bSem : QueryBudget) (qSt : ℕ)
@@ -1294,7 +1493,7 @@ private theorem finRetE_prefixReachShp {S : Setup} {ℓ nIO u : ℕ} {Pt : Type}
   have hGwY : ∀ z ∈ liftVal (Pt := Pt) (t := .list _) r4, z.2.2.2.2.2 = some (liftVal (Pt := Pt) xr.2.2.2.2) →
       GsWFW (2 * u + 1) y.2.1 := fun z hz hze => by
     have hgw := hgsOut z hz (liftVal (Pt := Pt) xr.2.2.2.2) (by rw [hze, Option.mem_def])
-    rw [← hxG]; exact ⟨ghostSnapWFW_mono (by omega) hgw.1, ghostSnapWFW_mono (by omega) hgw.2⟩
+    rw [← hxG]; exact ⟨ghostSnapWFW_mono (by pm_omega) hgw.1, ghostSnapWFW_mono (by pm_omega) hgw.2⟩
   refine ⟨⟨h1 ▸ hA, h2 ▸ hCp, h3 ▸ hAdv,
     ⟨by simpa only [liftVal, List.length_map] using hIl.trans (by simpa only [liftVal, List.length_map] using hIl'), fun z hz => ?_⟩,
     ⟨by simpa only [liftVal, List.length_map] using hMl.trans (by simpa only [liftVal, List.length_map] using hMl'), fun z hz => ?_⟩,
@@ -1313,7 +1512,7 @@ private theorem finRetE_prefixReachShp {S : Setup} {ℓ nIO u : ℕ} {Pt : Type}
         (liftVal (Pt := Pt) xr.2.1.2.1) from hxM.symm ▸ hM_sat).2.2⟩
   · have hz0 := hz; obtain ⟨w0, hw0, rfl⟩ := List.mem_map.1 hz
     rcases hI w0 hw0 with hw0 | rfl
-    · exact sat_mono (aEnc ℓ Pt) _ _ _ _ (gsShpK_le ℓ Pt (by omega))
+    · exact sat_mono (aEnc ℓ Pt) _ _ _ _ (gsShpK_le ℓ Pt (by pm_omega))
         (hGsK _ (hmem4 ▸ List.mem_map.2 ⟨w0, hw0, rfl⟩) gs hgs)
     · rw [Option.mem_def] at hgs
       have hgsEq : gs = y.2.1 := (Option.some.inj hgs.symm).trans hxG; subst hgsEq
@@ -1368,7 +1567,7 @@ private theorem haltedStepLocalSmGenC_prefixReachShp_kSuppNF {Pt : Type} [BitCod
     (trackE_shp_step hWin (onlineClampedBudget b) qStart k PPre hShp4) ?_ ?_ ?_ ?_
   · refine (KSuppNF.and
       (trArmShp (S := S) (ℓ := ℓ) (Pt := Pt) (MP := MP) (hWin := hWin) (cap := 2 ^ 17)
-        k qInst (min qep (qInst + 4)) le_rfl (by omega) _ _ (.fst .v2) .v1 .v0
+        k qInst (min qep (qInst + 4)) le_rfl (by pm_omega) _ _ (.fst .v2) .v1 .v0
         (KESuppNF.of_qFree rfl fun ρ5 hp5 => by rcases ρ5 with _ | ⟨_, _ | ⟨sh, _ | ⟨act, ρ2⟩⟩⟩; exact hArm4 (.cons sh (.cons act ρ2)) hp5.1))
       (trArm_len_and_sh hWin qInst (min qep (qInst + 4)) u
         (KESuppNF.of_qFree rfl fun ρ5 hp5 => by rcases ρ5 with _ | ⟨_, _ | ⟨sh, _ | ⟨act, ρ2⟩⟩⟩; exact hGsLen (.cons sh (.cons act ρ2)) hp5.1)
@@ -1376,7 +1575,7 @@ private theorem haltedStepLocalSmGenC_prefixReachShp_kSuppNF {Pt : Type} [BitCod
       (fun _ h => h) fun _ _ _ ⟨h1, h2⟩ => ⟨h1.1, h2.1, h2.2⟩
   · refine (KSuppNF.and
       (chArmShp (S := S) (ℓ := ℓ) (Pt := Pt) (MP := MP) (hWin := hWin) (cap := 2 ^ 17)
-        k qInst (min qep (qInst + 4)) le_rfl (by omega) _ _ (.fst .v3) .v2 .v0
+        k qInst (min qep (qInst + 4)) le_rfl (by pm_omega) _ _ (.fst .v3) .v2 .v0
         (KESuppNF.of_qFree rfl fun ρ6 hp6 => by rcases ρ6 with _ | ⟨_, _ | ⟨_, _ | ⟨sh, _ | ⟨act, ρ2⟩⟩⟩⟩; exact hArm4 (.cons sh (.cons act ρ2)) hp6.1.1))
       (chArm_len_and_sh hWin qInst (min qep (qInst + 4)) u
         (KESuppNF.of_qFree rfl fun ρ6 hp6 => by rcases ρ6 with _ | ⟨_, _ | ⟨_, _ | ⟨sh, _ | ⟨act, ρ2⟩⟩⟩⟩; exact hGsLen (.cons sh (.cons act ρ2)) hp6.1.1)
@@ -1384,7 +1583,7 @@ private theorem haltedStepLocalSmGenC_prefixReachShp_kSuppNF {Pt : Type} [BitCod
       (fun _ h => h) fun _ _ _ ⟨h1, h2⟩ => ⟨h1.1, h2.1, h2.2⟩
   · refine (KSuppNF.and
       (recvTailShp_full (S := S) (ℓ := ℓ) (Pt := Pt) (MP := MP) (hWin := hWin) (cap := 2 ^ 17)
-        k qInst (min qep (qInst + 4)) le_rfl (by omega) _ _ (.fst .v3) .v2 .v0
+        k qInst (min qep (qInst + 4)) le_rfl (by pm_omega) _ _ (.fst .v3) .v2 .v0
         (KESuppNF.of_qFree rfl fun ρ6 hp6 => by rcases ρ6 with _ | ⟨_, _ | ⟨_, _ | ⟨sh, _ | ⟨act, ρ2⟩⟩⟩⟩; exact hArm4 (.cons sh (.cons act ρ2)) hp6.1.1))
       (recvTail_len_and_sh hWin qInst (min qep (qInst + 4)) u
         (KESuppNF.of_qFree rfl fun ρ6 hp6 => by rcases ρ6 with _ | ⟨_, _ | ⟨_, _ | ⟨sh, _ | ⟨act, ρ2⟩⟩⟩⟩; exact hGsLen (.cons sh (.cons act ρ2)) hp6.1.1)
@@ -1396,9 +1595,20 @@ private theorem haltedStepLocalSmGenC_prefixReachShp_kSuppNF {Pt : Type} [BitCod
     obtain ⟨hP, htop, hpo, hinr, -⟩ := (stepArmPre_cons _ _ _ _ sh act po top ρ).1 h4
     refine finRetE_prefixReachShp (onlineClampedBudget b) b qStart y
       (.cons sh (.cons act (.cons po (.cons top ρ)))) hP.1 hP.2.2.2 htop hpo hinr hSemOut
-      (fun hgw => ⟨sat_prefixGs_of_gsShpK_and_len (hQA.1 hgw) (gsListLenLe_mono (by omega) hQA.2.1),
-        sat_mono (aEnc ℓ Pt) _ _ _ _ (gsShpK_le ℓ Pt (by omega)) (hQA.1 hgw)⟩)
-      fun hsh => by rw [prefixSessHWalkShp_eq_kindSessHShp]; exact sat_mono (aEnc ℓ Pt) _ _ _ _ (kindSessHShp_le ℓ (by omega)) (hQA.2.2 hsh)
+      (fun hgw => ⟨sat_prefixGs_of_gsShpK_and_len (hQA.1 hgw) (gsListLenLe_mono (by pm_omega) hQA.2.1),
+        sat_mono (aEnc ℓ Pt) _ _ _ _ (gsShpK_le ℓ Pt (by pm_omega)) (hQA.1 hgw)⟩)
+      fun hsh => by rw [prefixSessHWalkShp_eq_kindSessHShp]; exact sat_mono (aEnc ℓ Pt) _ _ _ _ (kindSessHShp_le ℓ (by pm_omega)) (hQA.2.2 hsh)
+
+private theorem pSuppNF_and_imp {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
+    {MP : ModelPrimArgs ℓ Pt} {w : ℕ} {hw0 : 0 < w}
+    {A : AnsPred (prefixLiftIface ℓ Pt MP w hw0)}
+    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    {P : Env Γ → Prop} {c : Comp (KO ℓ MP) (e2eSessionTargetIface ℓ Pt) Γ t}
+    {R₁ R₂ : Env Γ → t.denote → Prop}
+    (h1 : PSuppNF ℓ Pt MP w hw0 A P c R₁)
+    (h2 : PSuppNF ℓ Pt MP w hw0 A P c (fun ρ y => R₁ ρ y → R₂ ρ y)) :
+    PSuppNF ℓ Pt MP w hw0 A P c R₂ :=
+  fun ρ hp y hy => h2 ρ hp y hy (h1 ρ hp y hy)
 
 attribute [local irreducible] haltedStepLocalSmGenC in
 /-- **Unconditional tight walker shape preservation** (`prefixReachShp u ∧ GsTight u →
@@ -1426,14 +1636,15 @@ theorem haltedStepLocalSmGenC_prefixReachShp_tight {Pt : Type} [BitCodec Pt] [In
     Sat (aEnc ℓ Pt) _ (prefixReachShp S ℓ nIO u) (ρ.get (.succ .zero)) ∧
     PrefixStateSem S ℓ b qStart u (ρ.get (.succ .zero)) ∧
     KindGsInv S ℓ (ρ.get (.succ .zero)) ∧ GsTight S ℓ u (ρ.get (.succ .zero))
-  have hSemStep := haltedStepLocalSm_prefixSmSem S ℓ MP qep w hWin hA b qStart qInst u (by omega)
+  have hSemStep := haltedStepLocalSm_prefixSmSem S ℓ MP qep w hWin hA b qStart qInst u
+    (le_trans (by pm_omega : u + 1 ≤ 4 * prefixQTot b qStart qs + 5) h144)
     (Γ := stepCtx S ℓ Pt Γ') .v1 (.fst .v0) (.snd .v0) rfl rfl rfl (P := PPre)
     (fun _ hp => hp.2.1) (fun _ hp => hp.2.2.1)
   have hArmImpP := pSuppNF_of_kSuppNF_sameKeySessNoQ (2 ^ 17) hA
     (sameKeySessNoQ_haltedStepLocalSmGenC (onlineClampedBudget b) qStart qInst qep
       (Γ := stepCtx S ℓ Pt Γ') .v1 (.fst .v0) (.snd .v0))
     (haltedStepLocalSmGenC_prefixReachShp_kSuppNF MP hWin H hu qInst nIO)
-  exact fun ρ hp y hy => hArmImpP ρ hp y hy (hSemStep ρ hp y hy).1
+  exact pSuppNF_and_imp hSemStep (fun ρ hp y hy hsem => hArmImpP ρ hp y hy hsem.1)
 
 end StepWalkerShp
 

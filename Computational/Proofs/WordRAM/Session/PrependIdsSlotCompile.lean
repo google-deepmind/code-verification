@@ -121,14 +121,13 @@ private theorem encode_sigma_inr_prependIdsSlotQ {Pt : Type} [BitCodec Pt] {ℓ 
         (sessPrimSpec ℓ Pt + MultiSlotWireGA Pt ℓ).Range q') =
     (true :: (BitCodec.encode gq ++ BitCodec.encode ids)) ++
       @BitCodec.encode _ (OracleRangeCodec.codec (G := SlotG Pt ℓ) gq) (multiWireToSlotAns a) := by
-  rcases gq with _ | _ <;>
-    (change true :: _ = _; simp [BitCodec.encode, prependIdsSlotQ, multiWireToSlotAns, List.append_assoc])
+  rcases gq with _ | _ <;> rfl
 
 private theorem encode_sigma_slotG {Pt : Type} [BitCodec Pt] {ℓ : ℕ}
     (gq : (SlotG Pt ℓ).Domain) (a : (SlotG Pt ℓ).Range gq) :
     BitCodec.encode (⟨gq, a⟩ : Σ q' : (SlotG Pt ℓ).Domain, (SlotG Pt ℓ).Range q') =
       BitCodec.encode gq ++ @BitCodec.encode _ (OracleRangeCodec.codec (G := SlotG Pt ℓ) gq) a := by
-  rcases gq with _ | _ <;> simp [BitCodec.encode]
+  rcases gq with _ | _ <;> rfl
 
 private theorem lawful_ct : LawfulBitCodec LibsignalCiphertextWithSalt32 :=
   lawfulBitCodec_prod
